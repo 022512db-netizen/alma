@@ -41,6 +41,14 @@ export interface TeamRelayStatus {
 
 export const DEFAULT_TEAM_PORT = 23111;
 
+function localTimeZone(): string | null {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+    } catch {
+        return null;
+    }
+}
+
 export interface TeamApiDeps {
     core: TeamCore;
     client: TeamClient;
@@ -151,11 +159,15 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                 askTeamAlma?: boolean;
                 files?: TeamSubmitFile[];
             };
+            // The post is stamped with where it was written (the machine's zone
+            // unless the caller says otherwise), so "明天" resolves the same day
+            // for everyone who reads it.
+            const timeZone = typeof req.body?.timeZone === 'string' && req.body.timeZone ? req.body.timeZone : localTimeZone();
             if (core.isHosting) {
                 const result = await core.submit(
                     req.params.id,
                     { memberId: svc.ORGANIZER_ID, name: core.hostName(), avatar: deps.readHostSettings().avatar },
-                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files }
+                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files, timeZone }
                 );
                 return res.json(result);
             }
@@ -176,6 +188,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                     quote,
                     askTeamAlma,
                     files: inline,
+                    timeZone,
                 })
             );
         } catch (err) {

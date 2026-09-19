@@ -12,6 +12,7 @@
         "dateOnly": "—",
         "otherInThread": "本对话中的其他日期",
         "currentThread": "当前对话",
+        "teamSource": "{{author}} 在 {{channel}}",
         "openSource": "查看原消息",
         "about": "关于时间线索",
         "unreadOne": "未读线索",

@@ -344,7 +344,15 @@ export class TeamCore {
     async submit(
         threadId: string,
         author: svc.TeamAuthor,
-        input: { text: string; replyToSlotId?: string | null; quote?: string | null; askTeamAlma?: boolean; files?: TeamSubmitFile[] }
+        input: {
+            text: string;
+            replyToSlotId?: string | null;
+            quote?: string | null;
+            askTeamAlma?: boolean;
+            files?: TeamSubmitFile[];
+            /** The author's IANA zone — "明天" in a post means tomorrow where they sat, on every machine that reads it. */
+            timeZone?: string | null;
+        }
     ): Promise<{ asked: boolean; steered: boolean; reason: svc.TeamAlmaVerdict['reason'] }> {
         this.assertChannel(threadId);
         const text = (input.text ?? '').trim();
@@ -364,6 +372,7 @@ export class TeamCore {
         };
         if (input.replyToSlotId) metadata.replyToSlotId = input.replyToSlotId;
         if (quote) metadata.quote = quote;
+        if (typeof input.timeZone === 'string' && input.timeZone) metadata.sentAtTimeZone = input.timeZone.slice(0, 100);
 
         const verdict = svc.decideTeamAlma({ text, askTeamAlma: input.askTeamAlma === true, author, threadId });
         svc.audit(author.memberId, 'channel.submit', { threadId, chars: text.length, files: files.length, ask: verdict.answer, reason: verdict.reason });

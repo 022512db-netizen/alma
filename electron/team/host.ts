@@ -267,12 +267,13 @@ export class TeamHostListener {
 
         app.post('/api/team/channels/:id/submit', auth, async (req: MemberRequest, res) => {
             try {
-                const { text, replyToSlotId, quote, askTeamAlma, files } = (req.body ?? {}) as {
+                const { text, replyToSlotId, quote, askTeamAlma, files, timeZone } = (req.body ?? {}) as {
                     text?: string;
                     replyToSlotId?: string;
                     quote?: string | null;
                     askTeamAlma?: boolean;
                     files?: TeamSubmitFile[];
+                    timeZone?: string | null;
                 };
                 // Over the wire only inline images are accepted — a member's
                 // gallery URL points at the member's machine, not this one.
@@ -282,7 +283,7 @@ export class TeamHostListener {
                 const result = await this.core.submit(
                     req.params.id,
                     { memberId: req.member!.id, name: req.member!.name, avatar: req.member!.avatar },
-                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files }
+                    { text: text ?? '', replyToSlotId: replyToSlotId ?? null, quote: quote ?? null, askTeamAlma: askTeamAlma === true, files, timeZone }
                 );
                 res.json(result);
             } catch (err) {

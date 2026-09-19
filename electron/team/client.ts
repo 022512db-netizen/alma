@@ -59,6 +59,16 @@ function wsOptionsFor(hostUrl: string): { agent?: import('http').Agent } {
     return agent ? { agent } : {};
 }
 
+/** What this instance does with the team beyond relaying it to its own UI. */
+export interface TeamClientHooks {
+    /** Every host event, already parsed — the same stream the renderer gets. */
+    onEvent?: (type: string, data: unknown) => void;
+    /** The socket is up (startup or reconnect): time to catch up on what was missed. */
+    onConnected?: () => void;
+    /** Membership dropped on purpose (`leave`). */
+    onLeft?: () => void;
+}
+
 export class TeamClient {
     private ws: WebSocket | null = null;
     private state: TeamClientStatus['state'] = 'idle';
@@ -66,7 +76,10 @@ export class TeamClient {
     private reconnectTimer: NodeJS.Timeout | null = null;
     private stopped = false;
 
-    constructor(private emitLocal: (raw: string) => void) {}
+    constructor(
+        private emitLocal: (raw: string) => void,
+        private hooks: TeamClientHooks = {}
+    ) {}
 
     status(): TeamClientStatus {
         const m = svc.getMembership();
@@ -170,6 +183,7 @@ export class TeamClient {
         this.disconnect();
         this.state = 'idle';
         this.emitStatus();
+        this.hooks.onLeft?.();
     }
 
     /** Called at startup and whenever the membership row changes. */
@@ -232,10 +246,19 @@ export class TeamClient {
             this.state = 'connected';
             this.lastError = null;
             this.emitStatus();
+            this.hooks.onConnected?.();
         });
         ws.on('message', data => {
             // Already shaped by the host's TeamCore.fanOut — pass through verbatim.
-            this.emitLocal(data.toString());
+            const raw = data.toString();
+            this.emitLocal(raw);
+            if (!this.hooks.onEvent) return;
+            try {
+                const parsed = JSON.parse(raw) as { type?: unknown; data?: unknown };
+                if (typeof parsed?.type === 'string') this.hooks.onEvent(parsed.type, parsed.data);
+            } catch (err) {
+                console.warn('[Team] member hook failed:', err instanceof Error ? err.message : err);
+            }
         });
         // A refused/dropped socket or a relay "host offline" status is retried
         // in 5s — keep it `connecting` so the UI reads "reconnecting", not a

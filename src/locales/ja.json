@@ -12,6 +12,7 @@
         "dateOnly": "—",
         "otherInThread": "この会話のその他の日付",
         "currentThread": "この会話",
+        "teamSource": "{{channel}} の {{author}}",
         "openSource": "元のメッセージを開く",
         "about": "時間の手がかりについて",
         "unreadOne": "未読の手がかり",

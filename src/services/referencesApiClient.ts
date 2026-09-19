@@ -14,6 +14,8 @@ export interface TimeClueResult {
             originalSentAt: string;
             originalTimeZone: string;
             seen: boolean;
+            /** Set on a member's machine for a team post that @-addressed them; the source lives on the host. */
+            team?: { threadId: string; slotId: string; channelTitle: string; author: string };
         }
     >;
     /** One-shot scheduled tasks due in the range, read live from the job list

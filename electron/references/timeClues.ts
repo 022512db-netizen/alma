@@ -5,6 +5,7 @@ import { extractTimeClues, type TimeExpressionClue } from '../../src/lib/referen
 import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
 import { naturalDateRange, type DateReferenceRange } from '../../src/lib/references/dateRange';
 import { uiMessageText } from './messageText';
+import { acknowledgeTeamTimeClues, ignoreTeamTimeClue, readTeamTimeClues, type TeamIndexedTimeClue } from './teamTimeClues';
 
 export const TIME_CLUES_MIGRATION = `
 CREATE TABLE IF NOT EXISTS message_time_clues (
@@ -88,7 +89,7 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
         title: string;
         seen: number;
     }>;
-    const clues: IndexedTimeClue[] = rows.slice(0, 50).map(row => ({
+    const clues: Array<IndexedTimeClue | TeamIndexedTimeClue> = rows.slice(0, 50).map(row => ({
         ...JSON.parse(row.clue),
         id: row.id,
         threadId: row.thread_id,
@@ -108,9 +109,12 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
         AND NOT EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id)`
         )
         .get(range.endDate, range.startDate, today, today, today) as { count: number };
+    // Posts addressed to me in the team ride along with the first page — few,
+    // and read from their own ledger rather than paged out of this one.
+    const team = offset === 0 ? readTeamTimeClues(db, range, now) : { clues: [], unread: 0 };
     return {
-        clues,
-        unread: unread.count,
+        clues: [...clues, ...team.clues],
+        unread: unread.count + team.unread,
         hasMore: rows.length > 50,
         nextOffset: rows.length > 50 ? offset + 50 : null,
         coverage: 'new-original-user-messages-supported-date-grammar' as const,
@@ -125,7 +129,7 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
  */
 export function ignoreTimeClue(db: DatabaseService, id: string): boolean {
     const sqlite = db.getSqlite()!;
-    return sqlite.prepare('UPDATE message_time_clues SET ignored=1 WHERE id=?').run(id).changes > 0;
+    return sqlite.prepare('UPDATE message_time_clues SET ignored=1 WHERE id=?').run(id).changes > 0 || ignoreTeamTimeClue(db, id);
 }
 
 /** Acknowledge exactly the displayed IDs: later arrivals cannot be marked seen. */
@@ -134,6 +138,7 @@ export function acknowledgeTimeClues(db: DatabaseService, day: string, ids: stri
     sqlite.transaction(() => {
         const insert = sqlite.prepare(`INSERT OR IGNORE INTO time_clue_seen(day,clue_id) SELECT ?,id FROM message_time_clues c WHERE id=? AND ${coversDay}`);
         for (const id of ids.slice(0, 50)) insert.run(day, id, day, day);
+        acknowledgeTeamTimeClues(db, day, ids);
         sqlite.prepare('DELETE FROM time_clue_seen WHERE day<?').run(day);
     })();
 }

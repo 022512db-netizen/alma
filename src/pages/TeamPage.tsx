@@ -223,7 +223,24 @@ export function TeamPage() {
     const almaSilenced = !isOrganizer && policy?.mode === 'silent';
     // Why the last post got no answer although it asked for one (rate limit, silence).
     const [quiet, setQuiet] = useState<string | null>(null);
-    const mentionables = [...(almaSilenced ? [] : ['alma']), ...(policy?.topics ?? [])];
+    // People come after the topics: an `@name` (plus a time) becomes a time
+    // clue on that person's machine, so everyone but me is a candidate.
+    const selfId = status?.me?.id ?? null;
+    const people = useMemo(() => {
+        if (!members) return [];
+        return [...new Set([members.organizer, ...members.members].filter(m => m.id !== selfId).map(m => m.name))];
+    }, [members, selfId]);
+    const mentionables = [...(almaSilenced ? [] : ['alma']), ...(policy?.topics ?? []), ...people];
+
+    // A time clue on this machine points back at a post in a channel (see
+    // TimeCluesEntry): select the channel, scroll to and highlight the post.
+    const jump = (location.state as { jump?: { threadId: string; slot: string }; nonce?: number } | null)?.jump;
+    const jumpNonce = (location.state as { nonce?: number } | null)?.nonce;
+    useEffect(() => {
+        if (!jump?.threadId) return;
+        setSelected(jump.threadId);
+        setHighlightSlot(jump.slot || null);
+    }, [jump?.threadId, jump?.slot, jumpNonce]);
 
     // A draft proposed by this machine's Alma (`alma team submit --draft`)
     // lands here: channel selected, text and reply-to prefilled, cursor in the

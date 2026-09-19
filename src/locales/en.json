@@ -12,6 +12,7 @@
         "dateOnly": "—",
         "otherInThread": "Other dates in this conversation",
         "currentThread": "This conversation",
+        "teamSource": "{{author}} in {{channel}}",
         "openSource": "Open original message",
         "about": "About time clues",
         "unreadOne": "Unseen clue",

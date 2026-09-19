@@ -14,6 +14,7 @@ import { AIHUBMIX_OPENAI_BASE_URL, isLegacyAihubmixBaseURL } from '../src/lib/ai
 import { conversationChronology, isUserParticipation } from '../src/lib/conversationTime';
 import { TEMPORAL_INDEX_MIGRATION } from './references/temporalIndex';
 import { indexMessageTimeClues, TIME_CLUES_MIGRATION } from './references/timeClues';
+import { TEAM_TIME_CLUES_MIGRATION } from './references/teamTimeClues';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -1604,6 +1605,7 @@ export class DatabaseService {
         this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_messages_sent_time_sources ON chat_messages(created_at, thread_id, id, parent_tool_call_id)');
         this.sqlite.exec(TEMPORAL_INDEX_MIGRATION);
         this.sqlite.exec(TIME_CLUES_MIGRATION);
+        this.sqlite.exec(TEAM_TIME_CLUES_MIGRATION);
         // Migration: date spans (10月12日至10月14日) carry an inclusive end day.
         try {
             this.sqlite.exec('ALTER TABLE message_time_clues ADD COLUMN end_date TEXT');

@@ -4,6 +4,7 @@ import './ws-proxy-patch';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { messageOriginMetadata } from '../src/lib/conversationTime';
+import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
 import express from 'express';
 import fs from 'fs';
@@ -30486,7 +30487,14 @@ ${result.logs}
     private initializeTeam(): void {
         try {
             const emitLocal = (raw: string) => this.emitTeamLocal(raw);
-            this.teamClient = new TeamClient(emitLocal);
+            this.teamClient = new TeamClient(emitLocal, {
+                onEvent: (type, data) => this.onTeamMemberEvent(type, data),
+                onConnected: () => void this.catchUpTeamMentionClues(),
+                onLeft: () => {
+                    forgetAllTeamClues(databaseService);
+                    this.broadcastThreadSync('time_clues_changed', { team: true });
+                },
+            });
             const core = new TeamCore({
                 appendMessage: (threadId, uiMessage, metadata) => {
                     const thread = databaseService.getThreadById(threadId);
@@ -30690,6 +30698,80 @@ ${result.logs}
     }
 
     /** Fan a raw team event out to this instance's own /ws/team subscribers. */
+    // ------------------------------------------------------------------
+    // 「@我 + 时间」 on a member's machine (references/teamTimeClues.ts). The
+    // organizer's copy of a channel is a local thread and indexes itself.
+    // ------------------------------------------------------------------
+
+    /** Channel titles as last announced by the host — a clue names its channel. */
+    private teamChannelTitles = new Map<string, string>();
+
+    private onTeamMemberEvent(type: string, data: unknown): void {
+        if (!this.teamClient || this.teamCore?.isHosting) return;
+        try {
+            if (type === 'team_channels_changed') {
+                const channels = (data as { channels?: Array<{ threadId: string; name: string }> })?.channels;
+                if (Array.isArray(channels)) for (const c of channels) this.teamChannelTitles.set(c.threadId, c.name);
+                return;
+            }
+            if (type === 'message_deleted') {
+                const id = (data as { id?: string })?.id;
+                if (id) {
+                    forgetTeamMessageClues(databaseService, id);
+                    this.broadcastThreadSync('time_clues_changed', { team: true, id });
+                }
+                return;
+            }
+            if (type !== 'message_added' && type !== 'message_updated') return;
+            const view = data as TeamPostForClues | null;
+            if (!view?.id || !view.threadId) return;
+            const { count } = indexTeamMentionClues(
+                databaseService,
+                view,
+                { name: this.teamClient.status().name },
+                this.teamChannelTitles.get(view.threadId) ?? ''
+            );
+            // An edit can also take a clue away; the dialog re-reads either way.
+            if (count > 0 || type === 'message_updated') this.broadcastThreadSync('time_clues_changed', { team: true, id: view.id });
+        } catch (err) {
+            console.warn('[Team] mention clue indexing failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    /**
+     * Posts that addressed me while this instance was offline: the host's
+     * search finds them by my `@name`. Runs on every (re)connect; re-indexing
+     * a known post is a no-op.
+     */
+    private async catchUpTeamMentionClues(): Promise<void> {
+        const client = this.teamClient;
+        if (!client || this.teamCore?.isHosting) return;
+        const me = client.status();
+        if (!me.joined || !me.name) return;
+        try {
+            const [{ channels }, { results }] = await Promise.all([
+                client.request<{ channels: Array<{ threadId: string; name: string }> }>('GET', '/api/team/channels'),
+                client.request<{ results: Array<TeamPostForClues & { channelName: string }> }>(
+                    'GET',
+                    `/api/team/search?q=${encodeURIComponent(`@${me.name}`)}`
+                ),
+            ]);
+            for (const c of channels ?? []) this.teamChannelTitles.set(c.threadId, c.name);
+            let indexed = 0;
+            for (const post of results ?? []) {
+                indexed += indexTeamMentionClues(
+                    databaseService,
+                    post,
+                    { name: me.name },
+                    post.channelName ?? this.teamChannelTitles.get(post.threadId) ?? ''
+                ).count;
+            }
+            if (indexed > 0) this.broadcastThreadSync('time_clues_changed', { team: true });
+        } catch (err) {
+            console.warn('[Team] mention clue catch-up failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
     private emitTeamLocal(raw: string): void {
         for (const ws of this.teamSubscribers) {
             if (ws.readyState !== WebSocket.OPEN) continue;

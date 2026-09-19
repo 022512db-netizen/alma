@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
-import { AlarmClock, ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquare, X } from 'lucide-react';
+import { AlarmClock, ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquare, Users, X } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { chatApiClient, referencesApiClient } from '@/services';
 import { dateRangeId, naturalDateRange, parseDateRangeId } from '@/lib/references/dateRange';
@@ -67,8 +67,21 @@ function TimeClueRow({
                         {excerpt.after}
                     </span>
                     <span className="mt-1 flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
-                        <MessageSquare size={11} className="shrink-0" />
-                        <span className="min-w-0 truncate">{currentThread ? t('timeClues.currentThread') : clue.threadTitle || t('chat.newChat')}</span>
+                        {/* A team post names who addressed me and in which channel; its
+                            source is on the host, so the row opens the Team page. */}
+                        {clue.team ? (
+                            <>
+                                <Users size={11} className="shrink-0" />
+                                <span className="min-w-0 truncate">
+                                    {t('timeClues.teamSource', { author: clue.team.author, channel: clue.team.channelTitle })}
+                                </span>
+                            </>
+                        ) : (
+                            <>
+                                <MessageSquare size={11} className="shrink-0" />
+                                <span className="min-w-0 truncate">{currentThread ? t('timeClues.currentThread') : clue.threadTitle || t('chat.newChat')}</span>
+                            </>
+                        )}
                         {when && (
                             <>
                                 <span aria-hidden className="text-muted-foreground/50">
@@ -148,6 +161,7 @@ export function TimeCluesEntry() {
     const location = useLocation();
     const threadId = location.pathname.startsWith('/chat/') ? location.pathname.slice(6) : undefined;
     const openReference = useOpenReference();
+    const navigate = useNavigate();
     const { mutate } = useSWRConfig();
     const [open, setOpen] = useState(false);
     const [today, setToday] = useState(todayRange);
@@ -448,7 +462,11 @@ export function TimeCluesEntry() {
                                                 currentThread={entry.threadId === threadId}
                                                 onOpen={() => {
                                                     setOpen(false);
-                                                    void openReference(entry.sourceUri);
+                                                    if (entry.team)
+                                                        navigate('/team', {
+                                                            state: { jump: { threadId: entry.team.threadId, slot: entry.team.slotId }, nonce: Date.now() },
+                                                        });
+                                                    else void openReference(entry.sourceUri);
                                                 }}
                                                 onIgnore={() => void ignoreClue(entry.id)}
                                             />
