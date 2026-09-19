@@ -36,7 +36,12 @@ const EFFORT_LABEL: Record<ManagedAgentReasoningEffort, string> = {
     max: 'Max',
     ultra: 'Ultra',
 };
-const SETTINGS_COMBOBOX_CLASSNAME = 'w-full justify-between h-10 rounded-md border border-input bg-transparent !px-3 text-sm hover:!bg-transparent';
+// Dress the composer's ghost trigger as a settings field: the same border and
+// fill as the Select next to it (the component's own `border-none` needs
+// `border-solid` to yield), and the label takes the free space instead of
+// floating centered between the logo and the chevron.
+const SETTINGS_COMBOBOX_CLASSNAME =
+    'w-full justify-between h-10 rounded-md border border-solid border-input bg-transparent dark:!bg-input/30 dark:hover:!bg-input/50 !px-3 text-sm hover:!bg-transparent [&>span.truncate]:flex-1 [&>span.truncate]:max-w-none [&>span.truncate]:text-left';
 
 export function AgentModelSelector({ value, onChange, placeholder, reasoningEffort, onReasoningEffortChange }: AgentModelSelectorProps) {
     const { t } = useI18n();
@@ -186,16 +191,18 @@ export function AgentModelSelector({ value, onChange, placeholder, reasoningEffo
         return combobox;
     }
 
+    // Model and effort form one compound control, like the composer: the model
+    // takes the row, the effort sits at its end in a fixed slot.
     return (
-        <div className="space-y-2">
-            {combobox}
+        <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">{combobox}</div>
             <Select
                 value={reasoningEffort ?? PROVIDER_DEFAULT_EFFORT_VALUE}
                 onValueChange={nextValue =>
                     onReasoningEffortChange?.(nextValue === PROVIDER_DEFAULT_EFFORT_VALUE ? undefined : (nextValue as ManagedAgentReasoningEffort))
                 }
             >
-                <SelectTrigger className="h-10 w-full" aria-label={t('settings.agents.reasoningEffort', 'Reasoning effort')}>
+                <SelectTrigger className="h-10 w-[150px] shrink-0" aria-label={t('settings.agents.reasoningEffort', 'Reasoning effort')}>
                     <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
