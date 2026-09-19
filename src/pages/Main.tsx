@@ -15,6 +15,7 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools, useSkills } from '@/hooks';
+import { useReferenceDropZone } from '@/hooks/useReferenceDropZone';
 import type { ReferencePickerConfig, SlashPickerConfig } from '@/components/ChatComposer';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
 import { ReferenceOpenListener } from '@/components/references/ReferenceOpenListener';
@@ -670,6 +671,9 @@ export function Main() {
     // `@` reference picker on the new-chat page: no thread yet, but the
     // selected workspace scopes file/plan searches.
     const referencePicker = useMemo<ReferencePickerConfig>(() => ({ threadId: null, workspaceId: workspaceId ?? null }), [workspaceId]);
+    // A thread row dragged out of the sidebar can be dropped anywhere on this
+    // page; it lands in the composer as an @ mention.
+    const { active: referenceDropActive, dropZoneProps: referenceDropZoneProps } = useReferenceDropZone();
 
     // Slash-command picker: the composer owns the mechanics (trigger detection,
     // popup, plugin command execution); we only define what submit/skill mean
@@ -801,7 +805,7 @@ export function Main() {
     };
 
     return (
-        <div ref={pageContainerRef} className="flex h-full items-center justify-center overflow-y-auto">
+        <div ref={pageContainerRef} className="flex h-full items-center justify-center overflow-y-auto" {...referenceDropZoneProps}>
             {/* User-message preview that slides up while the composer slides
                 down. position:fixed so its bottom anchors to where the chat
                 composer lands (bottomPad + composerHeight + gap), independent
@@ -858,6 +862,7 @@ export function Main() {
                     <ChatComposer
                         input={input}
                         onInputChange={setInput}
+                        referenceDropActive={referenceDropActive}
                         referenceTokens={referenceTokens}
                         onReferenceTokensChange={setReferenceTokens}
                         referencePicker={referencePicker}

@@ -5,6 +5,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
+import { threadDragProps } from '@/lib/references/dragDrop';
 import { Copy, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon, Users } from 'lucide-react';
 import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
@@ -848,6 +849,15 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                                                                         handleRenameClick(thread);
                                                                     }
                                                                 }}
+                                                                // Drag the row onto a conversation to @ this thread there
+                                                                // (not while its title is being edited: the drag would eat
+                                                                // the input's text selection).
+                                                                {...(editingThreadId === thread.id
+                                                                    ? undefined
+                                                                    : threadDragProps(
+                                                                          thread.id,
+                                                                          thread.title === 'New Chat' ? t('chat.newChat') : thread.title
+                                                                      ))}
                                                             >
                                                                 {!collapsed && (
                                                                     <div className="flex-1 text-left min-w-0 pr-4">

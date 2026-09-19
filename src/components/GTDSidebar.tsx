@@ -4,6 +4,7 @@ import { ScratchReferencesEntry } from './references/ScratchReferencesEntry';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { threadDragProps } from '@/lib/references/dragDrop';
 import {
     ChevronDown,
     ChevronRight,
@@ -236,6 +237,12 @@ const ThreadItem = React.memo(function ThreadItem({
                                 onRenameClick();
                             }
                         }}
+                        // Drag the row onto a conversation to @ this thread there
+                        // (not while its title is being edited: the drag would eat
+                        // the input's text selection).
+                        {...(isEditing || isSelectionMode
+                            ? undefined
+                            : threadDragProps(thread.id, thread.title === 'New Chat' ? t('chat.newChat') : thread.title))}
                     >
                         {isSelectionMode ? (
                             isSelected ? (

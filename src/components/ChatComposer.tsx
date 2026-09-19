@@ -146,6 +146,13 @@ export interface ChatComposerProps {
     overlay?: ReactNode;
     children?: ReactNode; // rendered inside the form after the toolbar (extra pickers, etc.)
 
+    /**
+     * The pane around this composer has a dragged reference over it
+     * (useReferenceDropZone): the frame answers in the primary colour so the
+     * drop's destination is visible wherever the pointer is.
+     */
+    referenceDropActive?: boolean;
+
     // Class hooks
     className?: string;
     formClassName?: string;
@@ -229,6 +236,7 @@ function ChatComposerInner({
     overlay,
     children,
 
+    referenceDropActive = false,
     className,
     formClassName,
 }: ChatComposerProps) {
@@ -625,7 +633,7 @@ function ChatComposerInner({
                 onFileDrop={onFileSelect}
                 accept={acceptedFileTypes}
                 maxSizeInMB={maxSizeInMB}
-                className={cn('relative bg-transparent', formClassName)}
+                className={cn('relative bg-transparent', referenceDropActive && 'border-primary', formClassName)}
             >
                 <PromptInputAttachments attachments={attachments} onRemove={onRemoveAttachment} />
                 <PromptInputTextarea

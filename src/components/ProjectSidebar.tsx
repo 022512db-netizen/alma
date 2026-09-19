@@ -4,6 +4,7 @@ import { ScratchReferencesEntry } from './references/ScratchReferencesEntry';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { threadDragProps } from '@/lib/references/dragDrop';
 import { CheckSquare, ChevronRight, Copy, FolderPlus, IdCard, MoreHorizontal, Pencil, Pin, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
 import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
@@ -1588,6 +1589,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                     isActive ? 'bg-muted/60 text-foreground' : 'text-sidebar-foreground/80'
                                                                 )}
                                                                 onClick={() => navigate(`/chat/${thread.id}`)}
+                                                                {...threadDragProps(thread.id, thread.title === 'New Chat' ? t('chat.newChat') : thread.title)}
                                                             >
                                                                 <div className="min-w-0 flex-1">
                                                                     <div data-capture-redact="" className="truncate text-[12.5px] font-medium leading-snug">
@@ -1902,6 +1904,15 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                     handleRenameClick(thread);
                                                                                 }
                                                                             }}
+                                                                            // Drag the row onto a conversation to @ this thread there
+                                                                            // (not while its title is being edited: the drag would eat
+                                                                            // the input's text selection).
+                                                                            {...(editingThreadId === thread.id
+                                                                                ? undefined
+                                                                                : threadDragProps(
+                                                                                      thread.id,
+                                                                                      thread.title === 'New Chat' ? t('chat.newChat') : thread.title
+                                                                                  ))}
                                                                         >
                                                                             {!collapsed && (
                                                                                 <div className="flex-1 text-left min-w-0 pr-3">

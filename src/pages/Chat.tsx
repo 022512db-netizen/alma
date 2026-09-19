@@ -59,6 +59,7 @@ import {
     COMPOSER_REARM_TIMEOUT_MS,
 } from '@/components/artifacts/dockGeometry';
 import { useBottomProximity } from '@/hooks/useBottomProximity';
+import { useReferenceDropZone } from '@/hooks/useReferenceDropZone';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
@@ -1229,6 +1230,9 @@ export function Chat({
 
     // `@` reference picker config — the composer owns the mechanics; the page
     // only scopes searches (files/messages/plans) to this thread + workspace.
+    // A thread row dragged out of the sidebar can be dropped anywhere on this
+    // pane; it lands in the composer as an @ mention.
+    const { active: referenceDropActive, dropZoneProps: referenceDropZoneProps } = useReferenceDropZone();
     const referencePicker = useMemo<ReferencePickerConfig>(
         () => ({ threadId: threadId ?? null, workspaceId: currentThread?.artifactWorkspaceId ?? currentThread?.workspaceId ?? null }),
         [threadId, currentThread?.artifactWorkspaceId, currentThread?.workspaceId]
@@ -3097,7 +3101,7 @@ export function Chat({
     const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed && !focusPulse.current);
 
     return (
-        <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
+        <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...referenceDropZoneProps}>
             {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
                 // Top breath above the first message (pt-3 + pb-2 = 20px). The Crew pill used to
                 // live here, but as a top-right badge it unavoidably either covered the (right-
@@ -3627,6 +3631,7 @@ export function Chat({
                         <ChatComposer
                             input={input}
                             onInputChange={handleInputChange}
+                            referenceDropActive={referenceDropActive}
                             referenceTokens={referenceTokens}
                             onReferenceTokensChange={handleReferenceTokensChange}
                             referencePicker={referencePicker}
