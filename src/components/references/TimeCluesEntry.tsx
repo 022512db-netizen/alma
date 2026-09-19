@@ -12,6 +12,7 @@ import { RangeCalendar } from './RangeCalendar';
 import { useOpenReference } from './useOpenReference';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 const todayRange = () => naturalDateRange('today')!;
 const options = { dedupingInterval: 5000, revalidateOnFocus: false };
@@ -358,59 +359,64 @@ export function TimeCluesEntry() {
                                     {t(`timeClues.ranges.${value}`)}
                                 </button>
                             ))}
-                            <button
-                                type="button"
-                                aria-expanded={customOpen}
-                                aria-pressed={customRange}
-                                onClick={() => {
-                                    setMonth(range.startDate.slice(0, 7));
+                            {/* The picker is a popover off the custom tab — the
+                                dialog's own month grid, not the browser's date field.
+                                First click anchors the range, second closes it and
+                                the list follows at once; the line under the grid
+                                names what the next click will do. */}
+                            <Popover
+                                open={customOpen}
+                                onOpenChange={next => {
+                                    if (next) setMonth(range.startDate.slice(0, 7));
                                     setAnchor(null);
-                                    setCustomOpen(!customOpen);
+                                    setCustomOpen(next);
                                 }}
-                                className={cn(
-                                    '-mb-px inline-flex items-center gap-1 border-b py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-                                    customRange
-                                        ? 'border-foreground font-medium text-foreground'
-                                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                                )}
                             >
-                                {customRange ? rangeLabel : t('timeClues.custom')}
-                                <ChevronDown
-                                    size={12}
-                                    className={cn('shrink-0 transition-transform motion-reduce:transition-none', customOpen && 'rotate-180')}
-                                />
-                            </button>
+                                <PopoverTrigger asChild>
+                                    <button
+                                        type="button"
+                                        aria-pressed={customRange}
+                                        className={cn(
+                                            '-mb-px inline-flex items-center gap-1 border-b py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                                            customRange
+                                                ? 'border-foreground font-medium text-foreground'
+                                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                                        )}
+                                    >
+                                        {customRange ? rangeLabel : t('timeClues.custom')}
+                                        <ChevronDown
+                                            size={12}
+                                            className={cn('shrink-0 transition-transform motion-reduce:transition-none', customOpen && 'rotate-180')}
+                                        />
+                                    </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="start" sideOffset={6} className="w-auto p-3">
+                                    <RangeCalendar
+                                        locale={locale}
+                                        today={today.startDate}
+                                        month={month}
+                                        start={range.startDate}
+                                        end={shiftCalendarDate(range.endDate, -1)}
+                                        anchor={anchor}
+                                        onMonth={setMonth}
+                                        onPick={date => {
+                                            if (!anchor) {
+                                                setAnchor(date);
+                                                return;
+                                            }
+                                            const [start, end] = date < anchor ? [date, anchor] : [anchor, date];
+                                            setAnchor(null);
+                                            selectRange(dateRangeId(parseDateRangeId(`${start}..${shiftCalendarDate(end, 1)}~${range.timeZone}`)!));
+                                            setCustomOpen(false);
+                                        }}
+                                        labels={{ previousMonth: t('timeClues.previousMonth'), nextMonth: t('timeClues.nextMonth') }}
+                                    />
+                                    <p className="mt-2 pl-1 text-xs text-muted-foreground">
+                                        {anchor ? `${t('timeClues.start')} ${formatDate(anchor)} · ${t('timeClues.end')} …` : rangeLabel}
+                                    </p>
+                                </PopoverContent>
+                            </Popover>
                         </div>
-                        {/* The picker is the dialog's own month grid, not the
-                            browser's date field: first click anchors the range,
-                            second closes it and the list follows at once; the line
-                            under the grid names what the next click will do. */}
-                        {customOpen && (
-                            <div className="border-b border-border py-3">
-                                <RangeCalendar
-                                    locale={locale}
-                                    today={today.startDate}
-                                    month={month}
-                                    start={range.startDate}
-                                    end={shiftCalendarDate(range.endDate, -1)}
-                                    anchor={anchor}
-                                    onMonth={setMonth}
-                                    onPick={date => {
-                                        if (!anchor) {
-                                            setAnchor(date);
-                                            return;
-                                        }
-                                        const [start, end] = date < anchor ? [date, anchor] : [anchor, date];
-                                        setAnchor(null);
-                                        selectRange(dateRangeId(parseDateRangeId(`${start}..${shiftCalendarDate(end, 1)}~${range.timeZone}`)!));
-                                    }}
-                                    labels={{ previousMonth: t('timeClues.previousMonth'), nextMonth: t('timeClues.nextMonth') }}
-                                />
-                                <p className="mt-2 pl-1 text-xs text-muted-foreground">
-                                    {anchor ? `${t('timeClues.start')} ${formatDate(anchor)} · ${t('timeClues.end')} …` : rangeLabel}
-                                </p>
-                            </div>
-                        )}
                     </div>
                     <div className="min-h-32 overflow-y-auto px-6 py-4" aria-live="polite">
                         {isLoading && (
