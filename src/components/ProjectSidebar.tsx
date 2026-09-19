@@ -978,7 +978,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         groupThreadCounts.forEach(count => {
             digits = Math.max(digits, String(count).length);
         });
-        return { minWidth: `calc(${digits}ch + 12px)` };
+        // Never narrower than the two 18px hover buttons and their 4px gap.
+        return { minWidth: `max(calc(${digits}ch + 12px), 40px)` };
     }, [groupThreadCounts]);
 
     const projectSummary = useMemo(
@@ -1352,7 +1353,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         return (
             <div
                 className={cn(
-                    'project-group-header group flex items-center justify-between gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
+                    'project-group-header group flex items-center gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
                     isGroupCollapsed ? 'border-transparent hover:border-border/20 hover:bg-foreground/[0.025]' : 'border-border/20 bg-foreground/[0.03]',
                     sticky && 'bg-background dark:bg-sidebar shadow-[0_1px_3px_rgba(0,0,0,0.08)]',
                     isDraggingGroup && 'opacity-40'
@@ -1391,58 +1392,47 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     </span>
                     {workspace?.remoteHostId && <Server size={10} className="flex-shrink-0 text-muted-foreground/60" />}
                     {showGroupUnreadDot && <span className="w-1.5 h-1.5 rounded-full bg-sky-400/70 flex-shrink-0" title={t('sidebar.unreadCompletion')} />}
-                    {/* The badge hugs its digits; the slot around it is one width for every
-                        header — the widest count in the sidebar — and right-aligns, so every
-                        number ends on the same x and the unread dot keeps its own column. Sizing
-                        off the actual maximum (not a fixed 3-digit slot) keeps a 4-digit group
-                        from spilling out and dragging its row's dot sideways. */}
-                    <span className="inline-flex shrink-0 justify-end text-[10px] tabular-nums" style={countSlotStyle}>
-                        <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 font-medium text-muted-foreground/70">
+                    {showGroupWorking && <WorkingIndicator className="flex-shrink-0" />}
+                    {/* One trailing slot closes the row: the count at rest, the project-card
+                        and new-thread buttons on hover, swapped in place. Nothing is reserved
+                        for the hover state, so the count ends at the row's edge instead of
+                        floating mid-row ahead of two invisible buttons. The slot is one width
+                        for every header — the widest count in the sidebar, or the two buttons,
+                        whichever is wider — and right-aligns, so every number ends on the same
+                        x and the unread dot keeps its own column. */}
+                    <span className="relative inline-flex shrink-0 justify-end text-[10px] tabular-nums" style={countSlotStyle}>
+                        <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 font-medium text-muted-foreground/70 transition-opacity duration-200 group-hover:opacity-0">
                             {groupThreadCount}
                         </span>
+                        <span className="absolute inset-y-0 right-0 flex items-center justify-end gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                            {workspace && (
+                                <Button
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    className="size-[18px] rounded-md text-muted-foreground/70 hover:text-foreground hover:bg-transparent dark:hover:bg-transparent"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        setCardWorkspace(workspace);
+                                    }}
+                                    title={t('projectCard.open')}
+                                >
+                                    <IdCard size={12} />
+                                </Button>
+                            )}
+                            <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                className="size-[18px] rounded-md text-muted-foreground/70 hover:text-foreground hover:bg-transparent dark:hover:bg-transparent"
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    handleNewThreadInWorkspace(workspace?.id ?? null);
+                                }}
+                                title={t('chat.newChat')}
+                            >
+                                <Plus size={12} />
+                            </Button>
+                        </span>
                     </span>
-                </div>
-                {/* Project card: the stable entry (what it is / current focus / resume).
-                    Hover-revealed like the "+" so headers stay quiet at rest. Uncategorized
-                    has no card but renders the same button, invisible and inert, so its row
-                    has the same geometry and its count sits in the same column — a plain
-                    18px spacer would not, because the button's real width comes from the
-                    UI-density CSS, not from its className. */}
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className={cn(
-                        'h-[18px] w-[18px] rounded-md opacity-0 transition-all duration-200 text-muted-foreground/70 hover:text-foreground hover:bg-transparent dark:hover:bg-transparent flex-shrink-0',
-                        workspace ? 'group-hover:opacity-100' : 'pointer-events-none'
-                    )}
-                    aria-hidden={!workspace}
-                    tabIndex={workspace ? undefined : -1}
-                    onClick={e => {
-                        e.stopPropagation();
-                        if (workspace) setCardWorkspace(workspace);
-                    }}
-                    title={workspace ? t('projectCard.open') : undefined}
-                >
-                    <IdCard size={12} />
-                </Button>
-                {/* Fixed-width trailing slot shared by the working spinner (at rest) and
-                    the new-thread "+" button (on hover). Because this slot sits at the same
-                    far-right position on every header, multiple working spinners line up in
-                    a clean vertical column regardless of each row's count-badge width. */}
-                <div className="relative flex items-center justify-center h-[22px] w-[22px] flex-shrink-0">
-                    {showGroupWorking && <WorkingIndicator className="absolute inset-0 m-auto group-hover:opacity-0 transition-opacity duration-200" />}
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-[18px] w-[18px] rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 text-muted-foreground/70 hover:text-foreground hover:bg-transparent dark:hover:bg-transparent"
-                        onClick={e => {
-                            e.stopPropagation();
-                            handleNewThreadInWorkspace(workspace?.id ?? null);
-                        }}
-                        title={t('chat.newChat')}
-                    >
-                        <Plus size={12} />
-                    </Button>
                 </div>
             </div>
         );
