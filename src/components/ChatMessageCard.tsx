@@ -1682,9 +1682,9 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                     return (
                         <span
                             key={i}
-                            className="inline-flex items-center gap-0.5 rounded border border-current/30 bg-current/10 px-1 py-px text-xs font-medium text-current align-baseline"
+                            className="inline-flex items-baseline gap-0.5 rounded border border-current/30 bg-current/10 px-1 py-px text-xs font-medium text-current align-baseline"
                         >
-                            <Wand2 className="size-3" />
+                            <Wand2 className="size-3 self-center" />
                             {segment.content}
                         </span>
                     );

@@ -138,7 +138,13 @@ export const ReferenceChip = memo(function ReferenceChip({
             data-reference-uri={uri}
             data-reference-kind={kind}
             className={cn(
-                'inline-flex max-w-full cursor-pointer select-none items-center gap-1 align-baseline rounded-[4px] border px-1.5 py-px text-[0.92em] leading-[1.35] no-underline transition-colors',
+                // An inline-flex box takes its baseline from its first item, and an
+                // icon's baseline is its bottom edge, so with centred items the
+                // label sat off the surrounding text's baseline by an amount that
+                // moved with the font size. Baseline alignment with the icon opted
+                // out (self-center) makes the label the baseline, so the chip's text
+                // sits on the same line as the text around it at any size.
+                'inline-flex max-w-full cursor-pointer select-none items-baseline gap-1 align-baseline rounded-[4px] border px-1.5 py-px text-[0.92em] leading-[1.35] no-underline transition-colors',
                 variant === 'inline'
                     ? 'border-current/25 bg-current/[0.08] text-current hover:bg-current/[0.14]'
                     : 'border-border/60 bg-muted/40 text-foreground hover:border-border hover:bg-muted',
@@ -147,7 +153,7 @@ export const ReferenceChip = memo(function ReferenceChip({
                 className
             )}
         >
-            <ReferenceKindIcon kind={kind} size={12} className="shrink-0 opacity-80" />
+            <ReferenceKindIcon kind={kind} size={12} className="shrink-0 self-center opacity-80" />
             <span className={cn('truncate', expired && 'line-through')}>{displayLabel}</span>
             {expired && <span className="shrink-0 text-[0.85em]">· {t('references.chip.expired')}</span>}
         </span>
