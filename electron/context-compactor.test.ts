@@ -9,6 +9,7 @@ import {
     compactModelMessages,
     estimateModelMessagesTokens,
     findWithinTurnPartSplit,
+    shouldFoldEntireTail,
     compactionTargetTokenLimit,
     getBudgetAwareKeepIndex,
     getKeepIndexByTurns,
@@ -610,6 +611,78 @@ describe('compactContext — giant single turn', () => {
         expect(result.success).toBe(true);
         expect(result.partialCompactions?.[0].messageId).toBe('a1');
         expect(result.partialCompactions?.[0].keepFromPart).toBeGreaterThan(100);
+    });
+});
+
+describe('compactContext — final turn too big to keep (whole-tail fold)', () => {
+    // One reply of ~64k tokens with no tool steps: nothing to cut at.
+    const essay = (id: string, chars = 260_000) =>
+        asUIMessage({
+            id,
+            role: 'assistant',
+            parts: [{ type: 'step-start' }, { type: 'text', text: 'lorem ipsum '.repeat(Math.ceil(chars / 12)).slice(0, chars) }],
+        });
+    const target = compactionTargetTokenLimit(80_000, 18_800); // the repro: 80k window, 18.8k fixed overhead
+
+    beforeEach(() => {
+        streamTextMock.mockReset();
+        streamTextMock.mockImplementation(() => mockSummary('## Summary\nThe user asked for essays; the assistant wrote them.'));
+    });
+
+    it('detects a complete final turn whose reply alone outgrows the budget', () => {
+        const messages = [userMsg('u1', 'write essay 9'), essay('a1')];
+        expect(shouldFoldEntireTail(messages, 0, null, target)).toBe(true);
+        // A short reply fits; an unanswered ask is never folded away.
+        expect(shouldFoldEntireTail([userMsg('u1', 'hi'), essay('a1', 200)], 0, null, target)).toBe(false);
+        expect(shouldFoldEntireTail([essay('a0', 200), userMsg('u2', 'x'.repeat(400_000))], 1, null, target)).toBe(false);
+        // A step split that still leaves the tail over budget defers to the fold.
+        expect(shouldFoldEntireTail(messages, 0, { messageIndex: 1, partIndex: 1, turnStartIndex: 0, fits: false }, target)).toBe(true);
+        expect(shouldFoldEntireTail(messages, 0, { messageIndex: 1, partIndex: 1, turnStartIndex: 0, fits: true }, target)).toBe(false);
+    });
+
+    it('folds the whole conversation into the summary instead of "succeeding" while still over the window', async () => {
+        const messages = [
+            userMsg('u0', 'write essay 8'),
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'short essay' }] }),
+            userMsg('u1', 'write essay 9'),
+            essay('a1'),
+        ];
+        const result = await compactContext(messages, 'system', { targetTokenLimit: target, keepRecentMessages: 4, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.compactedMessageIds).toEqual(['u0', 'a0', 'u1', 'a1']);
+        expect(result.compactedMessageCount).toBe(4);
+        expect(result.partialCompactions).toBeUndefined();
+        // Only the summary (+ its ack) survives, and it fits with room to spare.
+        expect(result.compactedMessages.map(m => m.role)).toEqual(['user', 'assistant']);
+        expect(result.compactedTokenCount).toBeLessThan(target);
+        // The summarizer read the essay (bounded), so the summary can cover it.
+        const call = streamTextMock.mock.calls[0][0] as { prompt: string };
+        expect(call.prompt).toContain('write essay 9');
+        expect(call.prompt).toContain('lorem ipsum');
+    });
+
+    it('second compaction on [summary carrier, giant reply] folds the carrier and the reply together', async () => {
+        const carrier = asUIMessage({
+            id: 'ind1',
+            role: 'user',
+            parts: [{ type: 'text', text: '<context_from_earlier_conversation>\nOLD SUMMARY\n</context_from_earlier_conversation>' }],
+            metadata: { isCompactionSummary: true },
+        });
+        const messages = [carrier, userMsg('u1', 'write essay 9'), essay('a1')];
+        const result = await compactContext(messages, 'system', { targetTokenLimit: target, keepRecentMessages: 4, model: {} as never });
+        expect(result.compactedMessageIds).toEqual(['ind1', 'u1', 'a1']);
+        expect(result.compactedMessages).toHaveLength(2);
+        expect(result.compactedTokenCount).toBeLessThan(target);
+        // Merged, not re-summarized: the old summary rides along as context.
+        const call = streamTextMock.mock.calls[0][0] as { prompt: string };
+        expect(call.prompt).toContain('OLD SUMMARY');
+    });
+
+    it('leaves the pre-send shape alone: a new user message at the end keeps the normal split', async () => {
+        const messages = [userMsg('u1', 'write essay 9'), essay('a1'), userMsg('u2', 'summarize it')];
+        const result = await compactContext(messages, 'system', { targetTokenLimit: target, keepRecentMessages: 1, model: {} as never });
+        expect(result.compactedMessageIds).toEqual(['u1', 'a1']);
+        expect(result.compactedMessages.map(m => m.id).slice(-1)).toEqual(['u2']);
     });
 });
 

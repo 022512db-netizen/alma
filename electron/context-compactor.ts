@@ -842,6 +842,8 @@ interface WithinTurnPartSplit {
     partIndex: number;
     /** Index of the turn's user message (kept live). */
     turnStartIndex: number;
+    /** Whether the tail kept from this boundary fits the budget (false: it is merely the last boundary). */
+    fits: boolean;
 }
 
 /** Part offset already folded away by an earlier partial compaction of this row. */
@@ -900,11 +902,45 @@ export function findWithinTurnPartSplit(messages: UIMessage[], keepStartIndex: n
         for (let p = 1; p < message.parts.length; p++) {
             if (!isPartStepBoundary(message.parts[p])) continue;
             const tailTokens = userTokens + estimateMessageTokens({ ...message, parts: message.parts.slice(p) }) + suffixTokens[i + 1];
-            best = { messageIndex: i, partIndex: p, turnStartIndex };
-            if (tailTokens <= keptBudget) return best;
+            best = { messageIndex: i, partIndex: p, turnStartIndex, fits: tailTokens <= keptBudget };
+            if (best.fits) return best;
         }
     }
     return best;
+}
+
+/**
+ * Whether a stored-side compaction has to fold the ENTIRE history — the final
+ * turn included — into the summary to get back under the window.
+ *
+ * The turn-level split never cuts into the final turn, and the within-turn
+ * split only cuts at step boundaries. A final turn whose reply is one giant
+ * text (a 60k-token essay, a pasted file echoed back) has no boundary to cut
+ * at, and one whose last step is that giant text still overflows after the
+ * cut. Every compaction then re-summarizes the history in front of it and
+ * reports success while the kept tail alone exceeds the window — measured:
+ * two manual compactions on an 80k window, both "succeeded", gauge stuck at
+ * 103%, and the next send rejected by the provider.
+ *
+ * Only a COMPLETE turn (last message from the assistant) is folded: a user
+ * message still waiting for its reply is the ask itself, and summarizing it
+ * away would answer a question the model can no longer read. Pre-send
+ * compaction always ends on the new user message, so it is never affected —
+ * this is the manual "Compact now" (and the persisted-thread) path.
+ */
+export function shouldFoldEntireTail(
+    messages: UIMessage[],
+    keepStartIndex: number,
+    split: WithinTurnPartSplit | null,
+    targetTokenLimit: number | undefined
+): boolean {
+    if (!targetTokenLimit || targetTokenLimit <= 0 || messages.length === 0) return false;
+    if (messages[messages.length - 1].role !== 'assistant') return false;
+    if (split) return !split.fits;
+    const keptBudget = Math.max(Math.floor(targetTokenLimit * 0.8), 1);
+    let keptTokens = 0;
+    for (let i = keepStartIndex; i < messages.length; i++) keptTokens += estimateMessageTokens(messages[i]);
+    return keptTokens > keptBudget;
 }
 
 /**
@@ -930,8 +966,12 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     // leading part-steps of that turn into the summary and persist the boundary.
     const split = findWithinTurnPartSplit(messages, keepStartIndex, targetTokenLimit);
 
+    // When even that leaves the final (complete) turn over budget, the summary
+    // has to stand in for the whole exchange; see shouldFoldEntireTail.
+    const foldEntireTail = shouldFoldEntireTail(messages, keepStartIndex, split, targetTokenLimit);
+
     // If nothing to compact, return as-is
-    if (keepStartIndex === 0 && !split) {
+    if (keepStartIndex === 0 && !split && !foldEntireTail) {
         return {
             summary: '',
             compactedMessages: messages,
@@ -951,7 +991,13 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     let compactedMessageIds: string[];
     let partialCompactions: PartialCompaction[] | undefined;
     let compactedMessageCount: number;
-    if (split) {
+    if (foldEntireTail) {
+        messagesToCompact = messages;
+        messagesToKeep = [];
+        compactedMessageIds = messages.map(m => m.id);
+        compactedMessageCount = messages.length;
+        onProgress?.('preparing', 'The latest exchange alone exceeds the window; folding the whole conversation into the summary');
+    } else if (split) {
         const { messageIndex, partIndex, turnStartIndex } = split;
         const target = messages[messageIndex];
         const head: UIMessage = { ...target, parts: target.parts.slice(0, partIndex) };

@@ -217,7 +217,8 @@
             "autoCompactAt": "Auto-compacts at {{percent}}%",
             "autoCompactOff": "Auto-compact is off",
             "overflowNotice": "Context is over the limit — it will be compacted before the next message.",
-            "compactFailed": "Compaction failed"
+            "compactFailed": "Compaction failed",
+            "nothingToCompact": "Nothing left to compact"
         },
         "queuedMessages": {
             "count_one": "{{count}} queued message",

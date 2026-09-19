@@ -216,7 +216,8 @@
             "autoCompactAt": "{{percent}}% で自動圧縮します",
             "autoCompactOff": "自動圧縮はオフです",
             "overflowNotice": "コンテキストが上限を超えています。次のメッセージ送信前に自動圧縮されます。",
-            "compactFailed": "圧縮に失敗しました"
+            "compactFailed": "圧縮に失敗しました",
+            "nothingToCompact": "圧縮できる内容がありません"
         },
         "queuedMessages": {
             "count_other": "{{count}} 件の待機中メッセージ",

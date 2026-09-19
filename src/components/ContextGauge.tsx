@@ -71,7 +71,8 @@ export function ContextGauge({ usage, threadId, isCompacting, overflowPending, a
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [compactBusy, setCompactBusy] = useState(false);
-    const [compactError, setCompactError] = useState<string | null>(null);
+    // `notice` is the calm outcome ("nothing left to compact"); `error` is a failure.
+    const [compactError, setCompactError] = useState<{ text: string; tone: 'notice' | 'error' } | null>(null);
 
     const percent = usage.usagePercent;
     const over = percent >= 100;
@@ -85,13 +86,17 @@ export function ContextGauge({ usage, threadId, isCompacting, overflowPending, a
         try {
             const result = await chatApiClient.compactThread(threadId);
             if (!result.success) {
-                setCompactError(result.error || t('chat.contextUsage.compactFailed'));
+                setCompactError(
+                    result.code === 'nothing_to_compact'
+                        ? { text: t('chat.contextUsage.nothingToCompact'), tone: 'notice' }
+                        : { text: result.error || t('chat.contextUsage.compactFailed'), tone: 'error' }
+                );
             } else {
                 onCompacted?.();
                 setOpen(false);
             }
         } catch (error) {
-            setCompactError(error instanceof Error ? error.message : t('chat.contextUsage.compactFailed'));
+            setCompactError({ text: error instanceof Error ? error.message : t('chat.contextUsage.compactFailed'), tone: 'error' });
         } finally {
             setCompactBusy(false);
         }
@@ -150,7 +155,11 @@ export function ContextGauge({ usage, threadId, isCompacting, overflowPending, a
                         {threshold !== null ? t('chat.contextUsage.autoCompactAt', { percent: threshold }) : t('chat.contextUsage.autoCompactOff')}
                     </div>
                     {(overflowPending || over) && <div className="text-xs text-orange-600 dark:text-orange-500">{t('chat.contextUsage.overflowNotice')}</div>}
-                    {compactError && <div className="text-xs text-destructive break-words">{compactError}</div>}
+                    {compactError && (
+                        <div className={cn('text-xs break-words', compactError.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+                            {compactError.text}
+                        </div>
+                    )}
                 </div>
 
                 <div className="border-t border-border/60 p-2">

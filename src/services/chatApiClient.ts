@@ -351,6 +351,8 @@ export class ChatAPIClient {
         success: boolean;
         compactedCount?: number;
         savedTokens?: number;
+        /** `nothing_to_compact`: the history is already as short as it gets. */
+        code?: string;
         error?: string;
     }> {
         // Summarizing a full context window with the conversation model routinely

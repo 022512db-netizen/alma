@@ -12593,10 +12593,9 @@ export class APIServer {
             const messages: UIMessage[] = buildEffectiveMessages(dbMessages);
 
             if (messages.length < 2) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Not enough messages to compact (minimum 2 required)',
-                });
+                // Typically a thread whose whole history already lives in one
+                // summary: the same "nothing to compact" outcome as below.
+                return res.json({ success: false, compactedCount: 0, savedTokens: 0, code: 'nothing_to_compact', error: 'Nothing to compact' });
             }
 
             // Get settings
@@ -12696,6 +12695,18 @@ export class APIServer {
             // when nothing was compacted.
             compactionResult.originalTokenCount += fixedOverheadTokens;
             compactionResult.compactedTokenCount += fixedOverheadTokens;
+            if (compactionResult.success && compactionResult.compactedMessageCount === 0) {
+                // Nothing was folded: say so instead of answering "success" with a
+                // zero count, which the gauge read as a finished compaction.
+                this.broadcastThreadSync('context_compacted', {
+                    threadId,
+                    originalTokens: compactionResult.originalTokenCount,
+                    compactedTokens: compactionResult.originalTokenCount,
+                    compactedMessageCount: 0,
+                    success: false,
+                });
+                return res.json({ success: false, compactedCount: 0, savedTokens: 0, code: 'nothing_to_compact', error: 'Nothing to compact' });
+            }
             if (compactionResult.compactedMessageCount > 0) {
                 for (let i = dbMessages.length - 1; i >= 0; i--) {
                     const usage = dbMessages[i].metadata?.usage;
