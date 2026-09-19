@@ -46,6 +46,7 @@ import { PermissionsScreen } from '@/components/permissions/PermissionsScreen';
 import { settingsApiService } from '@/services/settingsApiService';
 import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 import { TtsDownloadNotifications } from '@/components/tts/TtsDownloadNotifications';
+import { ScratchExpiryToasts } from '@/components/references/ScratchReferencesEntry';
 import { WindowCaptureHost } from '@/components/WindowCaptureDialog';
 
 // Component that conditionally renders the persistent sidebar based on route
@@ -376,6 +377,9 @@ function AppContent() {
                 <PromptAppsModals />
                 {!isSubWindow && <TeamNavHost />}
                 {!isSubWindow && <NavigationHistoryRecorder />}
+                {/* 「加入参考」expiry reminders: inside the router so the toast's
+                    "keep as @" knows the current conversation. */}
+                {!isSubWindow && <ScratchExpiryToasts />}
             </HashRouter>
 
             {!isSubWindow && isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}

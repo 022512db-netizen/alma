@@ -71,13 +71,17 @@ export const ReferenceChip = memo(function ReferenceChip({
     const setPendingInsert = useSetAtom(pendingReferenceInsertAtom);
     // Resolve eagerly when there is no label to show (assistant links often carry just the URI).
     const [linkDialogOpen, setLinkDialogOpen] = useState(false);
-    const { data: resolved, isLoading } = useResolved(uri, interactive && (hoverOpen || !label));
+    // A temporary reference resolves eagerly: whether it has expired is what
+    // the chip itself must say in history (参考已过期), not only its hover card.
+    const isScratch = parsed?.kind === 'scratch';
+    const { data: resolved, isLoading } = useResolved(uri, interactive && (hoverOpen || !label || isScratch));
     const { data: backlinks } = useBacklinks(uri, interactive && hoverOpen);
     const { data: related, mutate: mutateRelated } = useRelated(uri, interactive && hoverOpen);
 
     const displayLabel = label || resolved?.title || parsed?.id || uri;
     const kind = parsed?.kind ?? 'file';
     const missing = resolved ? !resolved.exists : false;
+    const expired = missing && isScratch && Boolean(resolved?.payload?.expired);
 
     // A reference in a SENT message re-opens its page for reading, rather than
     // navigating away from the conversation it is part of. Nothing is attached:
@@ -138,12 +142,14 @@ export const ReferenceChip = memo(function ReferenceChip({
                 variant === 'inline'
                     ? 'border-current/25 bg-current/[0.08] text-current hover:bg-current/[0.14]'
                     : 'border-border/60 bg-muted/40 text-foreground hover:border-border hover:bg-muted',
-                missing && 'line-through opacity-60',
+                missing && 'opacity-60',
+                missing && !expired && 'line-through',
                 className
             )}
         >
             <ReferenceKindIcon kind={kind} size={12} className="shrink-0 opacity-80" />
-            <span className="truncate">{displayLabel}</span>
+            <span className={cn('truncate', expired && 'line-through')}>{displayLabel}</span>
+            {expired && <span className="shrink-0 text-[0.85em]">· {t('references.chip.expired')}</span>}
         </span>
     );
 
@@ -153,7 +159,11 @@ export const ReferenceChip = memo(function ReferenceChip({
     const kindLabel = t(`references.kinds.${kind}`, { defaultValue: REFERENCE_KIND_META[kind].label });
     const title = stripInlineReferences(resolved?.title ?? displayLabel);
     // What kind of thing this is, then what is known about it — one quiet line.
-    const facts = [kindLabel, ...referenceFacts(resolved, t, locale), missing ? t('references.chip.missing') : null].filter(Boolean);
+    const facts = [
+        kindLabel,
+        ...referenceFacts(resolved, t, locale),
+        missing ? t(expired ? 'references.chip.expired' : 'references.chip.missing') : null,
+    ].filter(Boolean);
     const excerpt = referenceExcerpt(resolved);
     const glimpse = threadGlimpse(resolved);
     const rowButton = 'block w-full rounded-sm px-1.5 py-1 text-left text-xs hover:bg-muted';

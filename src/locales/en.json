@@ -3936,7 +3936,8 @@
             "mail": "Email",
             "rearview": "Rearview",
             "crystal": "Crystal",
-            "bundle": "Record Bundle"
+            "bundle": "Record Bundle",
+            "scratch": "Temporary reference"
         },
         "picker": {
             "title": "Reference anything",
@@ -3953,6 +3954,7 @@
         "chip": {
             "copied": "Reference copied",
             "missing": "missing",
+            "expired": "reference expired",
             "loading": "Loading…",
             "backlinks_one": "Mentioned in {{count}} message",
             "backlinks_other": "Mentioned in {{count}} messages",
@@ -4021,7 +4023,37 @@
             "dismiss": "Dismiss",
             "prefilled": "Extraction prompt prefilled — review and send"
         },
+        "scratch": {
+            "add": "Add as reference",
+            "addPage": "Add the whole page as a reference",
+            "addSelection": "Add selection as a reference",
+            "addImage": "Add image as a reference",
+            "addMedia": "Add media as a reference",
+            "added": "Added as a reference — kept for 30 minutes",
+            "title": "References",
+            "description": "Material for the discussion at hand; cleared after 30 minutes unless you keep it as an @.",
+            "empty": "No temporary references yet. Right-click (or select) a file in the sidebar, text or an image in a message, or a page in the browser and choose \"Add as reference\".",
+            "insert": "Add to this message",
+            "promote": "Keep as @",
+            "promoted": "Kept as a permanent reference",
+            "remove": "Remove",
+            "kept": "kept",
+            "minutesLeft": "{{count}} min left",
+            "expiringSoon": "\"{{label}}\" expires in 3 minutes",
+            "expiringHint": "Keep it as an @ if it is worth it; otherwise it is cleared.",
+            "limit": "A message can carry at most 5 temporary references",
+            "noThread": "Open a conversation first — the kept passage becomes a snippet of it",
+            "countBadge": "{{count}} temporary references",
+            "kinds": {
+                "text": "text",
+                "file": "file",
+                "image": "image",
+                "web": "web page",
+                "media": "media"
+            }
+        },
         "surfaceActions": {
+            "openInBrowser": "Open in browser",
             "viewDateRecords": "View date records and schedules",
             "goToThread": "Go to thread",
             "goToMessage": "Go to message",

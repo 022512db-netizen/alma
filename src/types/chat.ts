@@ -151,6 +151,8 @@ export interface BroadcastMessage {
         | 'reference_snippet_created'
         | 'reference_snippet_updated'
         | 'reference_link_changed'
+        | 'scratch_refs_changed'
+        | 'scratch_ref_expiring'
         | 'recipe_ready'
         | 'crystal_contour_changed'
         | 'crystal_nucleus_formed'

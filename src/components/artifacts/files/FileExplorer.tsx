@@ -24,6 +24,7 @@ import {
     X,
     FolderTree,
     ListCollapse,
+    Paperclip,
 } from 'lucide-react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +32,7 @@ import { cn } from '@/lib/utils';
 import { useSetAtom } from 'jotai';
 import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
 import { formatFileUri } from '@/lib/references/core';
+import { useAddScratchReference } from '@/components/references/scratchReferences';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import type { FileTreeNode, StreamingFile } from '@/contexts/artifactWorkspaceContextDef';
 import { Button } from '@/components/ui/button';
@@ -132,6 +134,14 @@ const FileTreeItem = memo(function FileTreeItem({
             makeReferenceInsert({ label: node.name + (node.type === 'directory' ? '/' : ''), uri: formatFileUri(workspaceId, node.path), kind: 'file' })
         );
     }, [workspaceId, node, setPendingReferenceInsert]);
+
+    // 「加入参考」: the file goes on the table for the discussion at hand
+    // (30 min), to be picked into a question later from the 参考 page.
+    const addScratch = useAddScratchReference();
+    const handleAddScratch = useCallback(() => {
+        if (!workspaceId) return;
+        void addScratch({ kind: 'file', label: node.name, payload: { fileUri: formatFileUri(workspaceId, node.path) }, workspaceId });
+    }, [workspaceId, node, addScratch]);
 
     // Handle copy
     const handleCopy = useCallback(() => {
@@ -314,6 +324,10 @@ const FileTreeItem = memo(function FileTreeItem({
                     <ContextMenuItem onClick={handleReferenceInChat}>
                         <AtSign className="size-4 mr-2" />
                         {t('references.actions.referenceFile')}
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={handleAddScratch}>
+                        <Paperclip className="size-4 mr-2" />
+                        {t('references.scratch.add')}
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem onClick={handleCopy}>

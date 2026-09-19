@@ -62,6 +62,7 @@ import {
     Trash2,
     ExternalLink,
     Save,
+    Paperclip,
     Info,
     Brain,
     Wrench,
@@ -112,6 +113,7 @@ import { ReferenceChip } from '@/components/references/ReferenceChip';
 import { useSetAtom } from 'jotai';
 import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
 import { MessageReferencesDialog } from '@/components/references/MessageReferencesDialog';
+import { useAddScratchReference } from '@/components/references/scratchReferences';
 import { referencesApiClient } from '@/services';
 import { formatMessageUri, sanitizeReferenceLabel, stripInlineReferences } from '@/lib/references/core';
 import { stripElementPickBlocks, PICKED_ELEMENTS_MARKER, previewHighlightAtom, type PickedElementCardItem } from '@/atoms/elementPick';
@@ -1910,6 +1912,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     const displayMemories = streamingRetrievedMemories?.length ? streamingRetrievedMemories : usedMemories;
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
+    const addScratchReference = useAddScratchReference();
 
     const hideImageMenu = useCallback(() => {
         setImageMenuState(null);
@@ -2000,11 +2003,15 @@ const ChatMessageContent = memo(function ChatMessageContent({
         URL.revokeObjectURL(objectUrl);
     };
 
-    const handleImageMenuAction = async (action: 'copy' | 'open' | 'save') => {
+    const handleImageMenuAction = async (action: 'copy' | 'open' | 'save' | 'scratch') => {
         if (!imageMenuState) return;
         const { url, filename } = imageMenuState;
         try {
-            if (action === 'copy') {
+            if (action === 'scratch') {
+                // 「加入参考」: the server keeps its own copy, so the row outlives
+                // the gallery cache for its 30 minutes.
+                await addScratchReference({ kind: 'image', label: filename, payload: { url, filename }, threadId: message.threadId });
+            } else if (action === 'copy') {
                 await copyImageToClipboard(url);
             } else if (action === 'open') {
                 await openImageInLightbox(url, filename);
@@ -2081,6 +2088,13 @@ const ChatMessageContent = memo(function ChatMessageContent({
                       >
                           <Save className="w-3.5 h-3.5 flex-shrink-0" />
                           {t('chat.imageMenu.saveImage')}
+                      </button>
+                      <button
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-muted/50 transition-all duration-200 flex items-center gap-2"
+                          onClick={() => handleImageMenuAction('scratch')}
+                      >
+                          <Paperclip className="w-3.5 h-3.5 flex-shrink-0" />
+                          {t('references.scratch.addImage')}
                       </button>
                   </div>,
                   document.body

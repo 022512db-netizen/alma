@@ -1,6 +1,16 @@
 import type { APIServerInfo } from '@/types';
 import { fetchWithTimeout } from './fetchWithTimeout';
-import type { ReferenceBacklink, ReferenceCandidate, ReferenceGraphEdge, ReferenceGraphNode, ReferenceKind, ResolvedReference } from '@/lib/references/core';
+import type {
+    ReferenceBacklink,
+    ReferenceCandidate,
+    ReferenceGraphEdge,
+    ReferenceGraphNode,
+    ReferenceKind,
+    ResolvedReference,
+    ScratchReference,
+    ScratchReferenceKind,
+    ScratchReferencePayload,
+} from '@/lib/references/core';
 import type { TimeExpressionClue } from '@/lib/references/timeClues';
 
 export interface TimeClueResult {
@@ -270,6 +280,30 @@ class ReferencesAPIClient {
 
     async deleteSnippet(id: string): Promise<void> {
         await this.request(`/api/refs/snippets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+
+    // Temporary references (「加入参考」).
+    async listScratch(): Promise<ScratchReference[]> {
+        const r = await this.request<{ items: ScratchReference[] }>('/api/refs/scratch');
+        return r.items;
+    }
+
+    async createScratch(input: {
+        kind: ScratchReferenceKind;
+        label?: string | null;
+        payload: ScratchReferencePayload;
+        threadId?: string | null;
+        workspaceId?: string | null;
+    }): Promise<ScratchReference> {
+        return this.request<ScratchReference>('/api/refs/scratch', { method: 'POST', body: JSON.stringify(input) });
+    }
+
+    async deleteScratch(id: string): Promise<void> {
+        await this.request(`/api/refs/scratch/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+
+    async promoteScratch(id: string, threadId?: string | null): Promise<{ uri: string; label: string; scratch: ScratchReference }> {
+        return this.request(`/api/refs/scratch/${encodeURIComponent(id)}/promote`, { method: 'POST', body: JSON.stringify({ threadId: threadId ?? null }) });
     }
 
     async open(uri: string, threadId?: string | null): Promise<void> {

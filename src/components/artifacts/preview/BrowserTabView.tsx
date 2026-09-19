@@ -14,8 +14,27 @@ interface WebviewElement extends HTMLElement {
     getTitle: () => string;
     getWebContentsId: () => number;
     loadURL: (url: string) => Promise<void>;
-    addEventListener: (event: string, cb: (event: Event & { url?: string; title?: string; errorDescription?: string }) => void) => void;
-    removeEventListener: (event: string, cb: (event: Event & { url?: string; title?: string; errorDescription?: string }) => void) => void;
+    executeJavaScript: <T = unknown>(code: string) => Promise<T>;
+    addEventListener: (
+        event: string,
+        cb: (event: Event & { url?: string; title?: string; errorDescription?: string; params?: WebviewContextMenuParams }) => void
+    ) => void;
+    removeEventListener: (
+        event: string,
+        cb: (event: Event & { url?: string; title?: string; errorDescription?: string; params?: WebviewContextMenuParams }) => void
+    ) => void;
+}
+
+/** The subset of Electron's ContextMenuParams the guest page's right-click hands us. */
+export interface WebviewContextMenuParams {
+    x: number;
+    y: number;
+    linkURL: string;
+    srcURL: string;
+    pageURL: string;
+    titleText: string;
+    mediaType: 'none' | 'image' | 'audio' | 'video' | 'canvas' | 'file' | 'plugin';
+    selectionText: string;
 }
 
 export interface BrowserTabHandle {
@@ -24,6 +43,8 @@ export interface BrowserTabHandle {
     goForward: () => void;
     loadURL: (url: string) => void;
     getWebContentsId: () => number | null;
+    /** Run a script in the guest page (whole-page capture for 「加入参考」). */
+    executeJavaScript: <T = unknown>(code: string) => Promise<T | null>;
 }
 
 interface BrowserTabViewProps {
@@ -36,6 +57,8 @@ interface BrowserTabViewProps {
     onReady: (webContentsId: number) => void;
     /** A full document navigation happened (drop inspect overlay etc.). */
     onDidNavigate?: () => void;
+    /** The guest page was right-clicked: the parent draws Alma's own menu over it. */
+    onContextMenu?: (params: WebviewContextMenuParams) => void;
 }
 
 /**
@@ -47,7 +70,7 @@ interface BrowserTabViewProps {
  * the active one — is bound to IabManager at a time.
  */
 export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(function BrowserTabView(
-    { tab, active, partition, onNavState, onReady, onDidNavigate },
+    { tab, active, partition, onNavState, onReady, onDidNavigate, onContextMenu },
     ref
 ) {
     const webviewRef = useRef<WebviewElement | null>(null);
@@ -62,8 +85,8 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
 
     // Latest callbacks in a ref so the listeners (attached once, when the element
     // mounts) always call the current props without needing to re-attach.
-    const cbRef = useRef({ onNavState, onReady, onDidNavigate });
-    cbRef.current = { onNavState, onReady, onDidNavigate };
+    const cbRef = useRef({ onNavState, onReady, onDidNavigate, onContextMenu });
+    cbRef.current = { onNavState, onReady, onDidNavigate, onContextMenu };
 
     useImperativeHandle(
         ref,
@@ -81,6 +104,13 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
             getWebContentsId: () => {
                 try {
                     return webviewRef.current?.getWebContentsId() ?? null;
+                } catch {
+                    return null;
+                }
+            },
+            executeJavaScript: async <T,>(code: string) => {
+                try {
+                    return (await webviewRef.current?.executeJavaScript<T>(code)) ?? null;
                 } catch {
                     return null;
                 }
@@ -136,6 +166,9 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
                 // not attached yet
             }
         };
+        const handleContextMenu = (e: Event & { params?: WebviewContextMenuParams }) => {
+            if (e.params) cbRef.current.onContextMenu?.(e.params);
+        };
 
         webview.addEventListener('did-navigate', handleDidNavigate);
         webview.addEventListener('did-navigate-in-page', handleDidNavigateInPage);
@@ -145,6 +178,7 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
         webview.addEventListener('render-process-gone', handleFailure);
         webview.addEventListener('page-title-updated', handleTitle);
         webview.addEventListener('dom-ready', handleDomReady);
+        webview.addEventListener('context-menu', handleContextMenu);
         detachRef.current = () => {
             loadingWatchdog.clear();
             webview.removeEventListener('did-navigate', handleDidNavigate);
@@ -155,6 +189,7 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
             webview.removeEventListener('render-process-gone', handleFailure);
             webview.removeEventListener('page-title-updated', handleTitle);
             webview.removeEventListener('dom-ready', handleDomReady);
+            webview.removeEventListener('context-menu', handleContextMenu);
         };
     }, []);
 

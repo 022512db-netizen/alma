@@ -18,7 +18,15 @@ import {
     removeManualLink,
 } from './links';
 import { createSnippetReference, invalidateFileTreeCache, readCronJobs, registerBuiltinReferenceProviders, renameSnippetReference } from './providers';
-import { invalidateResolveCache, listReferenceKinds, resolveReference, resolveReferences, searchReferences } from './registry';
+import { invalidateResolveCache, listReferenceKinds, registerReferenceProvider, resolveReference, resolveReferences, searchReferences } from './registry';
+import {
+    createScratchReference,
+    deleteScratchReference,
+    listScratchReferences,
+    promoteScratchReference,
+    scratchProvider,
+    sweepScratchReferences,
+} from './scratch';
 import { buildReferencedObjectsContext } from './context';
 import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
 import { evaluateRecipes, markRecipeState } from './recipes';
@@ -50,8 +58,77 @@ function parseKinds(raw: string | undefined): ReferenceKind[] | undefined {
     return kinds.length ? kinds : undefined;
 }
 
+let scratchSweepTimer: ReturnType<typeof setInterval> | null = null;
+
 export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps): void {
     registerBuiltinReferenceProviders();
+    registerReferenceProvider(scratchProvider);
+
+    // Temporary references (「加入参考」) — see ./scratch.ts. The clock runs
+    // here: once a minute what is due expires (history chips turn to
+    // "expired") and rows entering their last three minutes get their one
+    // reminder, both announced to every window.
+    const sweep = async () => {
+        try {
+            const { expired, expiring } = await sweepScratchReferences();
+            if (expired.length) deps.broadcast('scratch_refs_changed', { reason: 'expired', ids: expired.map(r => r.id) });
+            for (const r of expiring) deps.broadcast('scratch_ref_expiring', { id: r.id, label: r.label, kind: r.kind, expiresAt: r.expiresAt });
+        } catch (err) {
+            console.warn('[References] scratch sweep failed:', err instanceof Error ? err.message : err);
+        }
+    };
+    if (scratchSweepTimer) clearInterval(scratchSweepTimer);
+    scratchSweepTimer = setInterval(() => void sweep(), 60_000);
+    scratchSweepTimer.unref?.();
+    void sweep();
+
+    app.get('/api/refs/scratch', (_req: Request, res: Response) => {
+        try {
+            return res.json({ items: listScratchReferences() });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.post('/api/refs/scratch', async (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as Parameters<typeof createScratchReference>[0];
+        if (!body.kind || !body.payload) return res.status(400).json({ error: 'kind and payload are required' });
+        try {
+            const created = await createScratchReference(body);
+            deps.broadcast('scratch_refs_changed', { reason: 'created', ids: [created.id] });
+            return res.json(created);
+        } catch (err) {
+            return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.delete('/api/refs/scratch/:id', async (req: Request, res: Response) => {
+        try {
+            const ok = await deleteScratchReference(req.params.id);
+            if (ok) deps.broadcast('scratch_refs_changed', { reason: 'deleted', ids: [req.params.id] });
+            return res.json({ ok });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    // The user keeps one (升级为 @). Deliberately not a CLI verb: the model
+    // may suggest keeping, the person decides.
+    app.post('/api/refs/scratch/:id/promote', async (req: Request, res: Response) => {
+        try {
+            const result = await promoteScratchReference(req.params.id, { threadId: str(req.body?.threadId) ?? null });
+            deps.broadcast('scratch_refs_changed', { reason: 'promoted', ids: [req.params.id] });
+            if (result.uri.startsWith('alma://snippet/'))
+                deps.broadcast('reference_snippet_created', {
+                    uri: result.uri,
+                    id: result.uri.slice('alma://snippet/'.length),
+                    threadId: result.scratch.threadId ?? str(req.body?.threadId) ?? null,
+                });
+            return res.json(result);
+        } catch (err) {
+            return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
 
     app.get('/api/refs/time-clues', (req: Request, res: Response) => {
         const range = parseDateRangeId(str(req.query.rangeId) || '');

@@ -44,7 +44,8 @@ export type ReferenceKind =
     | 'mail'
     | 'rearview'
     | 'crystal'
-    | 'bundle';
+    | 'bundle'
+    | 'scratch';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'date',
@@ -72,6 +73,7 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
     'rearview',
     'crystal',
     'bundle',
+    'scratch',
 ];
 
 export interface ReferenceKindMeta {
@@ -272,6 +274,14 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
             'A 结晶 (crystallization) object — something the user kept naming (nucleus) or chose to observe (seed), condensing toward a formal @-object. Candidates can be referenced and fed materials but NEVER executed; only the user can approve crystallization, and a formal crystal still resolves to content only (promotion to Skill/rule is a separate, higher gate).',
         scope: 'global',
     },
+    scratch: {
+        label: 'Temporary reference',
+        order: 8,
+        prefixes: ['scratch', 'ref', '参考', '临时'],
+        modelHint:
+            'A temporary reference the user gathered for the discussion at hand (a text passage, a file, an image, a web page or a media file). It lives 30 minutes from capture: resolve gives its content/path while it lives; an expired one has no content left — say so and ask the user to add it again or keep it. If one is worth keeping, SUGGEST the user keep it (升级为 @, which turns it into a snippet/file); you cannot promote it yourself.',
+        scope: 'global',
+    },
 };
 
 export const REFERENCE_SCHEME = 'alma://';
@@ -469,6 +479,46 @@ export function splitModelId(id: string): { providerId: string; modelId: string 
 // ---------------------------------------------------------------------------
 
 export const MAX_REFERENCE_LABEL_LENGTH = 80;
+
+/** Temporary references live this long from capture (Been: "只保留 30 分钟"). */
+export const SCRATCH_REFERENCE_TTL_MS = 30 * 60 * 1000;
+/** The one reminder fires this long before a temporary reference expires. */
+export const SCRATCH_REFERENCE_REMIND_BEFORE_MS = 3 * 60 * 1000;
+/** A message may carry at most this many temporary references. */
+export const SCRATCH_REFERENCE_LIMIT = 5;
+
+export type ScratchReferenceKind = 'text' | 'file' | 'image' | 'web' | 'media';
+
+export interface ScratchReferencePayload {
+    /** text / web: the captured text (web: the page's visible text, or the selection). */
+    text?: string;
+    /** web / image / media: where it came from. */
+    url?: string;
+    /** web: the page title. */
+    title?: string;
+    /** file: the permanent file object this points at. */
+    fileUri?: string;
+    /** image / media: the stored copy (server-side absolute path), if one was made. */
+    path?: string;
+    /** image / media: original file name or MIME hint. */
+    filename?: string;
+    mediaType?: string;
+}
+
+export interface ScratchReference {
+    id: string;
+    uri: string;
+    kind: ScratchReferenceKind;
+    label: string;
+    payload: ScratchReferencePayload;
+    threadId: string | null;
+    workspaceId: string | null;
+    createdAt: string;
+    /** Null once kept (promoted image/media stay as permanent scratch objects). */
+    expiresAt: string | null;
+    expiredAt: string | null;
+    promotedUri: string | null;
+}
 
 export interface InlineReference {
     label: string;

@@ -3927,7 +3927,8 @@
             "mail": "邮件",
             "rearview": "倒后镜",
             "crystal": "结晶",
-            "bundle": "记录束"
+            "bundle": "记录束",
+            "scratch": "临时参考"
         },
         "picker": {
             "title": "引用任意对象",
@@ -3944,6 +3945,7 @@
         "chip": {
             "copied": "引用已复制",
             "missing": "已不存在",
+            "expired": "参考已过期",
             "loading": "加载中…",
             "backlinks_one": "被 {{count}} 条消息提及",
             "backlinks_other": "被 {{count}} 条消息提及",
@@ -4012,7 +4014,37 @@
             "dismiss": "忽略",
             "prefilled": "提取指令已填入输入框 — 确认后发送"
         },
+        "scratch": {
+            "add": "加入参考",
+            "addPage": "把整个网页加入参考",
+            "addSelection": "把选中文字加入参考",
+            "addImage": "把图片加入参考",
+            "addMedia": "把媒体加入参考",
+            "added": "已加入参考，30 分钟内有效",
+            "title": "参考",
+            "description": "眼下想放在一起讨论的材料，30 分钟后自动清空；值得留的升级为 @。",
+            "empty": "还没有临时参考。在侧边栏的文件、消息里的文字或图片、浏览器里的网页上右键（或选中后）选「加入参考」。",
+            "insert": "加入当前提问",
+            "promote": "升级为 @",
+            "promoted": "已升级为正式引用",
+            "remove": "移除",
+            "kept": "已保留",
+            "minutesLeft": "剩 {{count}} 分钟",
+            "expiringSoon": "「{{label}}」还有 3 分钟过期",
+            "expiringHint": "值得留的话就升级为 @，否则会自动清空。",
+            "limit": "一次提问最多 5 个临时参考",
+            "noThread": "先打开一个对话，升级后的片段会归到那个对话里",
+            "countBadge": "{{count}} 个临时参考",
+            "kinds": {
+                "text": "文字",
+                "file": "文件",
+                "image": "图片",
+                "web": "网页",
+                "media": "音视频"
+            }
+        },
         "surfaceActions": {
+            "openInBrowser": "在浏览器打开",
             "viewDateRecords": "查看日期记录与安排",
             "goToThread": "跳转到该对话",
             "goToMessage": "跳转到该消息",

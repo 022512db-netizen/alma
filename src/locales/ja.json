@@ -3796,7 +3796,8 @@
             "mail": "メール",
             "rearview": "リアビュー",
             "crystal": "結晶",
-            "bundle": "記録バンドル"
+            "bundle": "記録バンドル",
+            "scratch": "一時参照"
         },
         "picker": {
             "title": "何でも参照",
@@ -3813,6 +3814,7 @@
         "chip": {
             "copied": "参照をコピーしました",
             "missing": "存在しません",
+            "expired": "参照は期限切れ",
             "loading": "読み込み中…",
             "backlinks_one": "{{count}} 件のメッセージで言及",
             "backlinks_other": "{{count}} 件のメッセージで言及",
@@ -3881,7 +3883,37 @@
             "dismiss": "無視",
             "prefilled": "抽出プロンプトを入力欄に設定しました"
         },
+        "scratch": {
+            "add": "参照に追加",
+            "addPage": "ページ全体を参照に追加",
+            "addSelection": "選択テキストを参照に追加",
+            "addImage": "画像を参照に追加",
+            "addMedia": "メディアを参照に追加",
+            "added": "参照に追加しました（30 分間有効）",
+            "title": "参照",
+            "description": "いま一緒に話したい材料。30 分後に自動で消えます。残したいものは @ に昇格を。",
+            "empty": "一時参照はまだありません。サイドバーのファイル、メッセージ内のテキストや画像、ブラウザのページを右クリック（または選択）して「参照に追加」を選んでください。",
+            "insert": "この質問に追加",
+            "promote": "@ に昇格",
+            "promoted": "正式な参照として保存しました",
+            "remove": "削除",
+            "kept": "保存済み",
+            "minutesLeft": "残り {{count}} 分",
+            "expiringSoon": "「{{label}}」はあと 3 分で期限切れ",
+            "expiringHint": "残す価値があれば @ に昇格を。そうでなければ自動で消えます。",
+            "limit": "1 回の質問に付けられる一時参照は 5 個まで",
+            "noThread": "先に会話を開いてください。昇格したスニペットはその会話に入ります",
+            "countBadge": "一時参照 {{count}} 件",
+            "kinds": {
+                "text": "テキスト",
+                "file": "ファイル",
+                "image": "画像",
+                "web": "ウェブページ",
+                "media": "メディア"
+            }
+        },
         "surfaceActions": {
+            "openInBrowser": "ブラウザで開く",
             "viewDateRecords": "日付の記録と予定を見る",
             "goToThread": "このスレッドへ移動",
             "goToMessage": "このメッセージへ移動",

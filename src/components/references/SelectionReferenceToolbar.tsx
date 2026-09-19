@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { AtSign, Loader2, MessageSquareQuote, Quote } from 'lucide-react';
+import { AtSign, Loader2, MessageSquareQuote, Paperclip, Quote } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -10,6 +10,7 @@ import { referencesApiClient } from '@/services';
 import { makeComposerSend, makeReferenceInsert, pendingComposerSendAtom, pendingReferenceInsertAtom } from '@/atoms/references';
 import { sanitizeReferenceLabel } from '@/lib/references/core';
 import { normalizeSelectionActions, quickAskMessage } from '@/lib/references/selectionActions';
+import { useAddScratchReference } from './scratchReferences';
 
 interface SelectionState {
     text: string;
@@ -50,6 +51,7 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
     const setPendingSend = useSetAtom(pendingComposerSendAtom);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const addScratch = useAddScratchReference();
 
     useEffect(() => {
         if (!threadId) return;
@@ -156,6 +158,16 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
         [state, threadId, setPendingSend]
     );
 
+    // 「加入参考」: the passage goes on the table for this discussion — no name
+    // to type, no snippet object left behind; the tray forgets it in 30 min.
+    const handleScratch = useCallback(() => {
+        if (!state || !threadId) return;
+        const selection = state;
+        setState(null);
+        window.getSelection()?.removeAllRanges();
+        void addScratch({ kind: 'text', payload: { text: selection.text }, threadId });
+    }, [state, threadId, addScratch]);
+
     const top = state ? Math.max(8, state.top - 36) : 0;
     const left = state ? Math.min(Math.max(60, state.left), window.innerWidth - 60) : 0;
 
@@ -177,6 +189,15 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                     >
                         <AtSign size={12} />
                         {t('references.actions.referenceSelection')}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleScratch}
+                        className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                        aria-label={t('references.scratch.add')}
+                    >
+                        <Paperclip size={12} />
+                        {t('references.scratch.add')}
                     </button>
                     {actions.map(action => (
                         <button

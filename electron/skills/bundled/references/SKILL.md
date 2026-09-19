@@ -60,6 +60,8 @@ alma ref resolve <uri1> <uri2> --json           # batch
 | `task` | A specific subagent run | `payload.status`/`payload.agent`; inspect via Task tooling |
 | `cron` | A scheduled/cron job | `alma cron run <id>` / `alma cron list` |
 
+| `scratch` | A temporary reference the user gathered (passage / file / image / web page / media), alive 30 min | Resolve for content or the stored copy's path; expired = content gone — say so. You may SUGGEST keeping it, only the user can (升级为 @) |
+
 Resolve the `host`/`project` refs **before** running anything: a command meant for `@Debian-VPS` must go through its ssh command, never run locally by accident.
 
 ## Finding and pointing at objects

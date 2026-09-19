@@ -22,6 +22,10 @@ import {
     Bot,
     Maximize2,
     Minimize2,
+    Paperclip,
+    FileText,
+    Image as ImageIcon,
+    Film,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
@@ -32,7 +36,8 @@ import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefil
 import { pendingElementPickAtom, makePendingElementPick, previewHighlightAtom, type PickedElementPayload } from '@/atoms/elementPick';
 import { browserTabsAtom, makeBlankTab, tabLabel, type BrowserTab, type WorkspaceBrowserState } from '@/atoms/browserTabs';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
-import { BrowserTabView, type BrowserTabHandle } from './BrowserTabView';
+import { BrowserTabView, type BrowserTabHandle, type WebviewContextMenuParams } from './BrowserTabView';
+import { useAddScratchReference } from '@/components/references/scratchReferences';
 import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -65,6 +70,7 @@ function getIabBridge(): AlmaIabBridge | undefined {
 // Persistent session partition the preview <webview> runs in. Imported browser
 // cookies land here so logins persist and are reused. Must match
 // PREVIEW_BROWSER_PARTITION in electron/tools/chromeProfileImporter.ts.
+const GUEST_MENU_ITEM = 'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-muted';
 const PREVIEW_BROWSER_PARTITION = 'persist:alma-browser';
 
 // Chromium-family profile importer bridge exposed by preload (electron/preload.ts).
@@ -213,6 +219,48 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     // inspect state without re-subscribing the listeners on every toggle.
     const isInspectingRef = useRef(false);
     isInspectingRef.current = isInspecting;
+
+    // 「加入参考」from the page: a right-click inside the guest page gets Alma's
+    // own menu (the guest cannot draw ours), offering the selection, the image
+    // or media under the pointer, and the whole page — each goes on the table
+    // for 30 minutes without leaving the conversation.
+    const addScratch = useAddScratchReference();
+    const [guestMenu, setGuestMenu] = useState<WebviewContextMenuParams | null>(null);
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const capturePage = useCallback(async () => {
+        const handle = tabRefs.current.get(activeTabId);
+        if (!handle || !currentUrl) return;
+        const page = await handle.executeJavaScript<{ title: string; text: string }>(
+            '({ title: document.title, text: (document.body ? document.body.innerText : "").slice(0, 50000) })'
+        );
+        await addScratch({
+            kind: 'web',
+            payload: { url: currentUrl, title: page?.title || activeTab?.title || undefined, text: page?.text || undefined },
+            workspaceId,
+        });
+    }, [activeTabId, currentUrl, activeTab?.title, addScratch, workspaceId]);
+    const captureFromMenu = useCallback(
+        async (what: 'selection' | 'image' | 'media' | 'page') => {
+            const params = guestMenu;
+            setGuestMenu(null);
+            if (!params) return;
+            const pageUrl = params.pageURL || currentUrl;
+            const title = activeTab?.title || params.titleText || undefined;
+            if (what === 'page') return capturePage();
+            if (what === 'selection') return addScratch({ kind: 'text', payload: { text: params.selectionText, url: pageUrl, title }, workspaceId });
+            if (what === 'image') return addScratch({ kind: 'image', payload: { url: params.srcURL }, workspaceId });
+            return addScratch({ kind: 'media', payload: { url: params.srcURL, mediaType: params.mediaType === 'audio' ? 'audio/*' : 'video/*' }, workspaceId });
+        },
+        [guestMenu, currentUrl, activeTab?.title, capturePage, addScratch, workspaceId]
+    );
+    useEffect(() => {
+        if (!guestMenu) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setGuestMenu(null);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [guestMenu]);
 
     // Inspect mode (review mode): a picker overlay in the webview lets the user
     // click any number of elements, describing a change for each in an in-page
@@ -876,6 +924,18 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         </Button>
                     )}
 
+                    {/* 「加入参考」: the whole page onto the table */}
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6"
+                        onClick={() => void capturePage()}
+                        title={i18n.t('references.scratch.addPage')}
+                        disabled={!currentUrl}
+                    >
+                        <Paperclip className="size-3.5" />
+                    </Button>
+
                     {/* External Link */}
                     <Button
                         variant="ghost"
@@ -891,7 +951,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
             </div>
 
             {/* Browser Content Area */}
-            <div className="flex-1 relative overflow-hidden bg-white dark:bg-neutral-900 min-h-0">
+            <div ref={containerRef} className="flex-1 relative overflow-hidden bg-white dark:bg-neutral-900 min-h-0">
                 {/* Loading indicator */}
                 {isLoading && (
                     <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary/20 overflow-hidden z-10">
@@ -928,9 +988,52 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         onDidNavigate={() => {
                             // A full navigation replaces the document, killing the inspect overlay.
                             if (tab.id === activeTabId && isInspectingRef.current) setIsInspecting(false);
+                            setGuestMenu(null);
+                        }}
+                        onContextMenu={params => {
+                            if (tab.id === activeTabId) setGuestMenu(params);
                         }}
                     />
                 ))}
+                {guestMenu && (
+                    <>
+                        {/* The guest swallows clicks, so the menu's own backdrop
+                            closes it — one click, like any menu. */}
+                        <div className="absolute inset-0 z-20" onMouseDown={() => setGuestMenu(null)} onContextMenu={e => e.preventDefault()} />
+                        <div
+                            role="menu"
+                            className="absolute z-30 min-w-44 rounded-md border border-border bg-popover p-1 text-xs text-popover-foreground shadow-md"
+                            style={{
+                                left: Math.min(guestMenu.x, Math.max(0, (containerRef.current?.clientWidth ?? 0) - 200)),
+                                top: Math.min(guestMenu.y, Math.max(0, (containerRef.current?.clientHeight ?? 0) - 140)),
+                            }}
+                            data-testid="guest-context-menu"
+                        >
+                            {guestMenu.selectionText.trim() && (
+                                <button type="button" className={GUEST_MENU_ITEM} onClick={() => void captureFromMenu('selection')}>
+                                    <FileText className="size-3.5 shrink-0" />
+                                    {i18n.t('references.scratch.addSelection')}
+                                </button>
+                            )}
+                            {guestMenu.mediaType === 'image' && guestMenu.srcURL && (
+                                <button type="button" className={GUEST_MENU_ITEM} onClick={() => void captureFromMenu('image')}>
+                                    <ImageIcon className="size-3.5 shrink-0" />
+                                    {i18n.t('references.scratch.addImage')}
+                                </button>
+                            )}
+                            {(guestMenu.mediaType === 'audio' || guestMenu.mediaType === 'video') && guestMenu.srcURL && (
+                                <button type="button" className={GUEST_MENU_ITEM} onClick={() => void captureFromMenu('media')}>
+                                    <Film className="size-3.5 shrink-0" />
+                                    {i18n.t('references.scratch.addMedia')}
+                                </button>
+                            )}
+                            <button type="button" className={GUEST_MENU_ITEM} onClick={() => void captureFromMenu('page')}>
+                                <Paperclip className="size-3.5 shrink-0" />
+                                {i18n.t('references.scratch.addPage')}
+                            </button>
+                        </div>
+                    </>
+                )}
                 {/* Overlay to prevent the webview from capturing mouse events during resize */}
                 {isResizing && <div className="absolute inset-0 z-10" />}
                 {/* Idle / error / starting overlays — shown when the active tab has no page */}

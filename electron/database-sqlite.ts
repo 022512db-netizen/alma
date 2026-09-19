@@ -42,6 +42,26 @@ export interface ReferenceSnippetRow {
     created_at: string;
 }
 
+/**
+ * A temporary reference (「加入参考」): material gathered for the discussion at
+ * hand, alive for 30 minutes. `payload` is JSON (see ScratchReferencePayload);
+ * expiry empties it and sets expired_at, so an old @ in the history resolves
+ * to "expired" rather than vanishing. `expires_at` NULL = kept for good.
+ */
+export interface ScratchReferenceRow {
+    id: string;
+    kind: string;
+    label: string;
+    payload: string;
+    thread_id: string | null;
+    workspace_id: string | null;
+    created_at: string;
+    expires_at: string | null;
+    expired_at: string | null;
+    reminded_at: string | null;
+    promoted_uri: string | null;
+}
+
 export interface CrystalTermRow {
     id: string;
     term: string;
@@ -1254,6 +1274,26 @@ export class DatabaseService {
         `);
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_reference_snippets_thread ON reference_snippets (thread_id, created_at)');
+        } catch {}
+
+        // Temporary references (「加入参考」): see ScratchReferenceRow.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS scratch_references (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                label TEXT NOT NULL,
+                payload TEXT NOT NULL DEFAULT '{}',
+                thread_id TEXT,
+                workspace_id TEXT,
+                created_at TEXT NOT NULL,
+                expires_at TEXT,
+                expired_at TEXT,
+                reminded_at TEXT,
+                promoted_uri TEXT
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_scratch_references_expires ON scratch_references (expired_at, expires_at)');
         } catch {}
 
         // 结晶 (crystallization): the pre-object stage of @-objects.
@@ -5163,6 +5203,75 @@ export class DatabaseService {
         const changed = this.sqlite.prepare('DELETE FROM reference_snippets WHERE id = ?').run(id).changes > 0;
         if (changed) this.deleteReferenceLinksForUri(formatReferenceUri('snippet', id));
         return changed;
+    }
+
+    // --- temporary references (「加入参考」) ---
+    // Rows only; lifetime rules (TTL, reminder, promotion) live in
+    // electron/references/scratch.ts.
+
+    createScratchReference(input: {
+        id: string;
+        kind: string;
+        label: string;
+        payload: string;
+        threadId?: string | null;
+        workspaceId?: string | null;
+        expiresAt: string | null;
+    }): ScratchReferenceRow {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.sqlite
+            .prepare(
+                'INSERT INTO scratch_references (id, kind, label, payload, thread_id, workspace_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )
+            .run(
+                input.id,
+                input.kind,
+                input.label,
+                input.payload,
+                input.threadId ?? null,
+                input.workspaceId ?? null,
+                new Date().toISOString(),
+                input.expiresAt
+            );
+        return this.getScratchReference(input.id)!;
+    }
+
+    getScratchReference(id: string): ScratchReferenceRow | undefined {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('SELECT * FROM scratch_references WHERE id = ?').get(id) as ScratchReferenceRow | undefined;
+    }
+
+    /** Live rows (not expired), newest first. */
+    listScratchReferences(): ScratchReferenceRow[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('SELECT * FROM scratch_references WHERE expired_at IS NULL ORDER BY created_at DESC').all() as ScratchReferenceRow[];
+    }
+
+    updateScratchReference(
+        id: string,
+        patch: Partial<Pick<ScratchReferenceRow, 'label' | 'payload' | 'expires_at' | 'expired_at' | 'reminded_at' | 'promoted_uri'>>
+    ): ScratchReferenceRow | undefined {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const keys = Object.keys(patch) as Array<keyof typeof patch>;
+        if (!keys.length) return this.getScratchReference(id);
+        const sets = keys.map(k => `${k} = ?`).join(', ');
+        const changed = this.sqlite.prepare(`UPDATE scratch_references SET ${sets} WHERE id = ?`).run(...keys.map(k => patch[k] ?? null), id).changes > 0;
+        return changed ? this.getScratchReference(id) : undefined;
+    }
+
+    deleteScratchReference(id: string): boolean {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite.prepare('DELETE FROM scratch_references WHERE id = ?').run(id).changes > 0;
     }
 
     // --- 结晶 (crystallization) ---

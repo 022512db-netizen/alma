@@ -34,7 +34,7 @@ import { cn } from '@/lib/utils';
 import { useAtom, useSetAtom } from 'jotai';
 import { pendingComposerSendAtom, pendingReferenceInsertAtom } from '@/atoms/references';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
-import { allocateTokenLabel, type ComposerReferenceToken, type ReferenceCandidate } from '@/lib/references/core';
+import { SCRATCH_REFERENCE_LIMIT, allocateTokenLabel, tokensInDraft, type ComposerReferenceToken, type ReferenceCandidate } from '@/lib/references/core';
 import { findReferenceTriggerRun, insertReferenceShorthand } from '@/lib/references/composer';
 
 const DEFAULT_ACCEPT =
@@ -347,8 +347,18 @@ function ChatComposerInner({
      * `@query` trigger run) and register its token.
      */
     const insertReferenceToken = useCallback(
-        (candidate: { uri: string; kind: ComposerReferenceToken['kind']; title: string }, options?: { replaceTrigger?: boolean }) => {
+        (candidate: { uri: string; kind: ComposerReferenceToken['kind']; title: string }, options?: { replaceTrigger?: boolean }): string | null => {
             const currentTokens = referenceTokensRef.current;
+            // Temporary references are capped per question (Been's rule: at
+            // most five on the table per turn) — counted on the draft text, so
+            // a deleted @ frees its slot.
+            if (candidate.kind === 'scratch' && !currentTokens.some(t => t.uri === candidate.uri)) {
+                const inDraft = tokensInDraft(inputRef.current, currentTokens).filter(t => t.kind === 'scratch');
+                if (inDraft.length >= SCRATCH_REFERENCE_LIMIT) {
+                    toast.error(t('references.scratch.limit'));
+                    return null;
+                }
+            }
             const label = allocateTokenLabel(candidate.title, candidate.uri, currentTokens);
             const nextTokens = currentTokens.some(t => t.uri === candidate.uri)
                 ? currentTokens
@@ -369,7 +379,7 @@ function ChatComposerInner({
             }, 0);
             return label;
         },
-        [onInputChange, onReferenceTokensChange]
+        [onInputChange, onReferenceTokensChange, t]
     );
 
     const handleReferenceSelect = useCallback(
@@ -445,7 +455,7 @@ function ChatComposerInner({
         const { token, submitPrompt } = pendingReferenceInsert;
         const draft = inputRef.current;
         const label = insertReferenceToken({ uri: token.uri, kind: token.kind, title: token.label }, { replaceTrigger: false });
-        if (!submitPrompt) return;
+        if (!submitPrompt || !label) return;
         // A custom selection action sends at once — but only over an empty
         // draft; half-typed text is the user's, so then the line lands under
         // it in the composer for them to send.
