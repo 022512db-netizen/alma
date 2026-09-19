@@ -216,6 +216,18 @@ export class TeamCore {
         this.fanOut('team_channels_changed', { channels: this.channelsView() });
     }
 
+    /**
+     * Archive a channel: the discussion is closed. Everyone still reads it,
+     * nobody posts to it, and it drops out of the main list until reopened
+     * (Been asked for a way to end a topic without deleting it).
+     */
+    setChannelArchived(threadId: string, archived: boolean): svc.TeamChannel {
+        this.assertChannel(threadId);
+        const channel = svc.setChannelArchived(threadId, archived)!;
+        this.fanOut('team_channels_changed', { channels: this.channelsView() });
+        return channel;
+    }
+
     channelsView(): Array<svc.TeamChannel & { generating: boolean; messageCount: number; lastMessageAt: string | null }> {
         return svc.listChannels().map(c => {
             const thread = databaseService.getThreadById(c.threadId);
@@ -354,7 +366,8 @@ export class TeamCore {
             timeZone?: string | null;
         }
     ): Promise<{ asked: boolean; steered: boolean; reason: svc.TeamAlmaVerdict['reason'] }> {
-        this.assertChannel(threadId);
+        const channel = this.assertChannel(threadId);
+        if (channel.archivedAt) throw Object.assign(new Error('This channel is archived'), { status: 409 });
         const text = (input.text ?? '').trim();
         const files = this.checkFiles(input.files);
         if (!text && files.length === 0) throw Object.assign(new Error('Empty submission'), { status: 400 });

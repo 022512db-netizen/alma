@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Loader2, Search, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Loader2, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { TeamChannel, TeamMembers, TeamStatus } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
@@ -9,6 +9,7 @@ import { PersonAvatar } from './TeamAvatar';
  * The line above the channel: which channel, whether we are connected, a
  * search box over the whole team's history, and the members toggle. The
  * channel list and the team name live in the rail — nothing is repeated.
+ * The organizer also closes (archives) or reopens the channel from here.
  */
 export function TeamHeader({
     status,
@@ -18,6 +19,7 @@ export function TeamHeader({
     onToggleMembers,
     search,
     onSearch,
+    onArchive,
 }: {
     status: TeamStatus;
     channel: TeamChannel | null;
@@ -27,6 +29,8 @@ export function TeamHeader({
     /** The active search, or null while reading a channel. */
     search: string | null;
     onSearch: (query: string | null) => void;
+    /** Organizer only: archive (true) or reopen (false) the current channel. */
+    onArchive?: (archived: boolean) => void;
 }) {
     const connection =
         status.mode === 'member' && status.client.state !== 'connected'
@@ -42,6 +46,7 @@ export function TeamHeader({
     return (
         <div className="flex h-11 shrink-0 items-center gap-3 px-5 text-sm">
             <span className="truncate font-medium">{channel ? (channel.kind === 'thread' ? channel.name : `#${channel.name}`) : '…'}</span>
+            {channel?.archivedAt && <span className="shrink-0 text-xs text-muted-foreground">archived</span>}
             {connection && (
                 <span className="flex items-center gap-1.5 text-muted-foreground">
                     <Loader2 size={11} className="animate-spin" />
@@ -50,6 +55,19 @@ export function TeamHeader({
             )}
             <span className="flex-1" />
             <SearchBox value={search} onSearch={onSearch} />
+            {onArchive && channel && (
+                <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    data-testid="team-archive-toggle"
+                    aria-label={channel.archivedAt ? 'Reopen channel' : 'Archive channel'}
+                    title={channel.archivedAt ? 'Reopen channel' : 'Archive channel — keeps the history, stops new posts'}
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => onArchive(!channel.archivedAt)}
+                >
+                    {channel.archivedAt ? <ArchiveRestore size={13} /> : <Archive size={13} />}
+                </Button>
+            )}
             <button
                 type="button"
                 aria-pressed={membersOpen}

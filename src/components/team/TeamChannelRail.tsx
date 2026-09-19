@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MessageSquareText, Plus } from 'lucide-react';
+import { Archive, ChevronRight, MessageSquareText, Plus } from 'lucide-react';
 import { teamApiClient, type TeamChannel } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
 
@@ -8,7 +8,9 @@ import { cn } from '@/lib/utils';
  * word. The organizer adds a channel inline at the bottom of the list, the
  * way a new item is added anywhere else in Alma; nobody opens a dialog.
  * Threads the organizer shared from their own sidebar sit in a second
- * group below — same rows, a thread glyph instead of "#".
+ * group below — same rows, a thread glyph instead of "#". Archived
+ * channels (discussion closed, history kept) fold into a last group that
+ * opens on demand, so a finished topic stops taking room but is never lost.
  */
 export function TeamChannelRail({
     teamName,
@@ -25,8 +27,14 @@ export function TeamChannelRail({
     onSelect: (threadId: string) => void;
     onChanged: () => void;
 }) {
-    const plain = channels.filter(c => c.kind !== 'thread');
-    const shared = channels.filter(c => c.kind === 'thread');
+    const live = channels.filter(c => !c.archivedAt);
+    const plain = live.filter(c => c.kind !== 'thread');
+    const shared = live.filter(c => c.kind === 'thread');
+    const archived = channels.filter(c => c.archivedAt);
+    // Opens on its own when the selected channel is archived, so the row the
+    // user is reading is never hidden from them.
+    const [archivedOpen, setArchivedOpen] = useState(false);
+    const showArchived = archivedOpen || archived.some(c => c.threadId === selected);
     const [adding, setAdding] = useState(false);
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
@@ -102,6 +110,22 @@ export function TeamChannelRail({
                         ))}
                     </>
                 )}
+                {archived.length > 0 && (
+                    <>
+                        <button
+                            type="button"
+                            aria-expanded={showArchived}
+                            data-testid="team-archived-toggle"
+                            onClick={() => setArchivedOpen(!showArchived)}
+                            className="mt-4 flex h-5 w-full items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                            <ChevronRight size={11} className={cn('shrink-0 transition-transform', showArchived && 'rotate-90')} />
+                            <span className="flex-1 text-left">Archived</span>
+                            <span className="tabular-nums text-muted-foreground/70">{archived.length}</span>
+                        </button>
+                        {showArchived && archived.map(c => <ChannelRow key={c.threadId} channel={c} active={c.threadId === selected} onSelect={onSelect} />)}
+                    </>
+                )}
             </div>
         </nav>
     );
@@ -118,7 +142,9 @@ function ChannelRow({ channel: c, active, onSelect }: { channel: TeamChannel; ac
                 active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
             )}
         >
-            {c.kind === 'thread' ? (
+            {c.archivedAt ? (
+                <Archive size={13} className={cn('shrink-0', active ? 'text-muted-foreground' : 'text-muted-foreground/60')} />
+            ) : c.kind === 'thread' ? (
                 <MessageSquareText size={13} className={cn('shrink-0', active ? 'text-muted-foreground' : 'text-muted-foreground/60')} />
             ) : (
                 <span className={cn('shrink-0', active ? 'text-muted-foreground' : 'text-muted-foreground/60')}>#</span>

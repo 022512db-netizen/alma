@@ -46,6 +46,8 @@ export interface TeamChannel {
     name: string;
     kind: TeamChannelKind;
     createdAt: string;
+    /** Set while the channel is archived: it stays readable, nobody can post, and it sits out of the main list. */
+    archivedAt: string | null;
 }
 
 export interface TeamMembership {
@@ -129,6 +131,12 @@ export function ensureTeamTables(): void {
     // Migration: shared threads (see TeamChannel.kind)
     try {
         s.exec(`ALTER TABLE team_channels ADD COLUMN kind TEXT NOT NULL DEFAULT 'channel'`);
+    } catch {
+        // column already there
+    }
+    // Migration: archived channels (see TeamChannel.archivedAt)
+    try {
+        s.exec(`ALTER TABLE team_channels ADD COLUMN archived_at TEXT`);
     } catch {
         // column already there
     }
@@ -310,20 +318,38 @@ interface ChannelRow {
     name: string;
     kind: string;
     created_at: string;
+    archived_at: string | null;
 }
 
 function toChannel(r: ChannelRow): TeamChannel {
-    return { threadId: r.thread_id, name: r.name, kind: r.kind === 'thread' ? 'thread' : 'channel', createdAt: r.created_at };
+    return {
+        threadId: r.thread_id,
+        name: r.name,
+        kind: r.kind === 'thread' ? 'thread' : 'channel',
+        createdAt: r.created_at,
+        archivedAt: r.archived_at ?? null,
+    };
 }
 
 export function listChannels(): TeamChannel[] {
-    const rows = db().prepare('SELECT thread_id, name, kind, created_at FROM team_channels ORDER BY created_at ASC').all() as ChannelRow[];
+    const rows = db().prepare('SELECT thread_id, name, kind, created_at, archived_at FROM team_channels ORDER BY created_at ASC').all() as ChannelRow[];
     return rows.map(toChannel);
 }
 
 export function getChannel(threadId: string): TeamChannel | null {
-    const r = db().prepare('SELECT thread_id, name, kind, created_at FROM team_channels WHERE thread_id = ?').get(threadId) as ChannelRow | undefined;
+    const r = db().prepare('SELECT thread_id, name, kind, created_at, archived_at FROM team_channels WHERE thread_id = ?').get(threadId) as
+        | ChannelRow
+        | undefined;
     return r ? toChannel(r) : null;
+}
+
+/** Archive (or reopen) a channel. The history stays; posting stops until it is reopened. */
+export function setChannelArchived(threadId: string, archived: boolean): TeamChannel | null {
+    db()
+        .prepare('UPDATE team_channels SET archived_at = ? WHERE thread_id = ?')
+        .run(archived ? now() : null, threadId);
+    audit(ORGANIZER_ID, archived ? 'channel.archive' : 'channel.unarchive', { threadId });
+    return getChannel(threadId);
 }
 
 export function isTeamChannel(threadId: string): boolean {

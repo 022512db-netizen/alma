@@ -62,6 +62,8 @@ export interface TeamChannel {
     /** 'channel' = created for the team; 'thread' = one of the organizer's own threads, shared. */
     kind: 'channel' | 'thread';
     createdAt: string;
+    /** Set while archived: readable by everyone, closed to new posts, listed apart. */
+    archivedAt: string | null;
     generating: boolean;
     messageCount: number;
     lastMessageAt: string | null;
@@ -294,6 +296,11 @@ class TeamAPIClient {
     /** Share one of my own threads with the team — history and all. Idempotent. */
     shareThread(threadId: string): Promise<{ channel: TeamChannel }> {
         return this.request('/api/team/host/channels/share', { method: 'POST', body: JSON.stringify({ threadId }) });
+    }
+
+    /** Close a channel's discussion without deleting it, or reopen it. Organizer only. */
+    setChannelArchived(threadId: string, archived: boolean): Promise<{ channel: TeamChannel }> {
+        return this.request(`/api/team/host/channels/${encodeURIComponent(threadId)}/archived`, { method: 'PUT', body: JSON.stringify({ archived }) });
     }
 
     /** Take a shared thread back; members' posts stay in it. */

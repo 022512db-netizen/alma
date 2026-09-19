@@ -70,7 +70,8 @@ export function TeamPage() {
         dedupingInterval: 2000,
     });
     const [selected, setSelected] = useState<string | null>(null);
-    const channelId = selected ?? channels?.[0]?.threadId ?? null;
+    // Land on a live channel; an archived one is only read when chosen.
+    const channelId = selected ?? channels?.find(c => !c.archivedAt)?.threadId ?? channels?.[0]?.threadId ?? null;
     const channel = channels?.find(c => c.threadId === channelId) ?? null;
 
     // Who is in the team and who is online right now — pushed by the host.
@@ -220,6 +221,22 @@ export function TeamPage() {
         dedupingInterval: 2000,
     });
     const isOrganizer = status?.mode === 'host';
+    // Archive = close the discussion, keep the history (Been: a topic needs an
+    // end without a delete). The host fans the change out to every member.
+    const setArchived = useCallback(
+        async (archived: boolean) => {
+            if (!channelId) return;
+            try {
+                const r = await teamApiClient.setChannelArchived(channelId, archived);
+                await mutateChannels(prev => (prev ?? []).map(c => (c.threadId === r.channel.threadId ? { ...c, archivedAt: r.channel.archivedAt } : c)), {
+                    revalidate: false,
+                });
+            } catch (err) {
+                toast.error(err instanceof Error ? err.message : String(err));
+            }
+        },
+        [channelId, mutateChannels]
+    );
     const almaSilenced = !isOrganizer && policy?.mode === 'silent';
     // Why the last post got no answer although it asked for one (rate limit, silence).
     const [quiet, setQuiet] = useState<string | null>(null);
@@ -464,6 +481,7 @@ export function TeamPage() {
                     onToggleMembers={toggleMembers}
                     search={search}
                     onSearch={setSearch}
+                    onArchive={isOrganizer ? archived => void setArchived(archived) : undefined}
                 />
                 {search ? (
                     <TeamSearchResults
@@ -495,31 +513,49 @@ export function TeamPage() {
                         }}
                     />
                 )}
-                <TeamComposer
-                    channelName={channel ? (channel.kind === 'thread' ? channel.name : `#${channel.name}`) : null}
-                    value={draft}
-                    onChange={next => {
-                        setDraft(next);
-                        if (quiet) setQuiet(null);
-                        if (sendError) setSendError(null);
-                    }}
-                    onSend={() => void send()}
-                    sending={sending}
-                    disabled={!channelId}
-                    replyTo={replyTo}
-                    replyQuote={replyQuote}
-                    onCancelReply={() => setReplyTo(null)}
-                    proposed={proposed !== null}
-                    onDiscardProposed={discardProposed}
-                    ask={almaSilenced ? null : ask}
-                    onToggleAsk={() => (replyingToPerson ? setReplyAsk(!ask) : setAskTeamAlma(!ask))}
-                    mentionables={mentionables}
-                    note={sendError ? { text: sendError, tone: 'error' } : quiet ? { text: quiet, tone: 'muted' } : null}
-                    textareaRef={textareaRef}
-                    attachments={attachments}
-                    onAddFiles={addFiles}
-                    onRemoveAttachment={removeAttachment}
-                />
+                {channel?.archivedAt ? (
+                    <div
+                        data-testid="team-archived-note"
+                        className="flex h-12 shrink-0 items-center gap-3 border-t border-border/60 px-5 text-sm text-muted-foreground"
+                    >
+                        <span className="flex-1 truncate">This channel is archived — nobody can post here.</span>
+                        {isOrganizer && (
+                            <button
+                                type="button"
+                                onClick={() => void setArchived(false)}
+                                className="shrink-0 rounded-md px-2 py-1 text-xs transition-colors hover:bg-muted/50 hover:text-foreground"
+                            >
+                                Reopen
+                            </button>
+                        )}
+                    </div>
+                ) : (
+                    <TeamComposer
+                        channelName={channel ? (channel.kind === 'thread' ? channel.name : `#${channel.name}`) : null}
+                        value={draft}
+                        onChange={next => {
+                            setDraft(next);
+                            if (quiet) setQuiet(null);
+                            if (sendError) setSendError(null);
+                        }}
+                        onSend={() => void send()}
+                        sending={sending}
+                        disabled={!channelId}
+                        replyTo={replyTo}
+                        replyQuote={replyQuote}
+                        onCancelReply={() => setReplyTo(null)}
+                        proposed={proposed !== null}
+                        onDiscardProposed={discardProposed}
+                        ask={almaSilenced ? null : ask}
+                        onToggleAsk={() => (replyingToPerson ? setReplyAsk(!ask) : setAskTeamAlma(!ask))}
+                        mentionables={mentionables}
+                        note={sendError ? { text: sendError, tone: 'error' } : quiet ? { text: quiet, tone: 'muted' } : null}
+                        textareaRef={textareaRef}
+                        attachments={attachments}
+                        onAddFiles={addFiles}
+                        onRemoveAttachment={removeAttachment}
+                    />
+                )}
             </div>
             {membersOpen && <TeamMembersPanel status={status} members={members} onClose={toggleMembers} />}
         </div>

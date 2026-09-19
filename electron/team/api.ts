@@ -450,6 +450,18 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
         }
     });
 
+    // Close a discussion without deleting it (or reopen one).
+    app.put('/api/team/host/channels/:id/archived', (req, res) => {
+        try {
+            if (!core.isHosting) throw Object.assign(new Error('Enable hosting first'), { status: 409 });
+            const { archived } = (req.body ?? {}) as { archived?: boolean };
+            if (typeof archived !== 'boolean') throw Object.assign(new Error('archived required'), { status: 400 });
+            res.json({ channel: core.setChannelArchived(req.params.id, archived) });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
     app.delete('/api/team/host/channels/:id', (req, res) => {
         try {
             core.unshareThread(req.params.id);
