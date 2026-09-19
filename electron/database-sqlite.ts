@@ -4603,7 +4603,7 @@ export class DatabaseService {
         // Update FTS index
         this.updateFtsForMessage(messageId, threadId, uiMesssage);
 
-        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
+        if (isUserParticipation(result)) void indexMessageTimeClues(this, result.id).catch(() => {});
 
         return [result, false];
     }
@@ -4718,7 +4718,7 @@ export class DatabaseService {
             return undefined;
         }
 
-        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
+        if (isUserParticipation(result)) void indexMessageTimeClues(this, result.id).catch(() => {});
         return result;
     }
 
@@ -4756,7 +4756,7 @@ export class DatabaseService {
         this.syncGalleryImagesForMessage(result);
         this.updateFtsForMessage(messageId, existing.threadId, message);
 
-        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
+        if (isUserParticipation(result)) void indexMessageTimeClues(this, result.id).catch(() => {});
 
         return result;
     }
@@ -4784,7 +4784,7 @@ export class DatabaseService {
         // Update FTS index
         this.updateFtsForMessage(messageId, existing.threadId, message);
 
-        if (isUserParticipation(result)) indexMessageTimeClues(this, result.id);
+        if (isUserParticipation(result)) void indexMessageTimeClues(this, result.id).catch(() => {});
 
         return result;
     }

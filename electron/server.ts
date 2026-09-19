@@ -4,7 +4,7 @@ import './ws-proxy-patch';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { messageOriginMetadata } from '../src/lib/conversationTime';
-import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, type TeamPostForClues } from './references/teamTimeClues';
+import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
 import express from 'express';
 import fs from 'fs';
@@ -84,6 +84,7 @@ import { coalesceLatest } from './tools/coalesceStream';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { focusedWindowShowsThread } from './notificationVisibility';
 import { indexMessageTimeClues, readTimeClues } from './references/timeClues';
+import { setTimeClueTextGenerator } from './references/timeClueModel';
 import { naturalDateRange as clueDateRange } from '../src/lib/references/dateRange';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
@@ -6416,25 +6417,31 @@ export class APIServer {
                 return res.status(500).json({ error: err instanceof Error ? err.message : 'Draft failed' });
             }
         });
+        // One-shot small-model call (same selection as thread titles).
+        const referenceSmallText = async (system: string, prompt: string): Promise<string | null> => {
+            try {
+                const toolModelResult = await getEffectiveToolModel();
+                if (!toolModelResult.model) return null;
+                const parsed = parseModelString(toolModelResult.model);
+                if (!parsed) return null;
+                const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                if (!aiModel) return null;
+                const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                return result.text?.trim() || null;
+            } catch (err) {
+                console.warn('[References] generateSmallText failed:', err instanceof Error ? err.message : err);
+                return null;
+            }
+        };
         registerReferenceRoutes(this.app, {
             broadcast: (type, data) => this.broadcastThreadSync(type, data),
-            generateSmallText: async (system, prompt) => {
-                // One-shot small-model call (same selection as thread titles).
-                try {
-                    const toolModelResult = await getEffectiveToolModel();
-                    if (!toolModelResult.model) return null;
-                    const parsed = parseModelString(toolModelResult.model);
-                    if (!parsed) return null;
-                    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
-                    if (!aiModel) return null;
-                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
-                    return result.text?.trim() || null;
-                } catch (err) {
-                    console.warn('[References] generateSmallText failed:', err instanceof Error ? err.message : err);
-                    return null;
-                }
-            },
+            generateSmallText: referenceSmallText,
         });
+        // Time clues read each new original message with the tool model
+        // (one call per message; the grammar in src/lib/references/timeClues.ts
+        // is the offline fallback). Whether a tool model is set up is only
+        // known per call, so the generator itself is always registered.
+        setTimeClueTextGenerator(referenceSmallText);
 
         // 结晶 (crystallization): 称呼 → 轮廓 → 晶核/晶种 → 用户批准的正式 @对象.
         // Shares the references' small-model helper as its LLM clerk.
@@ -17271,13 +17278,13 @@ ${memoryList}`;
             });
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
 
-            // Bounded grammar only; never triggers background tool-model calls.
-            try {
-                const indexed = indexMessageTimeClues(databaseService, savedUserMessage.id);
-                if (indexed.count) this.broadcastThreadSync('time_clues_changed', { threadId });
-            } catch (error) {
-                console.warn('[TimeClues] Original-message index failed:', error);
-            }
+            // One bounded tool-model reading of this message, off the turn's
+            // critical path; the dialog learns of its clues when they land.
+            void indexMessageTimeClues(databaseService, savedUserMessage.id)
+                .then(indexed => {
+                    if (indexed.count) this.broadcastThreadSync('time_clues_changed', { threadId });
+                })
+                .catch(error => console.warn('[TimeClues] Original-message index failed:', error));
 
             // Assign user message ID for snapshot association
             savedUserMessageId = savedUserMessage.id;
@@ -30725,14 +30732,12 @@ ${result.logs}
             if (type !== 'message_added' && type !== 'message_updated') return;
             const view = data as TeamPostForClues | null;
             if (!view?.id || !view.threadId) return;
-            const { count } = indexTeamMentionClues(
-                databaseService,
-                view,
-                { name: this.teamClient.status().name },
-                this.teamChannelTitles.get(view.threadId) ?? ''
-            );
-            // An edit can also take a clue away; the dialog re-reads either way.
-            if (count > 0 || type === 'message_updated') this.broadcastThreadSync('time_clues_changed', { team: true, id: view.id });
+            void indexTeamMentionClues(databaseService, view, { name: this.teamClient.status().name }, this.teamChannelTitles.get(view.threadId) ?? '')
+                .then(({ count }) => {
+                    // An edit can also take a clue away; the dialog re-reads either way.
+                    if (count > 0 || type === 'message_updated') this.broadcastThreadSync('time_clues_changed', { team: true, id: view.id });
+                })
+                .catch(err => console.warn('[Team] mention clue indexing failed:', err instanceof Error ? err.message : err));
         } catch (err) {
             console.warn('[Team] mention clue indexing failed:', err instanceof Error ? err.message : err);
         }
@@ -30740,9 +30745,11 @@ ${result.logs}
 
     /**
      * Posts that addressed me while this instance was offline: the host's
-     * search finds them by my `@name`. Runs on every (re)connect; re-indexing
-     * a known post is a no-op.
+     * search finds them by my `@name`. Runs on every (re)connect; a post
+     * already read is skipped, and at most a handful of new ones are read
+     * per connect, newest first, so a reconnect is never a model fan-out.
      */
+    private static readonly TEAM_CLUE_CATCH_UP_LIMIT = 20;
     private async catchUpTeamMentionClues(): Promise<void> {
         const client = this.teamClient;
         if (!client || this.teamCore?.isHosting) return;
@@ -30757,14 +30764,19 @@ ${result.logs}
                 ),
             ]);
             for (const c of channels ?? []) this.teamChannelTitles.set(c.threadId, c.name);
+            const unread = (results ?? [])
+                .filter(post => !teamPostCluesCurrent(databaseService, post, { name: me.name }))
+                .sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0))
+                .slice(0, APIServer.TEAM_CLUE_CATCH_UP_LIMIT);
             let indexed = 0;
-            for (const post of results ?? []) {
-                indexed += indexTeamMentionClues(
+            for (const post of unread) {
+                const { count } = await indexTeamMentionClues(
                     databaseService,
                     post,
                     { name: me.name },
                     post.channelName ?? this.teamChannelTitles.get(post.threadId) ?? ''
-                ).count;
+                );
+                indexed += count;
             }
             if (indexed > 0) this.broadcastThreadSync('time_clues_changed', { team: true });
         } catch (err) {

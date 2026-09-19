@@ -12,8 +12,10 @@ export interface TimeExpressionClue {
     time: string | null;
 }
 
-// This is a date-expression grammar, not a classifier for user intent or task
-// completion. Longest alternatives first: 下周五 must not become 下周 + 五. Only
+// The offline grammar: what a message yields when no tool model is set up
+// (electron/references/timeClueModel.ts reads the same text with the model
+// and understands 周一, 大后天, next Friday …). Not a classifier for user
+// intent or task completion. Longest alternatives first: 下周五 must not become 下周 + 五. Only
 // week-qualified weekdays (上/本/这/下 + 周/星期/礼拜) are covered; a bare 周五 is
 // ambiguous and stays out. 周 is not followed by 期 so 周期 never yields a clue.
 const dateGrammar =
@@ -54,7 +56,8 @@ function absoluteDay(value: string): string | null {
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
 }
 
-function quoteAround(text: string, start: number, length: number): string {
+/** The clause around an expression, as the Time clues dialog shows it. */
+export function quoteAround(text: string, start: number, length: number): string {
     const before = text.slice(Math.max(0, start - 120), start);
     const boundary = Math.max(before.lastIndexOf('\n'), before.lastIndexOf('。'), before.lastIndexOf('！'), before.lastIndexOf('？'));
     const after = text.slice(start, start + length + 160);
@@ -62,20 +65,18 @@ function quoteAround(text: string, start: number, length: number): string {
     return before.slice(boundary + 1) + (end < 0 ? after : after.slice(0, end + 1));
 }
 
-/** Frozen against original send time, never the date of viewing a thread. */
-export function extractTimeClues(text: string, sentAt: string, timeZone: unknown): { clues: TimeExpressionClue[]; hasMore: boolean } {
-    const zone = validMessageTimeZone(timeZone);
-    const anchor = new Date(sentAt);
-    const today = zone && Number.isFinite(anchor.getTime()) ? naturalDateRange('今天', anchor, zone)?.startDate : undefined;
-    // A materialised `@[label](alma://…)` chip is one thing the user attached,
-    // not prose: the grammar must not read its label or its URI (a date chip
-    // used to yield five clues — 今天, then each ISO day of the label and of the
-    // URI). A date chip is exactly one clue for its range; any other chip (a
-    // thread whose title happens to carry a date) is none.
-    const tokens = extractInlineReferences(text);
+/**
+ * A materialised `@[label](alma://…)` chip is one thing the user attached,
+ * not prose: neither the grammar nor the model may read its label or its URI
+ * (a date chip used to yield five clues — 今天, then each ISO day of the label
+ * and of the URI). A date chip is exactly one clue for its range; any other
+ * chip (a thread whose title happens to carry a date) is none. `scan` is the
+ * text with every chip blanked to spaces, offsets preserved.
+ */
+export function chipTimeClues(text: string): { scan: string; chips: TimeExpressionClue[] } {
     let scan = text;
     const chips: TimeExpressionClue[] = [];
-    for (const token of tokens) {
+    for (const token of extractInlineReferences(text)) {
         scan = scan.slice(0, token.start) + ' '.repeat(token.end - token.start) + scan.slice(token.end);
         if (token.ref.kind !== 'date') continue;
         const range = parseDateRangeId(token.ref.id);
@@ -92,6 +93,15 @@ export function extractTimeClues(text: string, sentAt: string, timeZone: unknown
             quote: quoteAround(text, token.start, token.end - token.start),
         });
     }
+    return { scan, chips };
+}
+
+/** Frozen against original send time, never the date of viewing a thread. */
+export function extractTimeClues(text: string, sentAt: string, timeZone: unknown): { clues: TimeExpressionClue[]; hasMore: boolean } {
+    const zone = validMessageTimeZone(timeZone);
+    const anchor = new Date(sentAt);
+    const today = zone && Number.isFinite(anchor.getTime()) ? naturalDateRange('今天', anchor, zone)?.startDate : undefined;
+    const { scan, chips } = chipTimeClues(text);
     const clues: TimeExpressionClue[] = [];
     const done = () => ({ clues: [...clues, ...chips].sort((a, b) => a.offset - b.offset).slice(0, 128), hasMore: clues.length + chips.length > 128 });
     for (const match of scan.matchAll(expressions)) {

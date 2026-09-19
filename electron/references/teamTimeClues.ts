@@ -12,11 +12,13 @@
  */
 import { createHash } from 'node:crypto';
 import type { DatabaseService } from '../database-sqlite';
-import { extractTimeClues } from '../../src/lib/references/timeClues';
+import { extractTimeClues, type TimeExpressionClue } from '../../src/lib/references/timeClues';
 import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
 import { naturalDateRange, type DateReferenceRange } from '../../src/lib/references/dateRange';
 import { mentionsName } from '../../src/lib/teamMentions';
 import type { IndexedTimeClue } from './timeClues';
+import { rememberTimeClueIndexState, timeClueIndexState, type TimeClueIndexResult, type TimeClueParser } from './timeClueState';
+import { parseTimeCluesWithModel, timeClueModelAvailable } from './timeClueModel';
 
 export const TEAM_TIME_CLUES_MIGRATION = `
 CREATE TABLE IF NOT EXISTS team_time_clues (
@@ -55,26 +57,83 @@ const textOf = (parts: unknown): string =>
               .join('\n')
         : '';
 
+const stateKey = (postId: string) => `team:${postId}`;
+const sourceHash = (post: TeamPostForClues, text: string, me: string | null, timeZone: string | null): string =>
+    createHash('sha256')
+        .update(JSON.stringify([text, post.timestamp, timeZone, post.role, me]))
+        .digest('hex');
+
+const inFlight = new Map<string, Promise<TimeClueIndexResult>>();
+type Delivery = { post: TeamPostForClues; me: { name: string | null }; channelTitle: string; version: string };
+const latest = new Map<string, Delivery>();
+
 /**
  * (Re)index one post for the local member. Only people's posts count — the
- * team's Alma answering "@Been 明天" is not Been being addressed. A post that
- * no longer mentions me (edited) drops its rows; a re-delivery of the same
- * post is a no-op, so an ignored clue stays ignored.
+ * team's Alma answering "@Been 明天" is not Been being addressed. A post
+ * addressed to me is read by the tool model (the offline grammar without
+ * one), once per version of its text: a re-delivery of the same post costs
+ * no call and is a no-op, so an ignored clue stays ignored. A post that no
+ * longer mentions me (edited) drops its rows.
  */
 export function indexTeamMentionClues(
     db: DatabaseService,
     post: TeamPostForClues,
     me: { name: string | null },
     channelTitle: string
-): { count: number; hasMore: boolean } {
+): Promise<TimeClueIndexResult> {
+    const meta = post.metadata ?? {};
+    const version = `${sourceHash(post, textOf(post.parts), me.name, typeof meta.sentAtTimeZone === 'string' ? meta.sentAtTimeZone : null)}\n${channelTitle}`;
+    if (latest.get(post.id)?.version !== version) latest.set(post.id, { post, me, channelTitle, version });
+    const pending = inFlight.get(post.id);
+    if (pending) return pending;
+    const task = (async () => {
+        // An edit delivered while the model reads the previous version is read
+        // after it; every caller gets the reading of the newest version.
+        for (;;) {
+            const delivery = latest.get(post.id)!;
+            const result = await readTeamPostClues(db, delivery.post, delivery.me, delivery.channelTitle);
+            if (latest.get(post.id)?.version === delivery.version) return result;
+        }
+    })().finally(() => {
+        inFlight.delete(post.id);
+        latest.delete(post.id);
+    });
+    inFlight.set(post.id, task);
+    return task;
+}
+
+/** True when this version of the post has already been read (by the model, or by the grammar with no model to improve on it). */
+export function teamPostCluesCurrent(db: DatabaseService, post: TeamPostForClues, me: { name: string | null }): boolean {
+    const meta = post.metadata ?? {};
+    const timeZone = typeof meta.sentAtTimeZone === 'string' ? meta.sentAtTimeZone : null;
+    const state = timeClueIndexState(db, stateKey(post.id));
+    return !!state && state.sourceHash === sourceHash(post, textOf(post.parts), me.name, timeZone) && (state.parser === 'model' || !timeClueModelAvailable());
+}
+
+async function readTeamPostClues(db: DatabaseService, post: TeamPostForClues, me: { name: string | null }, channelTitle: string): Promise<TimeClueIndexResult> {
     const sqlite = db.getSqlite()!;
     const meta = post.metadata ?? {};
     const author = (meta.teamAuthor as { name?: string } | undefined)?.name ?? '';
     const text = textOf(post.parts);
-    const addressed = post.role === 'user' && !!me.name && mentionsName(text, me.name);
-    const { clues, hasMore } = addressed ? extractTimeClues(text, post.timestamp, meta.sentAtTimeZone) : { clues: [], hasMore: false };
     const timeZone = typeof meta.sentAtTimeZone === 'string' ? meta.sentAtTimeZone : null;
     const slotId = typeof meta.slotId === 'string' && meta.slotId ? meta.slotId : post.id;
+    const hash = sourceHash(post, text, me.name, timeZone);
+    if (teamPostCluesCurrent(db, post, me)) {
+        sqlite.prepare('UPDATE team_time_clues SET channel_title=? WHERE message_id=?').run(channelTitle, post.id);
+        const { count } = sqlite.prepare('SELECT COUNT(*) AS count FROM team_time_clues WHERE message_id=?').get(post.id) as { count: number };
+        return { count, hasMore: false, parser: timeClueIndexState(db, stateKey(post.id))?.parser ?? null };
+    }
+    const addressed = post.role === 'user' && !!me.name && mentionsName(text, me.name);
+    let parser: TimeClueParser = 'grammar';
+    let read: { clues: TimeExpressionClue[]; hasMore: boolean } = { clues: [], hasMore: false };
+    if (addressed) {
+        const modelRead = timeClueModelAvailable() ? await parseTimeCluesWithModel(text, post.timestamp, meta.sentAtTimeZone) : null;
+        if (modelRead) parser = 'model';
+        read = modelRead ?? extractTimeClues(text, post.timestamp, meta.sentAtTimeZone);
+    } else if (timeClueModelAvailable()) {
+        parser = 'model';
+    }
+    const { clues, hasMore } = read;
     sqlite.transaction(() => {
         const ids = clues.map(clue =>
             createHash('sha256')
@@ -98,8 +157,9 @@ export function indexTeamMentionClues(
         );
         // A renamed channel is reflected on the rows the post already had.
         if (clues.length) sqlite.prepare('UPDATE team_time_clues SET channel_title=? WHERE message_id=?').run(channelTitle, post.id);
+        rememberTimeClueIndexState(db, stateKey(post.id), hash, parser);
     })();
-    return { count: clues.length, hasMore };
+    return { count: clues.length, hasMore, parser };
 }
 
 export function forgetTeamMessageClues(db: DatabaseService, messageId: string): void {
@@ -107,6 +167,7 @@ export function forgetTeamMessageClues(db: DatabaseService, messageId: string): 
     sqlite.transaction(() => {
         sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM team_time_clues WHERE message_id=?)').run(messageId);
         sqlite.prepare('DELETE FROM team_time_clues WHERE message_id=?').run(messageId);
+        sqlite.prepare('DELETE FROM time_clue_index_state WHERE message_id=?').run(`team:${messageId}`);
     })();
 }
 
@@ -116,6 +177,7 @@ export function forgetAllTeamClues(db: DatabaseService): void {
     sqlite.transaction(() => {
         sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM team_time_clues)').run();
         sqlite.prepare('DELETE FROM team_time_clues').run();
+        sqlite.prepare("DELETE FROM time_clue_index_state WHERE message_id LIKE 'team:%'").run();
     })();
 }
 

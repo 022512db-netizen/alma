@@ -116,7 +116,7 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
         try {
             const result = await indexTemporalMessage(databaseService, deps.generateSmallText || null, threadId, offset, chunkOffset);
             if ('messageId' in result && result.messageId) {
-                indexMessageTimeClues(databaseService, result.messageId);
+                await indexMessageTimeClues(databaseService, result.messageId);
                 deps.broadcast('time_clues_changed', { threadId });
             }
             invalidateResolveCache();

@@ -27,7 +27,7 @@
         "next": "Next page",
         "markSeen": "Mark today's visible clues seen",
         "seenFailed": "Could not save seen state. Please retry.",
-        "coverage": "Only new original human messages and explicitly indexed sources; supported date expressions only (max. 128 per message). Relative dates use the source time and timezone. Red dots mean unseen, never overdue or incomplete. No reminders are created."
+        "coverage": "Only new original human messages and explicitly indexed sources. Time expressions are read by the tool model (周一, 大后天, next Friday…); without a tool model, a small fixed grammar reads them instead. Relative dates use the source time and timezone. Red dots mean unseen, never overdue or incomplete. No reminders are created."
     },
     "remoteHandoff": {
         "download": "Download to this computer",

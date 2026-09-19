@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { DatabaseService } from '../database-sqlite';
+import type { ChatMessage, DatabaseService } from '../database-sqlite';
 import { isUserParticipation } from '../../src/lib/conversationTime';
 import { extractTimeClues, type TimeExpressionClue } from '../../src/lib/references/timeClues';
+import { parseTimeCluesWithModel, timeClueModelAvailable } from './timeClueModel';
+import { rememberTimeClueIndexState, timeClueIndexState, type TimeClueIndexResult, type TimeClueParser } from './timeClueState';
+
+export type { TimeClueIndexResult, TimeClueParser } from './timeClueState';
 import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
 import { naturalDateRange, type DateReferenceRange } from '../../src/lib/references/dateRange';
 import { uiMessageText } from './messageText';
@@ -17,6 +21,7 @@ CREATE INDEX IF NOT EXISTS idx_time_clues_thread ON message_time_clues(thread_id
 CREATE INDEX IF NOT EXISTS idx_time_clues_message ON message_time_clues(message_id);
 CREATE TABLE IF NOT EXISTS time_clue_seen (day TEXT NOT NULL, clue_id TEXT NOT NULL, PRIMARY KEY(day, clue_id));
 CREATE TABLE IF NOT EXISTS time_clue_repairs (name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS time_clue_index_state (message_id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, parser TEXT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS invalidate_time_clues_update AFTER UPDATE OF message, created_at, metadata ON chat_messages
 WHEN OLD.message IS NOT NEW.message OR OLD.created_at IS NOT NEW.created_at
  OR json_extract(OLD.metadata,'$.sentAtTimeZone') IS NOT json_extract(NEW.metadata,'$.sentAtTimeZone')
@@ -30,24 +35,104 @@ DELETE FROM message_time_clues WHERE message_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS invalidate_time_clues_thread_delete AFTER DELETE ON chat_threads
 BEGIN DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM message_time_clues WHERE thread_id=OLD.id);
 DELETE FROM message_time_clues WHERE thread_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS invalidate_time_clue_state_update AFTER UPDATE OF message, created_at, metadata ON chat_messages
+BEGIN DELETE FROM time_clue_index_state WHERE message_id=NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS invalidate_time_clue_state_delete AFTER DELETE ON chat_messages
+BEGIN DELETE FROM time_clue_index_state WHERE message_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS invalidate_time_clue_state_thread_delete AFTER DELETE ON chat_threads
+BEGIN DELETE FROM time_clue_index_state WHERE message_id IN (SELECT id FROM chat_messages WHERE thread_id=OLD.id); END;
 `;
 
-/** New original human messages only; no models, history scans or schedules. */
-export function indexMessageTimeClues(db: DatabaseService, messageId: string): { count: number; hasMore: boolean } {
-    const row = db.getMessageById(messageId);
-    if (!row || !isUserParticipation(row) || db.getThreadById(row.threadId)?.isIncognito) return { count: 0, hasMore: false };
-    const { clues, hasMore } = extractTimeClues(uiMessageText(row.message), row.createdAt, row.metadata?.sentAtTimeZone);
+const none: TimeClueIndexResult = { count: 0, hasMore: false, parser: null };
+
+type ClueSource = { id: string; threadId: string; createdAt: string; metadata?: { sentAtTimeZone?: unknown } | null };
+
+const sourceHash = (row: ClueSource, text: string): string =>
+    createHash('sha256')
+        .update(JSON.stringify([text, row.createdAt, row.metadata?.sentAtTimeZone ?? null]))
+        .digest('hex');
+
+/** Rows this reading no longer yields go (receipts with them); the rest stay, so an ignored clue stays ignored. */
+function writeMessageClues(db: DatabaseService, row: ClueSource, clues: TimeExpressionClue[], parser: TimeClueParser, hash: string): void {
     const sqlite = db.getSqlite()!;
     sqlite.transaction(() => {
-        const insert = sqlite.prepare('INSERT OR IGNORE INTO message_time_clues(id,message_id,thread_id,date,end_date,clue) VALUES(?,?,?,?,?,?)');
-        for (const clue of clues) {
-            const id = createHash('sha256')
+        const ids = clues.map(clue =>
+            createHash('sha256')
                 .update(JSON.stringify([row.id, row.createdAt, row.metadata?.sentAtTimeZone, clue]))
-                .digest('hex');
-            insert.run(id, row.id, row.threadId, clue.date, clue.endDate, JSON.stringify(clue));
+                .digest('hex')
+        );
+        const stale = (sqlite.prepare('SELECT id FROM message_time_clues WHERE message_id=?').all(row.id) as Array<{ id: string }>)
+            .map(r => r.id)
+            .filter(id => !ids.includes(id));
+        for (const id of stale) {
+            sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id=?').run(id);
+            sqlite.prepare('DELETE FROM message_time_clues WHERE id=?').run(id);
         }
+        const insert = sqlite.prepare('INSERT OR IGNORE INTO message_time_clues(id,message_id,thread_id,date,end_date,clue) VALUES(?,?,?,?,?,?)');
+        clues.forEach((clue, i) => insert.run(ids[i], row.id, row.threadId, clue.date, clue.endDate, JSON.stringify(clue)));
+        rememberTimeClueIndexState(db, row.id, hash, parser);
     })();
-    return { count: clues.length, hasMore };
+}
+
+const clueCount = (db: DatabaseService, messageId: string): number =>
+    (db.getSqlite()!.prepare('SELECT COUNT(*) AS count FROM message_time_clues WHERE message_id=?').get(messageId) as { count: number }).count;
+
+const inFlight = new Map<string, Promise<TimeClueIndexResult>>();
+
+/**
+ * New original human messages only — one tool-model reading per message,
+ * never a walk over history or a schedule. Without a tool model (or when
+ * its answer is unusable) the offline grammar reads the message instead,
+ * synchronously. Concurrent calls for the same message share one reading.
+ */
+export function indexMessageTimeClues(db: DatabaseService, messageId: string): Promise<TimeClueIndexResult> {
+    const pending = inFlight.get(messageId);
+    if (pending) return pending;
+    const row = db.getMessageById(messageId);
+    if (!row || !isUserParticipation(row) || db.getThreadById(row.threadId)?.isIncognito) return Promise.resolve(none);
+    const text = uiMessageText(row.message);
+    const hash = sourceHash(row, text);
+    const state = timeClueIndexState(db, row.id);
+    const modelAvailable = timeClueModelAvailable();
+    if (state?.sourceHash === hash && (state.parser === 'model' || !modelAvailable)) {
+        return Promise.resolve({ count: clueCount(db, row.id), hasMore: false, parser: state.parser });
+    }
+    if (!modelAvailable) {
+        const { clues, hasMore } = extractTimeClues(text, row.createdAt, row.metadata?.sentAtTimeZone);
+        writeMessageClues(db, row, clues, 'grammar', hash);
+        return Promise.resolve({ count: clues.length, hasMore, parser: 'grammar' });
+    }
+    const task = readWithModel(db, row, text, hash).finally(() => {
+        if (inFlight.get(messageId) === task) inFlight.delete(messageId);
+    });
+    inFlight.set(messageId, task);
+    return task;
+}
+
+async function readWithModel(db: DatabaseService, row: ChatMessage, text: string, hash: string): Promise<TimeClueIndexResult> {
+    const modelResult = await parseTimeCluesWithModel(text, row.createdAt, row.metadata?.sentAtTimeZone);
+    const parser: TimeClueParser = modelResult ? 'model' : 'grammar';
+    const { clues, hasMore } = modelResult ?? extractTimeClues(text, row.createdAt, row.metadata?.sentAtTimeZone);
+    // The message may have been edited or deleted while the model was reading
+    // it: a stale reading is never written, the edit is read instead.
+    const current = db.getMessageById(row.id);
+    if (!current) return none;
+    if (sourceHash(current, uiMessageText(current.message)) !== hash) {
+        inFlight.delete(row.id);
+        return indexMessageTimeClues(db, row.id);
+    }
+    writeMessageClues(db, row, clues, parser, hash);
+    return { count: clues.length, hasMore, parser };
+}
+
+/** The offline reading, synchronously — for one-off repairs of rows that already exist, never for new messages. */
+export function indexMessageTimeCluesOffline(db: DatabaseService, messageId: string): TimeClueIndexResult {
+    const row = db.getMessageById(messageId);
+    if (!row || !isUserParticipation(row) || db.getThreadById(row.threadId)?.isIncognito) return none;
+    const text = uiMessageText(row.message);
+    const { clues, hasMore } = extractTimeClues(text, row.createdAt, row.metadata?.sentAtTimeZone);
+    writeMessageClues(db, row, clues, 'grammar', sourceHash(row, text));
+    return { count: clues.length, hasMore, parser: 'grammar' };
 }
 
 // Clues indexed before the grammar masked materialised chips (see
@@ -65,7 +150,7 @@ function repairChipClues(db: DatabaseService): void {
         const remove = sqlite.prepare('DELETE FROM message_time_clues WHERE message_id=?');
         for (const { message_id } of rows) {
             remove.run(message_id);
-            indexMessageTimeClues(db, message_id);
+            indexMessageTimeCluesOffline(db, message_id);
         }
         sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id NOT IN (SELECT id FROM message_time_clues)').run();
         sqlite.prepare("INSERT INTO time_clue_repairs(name) VALUES('chips')").run();
@@ -141,7 +226,7 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
         unread: unread.count + team.unread,
         hasMore: rows.length > 50,
         nextOffset: rows.length > 50 ? offset + 50 : null,
-        coverage: 'new-original-user-messages-supported-date-grammar' as const,
+        coverage: 'new-original-user-messages-tool-model-or-grammar' as const,
         allHistoryIndexed: false as const,
     };
 }

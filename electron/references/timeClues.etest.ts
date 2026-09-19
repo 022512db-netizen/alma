@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseService } from '../database-sqlite';
 import { acknowledgeTimeClues, ignoreTimeClue, indexMessageTimeClues, readTimeClues } from './timeClues';
+import { setTimeClueTextGenerator } from './timeClueModel';
 import { parseDateRangeId } from '../../src/lib/references/dateRange';
 
 let db: DatabaseService;
@@ -17,6 +18,7 @@ beforeEach(async () => {
     await db.initialize();
 });
 afterEach(() => {
+    setTimeClueTextGenerator(null);
     db.close();
     vi.useRealTimers();
 });
@@ -184,5 +186,46 @@ describe('time clues real SQLite provenance and shared receipts', () => {
         const tomorrow = parseDateRangeId('2026-09-15..2026-09-16~Asia/Shanghai')!;
         expect(readTimeClues(db, tomorrow).clues).toEqual([]);
         expect(readTimeClues(db, tomorrow).allHistoryIndexed).toBe(false);
+    });
+    it('reads a new message with the tool model once, shares concurrent readings, and re-reads only an edit', async () => {
+        const calls: string[] = [];
+        setTimeClueTextGenerator(async (_system, prompt) => {
+            calls.push(prompt);
+            return '[{"expression":"周一","date":"2026-09-21"}]';
+        });
+        const { message, thread } = add('周一 review', 'user', { sentAtTimeZone: 'Asia/Shanghai' });
+        // addMessage started one reading; the server's own call joins it.
+        const [first, second] = await Promise.all([indexMessageTimeClues(db, message.id), indexMessageTimeClues(db, message.id)]);
+        expect(first).toEqual({ count: 1, hasMore: false, parser: 'model' });
+        expect(second).toBe(first);
+        expect(calls).toHaveLength(1);
+        const week = parseDateRangeId('2026-09-14..2026-09-22~Asia/Shanghai')!;
+        expect(readTimeClues(db, week, thread.id).clues).toMatchObject([{ expression: '周一', date: '2026-09-21', offset: 0 }]);
+        expect(await indexMessageTimeClues(db, message.id)).toEqual({ count: 1, hasMore: false, parser: 'model' });
+        expect(calls).toHaveLength(1);
+        db.updateMessageContent(message.id, { id: message.id, role: 'user', parts: [{ type: 'text', text: '改到周一下午' }] });
+        expect(readTimeClues(db, week, thread.id).clues).toEqual([]);
+        await indexMessageTimeClues(db, message.id);
+        expect(calls).toHaveLength(2);
+        expect(readTimeClues(db, week, thread.id).clues).toMatchObject([{ expression: '周一', offset: 2 }]);
+    });
+    it('falls back to the grammar when the model has no answer, and drops a reading of a message edited meanwhile', async () => {
+        let release: (value: string | null) => void = () => {};
+        setTimeClueTextGenerator(() => new Promise(resolve => (release = resolve)));
+        const { message, thread } = add('明天三点 和 周一', 'user', { sentAtTimeZone: 'Asia/Shanghai' });
+        const reading = indexMessageTimeClues(db, message.id);
+        db.updateMessageContent(message.id, { id: message.id, role: 'user', parts: [{ type: 'text', text: '改天再说' }] });
+        const answers = ['[]'];
+        setTimeClueTextGenerator(async () => answers.shift() ?? null);
+        release('[{"expression":"周一","date":"2026-09-21"}]');
+        // The stale reading is dropped and the edit read in its place.
+        expect(await reading).toEqual({ count: 0, hasMore: false, parser: 'model' });
+        const week = parseDateRangeId('2026-09-14..2026-09-22~Asia/Shanghai')!;
+        expect(readTimeClues(db, week, thread.id).clues).toEqual([]);
+        expect(answers).toEqual([]);
+        setTimeClueTextGenerator(async () => null);
+        const plain = add('明天三点 和 周一', 'user', { sentAtTimeZone: 'Asia/Shanghai' });
+        expect(await indexMessageTimeClues(db, plain.message.id)).toEqual({ count: 1, hasMore: false, parser: 'grammar' });
+        expect(readTimeClues(db, week, plain.thread.id).clues).toMatchObject([{ expression: '明天三点', date: '2026-09-15', time: '03:00' }]);
     });
 });
