@@ -47,21 +47,23 @@ function TimeClueRow({
     // The excerpt is the clue; the matched expression is marked in place so
     // the eye lands on the date without a second label; the source line
     // underneath names the conversation and the clock/span the clue resolved
-    // to. Unread sits in the left gutter like an inbox, never on the far edge.
+    // to. Unread sits in a gutter inside the row like an inbox, never on the
+    // far edge: every row keeps the gutter so texts align whether read or not.
     // "Ignore" is a sibling of the link, not a child (a button can't nest a
     // button), and only shows itself on hover so the row stays one gesture at
     // rest; the hover tint therefore lives on the row, not on the link.
     return (
         <li className="group relative -mx-3 flex items-start rounded-lg transition-colors hover:bg-muted/50 focus-within:bg-muted/50 motion-reduce:transition-none">
-            {/* Centred in the strip between the scroll box's `px-6` edge and the
-                row's hover bleed (`-mx-3`); in rem because UI density scales both,
-                and a px offset overshot the padding and got clipped by overflow. */}
-            {unread && <span className="absolute -left-[0.5625rem] top-[1.1875rem] size-1.5 rounded-full bg-red-500" aria-label={t('timeClues.unreadOne')} />}
             <button
                 type="button"
                 onClick={onOpen}
-                className="flex min-w-0 flex-1 items-start gap-3 rounded-lg py-2.5 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg py-2.5 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
+                {/* Centred on the excerpt's first line (leading-6). */}
+                <span
+                    className={cn('mt-[0.5625rem] size-1.5 shrink-0 rounded-full', unread ? 'bg-red-500' : 'bg-transparent')}
+                    aria-label={unread ? t('timeClues.unreadOne') : undefined}
+                />
                 <span className="min-w-0 flex-1">
                     <span className="block break-words text-left text-sm leading-6 text-foreground">
                         {excerpt.before}
