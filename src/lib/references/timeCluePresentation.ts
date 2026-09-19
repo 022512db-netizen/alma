@@ -1,5 +1,14 @@
-import { stripInlineReferences } from './core';
+import { extractInlineReferences, stripInlineReferences, type InlineReference } from './core';
 import type { TimeExpressionClue } from './timeClues';
+
+/**
+ * A date chip's picker title spells its machine range after the words
+ * (`今天 · 2026-09-15 → 2026-09-16 exclusive`); in an excerpt only the words
+ * belong — the day is the group the row sits in, a span is its trailing text.
+ */
+function chipLabel(token: Pick<InlineReference, 'label' | 'ref'>): string {
+    return token.ref.kind === 'date' ? token.label.replace(/ · \d{4}-\d{2}-\d{2}.*$/, '') : token.label;
+}
 
 /**
  * Display an exact clause from the source, never a generated task title.
@@ -17,16 +26,19 @@ export function timeClueExcerptParts(clue: Pick<TimeExpressionClue, 'quote' | 'e
     expression: string | null;
     after: string;
 } {
-    const quote = stripInlineReferences(clue.quote);
-    const start = quote.indexOf(clue.expression);
+    const quote = stripInlineReferences(clue.quote, token => `@${chipLabel(token)}`);
+    // A whole date chip is one clue; its expression is the chip's full title.
+    const chip = extractInlineReferences(clue.quote).find(token => token.ref.kind === 'date' && token.label === clue.expression);
+    const expression = chip ? chipLabel(chip) : clue.expression;
+    const start = quote.indexOf(expression);
     if (start < 0) return { before: quote.trim(), expression: null, after: '' };
     const before = quote.slice(0, start);
-    const after = quote.slice(start + clue.expression.length);
+    const after = quote.slice(start + expression.length);
     const boundary = Math.max(before.lastIndexOf('；'), before.lastIndexOf(';'), before.lastIndexOf('\n'));
     const end = after.search(/[；;\n]/);
     return {
         before: before.slice(boundary + 1).trimStart(),
-        expression: clue.expression,
+        expression,
         after: (end < 0 ? after : after.slice(0, end)).trimEnd(),
     };
 }

@@ -11,7 +11,19 @@ describe('time clue presentation', () => {
     });
     it('shows reference chips by their label and splits the excerpt around the expression', () => {
         const quote = '@[今天 · 2026-09-15 → 2026-09-16 exclusive](alma://date/2026-09-15..2026-09-16~Asia%2FShanghai) 的记录';
-        expect(timeClueExcerpt({ quote, expression: '今天' })).toBe('@今天 · 2026-09-15 → 2026-09-16 exclusive 的记录');
+        expect(timeClueExcerpt({ quote, expression: '今天' })).toBe('@今天 的记录');
+        // A whole date chip as the clue: the mark covers the chip's words, never its machine range.
+        expect(timeClueExcerptParts({ quote, expression: '今天 · 2026-09-15 → 2026-09-16 exclusive' })).toEqual({
+            before: '@',
+            expression: '今天',
+            after: ' 的记录',
+        });
+        expect(
+            timeClueExcerpt({
+                quote: '看 @[本周 · 2026-09-14 → 2026-09-21 (exclusive)](alma://date/2026-09-14..2026-09-21~Asia%2FShanghai) 的安排',
+                expression: '本周 · 2026-09-14 → 2026-09-21 (exclusive)',
+            })
+        ).toBe('看 @本周 的安排');
         expect(timeClueExcerptParts({ quote: '原文：明天下午三点开会；下周五交付', expression: '下周五' })).toEqual({
             before: '',
             expression: '下周五',

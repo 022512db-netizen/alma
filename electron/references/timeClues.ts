@@ -16,6 +16,7 @@ CREATE INDEX IF NOT EXISTS idx_time_clues_date ON message_time_clues(date);
 CREATE INDEX IF NOT EXISTS idx_time_clues_thread ON message_time_clues(thread_id);
 CREATE INDEX IF NOT EXISTS idx_time_clues_message ON message_time_clues(message_id);
 CREATE TABLE IF NOT EXISTS time_clue_seen (day TEXT NOT NULL, clue_id TEXT NOT NULL, PRIMARY KEY(day, clue_id));
+CREATE TABLE IF NOT EXISTS time_clue_repairs (name TEXT PRIMARY KEY);
 CREATE TRIGGER IF NOT EXISTS invalidate_time_clues_update AFTER UPDATE OF message, created_at, metadata ON chat_messages
 WHEN OLD.message IS NOT NEW.message OR OLD.created_at IS NOT NEW.created_at
  OR json_extract(OLD.metadata,'$.sentAtTimeZone') IS NOT json_extract(NEW.metadata,'$.sentAtTimeZone')
@@ -49,6 +50,28 @@ export function indexMessageTimeClues(db: DatabaseService, messageId: string): {
     return { count: clues.length, hasMore };
 }
 
+// Clues indexed before the grammar masked materialised chips (see
+// extractTimeClues): every message whose clues quote a chip is read again
+// once, so the five rows one date chip produced collapse into its one. Seen
+// receipts follow the clue ids that survive; only orphans go.
+const chipCluesRepaired = new WeakSet<object>();
+function repairChipClues(db: DatabaseService): void {
+    const sqlite = db.getSqlite()!;
+    if (chipCluesRepaired.has(sqlite)) return;
+    chipCluesRepaired.add(sqlite);
+    if (sqlite.prepare("SELECT 1 FROM time_clue_repairs WHERE name='chips'").get()) return;
+    const rows = sqlite.prepare("SELECT DISTINCT message_id FROM message_time_clues WHERE clue LIKE '%](alma://%'").all() as Array<{ message_id: string }>;
+    sqlite.transaction(() => {
+        const remove = sqlite.prepare('DELETE FROM message_time_clues WHERE message_id=?');
+        for (const { message_id } of rows) {
+            remove.run(message_id);
+            indexMessageTimeClues(db, message_id);
+        }
+        sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id NOT IN (SELECT id FROM message_time_clues)').run();
+        sqlite.prepare("INSERT INTO time_clue_repairs(name) VALUES('chips')").run();
+    })();
+}
+
 export interface IndexedTimeClue extends TimeExpressionClue {
     id: string;
     threadId: string;
@@ -67,6 +90,7 @@ const coversDay = 'c.date<=? AND COALESCE(c.end_date,c.date)>=?';
 /** Seen receipts are always stamped with the current local day (see acknowledgeTimeClues), so any
  * range — today, this week, a custom span — must check them against today, not its own start date. */
 export function readTimeClues(db: DatabaseService, range: DateReferenceRange, threadId?: string, offset = 0, now = new Date()) {
+    repairChipClues(db);
     const sqlite = db.getSqlite()!;
     const today = naturalDateRange('today', now, range.timeZone)?.startDate ?? range.startDate;
     const rows = sqlite

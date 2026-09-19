@@ -52,6 +52,32 @@ describe('time clues real SQLite provenance and shared receipts', () => {
         expect(readTimeClues(db, range).unread).toBe(1);
         expect(readTimeClues(db, range, 'another-thread').clues).toHaveLength(2);
     });
+    it('re-reads messages whose clues were scanned out of a chip label or URI, once, keeping surviving receipts', () => {
+        const chip = '@[今天 · 2026-09-14 → 2026-09-15 exclusive](alma://date/2026-09-14..2026-09-15~Asia%2FShanghai)';
+        const { message, thread } = add(`${chip} 2026-09-25 复盘`);
+        const sqlite = db.getSqlite()!;
+        // What the old grammar left behind: the chip's own row plus one per ISO day inside it.
+        const stale = (expression: string, offset: number) =>
+            JSON.stringify({ expression, date: '2026-09-14', endDate: null, time: null, offset, quote: `${chip} 2026-09-25 复盘` });
+        sqlite.prepare('DELETE FROM time_clue_repairs').run();
+        sqlite
+            .prepare('INSERT INTO message_time_clues(id,message_id,thread_id,date,end_date,clue) VALUES(?,?,?,?,?,?)')
+            .run('stale-a', message.id, thread.id, '2026-09-14', null, stale('2026-09-14', 8));
+        sqlite
+            .prepare('INSERT INTO message_time_clues(id,message_id,thread_id,date,end_date,clue) VALUES(?,?,?,?,?,?)')
+            .run('stale-b', message.id, thread.id, '2026-09-14', null, stale('2026-09-14', 60));
+        const kept = readTimeClues(db, range, thread.id).clues.find(clue => clue.expression.startsWith('今天'))!.id;
+        acknowledgeTimeClues(db, range.startDate, ['stale-a', kept]);
+        db.close();
+        db = new DatabaseService();
+        (db as unknown as { dbPath: string }).dbPath = sqlite.name;
+        return db.initialize().then(() => {
+            const after = readTimeClues(db, range, thread.id);
+            expect(after.clues.map(clue => clue.expression)).toEqual(['今天 · 2026-09-14 → 2026-09-15 exclusive', '2026-09-25']);
+            expect(db.getSqlite()!.prepare('SELECT clue_id FROM time_clue_seen ORDER BY clue_id').all()).toEqual([{ clue_id: kept }]);
+            expect(db.getSqlite()!.prepare('SELECT name FROM time_clue_repairs').all()).toEqual([{ name: 'chips' }]);
+        });
+    });
     it('edits replace source bindings; unrelated usage metadata must not clear seen state', () => {
         const { message } = add('2026-09-14 旧日期。');
         const id = readTimeClues(db, range).clues[0].id;

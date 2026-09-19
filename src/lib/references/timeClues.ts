@@ -1,4 +1,5 @@
-import { naturalDateRange } from './dateRange';
+import { naturalDateRange, parseDateRangeId } from './dateRange';
+import { extractInlineReferences } from './core';
 import { validMessageTimeZone } from '../conversationTime';
 
 export interface TimeExpressionClue {
@@ -66,9 +67,35 @@ export function extractTimeClues(text: string, sentAt: string, timeZone: unknown
     const zone = validMessageTimeZone(timeZone);
     const anchor = new Date(sentAt);
     const today = zone && Number.isFinite(anchor.getTime()) ? naturalDateRange('今天', anchor, zone)?.startDate : undefined;
+    // A materialised `@[label](alma://…)` chip is one thing the user attached,
+    // not prose: the grammar must not read its label or its URI (a date chip
+    // used to yield five clues — 今天, then each ISO day of the label and of the
+    // URI). A date chip is exactly one clue for its range; any other chip (a
+    // thread whose title happens to carry a date) is none.
+    const tokens = extractInlineReferences(text);
+    let scan = text;
+    const chips: TimeExpressionClue[] = [];
+    for (const token of tokens) {
+        scan = scan.slice(0, token.start) + ' '.repeat(token.end - token.start) + scan.slice(token.end);
+        if (token.ref.kind !== 'date') continue;
+        const range = parseDateRangeId(token.ref.id);
+        if (!range) continue;
+        const lastDay = new Date(`${range.endDate}T00:00:00Z`);
+        lastDay.setUTCDate(lastDay.getUTCDate() - 1);
+        const endDate = lastDay.toISOString().slice(0, 10);
+        chips.push({
+            expression: token.label,
+            date: range.startDate,
+            endDate: endDate > range.startDate ? endDate : null,
+            time: null,
+            offset: token.start,
+            quote: quoteAround(text, token.start, token.end - token.start),
+        });
+    }
     const clues: TimeExpressionClue[] = [];
-    for (const match of text.matchAll(expressions)) {
-        if (clues.length === 128) return { clues, hasMore: true };
+    const done = () => ({ clues: [...clues, ...chips].sort((a, b) => a.offset - b.offset).slice(0, 128), hasMore: clues.length + chips.length > 128 });
+    for (const match of scan.matchAll(expressions)) {
+        if (clues.length === 128) return { ...done(), hasMore: true };
         const expression = match[0];
         const dateText = expressionDate.exec(expression)![0];
         let date: string | null = null;
@@ -104,5 +131,5 @@ export function extractTimeClues(text: string, sentAt: string, timeZone: unknown
             quote: quoteAround(text, start, expression.length),
         });
     }
-    return { clues, hasMore: false };
+    return done();
 }

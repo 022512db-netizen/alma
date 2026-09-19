@@ -28,6 +28,29 @@ describe('source-anchored time expression clues', () => {
             ['2026-09-26', null],
         ]);
     });
+    it('reads a date chip as one clue for its range and never scans a chip label or URI', () => {
+        const day = '@[今天 · 2026-09-15 → 2026-09-16 exclusive](alma://date/2026-09-15..2026-09-16~Asia%2FShanghai)';
+        const single = extractTimeClues(day, sentAt, zone).clues;
+        expect(single).toEqual([
+            { expression: '今天 · 2026-09-15 → 2026-09-16 exclusive', date: '2026-09-15', endDate: null, time: null, offset: 0, quote: day },
+        ]);
+        const week = extractTimeClues(
+            '看 @[本周 · 2026-09-14 → 2026-09-21 (exclusive)](alma://date/2026-09-14..2026-09-21~Asia%2FShanghai) 的安排，明天 15:00 开会',
+            sentAt,
+            zone
+        ).clues;
+        expect(week.map(clue => [clue.date, clue.endDate, clue.time, clue.offset])).toEqual([
+            ['2026-09-14', '2026-09-20', null, 2],
+            ['2026-09-15', null, '15:00', 102],
+        ]);
+        // A thread chip whose title carries a date is a reference, not a clue.
+        expect(extractTimeClues('见 @[2026-09-25 复盘](alma://thread/abc) 里的结论', sentAt, zone).clues).toEqual([]);
+        // A chip between two dates is not a span connector.
+        expect(extractTimeClues('2026-09-15至@[x](alma://thread/abc)2026-09-17', sentAt, zone).clues.map(clue => [clue.date, clue.endDate])).toEqual([
+            ['2026-09-15', null],
+            ['2026-09-17', null],
+        ]);
+    });
     it('retains multiple source offsets, verbatim context, promises and revised dates', () => {
         const text = '承诺下周五交付，但没完成。改到2026-09-28。明天，明天。';
         const { clues } = extractTimeClues(text, sentAt, zone);

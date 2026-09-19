@@ -15,10 +15,14 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 const todayRange = () => naturalDateRange('today')!;
 const options = { dedupingInterval: 5000, revalidateOnFocus: false };
 
-function formatDay(date: string, locale: string, includeYear: boolean) {
-    return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', ...(includeYear ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(
-        new Date(`${date}T00:00:00Z`)
-    );
+function formatDay(date: string, locale: string, includeYear: boolean, weekday = false) {
+    return new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        day: 'numeric',
+        ...(includeYear ? { year: 'numeric' } : {}),
+        ...(weekday ? { weekday: 'short' } : {}),
+        timeZone: 'UTC',
+    }).format(new Date(`${date}T00:00:00Z`));
 }
 
 function TimeClueRow({
@@ -62,7 +66,9 @@ function TimeClueRow({
                     <span className="block break-words text-left text-sm leading-6 text-foreground">
                         {excerpt.before}
                         {excerpt.expression && (
-                            <mark className="rounded-[3px] bg-foreground/[0.08] px-1 py-px font-medium text-foreground">{excerpt.expression}</mark>
+                            <mark className="bg-transparent font-medium text-foreground underline decoration-foreground/30 decoration-1 underline-offset-4">
+                                {excerpt.expression}
+                            </mark>
                         )}
                         {excerpt.after}
                     </span>
@@ -202,6 +208,12 @@ export function TimeCluesEntry() {
         : dateGroups;
     const hasVisibleUnread = !!data?.clues.some(clue => timeClueCoversDay(clue, today.startDate) && !clue.seen);
     const formatDate = (date: string) => formatDay(date, locale, date.slice(0, 4) !== today.startDate.slice(0, 4));
+    const formatHeading = (date: string) => formatDay(date, locale, date.slice(0, 4) !== today.startDate.slice(0, 4), true);
+    const naturalRanges = ['today', 'this week', 'next week'].map(value => ({ value, id: dateRangeId(naturalDateRange(value)!) }));
+    const customRange = !naturalRanges.some(item => item.id === rangeId);
+    const rangeLabel = `${formatDate(range.startDate)}${
+        range.endDate !== shiftCalendarDate(range.startDate, 1) ? ` – ${formatDate(shiftCalendarDate(range.endDate, -1))}` : ''
+    }`;
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout>;
@@ -310,60 +322,67 @@ export function TimeCluesEntry() {
                     switch and the user chases them (Windows user report). Pinned
                     here the header and tabs never move; only the bottom edge does. */}
                 <DialogContent className="mt-[9vh] flex max-h-[82vh] max-w-[600px] flex-col self-start overflow-hidden">
-                    <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-3 pt-5">
+                    <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-2 pt-5">
                         <div>
-                            <DialogTitle className="text-lg font-semibold">{t('timeClues.title')}</DialogTitle>
-                            <DialogDescription className="mt-1.5 text-xs leading-relaxed">{t('timeClues.description')}</DialogDescription>
+                            <DialogTitle className="text-base font-semibold">{t('timeClues.title')}</DialogTitle>
+                            <DialogDescription className="mt-1 text-xs leading-relaxed">{t('timeClues.description')}</DialogDescription>
                         </div>
                         <Button variant="ghost" size="icon-xs" aria-label={t('common.close')} onClick={() => setOpen(false)}>
                             <X size={16} />
                         </Button>
                     </div>
-                    <div className="shrink-0 border-b border-border px-6 pb-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="inline-flex rounded-lg bg-muted/60 p-1">
-                                {['today', 'this week', 'next week'].map(value => {
-                                    const id = dateRangeId(naturalDateRange(value)!);
-                                    return (
-                                        <button
-                                            key={value}
-                                            type="button"
-                                            aria-pressed={rangeId === id}
-                                            onClick={() => {
-                                                selectRange(id);
-                                                setCustomOpen(false);
-                                            }}
-                                            className={cn(
-                                                'rounded-md px-3 py-1.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-                                                rangeId === id
-                                                    ? 'bg-background font-medium text-foreground shadow-sm'
-                                                    : 'text-muted-foreground hover:text-foreground'
-                                            )}
-                                        >
-                                            {t(`timeClues.ranges.${value}`)}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                    {/* One line of plain words: the three natural ranges and, right
+                        after them in the same voice, the custom range — which reads
+                        as its dates once one is applied, so the active range is
+                        always named in this row and never only implied. */}
+                    <div className="shrink-0 px-6">
+                        <div className="flex flex-wrap items-center gap-x-5 border-b border-border text-sm">
+                            {naturalRanges.map(({ value, id }) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    aria-pressed={rangeId === id}
+                                    onClick={() => {
+                                        selectRange(id);
+                                        setCustomOpen(false);
+                                    }}
+                                    className={cn(
+                                        '-mb-px border-b py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                                        rangeId === id
+                                            ? 'border-foreground font-medium text-foreground'
+                                            : 'border-transparent text-muted-foreground hover:text-foreground'
+                                    )}
+                                >
+                                    {t(`timeClues.ranges.${value}`)}
+                                </button>
+                            ))}
                             <button
                                 type="button"
                                 aria-expanded={customOpen}
+                                aria-pressed={customRange}
                                 onClick={() => {
                                     setDraftStart(range.startDate);
                                     setDraftEnd(shiftCalendarDate(range.endDate, -1));
                                     setDateError(false);
                                     setCustomOpen(!customOpen);
                                 }}
-                                className="inline-flex items-center gap-1.5 rounded-md py-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                className={cn(
+                                    '-mb-px inline-flex items-center gap-1 border-b py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                                    customRange
+                                        ? 'border-foreground font-medium text-foreground'
+                                        : 'border-transparent text-muted-foreground hover:text-foreground'
+                                )}
                             >
-                                <CalendarClock size={13} />
-                                {t('timeClues.custom')}
-                                <ChevronDown size={12} />
+                                {customRange ? rangeLabel : t('timeClues.custom')}
+                                <ChevronDown
+                                    size={12}
+                                    className={cn('shrink-0 transition-transform motion-reduce:transition-none', customOpen && 'rotate-180')}
+                                />
                             </button>
                         </div>
                         {customOpen && (
                             <form
-                                className="mt-3 flex flex-wrap items-end gap-2"
+                                className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border py-3 text-xs text-muted-foreground"
                                 onSubmit={event => {
                                     event.preventDefault();
                                     const next =
@@ -375,7 +394,7 @@ export function TimeCluesEntry() {
                                     }
                                 }}
                             >
-                                <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                                <label className="inline-flex items-center gap-2">
                                     {t('timeClues.start')}
                                     <input
                                         type="date"
@@ -385,7 +404,7 @@ export function TimeCluesEntry() {
                                         className="h-7 min-w-0 rounded-md border border-border bg-background px-2 text-foreground [color-scheme:light] dark:[color-scheme:dark]"
                                     />
                                 </label>
-                                <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                                <label className="inline-flex items-center gap-2">
                                     {t('timeClues.end')}
                                     <input
                                         type="date"
@@ -400,11 +419,11 @@ export function TimeCluesEntry() {
                                     and in a bigger face than the fields (user report). */}
                                 <button
                                     type="submit"
-                                    className="h-7 rounded-md border border-border bg-muted/60 px-3 text-xs font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                                    className="h-7 rounded-md border border-border bg-background px-3 font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                                 >
                                     {t('timeClues.apply')}
                                 </button>
-                                {dateError && <p className="w-full text-xs text-destructive">{t('timeClues.invalidRange')}</p>}
+                                {dateError && <p className="w-full text-destructive">{t('timeClues.invalidRange')}</p>}
                             </form>
                         )}
                     </div>
@@ -415,31 +434,32 @@ export function TimeCluesEntry() {
                             </div>
                         )}
                         {error && (
-                            <div className="text-sm text-destructive">
+                            <p className="text-sm text-destructive">
                                 {t('timeClues.failed')}{' '}
-                                <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+                                <button type="button" className="underline underline-offset-4 hover:text-foreground" onClick={() => void refresh()}>
                                     {t('common.retry')}
-                                </Button>
-                            </div>
+                                </button>
+                            </p>
                         )}
                         {!isLoading && !error && data && entries.length === 0 && (
-                            <div className="flex min-h-24 flex-col items-center justify-center gap-3 text-center">
-                                <CalendarClock size={24} className="text-muted-foreground/60" />
+                            <div className="flex min-h-24 items-center justify-center">
                                 <p className="text-sm text-muted-foreground">{t('timeClues.empty')}</p>
                             </div>
                         )}
                         {groups.map((group, index) => (
                             <section key={group.date || 'unresolved'} className={cn(index > 0 && 'mt-5')}>
                                 {ownCluesIncluded && group.date !== today.startDate && (index === 0 || groups[index - 1].date === today.startDate) && (
-                                    <p className="mb-3 border-t border-border pt-3 text-xs text-muted-foreground">{t('timeClues.otherInThread')}</p>
+                                    <p className={cn('mb-3 text-xs text-muted-foreground', index > 0 && 'mt-7')}>{t('timeClues.otherInThread')}</p>
                                 )}
-                                <h4 className="flex items-baseline gap-2 text-xs font-medium leading-5 text-foreground/90">
-                                    {group.date === today.startDate
-                                        ? t('timeClues.ranges.today')
-                                        : group.date
-                                          ? formatDate(group.date)
-                                          : t('timeClues.unresolved')}
-                                    {group.date === today.startDate && <span className="font-normal text-muted-foreground">{formatDate(group.date)}</span>}
+                                <h4 className="flex items-baseline gap-2 text-xs leading-5">
+                                    <span className="font-medium text-foreground">
+                                        {group.date === today.startDate
+                                            ? t('timeClues.ranges.today')
+                                            : group.date
+                                              ? formatHeading(group.date)
+                                              : t('timeClues.unresolved')}
+                                    </span>
+                                    {group.date === today.startDate && <span className="text-muted-foreground">{formatHeading(group.date)}</span>}
                                 </h4>
                                 <ul className="mt-1 divide-y divide-border/50">
                                     {group.clues.map(entry =>
@@ -476,62 +496,73 @@ export function TimeCluesEntry() {
                             </section>
                         ))}
                     </div>
-                    <div className="shrink-0 border-t border-border px-6 py-3">
+                    {/* One quiet line of words in the footer: the explainer's
+                        disclosure (chevron after its words), then the seen action
+                        beside it when there is anything to mark; the pager, when a
+                        page overflows, sits on its own line above them. */}
+                    <div className="shrink-0 border-t border-border px-6 py-3 text-xs leading-5 text-muted-foreground">
                         {(offset > 0 || data?.hasMore) && (
                             <div className="mb-2 flex items-center justify-between">
-                                <Button variant="ghost" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>
-                                    <ChevronLeft size={14} />
-                                    {t('timeClues.previous')}
-                                </Button>
-                                <Button variant="ghost" size="sm" disabled={!data?.hasMore} onClick={() => setOffset(data?.nextOffset || 0)}>
-                                    {t('timeClues.next')}
-                                    <ChevronRight size={14} />
-                                </Button>
-                            </div>
-                        )}
-                        {/* The toggle and the mark-seen action share one row and never shrink; the
-                            expanded hint always spans the full width below them instead of being
-                            squeezed into whatever column the action leaves over. */}
-                        <div className="text-xs leading-5 text-muted-foreground">
-                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                                 <button
                                     type="button"
-                                    aria-expanded={aboutOpen}
-                                    onClick={() => setAboutOpen(value => !value)}
-                                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                    disabled={offset === 0}
+                                    onClick={() => setOffset(Math.max(0, offset - 50))}
+                                    className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:hover:text-muted-foreground"
                                 >
-                                    <ChevronDown size={12} className={cn('shrink-0 transition-transform', !aboutOpen && '-rotate-90')} />
-                                    {t('timeClues.about')}
+                                    <ChevronLeft size={12} />
+                                    {t('timeClues.previous')}
                                 </button>
-                                {hasVisibleUnread && (
+                                <button
+                                    type="button"
+                                    disabled={!data?.hasMore}
+                                    onClick={() => setOffset(data?.nextOffset || 0)}
+                                    className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:hover:text-muted-foreground"
+                                >
+                                    {t('timeClues.next')}
+                                    <ChevronRight size={12} />
+                                </button>
+                            </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <button
+                                type="button"
+                                aria-expanded={aboutOpen}
+                                onClick={() => setAboutOpen(value => !value)}
+                                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                                {t('timeClues.about')}
+                                <ChevronDown
+                                    size={12}
+                                    className={cn('shrink-0 transition-transform motion-reduce:transition-none', aboutOpen && 'rotate-180')}
+                                />
+                            </button>
+                            {hasVisibleUnread && (
+                                <>
+                                    <span aria-hidden className="text-muted-foreground/50">
+                                        ·
+                                    </span>
                                     <button
                                         type="button"
                                         disabled={markingSeen}
                                         onClick={() => void markSeen()}
-                                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                                     >
-                                        {markingSeen ? <Loader2 size={13} className="animate-spin motion-reduce:animate-none" /> : <CheckCheck size={13} />}
+                                        {markingSeen ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : <CheckCheck size={12} />}
                                         {t('timeClues.markSeen')}
                                     </button>
-                                )}
-                            </div>
-                            {aboutOpen && (
-                                <div>
-                                    <p className="mt-2 leading-relaxed">{t('timeClues.coverage')}</p>
-                                    <p className="mt-1">
-                                        {range.timeZone}
-                                        {ownCluesIncluded ? ` · ${t('timeClues.currentAndToday')}` : ''}
-                                    </p>
-                                    <p className="mt-1">
-                                        {formatDate(range.startDate)}
-                                        {range.endDate !== shiftCalendarDate(range.startDate, 1)
-                                            ? ` – ${formatDate(shiftCalendarDate(range.endDate, -1))}`
-                                            : ''}
-                                    </p>
-                                </div>
+                                </>
                             )}
                         </div>
-                        {seenError && <p className="mt-2 text-xs text-destructive">{t('timeClues.seenFailed')}</p>}
+                        {aboutOpen && (
+                            <div className="mt-2 space-y-1">
+                                <p className="leading-relaxed">{t('timeClues.coverage')}</p>
+                                <p>
+                                    {rangeLabel} · {range.timeZone}
+                                    {ownCluesIncluded ? ` · ${t('timeClues.currentAndToday')}` : ''}
+                                </p>
+                            </div>
+                        )}
+                        {seenError && <p className="mt-2 text-destructive">{t('timeClues.seenFailed')}</p>}
                     </div>
                 </DialogContent>
             </Dialog>
