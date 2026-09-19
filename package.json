@@ -41,7 +41,7 @@
         "make": "pnpm download-vendors && pnpm build:native-helpers && pnpm build:tui && electron-vite build && electron-builder",
         "publish": "pnpm download-vendors && pnpm build:native-helpers && pnpm build:tui && electron-vite build && electron-builder --publish always",
         "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
-        "postinstall": "patch-package && node scripts/patch-ai-clone.mjs && electron-rebuild -f -o better-sqlite3,node-pty,alma-notifications",
+        "postinstall": "patch-package && node scripts/patch-ai-clone.mjs && node scripts/patch-streamdown-block-cache.mjs && electron-rebuild -f -o better-sqlite3,node-pty,alma-notifications",
         "test": "vitest run",
         "test:native": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run --config vitest.electron.config.ts",
         "typecheck": "tsc --noEmit",

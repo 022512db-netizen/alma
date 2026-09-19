@@ -53,6 +53,14 @@ const LARGE_APPEND = 500;
 const FLUSH_MAX_SECONDS = 4;
 const FLUSH_SPEEDUP = 1.25;
 const MIN_FLUSH_CPS = 18;
+/**
+ * Ceiling for the natural-pace flush. It is NOT a ceiling on the catch-up
+ * rate: a provider faster than MAX_CPS leaves the smoother with a backlog
+ * that grows for the whole reply (20k chars after a minute at 600 CPS), and
+ * capping the drain at 90 CPS turned that into minutes of "typing" after the
+ * generation had already finished. The backlog always drains within
+ * FLUSH_MAX_SECONDS; this cap only shapes the small, ordinary tail.
+ */
 const MAX_FLUSH_CPS = 90;
 const SMOOTHER_DEBUG = false;
 /**
@@ -122,6 +130,8 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     const wasRenderingRef = useRef(false);
     const bufferEmptySinceRef = useRef(0); // timestamp when buffer first went empty
     const charAccumRef = useRef(0); // fractional character accumulator for sub-1-char-per-frame CPS
+    // Catch-up rate of the current post-generation flush; 0 until the flush starts.
+    const flushCatchUpCpsRef = useRef(0);
 
     const currentCpsRef = useRef(0);
     const phaseRef = useRef<StreamDebugInfo['phase']>('idle');
@@ -198,6 +208,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             wasRenderingRef.current = false;
             bufferEmptySinceRef.current = 0;
             charAccumRef.current = 0;
+            flushCatchUpCpsRef.current = 0;
             setIsAnimating(false);
             // Publish an 'idle' snapshot so external subscribers (AutoScroll reads
             // phase via streamDebugStore) don't stay stuck on the last tick's
@@ -348,9 +359,14 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                         recentArrivalCps = (windowChars * 1000) / windowMs;
                     }
                 }
-                const naturalCps = Math.max(MIN_FLUSH_CPS, recentArrivalCps * FLUSH_SPEEDUP);
-                const catchUpCps = backlog / FLUSH_MAX_SECONDS;
-                const cps = clamp(Math.max(naturalCps, catchUpCps), MIN_FLUSH_CPS, MAX_FLUSH_CPS);
+                const naturalCps = clamp(recentArrivalCps * FLUSH_SPEEDUP, MIN_FLUSH_CPS, MAX_FLUSH_CPS);
+                // Sized once from the backlog at flush start so the drain is
+                // linear and done in FLUSH_MAX_SECONDS, not an ease-out that
+                // recomputes from the shrinking remainder every frame.
+                if (flushCatchUpCpsRef.current === 0) {
+                    flushCatchUpCpsRef.current = backlog / FLUSH_MAX_SECONDS;
+                }
+                const cps = Math.max(naturalCps, flushCatchUpCpsRef.current);
                 currentCpsRef.current = cps;
                 charAccumRef.current += cps * dt;
                 const chars = Math.min(Math.floor(charAccumRef.current), backlog);
@@ -529,6 +545,8 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         }
         targetRef.current = content;
         targetCountRef.current = content.length;
+        // New text after a flush began (a resumed generation) re-sizes the flush.
+        flushCatchUpCpsRef.current = 0;
 
         const now = performance.now();
 
