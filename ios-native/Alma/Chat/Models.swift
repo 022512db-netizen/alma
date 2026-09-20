@@ -1,0 +1,199 @@
+// Wire models for threads and messages. Parts are decoded tolerantly from
+// AI SDK v5 UIMessage JSON; unknown part types survive as `.other`.
+
+import Foundation
+
+struct ChatThread: Identifiable, Sendable, Equatable {
+    let id: String
+    var title: String
+    var model: String?
+    var isGenerating: Bool
+    var isFavorited: Bool
+    var activePath: [String]
+    var createdAt: Date
+    var updatedAt: Date
+    var raw: JSONValue
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.string else { return nil }
+        self.id = id
+        title = json["title"]?.string ?? ""
+        model = json["model"]?.string
+        isGenerating = json["isGenerating"]?.bool ?? false
+        isFavorited = json["isFavorited"]?.bool ?? false
+        activePath = json["metadata"]?["activePath"]?.array?.compactMap(\.string) ?? []
+        createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date()
+        updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
+        raw = json
+    }
+
+    mutating func apply(_ json: JSONValue) {
+        guard let next = ChatThread(json) else { return }
+        self = next
+    }
+}
+
+enum MessageRole: String, Sendable { case user, assistant, system }
+
+struct StreamingOutput: Sendable, Equatable {
+    var stdout = ""
+    var stderr = ""
+}
+
+/// One UIMessage part.
+struct Part: Sendable, Equatable, Identifiable {
+    enum Kind: Sendable, Equatable {
+        case text, reasoning, file, stepStart, tool, other(String)
+    }
+
+    var id: String { toolCallId ?? "\(index)" }
+    var index: Int = 0
+    var kind: Kind
+    var text: String = ""
+    var state: String?
+    // file
+    var mediaType: String?
+    var url: String?
+    var filename: String?
+    // tool
+    var toolName: String?
+    var toolCallId: String?
+    var input: JSONValue = .null
+    var output: JSONValue = .null
+    var errorText: String?
+    var streamingOutput: StreamingOutput?
+    var raw: JSONValue
+
+    init(_ json: JSONValue, index: Int = 0) {
+        self.index = index
+        raw = json
+        let type = json["type"]?.string ?? ""
+        switch type {
+        case "text": kind = .text
+        case "reasoning": kind = .reasoning
+        case "file": kind = .file
+        case "step-start": kind = .stepStart
+        case "dynamic-tool":
+            kind = .tool
+            toolName = json["toolName"]?.string ?? "tool"
+        default:
+            if type.hasPrefix("tool-") {
+                kind = .tool
+                toolName = String(type.dropFirst(5))
+            } else {
+                kind = .other(type)
+            }
+        }
+        text = json["text"]?.string ?? ""
+        state = json["state"]?.string
+        mediaType = json["mediaType"]?.string
+        url = json["url"]?.string
+        filename = json["filename"]?.string
+        toolCallId = json["toolCallId"]?.string
+        input = json["input"] ?? .null
+        output = json["output"] ?? .null
+        errorText = json["errorText"]?.string
+        if let so = json["streamingOutput"] {
+            streamingOutput = StreamingOutput(stdout: so["stdout"]?.string ?? "", stderr: so["stderr"]?.string ?? "")
+        }
+    }
+
+    var isTool: Bool { if case .tool = kind { return true }; return false }
+    var isDone: Bool { state == "done" || state == nil }
+}
+
+struct MessageMetadata: Sendable, Equatable {
+    var slotId: String?
+    var depth: Int?
+    var versionIndex: Int?
+    var versionCount: Int?
+    var optimisticId: String?
+    var turnEndReason: String?
+    var reasoningDuration: Double?
+    var raw: JSONValue
+
+    init(_ json: JSONValue?) {
+        let j = json ?? .object([:])
+        raw = j
+        slotId = j["slotId"]?.string
+        depth = j["depth"]?.int
+        versionIndex = j["versionIndex"]?.int
+        versionCount = j["versionCount"]?.int
+        optimisticId = j["optimisticId"]?.string
+        turnEndReason = j["turnEndReason"]?.string
+        reasoningDuration = j["reasoningDuration"]?.double
+    }
+
+    mutating func merge(_ json: JSONValue) {
+        self = MessageMetadata(raw.merging(json))
+    }
+}
+
+struct ChatMessage: Identifiable, Sendable, Equatable {
+    let id: String
+    let threadId: String
+    var role: MessageRole
+    var parts: [Part]
+    var metadata: MessageMetadata
+    var createdAt: Date
+    var isOptimistic: Bool { id.hasPrefix("optimistic-") }
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.string else { return nil }
+        self.id = id
+        threadId = json["threadId"]?.string ?? ""
+        let m = json["message"] ?? .object([:])
+        role = MessageRole(rawValue: m["role"]?.string ?? "assistant") ?? .assistant
+        parts = (m["parts"]?.array ?? []).enumerated().map { Part($1, index: $0) }
+        metadata = MessageMetadata(json["metadata"])
+        createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date.fromISO(json["timestamp"]?.string) ?? Date()
+    }
+
+    init(optimisticId: String, threadId: String, text: String, images: [(mediaType: String, dataURL: String, filename: String)]) {
+        id = optimisticId
+        self.threadId = threadId
+        role = .user
+        var ps: [Part] = []
+        for img in images {
+            ps.append(Part(.object(["type": "file", "mediaType": .string(img.mediaType), "url": .string(img.dataURL), "filename": .string(img.filename)]), index: ps.count))
+        }
+        ps.append(Part(.object(["type": "text", "text": .string(text)]), index: ps.count))
+        parts = ps
+        metadata = MessageMetadata(.object([:]))
+        createdAt = Date()
+    }
+
+    /// Concatenated visible text (for copy / share / previews).
+    var plainText: String {
+        parts.filter { $0.kind == .text }.map(\.text).joined(separator: "\n\n")
+    }
+
+    var slotId: String { metadata.slotId ?? id }
+
+    mutating func reindexParts() {
+        for i in parts.indices { parts[i].index = i }
+    }
+}
+
+struct ModelInfo: Identifiable, Sendable, Hashable {
+    let providerId: String
+    let providerName: String
+    let modelId: String
+    let name: String
+    let reasoning: Bool
+    let vision: Bool
+    let reasoningLevels: [String]
+    var id: String { "\(providerId):\(modelId)" }
+
+    init?(_ json: JSONValue) {
+        guard let p = json["providerId"]?.string, let m = json["id"]?.string else { return nil }
+        providerId = p
+        modelId = m
+        providerName = json["providerName"]?.string ?? p
+        name = json["name"]?.string ?? m
+        let caps = json["capabilities"]
+        reasoning = caps?["reasoning"]?.bool ?? false
+        vision = caps?["vision"]?.bool ?? false
+        reasoningLevels = caps?["reasoningLevels"]?.array?.compactMap(\.string) ?? []
+    }
+}

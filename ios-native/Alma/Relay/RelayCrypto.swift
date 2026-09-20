@@ -1,0 +1,151 @@
+// CryptoKit port of src/lib/relayE2E/crypto.ts. Byte-for-byte compatible
+// with the desktop responder (electron/relay-e2e-responder.ts).
+//
+//   protocol label   alma-relay-e2e/v1
+//   ECDH             P-256, uncompressed 65-byte points on the wire
+//   KDF              HKDF-SHA256, salt = utf8(connect code)
+//   AEAD             AES-256-GCM, nonce = 4 zero bytes || BE u64 counter
+//   routing token    HKDF(ikm: utf8(code), salt: "alma-relay-e2e/v1/routing", 16 bytes)
+
+import CryptoKit
+import Foundation
+
+enum RelayCrypto {
+    static let protocolLabel = "alma-relay-e2e/v1"
+
+    static func routingToken(code: String) -> String {
+        let key = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: Data(code.utf8)),
+            salt: Data("\(protocolLabel)/routing".utf8),
+            info: Data(),
+            outputByteCount: 16
+        )
+        return Base64URL.encode(key.withUnsafeBytes { Data($0) })
+    }
+
+    static func randomNonce16() -> Data {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes)
+    }
+
+    struct SessionKeys {
+        let c2s: SymmetricKey
+        let s2c: SymmetricKey
+        let confirmResponder: Data
+        let confirmInitiator: Data
+    }
+
+    /// Derive the four session secrets. Public keys and nonces are passed by
+    /// role (initiator/responder), never by who-sent-what.
+    static func deriveSessionKeys(
+        privateKey: P256.KeyAgreement.PrivateKey,
+        peerPublicKeyRaw: Data,
+        code: String,
+        initiatorPublicKeyRaw: Data,
+        responderPublicKeyRaw: Data,
+        initiatorNonce: Data,
+        responderNonce: Data
+    ) throws -> SessionKeys {
+        let peer = try P256.KeyAgreement.PublicKey(x963Representation: peerPublicKeyRaw)
+        let shared = try privateKey.sharedSecretFromKeyAgreement(with: peer)
+        let ikm = shared.withUnsafeBytes { SymmetricKey(data: Data($0)) }
+
+        var transcriptInput = Data(protocolLabel.utf8)
+        transcriptInput.append(initiatorPublicKeyRaw)
+        transcriptInput.append(responderPublicKeyRaw)
+        transcriptInput.append(initiatorNonce)
+        transcriptInput.append(responderNonce)
+        let transcript = Data(SHA256.hash(data: transcriptInput))
+        let salt = Data(code.utf8)
+
+        func derive(_ label: String) -> Data {
+            let key = HKDF<SHA256>.deriveKey(
+                inputKeyMaterial: ikm,
+                salt: salt,
+                info: Data(label.utf8) + transcript,
+                outputByteCount: 32
+            )
+            return key.withUnsafeBytes { Data($0) }
+        }
+
+        return SessionKeys(
+            c2s: SymmetricKey(data: derive("c2s|")),
+            s2c: SymmetricKey(data: derive("s2c|")),
+            confirmResponder: derive("confirm-r|"),
+            confirmInitiator: derive("confirm-i|")
+        )
+    }
+
+    static func timingSafeEqual(_ a: Data, _ b: Data) -> Bool {
+        guard a.count == b.count else { return false }
+        var diff: UInt8 = 0
+        for (x, y) in zip(a, b) { diff |= x ^ y }
+        return diff == 0
+    }
+}
+
+/// One direction of AEAD traffic. Frames are `nonce(12) || ciphertext || tag`,
+/// which is exactly CryptoKit's `combined` layout. Must be driven from one
+/// actor so the counter and frame order stay aligned.
+struct AeadStream {
+    private let key: SymmetricKey
+    private var counter: UInt64 = 0
+
+    init(key: SymmetricKey) { self.key = key }
+
+    mutating func seal(_ plaintext: Data) throws -> Data {
+        var nonce = Data(repeating: 0, count: 4)
+        var be = counter.bigEndian
+        withUnsafeBytes(of: &be) { nonce.append(contentsOf: $0) }
+        counter += 1
+        let box = try AES.GCM.seal(plaintext, using: key, nonce: try AES.GCM.Nonce(data: nonce))
+        guard let combined = box.combined else { throw RelayError.crypto("seal produced no combined frame") }
+        return combined
+    }
+
+    func open(_ frame: Data) throws -> Data {
+        guard frame.count >= 12 + 16 else { throw RelayError.crypto("E2E frame too short") }
+        let box = try AES.GCM.SealedBox(combined: frame)
+        return try AES.GCM.open(box, using: key)
+    }
+}
+
+enum Base64URL {
+    /// Unpadded base64url, which is what the phone always emits.
+    static func encode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    /// Tolerant: accepts base64url and standard base64, padded or not. The
+    /// Mac encodes inner payloads with Node's padded standard alphabet.
+    static func decode(_ text: String) -> Data? {
+        var s = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let rem = s.count % 4
+        if rem != 0 { s += String(repeating: "=", count: 4 - rem) }
+        return Data(base64Encoded: s)
+    }
+}
+
+enum RelayError: Error, LocalizedError, Sendable {
+    case invalidPairing
+    case notConnected
+    case timeout
+    case handshake(String)
+    case crypto(String)
+    case peer(String)
+    case closed(String)
+    case upstream(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidPairing: return "The pairing link is invalid."
+        case .notConnected: return "Not connected to your Mac."
+        case .timeout: return "Encrypted relay connection timed out."
+        case .handshake(let m), .crypto(let m), .peer(let m), .closed(let m), .upstream(let m): return m
+        }
+    }
+}

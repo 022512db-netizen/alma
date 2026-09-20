@@ -1,0 +1,221 @@
+// Markdown rendering tuned for streaming: the text is split into top-level
+// blocks (paragraphs, fences, lists) and each block is its own view, so a
+// delta only re-lays-out the last block instead of the whole message.
+
+import Highlightr
+import MarkdownUI
+import SwiftUI
+
+struct MarkdownBlock: Identifiable, Equatable {
+    let id: Int
+    let text: String
+    let isCode: Bool
+}
+
+enum MarkdownSplitter {
+    /// Split on blank lines outside fenced code. Fences stay intact even
+    /// while the closing ``` has not streamed in yet.
+    static func split(_ text: String) -> [MarkdownBlock] {
+        var blocks: [MarkdownBlock] = []
+        var current: [Substring] = []
+        var inFence = false
+        var fenceMarker: Substring = ""
+        func flush() {
+            let joined = current.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            if !joined.isEmpty {
+                blocks.append(MarkdownBlock(id: blocks.count, text: joined, isCode: joined.hasPrefix("```") || joined.hasPrefix("~~~")))
+            }
+            current = []
+        }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.drop(while: { $0 == " " })
+            if !inFence, trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                flush()
+                inFence = true
+                fenceMarker = trimmed.prefix(3)
+                current.append(line)
+                continue
+            }
+            if inFence {
+                current.append(line)
+                if trimmed.hasPrefix(fenceMarker) && trimmed.count >= 3 && trimmed.dropFirst(3).allSatisfy({ $0 == " " || $0 == "`" || $0 == "~" }) && current.count > 1 {
+                    inFence = false
+                    flush()
+                }
+                continue
+            }
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                // Blank line ends a block unless we're inside a list/quote continuation.
+                flush()
+            } else {
+                current.append(line)
+            }
+        }
+        flush()
+        return blocks
+    }
+}
+
+struct MarkdownText: View {
+    let text: String
+    var streaming = false
+
+    var body: some View {
+        let blocks = MarkdownSplitter.split(text)
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(blocks) { block in
+                if block.isCode {
+                    CodeBlockView(source: block.text, streaming: streaming && block.id == blocks.count - 1)
+                } else {
+                    Markdown(block.text)
+                        .markdownTheme(.alma)
+                        .markdownTextStyle(\.code) {
+                            FontFamilyVariant(.monospaced)
+                            FontSize(.em(0.9))
+                            BackgroundColor(Theme.Surface.code)
+                        }
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+}
+
+extension MarkdownUI.Theme {
+    @MainActor static let alma = MarkdownUI.Theme()
+        .text { FontSize(17) }
+        .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3) }
+        .heading1 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4) }
+        .heading2 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2) }
+        .heading3 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) } }
+        .heading4 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold) } }
+        .link { ForegroundColor(Theme.accent) }
+        .blockquote { cfg in
+            cfg.label
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
+                .foregroundStyle(.secondary)
+        }
+        .listItem { cfg in cfg.label.markdownMargin(top: .em(0.25)) }
+        .table { cfg in
+            ScrollView(.horizontal, showsIndicators: false) {
+                cfg.label
+                    .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
+                    .markdownTableBackgroundStyle(.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 1))
+            }
+        }
+        .tableCell { cfg in
+            cfg.label
+                .markdownTextStyle {
+                    FontSize(15)
+                    if cfg.row == 0 { FontWeight(.semibold) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minWidth: 72, alignment: .leading)
+        }
+        .thematicBreak { Divider().padding(.vertical, 6) }
+}
+
+// MARK: - Code
+
+struct CodeBlockView: View {
+    let source: String
+    var streaming = false
+    @State private var copied = false
+
+    private var parsed: (lang: String, code: String) {
+        var lines = source.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let first = lines.first else { return ("", "") }
+        let lang = first.drop(while: { $0 == "`" || $0 == "~" || $0 == " " }).trimmingCharacters(in: .whitespaces)
+        lines.removeFirst()
+        if let last = lines.last, last.trimmingCharacters(in: .whitespaces).allSatisfy({ $0 == "`" || $0 == "~" }), !last.isEmpty { lines.removeLast() }
+        return (String(lang), lines.joined(separator: "\n"))
+    }
+
+    var body: some View {
+        let p = parsed
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(p.lang.isEmpty ? "code" : p.lang)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = p.code
+                    Haptics.impact(.light)
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Theme.Surface.code.opacity(0.6))
+            Divider()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
+                    .padding(12)
+            }
+        }
+        .background(Theme.Surface.code)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator.opacity(0.5)))
+    }
+}
+
+struct HighlightedCode: View {
+    let code: String
+    let language: String
+    let streaming: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if streaming || code.count > 20_000 {
+            Text(code).font(.code)
+        } else {
+            Text(Highlighter.shared.attributed(code, language: language, dark: scheme == .dark))
+                .font(.code)
+        }
+    }
+}
+
+final class Highlighter: @unchecked Sendable {
+    static let shared = Highlighter()
+    private let light: Highlightr
+    private let dark: Highlightr
+    private var cache: [Int: AttributedString] = [:]
+    private let lock = NSLock()
+
+    private init() {
+        light = Highlightr()!
+        light.setTheme(to: "xcode")
+        dark = Highlightr()!
+        dark.setTheme(to: "atom-one-dark")
+    }
+
+    func attributed(_ code: String, language: String, dark isDark: Bool) -> AttributedString {
+        var h = Hasher()
+        h.combine(code); h.combine(language); h.combine(isDark)
+        let key = h.finalize()
+        lock.lock(); defer { lock.unlock() }
+        if let c = cache[key] { return c }
+        let hl = isDark ? dark : light
+        let lang = language.isEmpty ? nil : language
+        let ns = hl.highlight(code, as: lang) ?? NSAttributedString(string: code)
+        var result = AttributedString(ns)
+        result.font = .code
+        if cache.count > 200 { cache.removeAll() }
+        cache[key] = result
+        return result
+    }
+}

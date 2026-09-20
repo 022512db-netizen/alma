@@ -1,0 +1,107 @@
+// Port of src/lib/threadStateLedger.ts. The invariant: a snapshot may only
+// remove a message it can prove is outdated (tombstoned, or fetched after
+// the message's last live write). Everything else is merge-only.
+
+import Foundation
+
+struct ThreadLedger: Sendable {
+    private var liveWrites: [String: Date] = [:]
+    private var tombstones: [String: Date] = [:]
+    private var pathDropped: [String: Date] = [:]
+    private var order: [String] = []
+    private static let bound = 1000
+
+    mutating func markLiveWrite(_ id: String, at now: Date = Date()) {
+        liveWrites[id] = now
+        pathDropped[id] = nil
+        trim(&liveWrites)
+    }
+
+    mutating func addTombstone(_ id: String, at now: Date = Date()) {
+        tombstones[id] = now
+        trim(&tombstones)
+    }
+
+    mutating func markPathDropped(_ id: String, at now: Date = Date()) {
+        pathDropped[id] = now
+        trim(&pathDropped)
+    }
+
+    func isTombstoned(_ id: String) -> Bool { tombstones[id] != nil }
+    func lastLiveWrite(_ id: String) -> Date? { liveWrites[id] }
+
+    private func trim(_ dict: inout [String: Date]) {
+        guard dict.count > Self.bound else { return }
+        let oldest = dict.sorted { $0.value < $1.value }.prefix(dict.count - Self.bound)
+        for (k, _) in oldest { dict[k] = nil }
+    }
+
+    /// Merge a live message into the list. Precedence mirrors
+    /// mergeMessageIntoThread(): same id → replace; optimistic claim by
+    /// optimisticId → replace; positional optimistic (depth+role) → replace;
+    /// same slot, other id → truncate forward and append; else append.
+    mutating func merge(_ incoming: ChatMessage, into list: inout [ChatMessage]) {
+        var m = incoming
+        if let i = list.firstIndex(where: { $0.id == m.id }) {
+            if m.metadata.slotId == nil { m.metadata.slotId = list[i].metadata.slotId }
+            list[i] = m
+            return
+        }
+        if let opt = m.metadata.optimisticId, let i = list.firstIndex(where: { $0.id == opt && $0.isOptimistic }) {
+            if m.metadata.slotId == nil { m.metadata.slotId = list[i].metadata.slotId }
+            list[i] = m
+            return
+        }
+        if let depth = m.metadata.depth,
+           let i = list.firstIndex(where: { $0.isOptimistic && $0.metadata.depth == depth && $0.role == m.role }) {
+            if m.metadata.slotId == nil { m.metadata.slotId = list[i].metadata.slotId }
+            list[i] = m
+            return
+        }
+        if let slot = m.metadata.slotId, let i = list.firstIndex(where: { $0.slotId == slot && $0.id != m.id }) {
+            for dropped in list[i...] { markPathDropped(dropped.id) }
+            list.removeSubrange(i...)
+            list.append(m)
+            return
+        }
+        list.append(m)
+    }
+
+    /// Reconcile a server snapshot requested at `requestedAt` against the
+    /// live list. Returns the merged list and the ids it legitimately dropped.
+    mutating func reconcile(prev: [ChatMessage]?, snapshot: [ChatMessage], requestedAt: Date) -> (messages: [ChatMessage], dropped: [String]) {
+        guard let prev else {
+            return (snapshot.filter { !isTombstoned($0.id) }, [])
+        }
+        let prevById = Dictionary(prev.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        var base: [ChatMessage] = []
+        for s in snapshot {
+            if isTombstoned(s.id) { continue }
+            if let live = prevById[s.id] {
+                var chosen = (liveWrites[s.id].map { $0 > requestedAt } ?? false) ? live : s
+                if let slot = live.metadata.slotId { chosen.metadata.slotId = slot }
+                base.append(chosen)
+            } else {
+                base.append(s)
+            }
+        }
+        var dropped: [String] = []
+        let baseIds = Set(base.map(\.id))
+        let baseOptimisticIds = Set(base.compactMap(\.metadata.optimisticId))
+        let baseSlots = Set(base.map(\.slotId))
+        for p in prev where !baseIds.contains(p.id) && !isTombstoned(p.id) {
+            if p.isOptimistic {
+                if baseOptimisticIds.contains(p.id) || baseSlots.contains(p.slotId) { continue }
+                merge(p, into: &base)
+                continue
+            }
+            if let w = liveWrites[p.id], w > requestedAt {
+                merge(p, into: &base)
+            } else {
+                dropped.append(p.id)
+                markPathDropped(p.id)
+            }
+        }
+        return (base, dropped)
+    }
+}

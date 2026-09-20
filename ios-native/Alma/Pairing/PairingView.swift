@@ -1,0 +1,81 @@
+// First run: camera-first pairing gate. Scan the QR from the Mac's
+// Settings → Remote Access, or paste the link.
+
+import SwiftUI
+
+struct PairingView: View {
+    @Environment(AppModel.self) private var app
+    @State private var scanning = false
+    @State private var pasting = false
+    @State private var pasted = ""
+    @State private var error: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            Image("AppIcon-Display")
+                .resizable()
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.bottom, 28)
+            Text("Alma")
+                .font(.system(size: 34, weight: .bold))
+            Text("Your Mac's agent, in your pocket.")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+            Spacer()
+            VStack(spacing: 12) {
+                Button {
+                    scanning = true
+                } label: {
+                    Label("Scan QR code", systemImage: "qrcode.viewfinder")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 14))
+                Button("Paste a pairing link") { pasting = true }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            }
+            .padding(.horizontal, 24)
+            Text("On your Mac, open Alma → Settings → Remote Access.")
+                .font(.footnote)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 18)
+                .padding(.bottom, 24)
+        }
+        .background(Theme.Surface.background)
+        .fullScreenCover(isPresented: $scanning) {
+            QRScannerView(onCode: { code in scanning = false; apply(code) }, onCancel: { scanning = false })
+        }
+        .alert("Paste pairing link", isPresented: $pasting) {
+            TextField("alma://connect?…", text: $pasted)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Connect") { apply(pasted); pasted = "" }
+            Button("Cancel", role: .cancel) { pasted = "" }
+        }
+        .alert("Couldn't pair", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") { error = nil }
+        } message: { Text(error ?? "") }
+    }
+
+    private func apply(_ raw: String) {
+        guard let link = PairingLink.parse(raw) else {
+            error = "That isn't an Alma pairing link."
+            Haptics.notify(.error)
+            return
+        }
+        do {
+            try app.pair(with: link)
+            Haptics.notify(.success)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

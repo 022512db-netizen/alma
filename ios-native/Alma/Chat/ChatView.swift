@@ -1,0 +1,137 @@
+// The conversation. Assistant text is flat and full-width; user messages
+// are accent bubbles. The list is bottom-anchored and follows streaming
+// only while the reader is already at the bottom.
+
+import SwiftUI
+
+struct ChatView: View {
+    @Bindable var model: ThreadModel
+    @Environment(AppModel.self) private var app
+    @State private var atBottom = true
+    @State private var showModelPicker = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
+                        if !model.loaded && model.messages.isEmpty {
+                            if let err = model.loadError {
+                                ContentUnavailableView("Couldn't load", systemImage: "exclamationmark.triangle", description: Text(err))
+                            } else {
+                                ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                            }
+                        } else if model.messages.isEmpty {
+                            EmptyThreadHint().padding(.top, 80)
+                        }
+                        ForEach(model.messages) { m in
+                            MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
+                                .id(m.id)
+                        }
+                        if model.isGenerating, model.messages.last?.role != .assistant {
+                            ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                        }
+                        if let err = model.lastError {
+                            ErrorRow(text: err) { Task { await model.retryLast() } }
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
+                            .onAppear { withAnimation(.easeOut(duration: 0.15)) { atBottom = true } }
+                            .onDisappear { withAnimation(.easeOut(duration: 0.15)) { atBottom = false } }
+                    }
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(.bottom)
+                .onChange(of: model.streamTick) { _, _ in
+                    if atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                .onChange(of: model.messages.count) { _, _ in
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom {
+                        Button {
+                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.footnote.weight(.semibold))
+                                .frame(width: 34, height: 34)
+                                .background(.regularMaterial, in: Circle())
+                        }
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 8)
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ComposerView(model: model, showModelPicker: $showModelPicker)
+        }
+        .navigationTitle(model.title.isEmpty ? "New chat" : model.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(model.title.isEmpty ? "New chat" : model.title).font(.headline).lineLimit(1)
+                    if let m = app.models.first(where: { $0.id == (model.thread?.model ?? app.selectedModel) }) {
+                        Text(m.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showModelPicker) { ModelPickerView() }
+        .onDisappear { app.releaseThreadModel(model.threadId) }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" { showModelPicker = true }
+            #endif
+        }
+    }
+}
+
+private struct EmptyThreadHint: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "bubble.left.and.bubble.right").font(.title2).foregroundStyle(.tertiary)
+            Text("Ask your Mac anything.").font(.subheadline).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct ThinkingIndicator: View {
+    @State private var phase = 0
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<3, id: \.self) { i in
+                Circle().fill(Color.secondary).frame(width: 6, height: 6)
+                    .opacity(phase == i ? 1 : 0.3)
+            }
+        }
+        .padding(.vertical, 6)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(320))
+                phase = (phase + 1) % 3
+            }
+        }
+    }
+}
+
+struct ErrorRow: View {
+    let text: String
+    let retry: () -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+            Text(text).font(.subheadline).foregroundStyle(.secondary)
+            Spacer()
+            Button("Retry", action: retry).font(.subheadline.weight(.semibold))
+        }
+        .padding(12)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.gutter)
+    }
+}

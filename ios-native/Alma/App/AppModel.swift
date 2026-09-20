@@ -1,0 +1,223 @@
+// Root observable state: pairing → backend → socket → threads. One instance
+// lives for the app's lifetime and is injected into the environment.
+
+import Foundation
+import Observation
+import SwiftUI
+
+enum ConnectionStatus: Sendable, Equatable {
+    case unpaired
+    case connecting
+    case online
+    case offline(String)
+
+    var isOnline: Bool { self == .online }
+}
+
+@MainActor
+@Observable
+final class AppModel {
+    private(set) var pairing: Pairing?
+    private(set) var backend: (any Backend)?
+    private(set) var api: AlmaAPI?
+    private(set) var socket: ThreadSocket?
+    private(set) var status: ConnectionStatus = .unpaired
+
+    private(set) var settings = AppSettings(nil)
+    private(set) var models: [ModelInfo] = []
+    private(set) var threads: [ChatThread] = []
+    private(set) var generatingIds: Set<String> = []
+    private(set) var threadsLoaded = false
+
+    /// A pairing link that arrived from outside the app, awaiting confirmation.
+    var pendingPairingLink: PairingLink?
+
+    /// Model the composer uses for new threads (persisted per phone).
+    var selectedModel: String? {
+        didSet { UserDefaults.standard.set(selectedModel, forKey: "composer.model") }
+    }
+    var reasoningEffort: String? {
+        didSet { UserDefaults.standard.set(reasoningEffort, forKey: "composer.effort") }
+    }
+
+    /// Open per-thread models, kept alive while their views are on the stack.
+    private var threadModels: [String: ThreadModel] = [:]
+    private var eventTask: Task<Void, Never>?
+    private var observerToken: UUID?
+
+    init() {
+        selectedModel = UserDefaults.standard.string(forKey: "composer.model")
+        reasoningEffort = UserDefaults.standard.string(forKey: "composer.effort")
+        pairing = Pairing.load()
+        #if DEBUG
+        if pairing == nil, let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BASE_URL"], let link = PairingLink.parse("alma://connect?u=\(dev)") {
+            pairing = Pairing(link: link, pairedAt: Date())
+        }
+        #endif
+        if pairing != nil { connect() }
+    }
+
+    // MARK: Pairing
+
+    func pair(with link: PairingLink) throws {
+        let p = try Pairing.save(link)
+        disconnect()
+        pairing = p
+        connect()
+    }
+
+    func unpair() {
+        disconnect()
+        Pairing.clear()
+        pairing = nil
+        threads = []
+        threadsLoaded = false
+        models = []
+        status = .unpaired
+    }
+
+    // MARK: Connection
+
+    func connect() {
+        guard let pairing else { return }
+        if backend != nil { return }
+        let b: any Backend = pairing.link.e2e
+            ? RelayBackend(origin: pairing.link.target, code: pairing.link.code)
+            : DirectBackend(base: pairing.link.target)
+        backend = b
+        let api = AlmaAPI(backend: b)
+        self.api = api
+        let socket = ThreadSocket(backend: b)
+        self.socket = socket
+        status = .connecting
+        eventTask = Task { [weak self] in
+            let events = await socket.events()
+            await socket.start()
+            for await e in events {
+                guard let self, !Task.isCancelled else { return }
+                self.handle(e)
+            }
+        }
+        Task { await self.bootstrap() }
+    }
+
+    func disconnect() {
+        eventTask?.cancel()
+        eventTask = nil
+        let s = socket
+        let b = backend
+        Task {
+            await s?.stop()
+            await b?.shutdown()
+        }
+        socket = nil
+        backend = nil
+        api = nil
+        threadModels = [:]
+    }
+
+    /// Foreground / network change: the tunnel is usually dead by now.
+    func resume() {
+        guard pairing != nil else { return }
+        if backend == nil { connect(); return }
+        Task { [socket] in await socket?.kick() }
+        Task { await bootstrap() }
+    }
+
+    private func bootstrap() async {
+        guard let api else { return }
+        do {
+            async let s = api.settings()
+            async let m = api.models()
+            async let t = api.threads()
+            let (settings, models, threads) = try await (s, m, t)
+            self.settings = settings
+            self.models = models
+            self.threads = threads.sorted { $0.updatedAt > $1.updatedAt }
+            threadsLoaded = true
+            if selectedModel == nil || !models.contains(where: { $0.id == selectedModel }) {
+                selectedModel = settings.defaultModel ?? models.first?.id
+            }
+            status = .online
+        } catch {
+            status = .offline(error.localizedDescription)
+        }
+    }
+
+    func refreshThreads() async {
+        guard let api else { return }
+        if let t = try? await api.threads() { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
+    }
+
+    // MARK: Threads
+
+    func threadModel(for id: String) -> ThreadModel {
+        if let m = threadModels[id] { return m }
+        let m = ThreadModel(threadId: id, app: self)
+        threadModels[id] = m
+        return m
+    }
+
+    func releaseThreadModel(_ id: String) {
+        if let m = threadModels[id], !m.isGenerating { threadModels[id] = nil }
+    }
+
+    func createThread(title: String) async throws -> ChatThread {
+        guard let api else { throw RelayError.notConnected }
+        let t = try await api.createThread(title: title, model: selectedModel)
+        upsert(t)
+        return t
+    }
+
+    func deleteThread(_ id: String) async {
+        guard let api else { return }
+        threads.removeAll { $0.id == id }
+        threadModels[id] = nil
+        try? await api.deleteThread(id)
+    }
+
+    func toggleFavorite(_ t: ChatThread) async {
+        guard let api else { return }
+        try? await api.updateThread(t.id, fields: ["isFavorited": .bool(!t.isFavorited)])
+        if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i].isFavorited.toggle() }
+    }
+
+    private func upsert(_ t: ChatThread) {
+        if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
+        threads.sort { $0.updatedAt > $1.updatedAt }
+    }
+
+    // MARK: Events
+
+    private func handle(_ e: ThreadEvent) {
+        switch e.type {
+        case "sync_connected":
+            status = .online
+            Task { await refreshThreads() }
+        case "sync_disconnected":
+            if status == .online { status = .offline("Reconnecting…") }
+        case "generating_snapshot":
+            generatingIds = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])
+            for i in threads.indices { threads[i].isGenerating = generatingIds.contains(threads[i].id) }
+        case "thread_generating":
+            guard let id = e.data["id"]?.string else { break }
+            let on = e.data["isGenerating"]?.bool ?? false
+            if on { generatingIds.insert(id) } else { generatingIds.remove(id) }
+            if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
+        case "thread_created", "thread_updated":
+            if let t = ChatThread(e.data) {
+                if e.type == "thread_created" && (e.data["metadata"]?["teamChannel"] != nil) { break }
+                upsert(t)
+            }
+        case "thread_deleted":
+            if let id = e.data["id"]?.string { threads.removeAll { $0.id == id }; threadModels[id] = nil }
+        case "title_generated":
+            if let id = e.data["id"]?.string, let title = e.data["title"]?.string,
+               let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = title }
+        default:
+            break
+        }
+        if let tid = e.threadId, let m = threadModels[tid] { m.handle(e) }
+        if e.type == "sync_connected" { for m in threadModels.values { m.resync() } }
+    }
+}

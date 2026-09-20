@@ -1,0 +1,170 @@
+// Port of src/lib/deltaAccumulator.ts: applies message_delta batches in seq
+// order, buffers gaps, and keeps the streamed message ahead of the lagging
+// DB snapshots that message_updated carries.
+
+import Foundation
+
+struct MessageDelta: Sendable {
+    let type: String
+    let seq: Int
+    let json: JSONValue
+
+    init?(_ json: JSONValue) {
+        guard let type = json["type"]?.string else { return nil }
+        self.type = type
+        seq = json["seq"]?.int ?? 0
+        self.json = json
+    }
+}
+
+struct DeltaAccumulator: Sendable {
+    static let maxStreamingTail = 100_000
+
+    private(set) var message: ChatMessage
+    private var lastSeq = 0
+    private var pending: [Int: MessageDelta] = [:]
+    private var orphanStreaming: [String: [MessageDelta]] = [:]
+
+    init(message: ChatMessage) { self.message = message }
+
+    /// Apply a batch; returns true when the message changed.
+    mutating func apply(_ deltas: [MessageDelta]) -> Bool {
+        var changed = false
+        for d in deltas.sorted(by: { $0.seq < $1.seq }) {
+            if d.type == "tool_output_streaming" {
+                changed = applyOne(d) || changed
+                continue
+            }
+            if lastSeq > 0 && d.seq <= lastSeq { continue }
+            if lastSeq > 0 && d.seq > lastSeq + 1 {
+                pending[d.seq] = d
+                continue
+            }
+            changed = applyOne(d) || changed
+            lastSeq = d.seq
+            while let next = pending.removeValue(forKey: lastSeq + 1) {
+                changed = applyOne(next) || changed
+                lastSeq = next.seq
+            }
+        }
+        return changed
+    }
+
+    private func resolveIndex(_ d: MessageDelta) -> Int? {
+        let idx = d.json["partIndex"]?.int ?? -1
+        if idx >= 0 && idx < message.parts.count { return idx }
+        if let callId = d.json["toolCallId"]?.string {
+            return message.parts.firstIndex { $0.toolCallId == callId }
+        }
+        return nil
+    }
+
+    private mutating func applyOne(_ d: MessageDelta) -> Bool {
+        switch d.type {
+        case "text_append":
+            let idx = d.json["partIndex"]?.int ?? -1
+            let text = d.json["text"]?.string ?? ""
+            let partType = d.json["partType"]?.string ?? "text"
+            if idx >= 0 && idx < message.parts.count {
+                message.parts[idx].text += text
+                message.parts[idx].state = "streaming"
+            } else {
+                var p = Part(.object(["type": .string(partType), "text": .string(text), "state": "streaming"]), index: message.parts.count)
+                p.index = message.parts.count
+                message.parts.append(p)
+            }
+            return true
+        case "text_done":
+            guard let idx = resolveIndex(d) else { return false }
+            message.parts[idx].state = "done"
+            return true
+        case "part_add":
+            guard let pj = d.json["part"] else { return false }
+            let p = Part(pj, index: message.parts.count)
+            message.parts.append(p)
+            if let callId = p.toolCallId, let queued = orphanStreaming.removeValue(forKey: callId) {
+                for q in queued { _ = applyOne(q) }
+            }
+            return true
+        case "part_update":
+            guard let idx = resolveIndex(d), let updates = d.json["updates"] else { return false }
+            let merged = message.parts[idx].raw.merging(updates)
+            var p = Part(merged, index: idx)
+            p.streamingOutput = message.parts[idx].streamingOutput
+            message.parts[idx] = p
+            return true
+        case "tool_input_append":
+            guard let idx = resolveIndex(d), let key = d.json["inputKey"]?.string else { return false }
+            let text = d.json["text"]?.string ?? ""
+            var obj = message.parts[idx].input.object ?? [:]
+            obj[key] = .string((obj[key]?.string ?? "") + text)
+            message.parts[idx].input = .object(obj)
+            return true
+        case "tool_output_set":
+            guard let idx = resolveIndex(d) else { return false }
+            if let out = d.json["output"] { message.parts[idx].output = out }
+            if let st = d.json["state"]?.string { message.parts[idx].state = st }
+            if let e = d.json["errorText"]?.string { message.parts[idx].errorText = e }
+            if let input = d.json["input"], !input.isNull { message.parts[idx].input = input }
+            return true
+        case "tool_output_streaming":
+            guard let stream = d.json["stream"] else { return false }
+            guard let idx = resolveIndex(d) else {
+                if let callId = d.json["toolCallId"]?.string { orphanStreaming[callId, default: []].append(d) }
+                return false
+            }
+            var so = message.parts[idx].streamingOutput ?? StreamingOutput()
+            if let out = stream["stdout"]?.string { so.stdout = Self.tail(so.stdout + out) }
+            if let err = stream["stderr"]?.string { so.stderr = Self.tail(so.stderr + err) }
+            message.parts[idx].streamingOutput = so
+            return true
+        case "metadata_update":
+            guard let m = d.json["metadata"] else { return false }
+            message.metadata.merge(m)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func tail(_ s: String) -> String {
+        s.count > maxStreamingTail ? String(s.suffix(maxStreamingTail)) : s
+    }
+
+    /// message_updated / message_sync: the DB snapshot lags the deltas.
+    /// Merge when we are ahead, replace when the snapshot is ahead.
+    mutating func reconcile(snapshot: ChatMessage, authoritative: Bool) {
+        let accText = message.parts.reduce(0) { $0 + $1.text.count }
+        let snapText = snapshot.parts.reduce(0) { $0 + $1.text.count }
+        let ahead = lastSeq > 0 && accText >= snapText && message.parts.count >= snapshot.parts.count
+        if ahead && !authoritative {
+            message.metadata.merge(snapshot.metadata.raw)
+            for sp in snapshot.parts where sp.isTool {
+                if let idx = message.parts.firstIndex(where: { $0.toolCallId == sp.toolCallId && sp.toolCallId != nil }) {
+                    if message.parts[idx].state != sp.state {
+                        message.parts[idx].state = sp.state
+                        message.parts[idx].output = sp.output
+                        message.parts[idx].errorText = sp.errorText
+                    }
+                    message.parts[idx].input = message.parts[idx].input.merging(sp.input)
+                }
+            }
+            if snapshot.parts.count > message.parts.count {
+                for sp in snapshot.parts[message.parts.count...] {
+                    var p = sp
+                    p.index = message.parts.count
+                    message.parts.append(p)
+                }
+            }
+        } else {
+            var next = snapshot
+            // Keep client-only streaming tails.
+            for i in next.parts.indices {
+                if let old = message.parts.first(where: { $0.toolCallId == next.parts[i].toolCallId && $0.toolCallId != nil }) {
+                    next.parts[i].streamingOutput = old.streamingOutput
+                }
+            }
+            message = next
+        }
+    }
+}
