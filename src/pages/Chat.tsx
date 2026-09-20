@@ -252,7 +252,6 @@ export function Chat({
         setExplorerCollapsed,
         setPresentationProgress,
         isOpen: isArtifactSidebarOpen,
-        width: artifactSidebarWidth,
         workspaceId,
         setSendMessage,
         setIsGenerating,
@@ -594,6 +593,32 @@ export function Chat({
     // an isolated store (visibleMessageStore) — NOT here — so scroll-driven updates
     // don't re-render Chat. Only the timeline (via ChatTimeline) subscribes to it.
     const [showTimeline, setShowTimeline] = useState(false);
+    // The rail is anchored inside this pane (see the render below), but the
+    // floating artifact bar it must stay clear of publishes its bottom edge in
+    // VIEWPORT pixels — so the pane's own top is measured to translate that
+    // into pane pixels. A ResizeObserver covers every case that moves the top
+    // (window resize, a split divider dragged, the split closing). Armed from a
+    // callback ref, not a mount effect: this component renders a loading state
+    // until the thread arrives, so an effect keyed on mount would see no pane
+    // div and never measure — which is exactly what left a split's second
+    // pane computing its rail from `paneTop = 0`.
+    const [paneTop, setPaneTop] = useState(0);
+    const paneCleanupRef = useRef<(() => void) | null>(null);
+    const paneRef = useCallback((el: HTMLDivElement | null) => {
+        paneCleanupRef.current?.();
+        paneCleanupRef.current = null;
+        if (!el) return;
+        const update = () => setPaneTop(Math.round(el.getBoundingClientRect().top));
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(el);
+        window.addEventListener('resize', update);
+        paneCleanupRef.current = () => {
+            observer.disconnect();
+            window.removeEventListener('resize', update);
+        };
+    }, []);
+    useEffect(() => () => paneCleanupRef.current?.(), []);
 
     // True when this Chat mount is the destination of Main.tsx's new-chat
     // handshake. Detected by looking at the SWR-cached thread for a user
@@ -3133,7 +3158,7 @@ export function Chat({
     const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed && !focusPulse.current);
 
     return (
-        <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...paneDropZoneProps}>
+        <div ref={paneRef} className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...paneDropZoneProps}>
             {/* A thread held over the conversation: the half of the pane it would
                 open in lights up (left / right / under); over the neutral middle
                 only the frame shows, in the same primary the composer's own
@@ -3796,17 +3821,24 @@ export function Chat({
                 />
             )}
 
-            {/* Conversation Timeline - pinned to viewport right, vertically
-                centered in the space between the floating artifact bar's
-                actual rendered bottom and the composer's top. The bar
+            {/* Conversation Timeline - anchored to THIS pane's right edge,
+                vertically centered in the space between the floating artifact
+                bar's actual rendered bottom and the composer's top. The bar
                 publishes its viewport-bottom into --floating-artifact-bar-
                 bottom via a ResizeObserver in ArtifactSidebar, so this
                 positioning auto-adjusts to badge changes, theme tweaks,
-                future tabs, etc. — no magic numbers. When the artifact
-                sidebar is open, a plain right-3 would fall inside the
-                sidebar's territory, so we shift the ruler left by the
-                sidebar's width to keep it just left of the sidebar's
-                border instead of hiding it entirely. */}
+                future tabs, etc. — no magic numbers.
+
+                It is positioned within the pane, not the viewport: the pane's
+                right edge IS the artifact dock's left edge (the dock is a flex
+                sibling), so the rail sits just left of the dock without
+                knowing its width — and in a split view (a thread dropped
+                beside this one) each conversation gets its own rail at its
+                own edge instead of both rails piling up at the window's
+                (Been: "分屏跟快速浏览条冲突"). Percentages in `top` resolve
+                against the pane, so the composer-top term is pane-relative;
+                the bar-bottom term is translated by the measured pane top and
+                floored at zero for a pane that starts below the bar. */}
             {showTimeline && (
                 <ChatTimeline
                     messages={visibleMessages}
@@ -3814,13 +3846,10 @@ export function Chat({
                     onCreateSnippet={setSnippetDialogAnchors}
                     onCreateBundle={setBundleDialogAnchors}
                     selectionResetNonce={timelineResetNonce}
-                    className="fixed -translate-y-1/2 z-30 transition-[right] duration-300 ease-out"
+                    className="absolute -translate-y-1/2 z-30"
                     style={{
-                        // Anchor to the dock's RENDERED left edge (published by
-                        // ArtifactSidebar); the context width is only the request
-                        // and can exceed what the window can show.
-                        right: isArtifactSidebarOpen ? `calc(100vw - var(--artifact-dock-left, calc(100vw - ${artifactSidebarWidth}px)) + 12px)` : '12px',
-                        top: `calc((var(--floating-artifact-bar-bottom, 256px) + 16px + 100vh - ${inputHeight}px - 12px) / 2)`,
+                        right: '12px',
+                        top: `calc((max(0px, var(--floating-artifact-bar-bottom, 256px) - ${paneTop}px) + 16px + 100% - ${inputHeight}px - 12px) / 2)`,
                     }}
                 />
             )}
