@@ -111,7 +111,8 @@ contextBridge.exposeInMainWorld('haptics', {
 // The renderer reports the guest webContents id of the preview <webview> so the
 // main process can attach a CDP debugger to it and let the agent drive it.
 contextBridge.exposeInMainWorld('almaIab', {
-    register: (workspaceId: string, webContentsId: number) => ipcRenderer.invoke('iab:register', workspaceId, webContentsId),
+    register: (workspaceId: string, webContentsId: number, meta?: { userOwned?: boolean }) =>
+        ipcRenderer.invoke('iab:register', workspaceId, webContentsId, meta),
     unregister: (workspaceId: string) => ipcRenderer.invoke('iab:unregister', workspaceId),
     // Inspect mode (element picker): toggle the in-page picker overlay and
     // receive the picked-element payload (selector + CSS provenance + shot).

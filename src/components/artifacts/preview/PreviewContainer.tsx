@@ -49,7 +49,7 @@ const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' 
 
 // In-app browser binding bridge exposed by preload (electron/preload.ts).
 interface AlmaIabBridge {
-    register: (workspaceId: string, webContentsId: number) => Promise<{ success: boolean; error?: string }>;
+    register: (workspaceId: string, webContentsId: number, meta?: { userOwned?: boolean }) => Promise<{ success: boolean; error?: string }>;
     unregister: (workspaceId: string) => Promise<{ success: boolean }>;
     startInspect?: (workspaceId: string) => Promise<{ success: boolean; error?: string }>;
     stopInspect?: (workspaceId: string) => Promise<{ success: boolean }>;
@@ -133,8 +133,30 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     const tabs = wsBrowser?.tabs ?? [];
     const activeTabId = wsBrowser?.activeTabId ?? '';
     const activeTab = tabs.find(t => t.id === activeTabId);
+    // The tab bound to `alma iab`: the agent's own tab while it exists, else the
+    // active one. Binding the agent's tab lets it browse behind a page the user
+    // is reading; binding a user page flags it `userOwned`, so main asks for a
+    // separate agent tab instead of navigating the user's page away.
+    const agentTabId = wsBrowser?.agentTabId;
+    const boundTabId = agentTabId && tabs.some(t => t.id === agentTabId) ? agentTabId : activeTabId;
+    const boundTab = tabs.find(t => t.id === boundTabId);
+    const boundUserOwned = !!boundTab?.url && boundTab.origin !== 'agent';
     const tabRefs = useRef<Map<string, BrowserTabHandle>>(new Map());
     const wcIdByTab = useRef<Map<string, number>>(new Map());
+
+    const tabsRef = useRef(tabs);
+    tabsRef.current = tabs;
+    // Bind one tab's guest to IabManager, flagged by who owns its page.
+    const bindTab = useCallback(
+        (tabId: string) => {
+            const iab = getIabBridge();
+            const wcId = tabId ? wcIdByTab.current.get(tabId) : undefined;
+            if (!iab || !workspaceId || typeof wcId !== 'number') return;
+            const t = tabsRef.current.find(x => x.id === tabId);
+            void iab.register(workspaceId, wcId, { userOwned: !!t?.url && t.origin !== 'agent' });
+        },
+        [workspaceId]
+    );
 
     const currentUrl = activeTab?.url ?? '';
     const isLoading = activeTab?.loading ?? false;
@@ -273,11 +295,16 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
         if (isInspecting) {
             setIsInspecting(false);
             await iab.stopInspect(workspaceId);
+            bindTab(boundTabId);
         } else {
+            // The picker works on the page the user SEES. While the agent has
+            // its own tab that one is bound; hand the binding to the active tab
+            // for the inspect session and give it back on stop.
+            if (boundTabId !== activeTabId) bindTab(activeTabId);
             const r = await iab.startInspect(workspaceId);
             if (r?.success) setIsInspecting(true);
         }
-    }, [isInspecting, workspaceId]);
+    }, [isInspecting, workspaceId, boundTabId, activeTabId, bindTab]);
 
     // Browser-profile reuse: import a Chromium-family profile's cookies into the
     // preview session so the in-app browser is already logged in (parity with
@@ -393,6 +420,8 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
             setIsInspecting(false);
             const iab = getIabBridge();
             if (workspaceId && iab?.stopInspect) void iab.stopInspect(workspaceId);
+            // Inspect borrowed the binding for the active tab; return it.
+            bindTab(boundTabId);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isInspecting, activeTabId, workspaceId]);
@@ -520,7 +549,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
 
     const handleNewTab = useCallback(() => {
         const t = makeBlankTab();
-        setWsBrowser(s => ({ tabs: [...s.tabs, t], activeTabId: t.id }));
+        setWsBrowser(s => ({ ...s, tabs: [...s.tabs, t], activeTabId: t.id }));
         setTimeout(() => addressInputRef.current?.focus(), 0);
     }, [setWsBrowser]);
 
@@ -548,7 +577,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                     const neighbour = s.tabs[idx + 1] ?? s.tabs[idx - 1];
                     nextActive = neighbour ? neighbour.id : remaining[0].id;
                 }
-                return { tabs: remaining, activeTabId: nextActive };
+                return { ...s, tabs: remaining, activeTabId: nextActive, agentTabId: s.agentTabId === tabId ? undefined : s.agentTabId };
             });
             tabRefs.current.delete(tabId);
             wcIdByTab.current.delete(tabId);
@@ -557,16 +586,16 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     );
 
     // A tab reported its (re)ready guest WebContents id. Remember it, and if this
-    // is the active tab, (re)bind it to IabManager so the agent drives it.
+    // is the bound tab, (re)bind it to IabManager so the agent drives it.
     const handleTabReady = useCallback(
         (tabId: string, wcId: number) => {
             wcIdByTab.current.set(tabId, wcId);
-            if (tabId === activeTabId && workspaceId) {
+            if (tabId === boundTabId && workspaceId) {
                 const iab = getIabBridge();
-                void iab?.register(workspaceId, wcId);
+                void iab?.register(workspaceId, wcId, { userOwned: boundUserOwned });
             }
         },
-        [activeTabId, workspaceId]
+        [boundTabId, boundUserOwned, workspaceId]
     );
 
     // Tell main whether the Browser panel is currently visible to the user, so it
@@ -594,18 +623,19 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab?.url]);
 
-    // Bind the active tab to IabManager (workspace-keyed); rebind on tab switch,
-    // release on unmount. Exactly one tab — the active one — is ever bound.
+    // Bind the bound tab (see boundTabId) to IabManager (workspace-keyed);
+    // rebind when it changes or its ownership does, release on unmount.
+    // Exactly one tab is ever bound.
     useEffect(() => {
         if (!workspaceId) return;
         const iab = getIabBridge();
         if (!iab) return;
-        const wcId = activeTabId ? wcIdByTab.current.get(activeTabId) : undefined;
-        if (typeof wcId === 'number') void iab.register(workspaceId, wcId);
+        const wcId = boundTabId ? wcIdByTab.current.get(boundTabId) : undefined;
+        if (typeof wcId === 'number') void iab.register(workspaceId, wcId, { userOwned: boundUserOwned });
         return () => {
             void iab.unregister(workspaceId);
         };
-    }, [workspaceId, activeTabId]);
+    }, [workspaceId, boundTabId, boundUserOwned]);
 
     // Open the dev-server preview when it comes up: reuse the active tab if it's
     // blank, otherwise open a dedicated tab so the user's browsing isn't clobbered.
@@ -618,7 +648,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 return { ...s, tabs: s.tabs.map(t => (t.id === active.id ? { ...t, url: previewUrl, loading: true } : t)) };
             }
             const t: BrowserTab = { ...makeBlankTab(), url: previewUrl, loading: true };
-            return { tabs: [...s.tabs, t], activeTabId: t.id };
+            return { ...s, tabs: [...s.tabs, t], activeTabId: t.id };
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isRunning, previewUrl]);
@@ -972,7 +1002,8 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 )}
                 {/* Live browser tabs — one <webview> per tab, only the active visible.
                     Each stays mounted while its tab exists, so background tabs keep
-                    their page, history and scroll. */}
+                    their page, history and scroll. The agent's tab keeps painting
+                    behind the active one so its screenshots and PIP mirror stay live. */}
                 {tabs.map(tab => (
                     <BrowserTabView
                         key={tab.id}
@@ -982,6 +1013,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         }}
                         tab={tab}
                         active={tab.id === activeTabId}
+                        keepPainting={tab.id === boundTabId && tab.origin === 'agent'}
                         partition={PREVIEW_BROWSER_PARTITION}
                         onNavState={patch => updateTab(tab.id, patch)}
                         onReady={id => handleTabReady(tab.id, id)}

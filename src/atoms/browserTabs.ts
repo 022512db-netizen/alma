@@ -30,6 +30,13 @@ export interface BrowserTab {
 export interface WorkspaceBrowserState {
     tabs: BrowserTab[];
     activeTabId: string;
+    /**
+     * The tab the agent was given to browse in. While it exists it is the tab
+     * bound to `alma iab` — not the active one — so the agent's navigation and
+     * clicks land there even when the user is reading another tab. Cleared when
+     * the tab is closed; the active tab is bound again then.
+     */
+    agentTabId?: string;
 }
 
 /** Per-workspace browser tab state. Empty until the panel seeds a first tab. */
@@ -62,6 +69,53 @@ export function openUrlInTabs(state: WorkspaceBrowserState | undefined, url: str
     }
     const tab: BrowserTab = { ...makeBlankTab(), url, loading: true, origin };
     return { tabs: [...cur.tabs, tab], activeTabId: tab.id };
+}
+
+/**
+ * Give the agent a tab to browse in. The blank active tab takes it (it is the
+ * seed every panel starts with, and nothing is lost). Otherwise, if the user
+ * is reading a page of their own in the active tab (`userReading`: the
+ * browser panel is on screen), the agent's tab is added BEHIND it —
+ * `background` — and the active tab is left alone (Been: Alma took over the
+ * site he was reading to do her own searching). Only when the active tab is
+ * the agent's own or blank, or nobody is looking, does the new tab come to
+ * the front.
+ */
+export function openUrlForAgent(
+    state: WorkspaceBrowserState | undefined,
+    url: string,
+    options: { userReading: boolean }
+): { state: WorkspaceBrowserState; background: boolean } {
+    const cur = state ?? { tabs: [], activeTabId: '' };
+    const active = cur.tabs.find(t => t.id === cur.activeTabId);
+    if (active && !active.url) {
+        return {
+            state: {
+                ...cur,
+                tabs: cur.tabs.map(t => (t.id === active.id ? { ...t, url, loading: true, origin: 'agent' as const } : t)),
+                agentTabId: active.id,
+            },
+            background: false,
+        };
+    }
+    const userReading = options.userReading && !!active?.url && active.origin !== 'agent';
+    const blank = cur.tabs.find(t => !t.url);
+    if (blank) {
+        return {
+            state: {
+                ...cur,
+                tabs: cur.tabs.map(t => (t.id === blank.id ? { ...t, url, loading: true, origin: 'agent' as const } : t)),
+                activeTabId: userReading ? cur.activeTabId : blank.id,
+                agentTabId: blank.id,
+            },
+            background: userReading,
+        };
+    }
+    const tab: BrowserTab = { ...makeBlankTab(), url, loading: true, origin: 'agent' };
+    return {
+        state: { ...cur, tabs: [...cur.tabs, tab], activeTabId: userReading ? cur.activeTabId : tab.id, agentTabId: tab.id },
+        background: userReading,
+    };
 }
 
 /** A short, human label for a tab: its title, else the URL hostname, else "New tab". */

@@ -40,6 +40,13 @@ export interface IabTarget {
     dbg: Debugger;
     // Whether the Playwright-facade engine has been injected for the current document.
     engineInstalled: boolean;
+    /**
+     * The bound tab is one the user opened and is reading (has a page, not
+     * agent-origin). The agent may read it, but `navigate` must not replace its
+     * page: it asks the renderer for a tab of its own instead (Been: "Alma took
+     * over the site I was reading to search for her own things").
+     */
+    userOwned?: boolean;
     // Live inspect-element session (comment mode), if any.
     inspectSession?: IabInspectSession;
     // Live JS-dialog capture session, if any.
@@ -129,7 +136,7 @@ export class IabManager {
     // ---------------------------------------------------------------------
 
     /** Bind (or rebind) a workspace's in-app browser to a guest WebContents id. */
-    bindGuest(workspaceId: string, webContentsId: number): { success: boolean; error?: string } {
+    bindGuest(workspaceId: string, webContentsId: number, meta?: { userOwned?: boolean }): { success: boolean; error?: string } {
         try {
             const wc = electronWebContents.fromId(webContentsId);
             if (!wc || wc.isDestroyed()) {
@@ -142,8 +149,10 @@ export class IabManager {
                 this.releaseTarget(existing);
             }
             if (existing && existing.webContentsId === webContentsId && !wc.isDestroyed()) {
-                // Same guest re-announced (e.g. dom-ready fired again); keep it.
+                // Same guest re-announced (e.g. dom-ready fired again, or the tab's
+                // ownership changed because the user typed a URL into it); keep it.
                 existing.engineInstalled = false;
+                existing.userOwned = !!meta?.userOwned;
                 return { success: true };
             }
 
@@ -152,7 +161,7 @@ export class IabManager {
                 dbg.attach(PROTOCOL_VERSION);
             }
 
-            const target: IabTarget = { workspaceId, webContentsId, wc, dbg, engineInstalled: false };
+            const target: IabTarget = { workspaceId, webContentsId, wc, dbg, engineInstalled: false, userOwned: !!meta?.userOwned };
             this.targets.set(workspaceId, target);
 
             // Re-install the page engine on every navigation; drop the target when the guest dies.
@@ -286,26 +295,48 @@ export class IabManager {
      * Ask the renderer to open a NEW agent tab in the sidebar browser and wait
      * until it binds. Used when the agent starts browsing but no in-app browser
      * is open — so the agent gets its own visible tab (Codex-style) instead of
-     * failing with "open the Preview panel first". Returns true once bound.
+     * failing with "open the Preview panel first" — and when the bound tab is
+     * the user's own page: the renderer then adds the agent's tab behind the
+     * one the user is reading and binds that instead. `replacing` is the guest
+     * currently bound, so "bound" here means a *different* guest showed up.
+     * Returns true once bound.
      */
-    async requestAgentTab(workspaceId: string | undefined, url: string): Promise<boolean> {
+    async requestAgentTab(workspaceId: string | undefined, url: string, replacing?: number): Promise<boolean> {
         const win = getMainWindow();
         if (!win || win.isDestroyed()) return false;
         win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url });
         const deadline = Date.now() + 6000;
         while (Date.now() < deadline) {
             await new Promise(r => setTimeout(r, 150));
-            if (this.hasLiveTarget(workspaceId)) return true;
+            const t = this.liveTarget(workspaceId);
+            if (t && t.webContentsId !== replacing) return true;
         }
         return false;
+    }
+
+    private liveTarget(workspaceId?: string): IabTarget | null {
+        try {
+            return this.resolve(workspaceId);
+        } catch {
+            return null;
+        }
     }
 
     async navigate(workspaceId: string | undefined, url: string): Promise<IabPageInfo> {
         // No browser open yet? If "visible agent browsing" is on, open a fresh
         // agent tab in the sidebar and let it load the URL, so the user watches
         // the agent browse rather than hitting "open the Preview panel first".
+        // A bound tab that is the USER's page gets the same treatment regardless
+        // of that setting: the agent never loads its URL over what the user is
+        // reading — it gets a tab of its own beside it.
         let openedFreshTab = false;
-        if (!this.hasLiveTarget(workspaceId) && visibleAgentBrowsingOn()) {
+        const current = this.liveTarget(workspaceId);
+        if (current?.userOwned) {
+            openedFreshTab = await this.requestAgentTab(workspaceId, url, current.webContentsId);
+            if (!openedFreshTab) {
+                throw new Error('The sidebar browser tab belongs to the user; could not open a tab for the agent.');
+            }
+        } else if (!current && visibleAgentBrowsingOn()) {
             openedFreshTab = await this.requestAgentTab(workspaceId, url);
         }
         const t = this.resolve(workspaceId);

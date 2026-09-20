@@ -50,10 +50,17 @@ export interface BrowserTabHandle {
 interface BrowserTabViewProps {
     tab: BrowserTab;
     active: boolean;
+    /**
+     * Keep the guest painting while another tab is shown (the agent's tab
+     * browsing behind the user's page). A `display:none` webview stops
+     * producing frames, which blanks the agent's screenshots and PIP mirror;
+     * an invisible, unclickable one underneath the active tab keeps them live.
+     */
+    keepPainting?: boolean;
     partition: string;
     /** Report live nav-state changes (url/title/history/loading) back to the tab store. */
     onNavState: (patch: Partial<BrowserTab>) => void;
-    /** Report the guest WebContents id once (re)ready, so the parent can bind the active tab to CDP. */
+    /** Report the guest WebContents id once (re)ready, so the parent can bind the tab to CDP. */
     onReady: (webContentsId: number) => void;
     /** A full document navigation happened (drop inspect overlay etc.). */
     onDidNavigate?: () => void;
@@ -67,10 +74,11 @@ interface BrowserTabViewProps {
  * page, history and scroll). The parent PreviewContainer renders one of these
  * per tab, shows only the active one, and drives it through the imperative
  * handle. The parent owns the CDP binding (see onReady) so exactly one tab —
- * the active one — is bound to IabManager at a time.
+ * the agent's while it has one, else the active one — is bound to IabManager
+ * at a time.
  */
 export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(function BrowserTabView(
-    { tab, active, partition, onNavState, onReady, onDidNavigate, onContextMenu },
+    { tab, active, keepPainting = false, partition, onNavState, onReady, onDidNavigate, onContextMenu },
     ref
 ) {
     const webviewRef = useRef<WebviewElement | null>(null);
@@ -209,7 +217,10 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
                 width: '100%',
                 height: '100%',
                 border: 'none',
-                display: active ? 'flex' : 'none',
+                display: active || keepPainting ? 'flex' : 'none',
+                opacity: active ? 1 : 0,
+                pointerEvents: active ? 'auto' : 'none',
+                zIndex: active ? 1 : 0,
             }}
             // @ts-expect-error webview is an Electron-specific element
             allowpopups="true"

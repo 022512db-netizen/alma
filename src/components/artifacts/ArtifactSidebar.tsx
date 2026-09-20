@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { windowChromeRightPadding } from '@/lib/windowChrome';
-import { browserTabsAtom, openUrlInTabs } from '@/atoms/browserTabs';
+import { browserTabsAtom, openUrlForAgent } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -130,11 +130,21 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const tabs = useMemo(() => (mentionPageVisible ? allTabs : allTabs.filter(t => t.id !== 'mentions')), [mentionPageVisible]);
 
     // Agent-driven "open a new tab": main pushes iab:open-tab when the agent
-    // starts browsing with no in-app browser open. We open the sidebar, switch to
-    // the Browser tab, and add a fresh agent tab that loads the URL — so the user
-    // watches the agent browse (its <webview> mounting rebinds it to CDP, which
-    // is what unblocks the agent's pending navigate in the main process).
+    // starts browsing with no in-app browser open, or when the bound tab is the
+    // user's own page. We add an agent tab that loads the URL (its <webview>
+    // mounting rebinds it to CDP, which is what unblocks the agent's pending
+    // navigate in the main process). With nothing to protect we also open the
+    // sidebar on the Browser tab so the user watches the agent browse; when
+    // the user is reading a page there, the agent's tab lands behind it and
+    // nothing on screen moves.
     const setBrowserTabs = useSetAtom(browserTabsAtom);
+    // "Is the user reading the browser right now?" — only then does the agent
+    // tab stay behind. A page left in a closed sidebar is not being read, and
+    // a hidden browser panel never binds its tabs, so the agent would wait on
+    // nothing. Read through a ref so the IPC subscription is not re-armed on
+    // every open/close.
+    const browserReadingRef = useRef(false);
+    browserReadingRef.current = isOpen && activeTab === 'preview';
     useEffect(() => {
         const iab = (window as unknown as { almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string }) => void) => () => void } }).almaIab;
         if (!iab?.onOpenTab) return;
@@ -142,7 +152,13 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             // A background thread must not hijack the sidebar the user is viewing.
             if (pushedWs && workspaceId && pushedWs !== workspaceId) return;
             const key = workspaceId || '__none__';
-            setBrowserTabs(prev => ({ ...prev, [key]: openUrlInTabs(prev[key], url, 'agent') }));
+            let background = false;
+            setBrowserTabs(prev => {
+                const next = openUrlForAgent(prev[key], url, { userReading: browserReadingRef.current });
+                background = next.background;
+                return { ...prev, [key]: next.state };
+            });
+            if (background) return;
             setIsOpen(true);
             setActiveTab('preview');
         });
