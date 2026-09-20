@@ -2168,3 +2168,21 @@ html.alma-capturing .mac-traffic-light > div > svg {
 .alma-inline-translation:hover {
     text-decoration-color: color-mix(in srgb, currentColor 70%, transparent);
 }
+
+/* A toast whose description is the captured content itself (「已加入参考」):
+   the excerpt takes the whole second row and the button moves under it,
+   right-aligned — fully top-to-bottom, nothing squeezed beside the text. */
+[data-sonner-toast][data-styled='true'].alma-toast-stacked [data-description] {
+    grid-column: 1 / -1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+[data-sonner-toast][data-styled='true'].alma-toast-stacked [data-button] {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+    margin-top: 2px;
+}

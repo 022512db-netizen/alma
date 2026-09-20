@@ -43,6 +43,9 @@ export function useAddScratchReference() {
                 const created = await referencesApiClient.createScratch({ ...input, threadId: input.threadId ?? threadId ?? null });
                 void mutate(SCRATCH_SWR_KEY);
                 toast.success(t('references.scratch.added'), {
+                    // The excerpt IS the content here, not a hint: give it the
+                    // full width and drop the button under it (Been).
+                    className: 'alma-toast-stacked',
                     description: created.label,
                     action: {
                         label: t('references.scratch.insert'),
