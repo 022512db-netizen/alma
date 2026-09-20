@@ -17,12 +17,14 @@ struct ThreadsView: View {
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "threads.collapsedProjects") ?? [])
-    /// Pull-to-refresh, by hand: the system control sits above the large
+    /// Pull-to-refresh, by hand: the system control would sit above the
     /// title, but the list is what is reloading, so the spinner belongs at
-    /// the top of the list. The first row reports how far it has been
-    /// pulled past rest; past the threshold the pull is armed, and letting
-    /// go (the offset falling back) starts the refresh.
-    @State private var pullRest: CGFloat?
+    /// the top of the list, and only the list moves under the fixed
+    /// chrome (title, search, layout switch). The first row reports where
+    /// it sits against the bottom of that chrome; past the threshold the
+    /// pull is armed, and letting go (the offset falling back) starts the
+    /// refresh.
+    @State private var listTop: CGFloat = 0
     @State private var pullArmed = false
     @State private var refreshing = false
     private let pullThreshold: CGFloat = 84
@@ -68,10 +70,8 @@ struct ThreadsView: View {
     }
 
     private func pulled(to y: CGFloat) {
-        guard let rest = pullRest else { pullRest = y; return }
-        if y < rest { pullRest = y }
-        guard !refreshing else { return }
-        let d = y - rest
+        guard !refreshing, listTop > 0 else { return }
+        let d = y - listTop
         if !pullArmed, d > pullThreshold {
             pullArmed = true
             Haptics.impact(.light)
@@ -96,17 +96,6 @@ struct ThreadsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if app.threadsLoaded && !app.threads.isEmpty {
-                    // Scrolls with the list: it is a view option, not chrome.
-                    Picker("Layout", selection: $layout) {
-                        ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .pullProbe { pulled(to: $0) }
-                    .listRowInsets(EdgeInsets(top: refreshing ? 2 + refreshRoom : 2, leading: Theme.Spacing.gutter, bottom: 4, trailing: Theme.Spacing.gutter))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                }
                 if !app.threadsLoaded {
                     ForEach(0..<6, id: \.self) { _ in
                         ThreadRowSkeleton()
@@ -118,7 +107,7 @@ struct ThreadsView: View {
                         systemImage: query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass",
                         description: Text(query.isEmpty ? "Start one below." : "Try another search.")
                     )
-                    .pullProbe { pulled(to: $0) }
+                    .pullProbe(true) { pulled(to: $0) }
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 } else if showsGroups {
@@ -127,6 +116,7 @@ struct ThreadsView: View {
                             ForEach(pinned) { t in row(t, showProject: true) }
                         } header: {
                             GroupHeader(title: "Pinned", symbol: "pin.fill", count: nil, collapsed: nil)
+                                .pullProbe(true) { pulled(to: $0) }
                         }
                         .listSectionSeparator(.hidden, edges: .top)
                     }
@@ -144,24 +134,15 @@ struct ThreadsView: View {
                             .buttonStyle(.pressableRow)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+                            .pullProbe(pinned.isEmpty && g.id == groups.first?.id) { pulled(to: $0) }
                         }
                         .listSectionSeparator(.hidden, edges: .top)
                     }
                 } else {
-                    ForEach(filtered) { t in row(t, showProject: true) }
+                    ForEach(filtered) { t in row(t, showProject: true, probe: t.id == filtered.first?.id) }
                 }
             }
             .listStyle(.plain)
-            .coordinateSpace(name: "chats")
-            .overlay(alignment: .top) {
-                // Sits in the room the first row opens up, right where
-                // the list begins.
-                if refreshing {
-                    ProgressView().controlSize(.small).tint(Theme.Text.secondary)
-                        .frame(height: refreshRoom)
-                        .transition(.opacity)
-                }
-            }
             .listSectionSpacing(10)
             .scrollContentBackground(.hidden)
             .background(Theme.Surface.background.ignoresSafeArea())
@@ -174,9 +155,9 @@ struct ThreadsView: View {
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" { showSettings = true }
                 #endif
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search")
-            .navigationTitle("Chats")
-            .navigationBarTitleDisplayMode(.large)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+            .navigationTitle("Alma")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
@@ -195,6 +176,33 @@ struct ThreadsView: View {
                     .disabled(!app.status.isOnline)
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // Chrome above the list: the layout switch, and while
+                // refreshing, the spinner in the room it opens up. Pulling
+                // moves the list underneath, not this.
+                VStack(spacing: 0) {
+                    if app.threadsLoaded && !app.threads.isEmpty {
+                        Picker("Layout", selection: $layout) {
+                            ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .padding(.top, 2)
+                        .padding(.bottom, 6)
+                    }
+                    if refreshing {
+                        ProgressView().controlSize(.small).tint(Theme.Text.secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: refreshRoom)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                // Rows scroll under this band. Kept inside the safe area:
+                // a background that spills upward would cover the title.
+                .background(Theme.Surface.background, ignoresSafeAreaEdges: [])
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
+            }
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
             .navigationDestination(for: String.self) { id in
                 ChatView(model: app.threadModel(for: id))
@@ -207,9 +215,10 @@ struct ThreadsView: View {
 
 extension ThreadsView {
     @ViewBuilder
-    fileprivate func row(_ t: ChatThread, showProject: Bool) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false) -> some View {
         NavigationLink(value: t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil)
+                .pullProbe(probe) { pulled(to: $0) }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
@@ -229,9 +238,12 @@ extension ThreadsView {
 }
 
 private extension View {
-    /// Reports how far down this row sits in the list, for pull detection.
-    func pullProbe(_ report: @escaping (CGFloat) -> Void) -> some View {
-        onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("chats")).minY } action: { report($0) }
+    /// Reports where this row sits on screen, for pull detection. Only
+    /// the first row probes; the rest resolve to a constant. Global
+    /// coordinates, because the chrome above the list is measured in the
+    /// same space and a named space does not reach into a safe-area inset.
+    func pullProbe(_ enabled: Bool, _ report: @escaping (CGFloat) -> Void) -> some View {
+        onGeometryChange(for: CGFloat.self) { enabled ? $0.frame(in: .global).minY : 0 } action: { if enabled { report($0) } }
     }
 }
 
