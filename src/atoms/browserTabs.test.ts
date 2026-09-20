@@ -55,6 +55,20 @@ describe('openPopupFromTab', () => {
         expect(next.tabs[2]).toBe(b);
     });
 
+    it('keeps the opener in front for a Cmd/Ctrl+click (background-tab), like a browser', () => {
+        const a = { ...makeBlankTab(), url: 'https://a.test', origin: 'user' as const };
+        const b = { ...makeBlankTab(), url: 'https://b.test' };
+        const next = openPopupFromTab({ tabs: [a, b], activeTabId: a.id }, a.id, 'https://a.test/next', { background: true });
+        expect(next.tabs.map(t => t.url)).toEqual(['https://a.test', 'https://a.test/next', 'https://b.test']);
+        expect(next.activeTabId).toBe(a.id);
+        expect(next.tabs[1]).toMatchObject({ url: 'https://a.test/next', loading: true, origin: 'user' });
+    });
+
+    it('still comes to the front when asked to stay behind but nothing is in front', () => {
+        const next = openPopupFromTab({ tabs: [], activeTabId: '' }, undefined, 'https://popup.test', { background: true });
+        expect(next.activeTabId).toBe(next.tabs[0].id);
+    });
+
     it('appends at the end when the opener is unknown', () => {
         const a = { ...makeBlankTab(), url: 'https://a.test' };
         const next = openPopupFromTab({ tabs: [a], activeTabId: a.id }, undefined, 'https://popup.test');

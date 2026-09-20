@@ -150,19 +150,30 @@ export function openUrlForAgent(
 }
 
 /**
- * A page asked for a popup (target="_blank" / window.open). Like a browser, the
- * new tab opens right after the opener and comes to the front; it belongs to
- * whoever owns the opener tab, so a link clicked in the agent's tab stays an
- * agent tab and one clicked by the user stays the user's. Unknown opener →
- * appended at the end.
+ * A page asked for a popup (target="_blank" / window.open), or the person
+ * Cmd/Ctrl+clicked or middle-clicked a link. Like a browser, the new tab opens
+ * right after the opener; it belongs to whoever owns the opener tab, so a link
+ * clicked in the agent's tab stays an agent tab and one clicked by the user
+ * stays the user's. Unknown opener → appended at the end.
+ *
+ * `background` is the browser's Cmd/Ctrl+click: the tab is added beside the
+ * opener but the opener stays in front, so a same-site link can be queued for
+ * later without leaving the page being read (Been). A popup, or
+ * Cmd/Ctrl+Shift+click, comes to the front.
  */
-export function openPopupFromTab(state: WorkspaceBrowserState | undefined, openerTabId: string | undefined, url: string): WorkspaceBrowserState {
+export function openPopupFromTab(
+    state: WorkspaceBrowserState | undefined,
+    openerTabId: string | undefined,
+    url: string,
+    options: { background?: boolean } = {}
+): WorkspaceBrowserState {
     const cur = state ?? { tabs: [], activeTabId: '' };
     const idx = openerTabId ? cur.tabs.findIndex(t => t.id === openerTabId) : -1;
     const opener = idx >= 0 ? cur.tabs[idx] : undefined;
     const tab: BrowserTab = { ...makeBlankTab(), url, loading: true, origin: opener?.origin };
     const tabs = idx >= 0 ? [...cur.tabs.slice(0, idx + 1), tab, ...cur.tabs.slice(idx + 1)] : [...cur.tabs, tab];
-    return { ...cur, tabs, activeTabId: tab.id };
+    const stayBehind = options.background && cur.tabs.some(t => t.id === cur.activeTabId);
+    return { ...cur, tabs, activeTabId: stayBehind ? cur.activeTabId : tab.id };
 }
 
 /** A short, human label for a tab: its title, else the URL hostname, else "New tab". */

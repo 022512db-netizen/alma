@@ -663,22 +663,26 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
         [boundTabId, boundUserOwned, workspaceId]
     );
 
-    // A page in one of our tabs asked for a popup (target="_blank" / window.open).
-    // Main denied the detached native window and tells us which guest asked; we
-    // open the URL as a tab right after that opener, like any tabbed browser
-    // (Been: the popup window felt out of place next to a tab strip). Only the
-    // container that owns the opener acts — other workspaces' panels see a
-    // guest id they never registered and ignore it.
+    // A page in one of our tabs asked for a popup (target="_blank" / window.open),
+    // or the person Cmd/Ctrl+clicked a link in it. Main denied the detached
+    // native window and tells us which guest asked; we open the URL as a tab
+    // right after that opener, like any tabbed browser (Been: the popup window
+    // felt out of place next to a tab strip). Chromium reports Cmd/Ctrl+click
+    // and middle-click as 'background-tab': the new tab is queued beside the
+    // page without leaving it, like every browser (Been: a same-site link he
+    // wanted in a second tab while he kept reading). Only the container that
+    // owns the opener acts — other workspaces' panels see a guest id they never
+    // registered and ignore it.
     useEffect(() => {
         const iab = getIabBridge();
         if (!iab?.onGuestOpenUrl) return;
-        return iab.onGuestOpenUrl(({ guestId, url }) => {
+        return iab.onGuestOpenUrl(({ guestId, url, disposition }) => {
             let openerTabId: string | undefined;
             for (const [tabId, wcId] of wcIdByTab.current) {
                 if (wcId === guestId) openerTabId = tabId;
             }
             if (!openerTabId) return;
-            setWsBrowser(s => openPopupFromTab(s, openerTabId, url));
+            setWsBrowser(s => openPopupFromTab(s, openerTabId, url, { background: disposition === 'background-tab' }));
         });
     }, [setWsBrowser]);
 
