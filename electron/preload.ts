@@ -151,6 +151,14 @@ contextBridge.exposeInMainWorld('almaIab', {
         ipcRenderer.on('iab:open-tab', handler);
         return () => ipcRenderer.removeListener('iab:open-tab', handler);
     },
+    // Main → renderer: a preview <webview> guest asked for a popup
+    // (target="_blank" / window.open). Main denied the native window; the
+    // renderer opens the URL as a tab next to the opener.
+    onGuestOpenUrl: (callback: (payload: { guestId: number; url: string; disposition: string }) => void) => {
+        const handler = (_: unknown, payload: { guestId: number; url: string; disposition: string }) => callback(payload);
+        ipcRenderer.on('iab:guest-open-url', handler);
+        return () => ipcRenderer.removeListener('iab:guest-open-url', handler);
+    },
     // Renderer → main: report whether the sidebar Browser panel is currently
     // visible, so main can auto-suppress the PIP when the user can already see it.
     reportBrowserVisible: (workspaceId: string, visible: boolean) => ipcRenderer.send('iab:browser-visible', workspaceId, visible),

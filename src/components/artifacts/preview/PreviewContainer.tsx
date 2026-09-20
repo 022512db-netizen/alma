@@ -35,7 +35,7 @@ import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
 import { pendingElementPickAtom, makePendingElementPick, previewHighlightAtom, type PickedElementPayload } from '@/atoms/elementPick';
-import { browserTabsAtom, makeBlankTab, makeTabId, tabLabel, type BrowserTab, type WorkspaceBrowserState } from '@/atoms/browserTabs';
+import { browserTabsAtom, makeBlankTab, makeTabId, openPopupFromTab, tabLabel, type BrowserTab, type WorkspaceBrowserState } from '@/atoms/browserTabs';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { BrowserTabView, type BrowserTabHandle, type WebviewContextMenuParams } from './BrowserTabView';
 import { useAddScratchReference } from '@/components/references/scratchReferences';
@@ -66,6 +66,7 @@ interface AlmaIabBridge {
     pipHide?: () => Promise<{ open: boolean }>;
     pipStatus?: () => Promise<{ open: boolean; workspace?: string }>;
     reportBrowserVisible?: (workspaceId: string, visible: boolean) => void;
+    onGuestOpenUrl?: (callback: (payload: { guestId: number; url: string; disposition: string }) => void) => () => void;
 }
 
 function getIabBridge(): AlmaIabBridge | undefined {
@@ -647,6 +648,25 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
         },
         [boundTabId, boundUserOwned, workspaceId]
     );
+
+    // A page in one of our tabs asked for a popup (target="_blank" / window.open).
+    // Main denied the detached native window and tells us which guest asked; we
+    // open the URL as a tab right after that opener, like any tabbed browser
+    // (Been: the popup window felt out of place next to a tab strip). Only the
+    // container that owns the opener acts — other workspaces' panels see a
+    // guest id they never registered and ignore it.
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!iab?.onGuestOpenUrl) return;
+        return iab.onGuestOpenUrl(({ guestId, url }) => {
+            let openerTabId: string | undefined;
+            for (const [tabId, wcId] of wcIdByTab.current) {
+                if (wcId === guestId) openerTabId = tabId;
+            }
+            if (!openerTabId) return;
+            setWsBrowser(s => openPopupFromTab(s, openerTabId, url));
+        });
+    }, [setWsBrowser]);
 
     // Tell main whether the Browser panel is currently visible to the user, so it
     // can auto-suppress the floating PIP mirror when you can already see the page

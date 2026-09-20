@@ -1848,6 +1848,21 @@ ipcMain.handle('api-server-info', () => {
 // In-app browser (artifact preview <webview>) binding. The renderer reports the
 // guest webContents id once the preview <webview> is ready; we attach a CDP
 // debugger so the agent can drive it via `alma iab` / the browser skill.
+// Popups from a preview <webview> guest (target="_blank", window.open) used
+// to become detached native BrowserWindows — a bare popup with no address bar
+// next to a tabbed browser (Been). Route them back to the embedder as a
+// "guest wants a new tab" push; the renderer opens the URL as a tab beside the
+// opener. Registered app-wide so every host window's guests are covered.
+app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'webview') return;
+    contents.setWindowOpenHandler(({ url, disposition }) => {
+        const host = contents.hostWebContents;
+        if (host && !host.isDestroyed() && /^(https?|file):/i.test(url)) {
+            host.send('iab:guest-open-url', { guestId: contents.id, url, disposition });
+        }
+        return { action: 'deny' };
+    });
+});
 ipcMain.handle('iab:register', (_event, workspaceId: string, webContentsId: number, meta?: { userOwned?: boolean }) => {
     return iabManager.bindGuest(workspaceId, webContentsId, meta);
 });

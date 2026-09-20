@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeBlankTab, openUrlInTabs, type WorkspaceBrowserState } from './browserTabs';
+import { makeBlankTab, openPopupFromTab, openUrlInTabs, type WorkspaceBrowserState } from './browserTabs';
 
 describe('openUrlInTabs', () => {
     it('opens the first page in the blank tab the panel starts with', () => {
@@ -40,5 +40,26 @@ describe('openUrlInTabs', () => {
         expect(seeded.tabs).toHaveLength(1);
         expect(seeded.tabs[0].url).toBe('https://c.test');
         expect(seeded.activeTabId).toBe(seeded.tabs[0].id);
+    });
+});
+
+describe('openPopupFromTab', () => {
+    it('opens the popup as a foreground tab right after the opener, inheriting its owner', () => {
+        const a = { ...makeBlankTab(), url: 'https://a.test', origin: 'agent' as const };
+        const b = { ...makeBlankTab(), url: 'https://b.test', origin: 'user' as const };
+        const next = openPopupFromTab({ tabs: [a, b], activeTabId: b.id }, a.id, 'https://popup.test');
+        expect(next.tabs.map(t => t.url)).toEqual(['https://a.test', 'https://popup.test', 'https://b.test']);
+        expect(next.tabs[1]).toMatchObject({ url: 'https://popup.test', loading: true, origin: 'agent' });
+        expect(next.activeTabId).toBe(next.tabs[1].id);
+        expect(next.tabs[0]).toBe(a);
+        expect(next.tabs[2]).toBe(b);
+    });
+
+    it('appends at the end when the opener is unknown', () => {
+        const a = { ...makeBlankTab(), url: 'https://a.test' };
+        const next = openPopupFromTab({ tabs: [a], activeTabId: a.id }, undefined, 'https://popup.test');
+        expect(next.tabs.map(t => t.url)).toEqual(['https://a.test', 'https://popup.test']);
+        expect(next.activeTabId).toBe(next.tabs[1].id);
+        expect(next.tabs[1].origin).toBeUndefined();
     });
 });
