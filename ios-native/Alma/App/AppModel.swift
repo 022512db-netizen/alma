@@ -141,10 +141,19 @@ final class AppModel {
     /// Foreground / network change: the tunnel is usually dead by now.
     func resume() {
         guard pairing != nil else { return }
+        Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present", privacy: .public))")
         if backend == nil { connect(); return }
-        Task { [socket] in await socket?.kick() }
-        Task { [questionSocket] in await questionSocket?.kick() }
-        Task { await bootstrap() }
+        Task { [backend, socket, questionSocket] in
+            if let relay = backend as? RelayBackend {
+                // A dead tunnel is torn down here, which finishes its sockets
+                // so they redial; a live one carries its sockets unharmed.
+                await relay.tunnel.checkAlive()
+            } else {
+                await socket?.kick()
+                await questionSocket?.kick()
+            }
+            await bootstrap()
+        }
     }
 
     private func bootstrap() async {
@@ -166,6 +175,7 @@ final class AppModel {
             }
             status = .online
         } catch {
+            Log.app.error("bootstrap failed: \(error.localizedDescription, privacy: .public)")
             status = .offline(error.localizedDescription)
         }
     }
@@ -277,9 +287,11 @@ final class AppModel {
     private func handle(_ e: ThreadEvent) {
         switch e.type {
         case "sync_connected":
+            Log.app.info("sync_connected; resyncing \(self.threadModels.count) open threads")
             status = .online
             Task { await refreshThreads() }
         case "sync_disconnected":
+            Log.app.info("sync_disconnected")
             if status == .online { status = .offline("Reconnecting…") }
         case "generating_snapshot":
             generatingIds = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])

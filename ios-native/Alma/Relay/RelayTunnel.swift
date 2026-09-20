@@ -51,7 +51,20 @@ actor RelayTunnel {
     private var task: URLSessionWebSocketTask?
     private var session: URLSession?
     private var receiveLoop: Task<Void, Never>?
+    private var heartbeat: Task<Void, Never>?
     private var epoch = 0
+    /// Nothing on the relay side ever pings the phone (the Cloudflare
+    /// worker hibernates), so the phone proves the leg itself: a
+    /// protocol-level ping to the edge whenever the tunnel has been quiet.
+    /// A dead TCP path after a lock, a Wi-Fi/cellular switch or a long
+    /// suspend otherwise stays `.ready` for minutes while every request on
+    /// it hangs.
+    static let heartbeatInterval: Duration = .seconds(20)
+    static let pongTimeout: Duration = .seconds(10)
+    /// How long a request may wait for the Mac's response head, or a
+    /// socket for its open acknowledgement, over a live tunnel. Past this
+    /// the caller gets an error it can retry instead of a spinner forever.
+    static let headTimeout: Duration = .seconds(45)
 
     private(set) var state: TunnelState = .idle
     private var readyWaiters: [CheckedContinuation<Void, Error>] = []
@@ -92,6 +105,7 @@ actor RelayTunnel {
     func removeObserver(_ id: UUID) { stateObservers[id] = nil }
 
     private func setState(_ s: TunnelState) {
+        Log.relay.info("tunnel state \(String(describing: s), privacy: .public) (epoch \(self.epoch))")
         state = s
         for h in stateObservers.values { h(s) }
         if case .ready = s {
@@ -110,6 +124,7 @@ actor RelayTunnel {
         case .idle, .closed: break
         }
         epoch += 1
+        Log.relay.info("tunnel dialing (epoch \(self.epoch))")
         let myEpoch = epoch
         setState(.connecting)
 
@@ -151,6 +166,7 @@ actor RelayTunnel {
                     await self.handle(message)
                 } catch {
                     guard await self.epoch == myEpoch else { return }
+                    Log.relay.error("tunnel receive failed: \(error.localizedDescription, privacy: .public)")
                     await self.fail("Relay tunnel closed")
                     return
                 }
@@ -185,6 +201,7 @@ actor RelayTunnel {
     }
 
     private func fail(_ reason: String) {
+        Log.relay.error("tunnel failed: \(reason, privacy: .public)")
         teardown(reason: reason)
     }
 
@@ -192,6 +209,8 @@ actor RelayTunnel {
         epoch += 1
         receiveLoop?.cancel()
         receiveLoop = nil
+        heartbeat?.cancel()
+        heartbeat = nil
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
         session?.invalidateAndCancel()
@@ -210,6 +229,7 @@ actor RelayTunnel {
         httpCalls = [:]
         for (_, c) in pendingOpens { c.resume(throwing: RelayError.closed(reason)) }
         pendingOpens = [:]
+        Log.relay.info("tunnel teardown: \(reason, privacy: .public); dropping \(self.httpCalls.count) requests, \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
         for (_, s) in sockets { s._finish() }
         sockets = [:]
         setState(.closed(reason))
@@ -291,6 +311,63 @@ actor RelayTunnel {
     private func markReady() {
         guard case .connecting = state else { return }
         setState(.ready)
+        startHeartbeat()
+    }
+
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        let myEpoch = epoch
+        guard let task else { return }
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.heartbeatInterval)
+                guard !Task.isCancelled, let self else { return }
+                guard await self.epoch == myEpoch else { return }
+                let alive = await Self.ping(task, timeout: Self.pongTimeout)
+                guard !Task.isCancelled, await self.epoch == myEpoch else { return }
+                if !alive {
+                    await self.fail("Relay tunnel unresponsive")
+                    return
+                }
+                Log.relay.debug("heartbeat ok (epoch \(myEpoch))")
+            }
+        }
+    }
+
+    /// Foreground / network change: prove the tunnel is still there before
+    /// anything is sent over it. A dead one is torn down here, so the
+    /// sockets redial and the callers see a fresh tunnel instead of a hang.
+    func checkAlive() async {
+        guard case .ready = state, let task else { return }
+        let myEpoch = epoch
+        let alive = await Self.ping(task, timeout: .seconds(5))
+        guard epoch == myEpoch else { return }
+        if alive {
+            Log.relay.info("tunnel alive after resume")
+        } else {
+            fail("Relay tunnel unresponsive after resume")
+        }
+    }
+
+    /// True when the edge answers the ping in time. The completion handler
+    /// of a ping on a dead path may never fire, so it is polled, not awaited.
+    private nonisolated static func ping(_ task: URLSessionWebSocketTask, timeout: Duration) async -> Bool {
+        let result = PingResult()
+        task.sendPing { error in result.set(error == nil) }
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let v = result.value { return v }
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { return true }
+        }
+        return result.value ?? false
+    }
+
+    private final class PingResult: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Bool?
+        var value: Bool? { lock.lock(); defer { lock.unlock() }; return stored }
+        func set(_ v: Bool) { lock.lock(); stored = v; lock.unlock() }
     }
 
     private func dispatch(_ frame: [String: Any]) {
@@ -322,6 +399,7 @@ actor RelayTunnel {
             pendingOpens.removeValue(forKey: id)?.resume()
         case "werr":
             let msg = frame["message"] as? String ?? "Desktop could not open the socket"
+            Log.relay.error("socket \(id, privacy: .public) werr: \(msg, privacy: .public)")
             pendingOpens.removeValue(forKey: id)?.resume(throwing: RelayError.upstream(msg))
             sockets.removeValue(forKey: id)?._finish()
         case "wmsg":
@@ -329,6 +407,7 @@ actor RelayTunnel {
             if let text = frame["s"] as? String { s._deliver(.text(text)) }
             else if let b = frame["b"] as? String, let bytes = Base64URL.decode(b) { s._deliver(.data(bytes)) }
         case "wclose":
+            Log.relay.info("socket \(id, privacy: .public) closed by desktop")
             pendingOpens.removeValue(forKey: id)?.resume(throwing: RelayError.closed("Socket closed"))
             sockets.removeValue(forKey: id)?._finish()
         default:
@@ -377,8 +456,18 @@ actor RelayTunnel {
             Task { [weak self] in
                 do { try await self?.sendEncoded(encoded) } catch { await self?.failCall(id, error) }
             }
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.headTimeout)
+                await self?.timeOutHead(id)
+            }
         }
         return (head, stream)
+    }
+
+    private func timeOutHead(_ id: String) {
+        guard let call = httpCalls[id], call.head != nil else { return }
+        Log.relay.error("request \(id, privacy: .public) timed out waiting for the Mac")
+        failCall(id, RelayError.upstream("The Mac did not respond in time"))
     }
 
     private func failCall(_ id: String, _ error: Error) {
@@ -400,11 +489,18 @@ actor RelayTunnel {
         let id = "w\(counter)"
         let socket = TunneledSocket(id: id, tunnel: self)
         sockets[id] = socket
+        Log.relay.info("socket \(id, privacy: .public) opening \(path, privacy: .public)")
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             pendingOpens[id] = c
             Task { [weak self] in
                 do { try await self?.sendFrame(["t": "wopen", "id": id, "path": path]) }
                 catch { await self?.failOpen(id, error) }
+            }
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.headTimeout)
+                guard let self, await self.pendingOpens[id] != nil else { return }
+                Log.relay.error("socket \(id, privacy: .public) open timed out")
+                await self.failOpen(id, RelayError.upstream("The Mac did not open the socket in time"))
             }
         }
         return socket

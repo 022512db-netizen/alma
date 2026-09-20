@@ -121,6 +121,7 @@ final class ThreadModel {
             loaded = true
             loadError = nil
         } catch {
+            Log.chat.error("fetch \(self.threadId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             if !loaded { loadError = error.localizedDescription }
         }
     }
@@ -128,10 +129,12 @@ final class ThreadModel {
     // MARK: Sending
 
     func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)]) async {
-        guard await ensureCreated() else { return }
-        guard let socket = app.socket else { lastError = "Not connected"; return }
+        let t0 = Date()
         let replacing = editing?.id
         editing = nil
+        // The bubble lands the moment the reader sends, before the server
+        // row exists or the frame is on the wire: a slow tunnel must never
+        // make a sent message look lost (the composer has already cleared).
         // An edit lands as a sibling of the old message: the server's
         // message_added truncates the old tail through the ledger, so no
         // optimistic row is needed (and one would double up the slot).
@@ -142,16 +145,41 @@ final class ThreadModel {
         isGenerating = true
         lastError = nil
         sendTick &+= 1
+        guard await ensureCreated() else {
+            Log.chat.error("send: thread creation failed after \(Date().timeIntervalSince(t0))s: \(self.lastError ?? "", privacy: .public)")
+            // The row stays so Retry can resend it.
+            pendingDraftSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files) }
+            isGenerating = false
+            return
+        }
+        Log.chat.info("send: thread ready after \(Date().timeIntervalSince(t0))s")
+        guard let socket = app.socket else {
+            if let optimisticId { messages.removeAll { $0.id == optimisticId } }
+            isGenerating = false
+            lastError = "Not connected"
+            return
+        }
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? app.reasoningEffort : nil
         do {
             try await socket.generate(.init(threadId: threadId, model: model, text: text, files: files, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort))
+            Log.chat.info("send: generate_response sent after \(Date().timeIntervalSince(t0))s")
         } catch {
+            Log.chat.error("send: generate_response failed after \(Date().timeIntervalSince(t0))s: \(error.localizedDescription, privacy: .public)")
             if let optimisticId { messages.removeAll { $0.id == optimisticId } }
             isGenerating = false
             lastError = error.localizedDescription
         }
     }
+
+    /// A message sent into a draft whose server row could not be created;
+    /// Retry sends it again instead of only recreating the row.
+    private struct PendingSend {
+        let optimisticId: String
+        let text: String
+        let files: [(mediaType: String, dataURL: String, filename: String)]
+    }
+    private var pendingDraftSend: PendingSend?
 
     func retry(assistantMessageId: String) async {
         guard let socket = app.socket else { return }
@@ -173,6 +201,12 @@ final class ThreadModel {
 
     func retryLast() async {
         lastError = nil
+        if let p = pendingDraftSend {
+            pendingDraftSend = nil
+            messages.removeAll { $0.id == p.optimisticId }
+            await send(text: p.text, files: p.files)
+            return
+        }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }
         if let last = messages.last(where: { $0.role == .assistant && !$0.isOptimistic }) { await retry(assistantMessageId: last.id) }
     }

@@ -111,22 +111,22 @@ struct ThreadsView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 } else if showsGroups {
+                    // Group titles are ordinary rows, not section headers: a
+                    // plain list pads a header like a cell on both sides and
+                    // pins it, which left every project floating in space.
                     if !pinned.isEmpty {
                         Section {
-                            ForEach(pinned) { t in row(t, showProject: true) }
-                        } header: {
                             GroupHeader(title: "Pinned", symbol: "pin.fill", count: nil, collapsed: nil)
                                 .pullProbe(true) { pulled(to: $0) }
+                                .listRowInsets(Self.headerInsets)
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                            ForEach(pinned) { t in row(t, showProject: true) }
                         }
-                        .listSectionSeparator(.hidden, edges: .top)
                     }
                     ForEach(groups) { g in
                         let isCollapsed = collapsed.contains(g.id) && !searching
                         Section {
-                            if !isCollapsed {
-                                ForEach(g.threads) { t in row(t, showProject: false) }
-                            }
-                        } header: {
                             Button { setCollapsed(g.id, !isCollapsed) } label: {
                                 GroupHeader(title: g.title, symbol: g.isProject ? nil : "tray", count: g.threads.count, collapsed: isCollapsed,
                                             onNew: g.isProject && app.status.isOnline ? { newChat(in: g.id) } : nil)
@@ -135,15 +135,20 @@ struct ThreadsView: View {
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
                             .pullProbe(pinned.isEmpty && g.id == groups.first?.id) { pulled(to: $0) }
+                            .listRowInsets(Self.headerInsets)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            if !isCollapsed {
+                                ForEach(g.threads) { t in row(t, showProject: false) }
+                            }
                         }
-                        .listSectionSeparator(.hidden, edges: .top)
                     }
                 } else {
                     ForEach(filtered) { t in row(t, showProject: true, probe: t.id == filtered.first?.id) }
                 }
             }
             .listStyle(.plain)
-            .listSectionSpacing(10)
+            .listSectionSpacing(0)
             .scrollContentBackground(.hidden)
             .background(Theme.Surface.background.ignoresSafeArea())
             .animation(Motion.snappy, value: layout)
@@ -214,6 +219,10 @@ struct ThreadsView: View {
 }
 
 extension ThreadsView {
+    /// Group titles sit on the rows' own side inset and set their vertical
+    /// rhythm themselves.
+    fileprivate static let headerInsets = EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+
     @ViewBuilder
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false) -> some View {
         NavigationLink(value: t.id) {
@@ -287,7 +296,7 @@ struct GroupHeader: View {
                     Image(systemName: "square.and.pencil")
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Theme.Text.secondary)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
@@ -300,7 +309,10 @@ struct GroupHeader: View {
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
             }
         }
-        .padding(.vertical, 6)
+        // Room above, where the previous group ends; the first row follows
+        // closely.
+        .padding(.top, 16)
+        .padding(.bottom, 4)
         .contentShape(Rectangle())
         .textCase(nil)
     }
@@ -339,7 +351,7 @@ struct ThreadRow: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 }
 

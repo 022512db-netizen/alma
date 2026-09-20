@@ -83,28 +83,36 @@ actor ThreadSocket {
         var delay: Double = 1
         while !stopped && !Task.isCancelled {
             do {
+                Log.socket.info("threads socket dialing")
                 let s = try await backend.socket(path: "/ws/threads")
                 socket = s
                 setConnected(true)
+                Log.socket.info("threads socket connected")
                 delay = 1
                 for await m in s.messages {
                     guard case .text(let text) = m, let json = JSONValue.parse(text), let e = ThreadEvent(json) else { continue }
                     publish(e)
                 }
+                Log.socket.info("threads socket ended")
                 socket = nil
                 setConnected(false)
             } catch {
+                Log.socket.error("threads socket dial failed: \(error.localizedDescription, privacy: .public)")
                 socket = nil
                 setConnected(false)
             }
             guard !stopped else { return }
+            Log.socket.info("threads socket redial in \(delay)s")
             try? await Task.sleep(for: .seconds(delay))
             delay = min(delay * 2, 8)
         }
     }
 
     private func send(_ type: String, _ data: JSONValue) async throws {
-        guard let socket else { throw RelayError.notConnected }
+        guard let socket else {
+            Log.socket.error("send \(type, privacy: .public) with no socket")
+            throw RelayError.notConnected
+        }
         let frame: JSONValue = ["type": .string(type), "data": data]
         try await socket.send(text: frame.text)
     }
