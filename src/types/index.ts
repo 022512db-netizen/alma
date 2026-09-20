@@ -350,6 +350,12 @@ export interface AppSettings {
     visibleAgentBrowsing?: boolean;
     /** Show the floating Picture-in-Picture panel while the agent drives the desktop. Unset = on. */
     computerUsePipEnabled?: boolean;
+    /**
+     * Models the user starred (`providerId:modelId`), in the order they were
+     * starred. Every model picker lists them in a「收藏」group at the top,
+     * ahead of the per-provider groups. Unset = none.
+     */
+    favoriteModels?: string[];
 
     // Image generation settings
     imageGen?: {

@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { useProviders, useI18n } from '@/hooks';
-import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, X } from 'lucide-react';
+import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, X, Star } from 'lucide-react';
+import { useFavoriteModels } from '@/hooks/useFavoriteModels';
+import { pickFavoriteModels } from '@/lib/modelUtils';
 import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities } from '@/services';
 import { isProviderReady } from '@/lib/provider-constants';
@@ -28,11 +30,12 @@ interface ModelOption {
 
 type ListItem =
     | { type: 'clear' }
-    | { type: 'header'; providerName: string; providerType: ProviderType; providerIcon?: string | null }
-    | { type: 'model'; model: ModelOption; isSelected: boolean };
+    | { type: 'header'; providerName: string; providerType?: ProviderType; providerIcon?: string | null; favorites?: boolean }
+    | { type: 'model'; model: ModelOption; isSelected: boolean; section: 'favorites' | 'provider' };
 
 export function VisionModelSelector({ value, onChange, placeholder, showProviderGuide = true, onNavigateToProviders }: VisionModelSelectorProps) {
     const { t } = useI18n();
+    const { favorites } = useFavoriteModels();
     const { providers, isLoading: isProvidersLoading } = useProviders();
 
     const [isOpen, setIsOpen] = useState(false);
@@ -146,14 +149,22 @@ export function VisionModelSelector({ value, onChange, placeholder, showProvider
         if (value && !searchLower) {
             items.push({ type: 'clear' });
         }
+        // Starred models (Settings → Providers, or the composer picker) come first.
+        const starred = pickFavoriteModels(filteredModels, favorites);
+        if (starred.length) {
+            items.push({ type: 'header', providerName: t('chat.modelPicker.favorites'), favorites: true });
+            for (const model of starred) {
+                items.push({ type: 'model', model, isSelected: value === model.value, section: 'favorites' });
+            }
+        }
         for (const [providerName, group] of sortedGroups) {
             items.push({ type: 'header', providerName, providerType: group.providerType, providerIcon: group.providerIcon });
             for (const model of group.models) {
-                items.push({ type: 'model', model, isSelected: value === model.value });
+                items.push({ type: 'model', model, isSelected: value === model.value, section: 'provider' });
             }
         }
         return items;
-    }, [allModels, search, selectedModel?.providerName, value]);
+    }, [allModels, search, selectedModel?.providerName, value, favorites, t]);
 
     const selectableIndices = useMemo(() => {
         return flatItems.map((item, index) => (item.type === 'model' || item.type === 'clear' ? index : -1)).filter(i => i !== -1);
@@ -328,7 +339,7 @@ export function VisionModelSelector({ value, onChange, placeholder, showProvider
                                     if (item.type === 'header') {
                                         return (
                                             <div
-                                                key={`header-${item.providerName}`}
+                                                key={item.favorites ? 'header-favorites' : `header-${item.providerName}`}
                                                 style={{
                                                     position: 'absolute',
                                                     top: 0,
@@ -340,7 +351,11 @@ export function VisionModelSelector({ value, onChange, placeholder, showProvider
                                                 className="px-2 py-1.5 text-xs font-medium text-muted-foreground"
                                             >
                                                 <span className="inline-flex items-center gap-1.5">
-                                                    <ProviderLogo providerType={item.providerType} icon={item.providerIcon} className="size-4" />
+                                                    {item.favorites ? (
+                                                        <Star className="size-4 p-0.5" />
+                                                    ) : (
+                                                        <ProviderLogo providerType={item.providerType} icon={item.providerIcon} className="size-4" />
+                                                    )}
                                                     <span>{item.providerName}</span>
                                                 </span>
                                             </div>
@@ -349,7 +364,7 @@ export function VisionModelSelector({ value, onChange, placeholder, showProvider
 
                                     return (
                                         <div
-                                            key={item.model.value}
+                                            key={`${item.section}:${item.model.value}`}
                                             style={{
                                                 position: 'absolute',
                                                 top: 0,

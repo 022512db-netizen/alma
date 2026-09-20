@@ -583,6 +583,11 @@
         "permissionRequest": "権限リクエスト",
         "systemNote": "システムノート",
         "dropFilesHere": "ここにファイルをドロップ",
+        "modelPicker": {
+            "favorites": "お気に入り",
+            "favorite": "お気に入りに追加",
+            "unfavorite": "お気に入りから外す"
+        },
         "modelSelectorError": "モデルセレクターエラー",
         "denialReasonPlaceholder": "拒否理由を入力...",
         "downloadFile": "ファイルをダウンロード"

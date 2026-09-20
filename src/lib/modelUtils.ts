@@ -39,3 +39,19 @@ export function buildModelOptions(models: ModelWithProvider[] | undefined | null
         };
     });
 }
+
+/**
+ * The starred subset of `models`, in the order the user starred them. Pickers
+ * render this as a「收藏」group above the provider groups; a starred model
+ * still appears in its own provider group too.
+ */
+export function pickFavoriteModels<T extends { value: string }>(models: T[], favorites: readonly string[]): T[] {
+    if (!favorites.length || !models.length) return [];
+    const byValue = new Map(models.map(m => [m.value, m] as const));
+    const out: T[] = [];
+    for (const v of favorites) {
+        const m = byValue.get(v);
+        if (m) out.push(m);
+    }
+    return out;
+}

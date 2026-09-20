@@ -611,6 +611,11 @@
         "permissionRequest": "权限请求",
         "systemNote": "系统提示",
         "dropFilesHere": "拖放文件到此处",
+        "modelPicker": {
+            "favorites": "收藏",
+            "favorite": "收藏模型",
+            "unfavorite": "取消收藏"
+        },
         "modelSelectorError": "模型选择器出错",
         "denialReasonPlaceholder": "输入拒绝原因...",
         "downloadFile": "下载文件"

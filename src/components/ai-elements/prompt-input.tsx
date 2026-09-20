@@ -27,6 +27,7 @@ import {
     Code2,
     AlertCircle,
     SearchIcon,
+    Star,
     Wand2,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -41,6 +42,8 @@ import { isReferenceDrag } from '@/lib/references/dragDrop';
 import { ReferenceKindIcon } from '@/components/references/referenceKindIcon';
 import { resolvePromptCaretPosition, shouldSnapPromptCaret } from './prompt-caret';
 import { getLocalFilePath } from '@/lib/localFilePath';
+import { useFavoriteModels } from '@/hooks/useFavoriteModels';
+import { pickFavoriteModels } from '@/lib/modelUtils';
 
 /**
  * Compress an image File via canvas (max 1024x1024, JPEG q=0.8) and upload the
@@ -1319,8 +1322,16 @@ export type PromptInputModelComboboxProps = {
 
 // Flat list item type for virtualization
 type ModelListItem =
-    | { type: 'header'; providerName: string; providerType?: ProviderType; providerIcon?: string | null }
-    | { type: 'model'; model: ModelOption; isSelected: boolean; capabilityIcons: Array<{ key: string; icon: React.ReactNode; tooltip: string }> };
+    | { type: 'header'; providerName: string; providerType?: ProviderType; providerIcon?: string | null; favorites?: boolean }
+    | {
+          type: 'model';
+          model: ModelOption;
+          isSelected: boolean;
+          isFavorite: boolean;
+          /** The same model can sit in the「收藏」group and its provider group; keys must not collide. */
+          section: 'favorites' | 'provider';
+          capabilityIcons: Array<{ key: string; icon: React.ReactNode; tooltip: string }>;
+      };
 
 export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
     value,
@@ -1356,11 +1367,13 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
     );
 
     const selectedModel = models.find(model => model.value === value);
+    const { favorites, toggleFavorite } = useFavoriteModels();
 
     // Flatten models into virtualized list with headers
     const flatItems = useMemo(() => {
         const searchLower = search.toLowerCase().trim();
         const selectedProviderName = selectedModel?.providerName;
+        const favoriteSet = new Set(favorites);
 
         // Filter models by search
         const filteredModels = searchLower
@@ -1398,8 +1411,25 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
             });
         }
 
-        // Flatten to list items
+        // Flatten to list items. Starred models come first as their own group
+        // (in the order they were starred) so a handful of go-to models from
+        // different providers is always one glance away; they stay listed
+        // under their providers as well.
         const items: ModelListItem[] = [];
+        const starred = pickFavoriteModels(filteredModels, favorites);
+        if (starred.length) {
+            items.push({ type: 'header', providerName: i18n.t('chat.modelPicker.favorites'), favorites: true });
+            for (const model of starred) {
+                items.push({
+                    type: 'model',
+                    model,
+                    isSelected: value === model.value,
+                    isFavorite: true,
+                    section: 'favorites',
+                    capabilityIcons: getModelCapabilityIcons(model.capabilities),
+                });
+            }
+        }
         for (const [providerName, group] of sortedGroups) {
             items.push({ type: 'header', providerName, providerType: group.providerType, providerIcon: group.providerIcon });
             for (const model of group.models) {
@@ -1407,13 +1437,15 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     type: 'model',
                     model,
                     isSelected: value === model.value,
+                    isFavorite: favoriteSet.has(model.value),
+                    section: 'provider',
                     capabilityIcons: getModelCapabilityIcons(model.capabilities),
                 });
             }
         }
 
         return items;
-    }, [models, search, selectedModel?.providerName, value]);
+    }, [models, search, selectedModel?.providerName, value, favorites]);
 
     // Get selectable items for keyboard navigation (only models, not headers)
     const selectableIndices = useMemo(() => {
@@ -1481,9 +1513,16 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
 
             if (item.type === 'header') {
                 return (
-                    <div key={`header-${item.providerName}`} className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                    <div
+                        key={item.favorites ? 'header-favorites' : `header-${item.providerName}`}
+                        className="px-2 py-1.5 text-xs font-medium text-muted-foreground"
+                    >
                         <span className="inline-flex items-center gap-1.5 -ml-0.5">
-                            <ProviderLogo providerType={item.providerType} icon={item.providerIcon} className="size-4" />
+                            {item.favorites ? (
+                                <Star className="size-4 p-0.5" />
+                            ) : (
+                                <ProviderLogo providerType={item.providerType} icon={item.providerIcon} className="size-4" />
+                            )}
                             <span>{item.providerName}</span>
                         </span>
                     </div>
@@ -1492,8 +1531,8 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
 
             return (
                 <div
-                    key={item.model.value}
-                    className="py-px cursor-pointer select-none"
+                    key={`${item.section}:${item.model.value}`}
+                    className="group/model py-px cursor-pointer select-none"
                     onClick={() => {
                         onValueChange?.(item.model.value);
                         setOpen(false);
@@ -1512,7 +1551,26 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     >
                         <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', item.isSelected ? 'opacity-100' : 'opacity-0')} />
                         <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                            <span className="truncate">{item.model.label}</span>
+                            <span className="flex items-center gap-1.5">
+                                <span className="min-w-0 flex-1 truncate text-left">{item.model.label}</span>
+                                {/* Star to pin the model at the top of every picker; quiet until hovered unless already starred. */}
+                                <button
+                                    type="button"
+                                    aria-label={i18n.t(item.isFavorite ? 'chat.modelPicker.unfavorite' : 'chat.modelPicker.favorite')}
+                                    aria-pressed={item.isFavorite}
+                                    onClick={e => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        void toggleFavorite(item.model.value);
+                                    }}
+                                    className={cn(
+                                        'shrink-0 rounded p-0.5 text-muted-foreground/70 transition-opacity hover:text-foreground',
+                                        item.isFavorite ? 'opacity-100 text-muted-foreground' : 'opacity-0 group-hover/model:opacity-100'
+                                    )}
+                                >
+                                    <Star className={cn('size-3.5', item.isFavorite && 'fill-current')} />
+                                </button>
+                            </span>
                             {item.model.description && <span className="truncate text-xs text-muted-foreground/80">{item.model.description}</span>}
                             <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
@@ -1534,7 +1592,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                 </div>
             );
         },
-        [highlightedIndex, onValueChange, selectableIndices, setOpen]
+        [highlightedIndex, onValueChange, selectableIndices, setOpen, toggleFavorite]
     );
 
     return (

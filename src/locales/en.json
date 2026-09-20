@@ -613,6 +613,11 @@
         "permissionRequest": "Permission Request",
         "systemNote": "System note",
         "dropFilesHere": "Drop files here",
+        "modelPicker": {
+            "favorites": "Favorites",
+            "favorite": "Add to favorites",
+            "unfavorite": "Remove from favorites"
+        },
         "modelSelectorError": "Model selector error",
         "denialReasonPlaceholder": "Enter denial reason...",
         "downloadFile": "Download file"

@@ -18,6 +18,7 @@ import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelC
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useMCPServers } from '@/hooks/useMCPServers';
+import { useFavoriteModels } from '@/hooks/useFavoriteModels';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
 import {
@@ -54,6 +55,7 @@ import {
     Info,
     Plug,
     ChevronLeft,
+    Star,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -535,6 +537,8 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
 
 // Virtualized models list component for better performance
 interface VirtualModelsListProps {
+    /** Owning provider — starring a row records `providerId:modelId`. */
+    providerId: string;
     models: ProviderModel[];
     enabledModels: string[]; // Now just model IDs
     modelsWithCapabilities: ModelWithCapabilities[];
@@ -544,6 +548,7 @@ interface VirtualModelsListProps {
 }
 
 const VirtualModelsList = memo(function VirtualModelsList({
+    providerId,
     models,
     enabledModels,
     modelsWithCapabilities,
@@ -552,6 +557,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
     onEditOptions,
 }: VirtualModelsListProps) {
     const parentRef = useRef<HTMLDivElement>(null);
+    const { isFavorite, toggleFavorite } = useFavoriteModels();
 
     const virtualizer = useVirtualizer({
         count: models.length,
@@ -578,6 +584,8 @@ const VirtualModelsList = memo(function VirtualModelsList({
                     const isManual = modelWithCaps?.isManual;
                     const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
                     const isLast = virtualRow.index === models.length - 1;
+                    const favoriteValue = `${providerId}:${modelId}`;
+                    const starred = isFavorite(favoriteValue);
 
                     return (
                         <div
@@ -591,7 +599,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                 transform: `translateY(${virtualRow.start}px)`,
                             }}
                         >
-                            <div className={cn('flex items-center gap-3 px-3 py-2 h-full hover:bg-muted/50', !isLast && 'border-b')}>
+                            <div className={cn('group/model-row flex items-center gap-3 px-3 py-2 h-full hover:bg-muted/50', !isLast && 'border-b')}>
                                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
                                         <span className="text-sm font-mono truncate">{getModelDisplayName(model)}</span>
@@ -627,6 +635,26 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
+                                    {/* Star = pin this model at the top of every model picker in the app. */}
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon-xs"
+                                                aria-pressed={starred}
+                                                onClick={() => void toggleFavorite(favoriteValue)}
+                                                className={cn(
+                                                    'text-muted-foreground hover:text-foreground',
+                                                    starred ? '' : 'opacity-0 group-hover/model-row:opacity-100 focus-visible:opacity-100'
+                                                )}
+                                            >
+                                                <Star className={cn('h-3.5 w-3.5', starred && 'fill-current')} />
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                            <p>{i18n.t(starred ? 'chat.modelPicker.unfavorite' : 'chat.modelPicker.favorite')}</p>
+                                        </TooltipContent>
+                                    </Tooltip>
                                     {onEditOptions && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
@@ -3138,6 +3166,7 @@ export function NewProvidersSettings() {
                                                                         </p>
                                                                         <TooltipProvider>
                                                                             <VirtualModelsList
+                                                                                providerId={provider.id}
                                                                                 models={filteredModels(provider.availableModels, provider.models)}
                                                                                 enabledModels={provider.models}
                                                                                 modelsWithCapabilities={provider.availableModelsWithCapabilities}
@@ -3452,6 +3481,7 @@ export function NewProvidersSettings() {
                                                             </p>
                                                             <TooltipProvider>
                                                                 <VirtualModelsList
+                                                                    providerId={provider.id}
                                                                     models={filteredModels(provider.availableModels, provider.models)}
                                                                     enabledModels={provider.models}
                                                                     modelsWithCapabilities={provider.availableModelsWithCapabilities}
@@ -3888,6 +3918,7 @@ export function NewProvidersSettings() {
                                                             </p>
                                                             <TooltipProvider>
                                                                 <VirtualModelsList
+                                                                    providerId={provider.id}
                                                                     models={filteredModels(provider.availableModels, provider.models)}
                                                                     enabledModels={provider.models}
                                                                     modelsWithCapabilities={provider.availableModelsWithCapabilities}
@@ -4329,6 +4360,7 @@ export function NewProvidersSettings() {
 
                                                 {!provider.isLoadingModels && provider.availableModels && provider.availableModels.length > 0 ? (
                                                     <VirtualModelsList
+                                                        providerId={provider.id}
                                                         models={filteredModels(provider.availableModels, provider.models || [])}
                                                         enabledModels={provider.models || []}
                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities || []}
