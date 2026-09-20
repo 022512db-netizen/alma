@@ -936,10 +936,19 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     // textarea underneath (caret metrics, spellcheck, click
                     // hit-testing) lays out the raw text, and any net width delta
                     // shifts all overlay text after the badge out of alignment.
+                    // `inline`, never `inline-block`: an inline-block is an atomic box
+                    // that jumps to the next line whole and wraps its own text like a
+                    // block, while the textarea underneath breaks the raw text between
+                    // words wherever the line ends. The two then disagree on line
+                    // breaks, and the overlay drifts off the caret and out of the box
+                    // (two long labels on the landing composer: the third overlay line
+                    // was painted over the toolbar). An inline span shares the raw
+                    // text's line breaking exactly; box-decoration-break: clone gives
+                    // every line fragment its own ring and corners.
                     return (
                         <span
                             key={i}
-                            className="inline-block align-baseline bg-primary/10 ring-1 ring-primary/25 rounded-[3px]"
+                            className="bg-primary/10 ring-1 ring-primary/25 rounded-[3px]"
                             style={{ boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' as never }}
                         >
                             <span className="relative inline-block mr-[0.38em]">
@@ -957,10 +966,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     // token restored from a draft); every character keeps its
                     // natural width, only paint changes. The '@' glyph keeps its
                     // width but is painted transparent with the kind icon on top.
+                    // Inline (not inline-block) for the same line-breaking reason as
+                    // the skill badge above.
                     return (
                         <span
                             key={i}
-                            className="inline-block align-baseline bg-foreground/[0.06] ring-1 ring-foreground/15 rounded-[3px]"
+                            className="bg-foreground/[0.06] ring-1 ring-foreground/15 rounded-[3px]"
                             style={{ boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' as never }}
                             data-reference-kind={part.token.kind}
                         >

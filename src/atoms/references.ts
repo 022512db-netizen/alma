@@ -9,6 +9,19 @@ import type { ComposerReferenceToken } from '@/lib/references/core';
  */
 export interface PendingReferenceInsert {
     token: ComposerReferenceToken;
+    /**
+     * Further tokens laid down after `token` in the same pass (the 参考 tray's
+     * multi-select). One request, not one per token: the composer's insert
+     * reads the draft through refs, so back-to-back requests would each see
+     * the pre-insert draft and clobber one another.
+     */
+    extraTokens?: ComposerReferenceToken[];
+    /**
+     * Leave focus where it is instead of moving it into the composer. The
+     * 参考 tray inserts while staying open: the composer taking focus reads as
+     * focus-outside to the modal dialog, which closes it under the user.
+     */
+    keepFocus?: boolean;
     nonce: number;
     /**
      * Send `submitPrompt` + the token as a message right away instead of
@@ -22,9 +35,12 @@ export interface PendingReferenceInsert {
 export const pendingReferenceInsertAtom = atom<PendingReferenceInsert | null>(null);
 
 let nonce = 0;
-export function makeReferenceInsert(token: ComposerReferenceToken, options?: { submitPrompt?: string }): PendingReferenceInsert {
+export function makeReferenceInsert(
+    token: ComposerReferenceToken,
+    options?: { submitPrompt?: string; extraTokens?: ComposerReferenceToken[]; keepFocus?: boolean }
+): PendingReferenceInsert {
     nonce += 1;
-    return { token, nonce, submitPrompt: options?.submitPrompt };
+    return { token, nonce, submitPrompt: options?.submitPrompt, extraTokens: options?.extraTokens, keepFocus: options?.keepFocus };
 }
 
 /**

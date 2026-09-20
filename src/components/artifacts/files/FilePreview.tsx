@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
+import { memo, useMemo, useState, useEffect, useLayoutEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
 import i18n from '@/lib/i18n';
 import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning, Pencil, Save, X, ExternalLink as ExternalLinkIcon } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
@@ -521,13 +521,7 @@ export const FilePreview = memo(function FilePreview({
                                 className="h-full w-full resize-none bg-transparent p-4 font-mono text-[13px] leading-[1.5] text-foreground outline-none"
                             />
                         ) : isMarkdown && showMarkdownPreview && !isStreaming ? (
-                            <OverflowContainer className="h-full">
-                                <div className="p-4">
-                                    <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>
-                                        {displayContent || ''}
-                                    </Streamdown>
-                                </div>
-                            </OverflowContainer>
+                            <MarkdownPreview content={displayContent || ''} filePath={selectedFilePath} />
                         ) : (
                             renderPreview()
                         )}
@@ -549,8 +543,180 @@ interface SelectionPopup {
     // container's top edge (which reads as it hiding behind the file-path header).
     placement: 'above' | 'below';
     text: string;
-    startLine: number;
-    endLine: number;
+    // Source line range when it can be determined. The code viewer always knows it;
+    // the rendered-markdown preview only when the selected text can be located in
+    // the source, so the popup omits the L-label otherwise.
+    startLine?: number;
+    endLine?: number;
+}
+
+// The floating "Quote" action shown over a text selection, shared by the code viewer
+// and the rendered-markdown preview so the two surfaces look and behave identically.
+function QuotePopup({ popup, onQuote }: { popup: SelectionPopup; onQuote: () => void }) {
+    const ref = useRef<HTMLDivElement>(null);
+    // Keep the popup inside its scroll container: a selection that ends near the right
+    // edge (narrow preview pane, long line) would otherwise push it out of view and grow
+    // a horizontal scrollbar. Measured after layout since the label width is locale-bound.
+    const [shiftX, setShiftX] = useState(0);
+    useLayoutEffect(() => {
+        const el = ref.current;
+        const parent = el?.offsetParent as HTMLElement | null;
+        if (!el || !parent) return;
+        const overflow = popup.x + 8 + el.offsetWidth - (parent.clientWidth - 8);
+        setShiftX(overflow > 0 ? -overflow : 0);
+    }, [popup]);
+    return (
+        <div
+            ref={ref}
+            className={cn(
+                'absolute z-50 animate-in fade-in zoom-in-95 duration-150',
+                'flex items-center gap-1.5 p-1 rounded-lg',
+                'bg-popover border border-border shadow-lg'
+            )}
+            style={{
+                left: Math.max(8, popup.x + 8 + shiftX),
+                top: popup.placement === 'below' ? popup.y + 20 : popup.y - 36,
+            }}
+        >
+            <button
+                type="button"
+                onClick={onQuote}
+                className={cn(
+                    'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
+                    'bg-primary/10 text-primary hover:bg-primary/20',
+                    'transition-colors duration-150'
+                )}
+            >
+                <Quote className="size-3.5" />
+                <span>{i18n.t('common.quote')}</span>
+            </button>
+            {popup.startLine !== undefined && (
+                <span className="pr-1 text-[10px] text-muted-foreground font-mono">
+                    L{popup.startLine}
+                    {popup.endLine !== undefined && popup.endLine !== popup.startLine && `-${popup.endLine}`}
+                </span>
+            )}
+        </div>
+    );
+}
+
+// Popup placement shared by both surfaces: above the cursor unless the selection ends
+// near the top of the scroll container, where an "above" popup would be clipped by its
+// edge and read as hiding behind the file-path header.
+const POPUP_ABOVE_REACH = 48;
+
+// Best-effort mapping of rendered-markdown selection text back to source lines. The
+// rendered text drops markup (`**bold**`, `# `, list bullets…), so we look for the first
+// and last non-empty selected lines as substrings of the source; a miss just leaves the
+// range undefined — the quote is still valid, only the L-label goes away.
+// Reduce a markdown source line to roughly the text the renderer paints: no heading
+// marks, list bullets, emphasis/code delimiters or link targets, whitespace collapsed.
+function plainMarkdownLine(line: string): string {
+    return line
+        .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/, '')
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/[*_`~]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function locateMarkdownSelection(source: string, selected: string): { startLine?: number; endLine?: number } {
+    const pieces = selected
+        .split('\n')
+        .map(line => line.replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+    if (pieces.length === 0) return {};
+    const lines = source.split('\n').map(plainMarkdownLine);
+    const findFrom = (needle: string, from: number): number => {
+        for (let i = from; i < lines.length; i += 1) {
+            if (lines[i].includes(needle)) return i;
+        }
+        return -1;
+    };
+    const start = findFrom(pieces[0], 0);
+    if (start === -1) return {};
+    const last = pieces[pieces.length - 1];
+    const end = pieces.length === 1 ? start : findFrom(last, start);
+    return { startLine: start + 1, endLine: (end === -1 ? start : end) + 1 };
+}
+
+// Rendered markdown with the same select-to-quote affordance as the code viewer. The
+// preview used to be a bare Streamdown: selecting text there did nothing, and the only way
+// to quote a paragraph of a README was to flip back to source. (Discord report.)
+function MarkdownPreview({ content, filePath }: { content: string; filePath: string | null }) {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
+    const setFileQuote = useSetAtom(fileQuoteAtom);
+
+    useEffect(() => {
+        setSelectionPopup(null);
+    }, [content, filePath]);
+
+    const handleMouseUp = useCallback(
+        (e: React.MouseEvent) => {
+            const container = containerRef.current;
+            const selection = window.getSelection();
+            if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
+                setSelectionPopup(null);
+                return;
+            }
+            const range = selection.getRangeAt(0);
+            if (!container.contains(range.commonAncestorContainer)) {
+                setSelectionPopup(null);
+                return;
+            }
+            const text = selection.toString();
+            if (!text.trim()) {
+                setSelectionPopup(null);
+                return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            const viewportY = e.clientY - containerRect.top;
+            setSelectionPopup({
+                x: e.clientX - containerRect.left,
+                y: viewportY + container.scrollTop,
+                placement: viewportY < POPUP_ABOVE_REACH ? 'below' : 'above',
+                text,
+                ...locateMarkdownSelection(content, text),
+            });
+        },
+        [content]
+    );
+
+    const handleQuote = useCallback(() => {
+        if (!selectionPopup || !filePath) return;
+        setFileQuote({
+            filePath,
+            content: selectionPopup.text,
+            startLine: selectionPopup.startLine,
+            endLine: selectionPopup.endLine,
+        });
+        window.getSelection()?.removeAllRanges();
+        setSelectionPopup(null);
+    }, [selectionPopup, filePath, setFileQuote]);
+
+    // Clear popup when clicking elsewhere
+    useEffect(() => {
+        if (!selectionPopup) return;
+        const handleClickOutside = (e: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+                setSelectionPopup(null);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, [selectionPopup]);
+
+    return (
+        <OverflowContainer ref={containerRef} className="relative h-full" onMouseUp={handleMouseUp}>
+            <div className="p-4">
+                <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>
+                    {content}
+                </Streamdown>
+            </div>
+            {selectionPopup && <QuotePopup popup={selectionPopup} onQuote={handleQuote} />}
+        </OverflowContainer>
+    );
 }
 
 // Shiki-based syntax highlighter with virtual scrolling for better performance
@@ -687,7 +853,6 @@ const ShikiHighlighter = memo(
                 // How far above the cursor the popup reaches (offset in render + its height).
                 // If the cursor is closer than this to the top of the visible viewport, the
                 // popup would be clipped by the scroll container's top edge, so flip it below.
-                const POPUP_ABOVE_REACH = 48;
                 const viewportY = e.clientY - containerRect.top;
                 const placement: 'above' | 'below' = viewportY < POPUP_ABOVE_REACH ? 'below' : 'above';
 
@@ -933,37 +1098,7 @@ const ShikiHighlighter = memo(
                     })}
                 </div>
 
-                {/* Selection Quote Popup */}
-                {selectionPopup && (
-                    <div
-                        className={cn(
-                            'absolute z-50 animate-in fade-in zoom-in-95 duration-150',
-                            'flex items-center gap-1.5 p-1 rounded-lg',
-                            'bg-popover border border-border shadow-lg'
-                        )}
-                        style={{
-                            left: selectionPopup.x + 8,
-                            top: selectionPopup.placement === 'below' ? selectionPopup.y + 20 : selectionPopup.y - 36,
-                        }}
-                    >
-                        <button
-                            type="button"
-                            onClick={handleQuote}
-                            className={cn(
-                                'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
-                                'bg-primary/10 text-primary hover:bg-primary/20',
-                                'transition-colors duration-150'
-                            )}
-                        >
-                            <Quote className="size-3.5" />
-                            <span>{i18n.t('common.quote')}</span>
-                        </button>
-                        <span className="pr-1 text-[10px] text-muted-foreground font-mono">
-                            L{selectionPopup.startLine}
-                            {selectionPopup.endLine !== selectionPopup.startLine && `-${selectionPopup.endLine}`}
-                        </span>
-                    </div>
-                )}
+                {selectionPopup && <QuotePopup popup={selectionPopup} onQuote={handleQuote} />}
             </div>
         );
     },

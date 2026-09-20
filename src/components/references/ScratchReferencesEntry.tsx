@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
-import { AtSign, CornerDownLeft, FileText, Film, Globe, Image as ImageIcon, Loader2, Paperclip, Trash2, X } from 'lucide-react';
+import { AtSign, Check, CornerDownLeft, FileText, Film, Globe, Image as ImageIcon, Loader2, Paperclip, Search, Trash2, X } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { chatApiClient, referencesApiClient } from '@/services';
 import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
-import { formatReferenceUri, type ScratchReference, type ScratchReferenceKind } from '@/lib/references/core';
+import { formatReferenceUri, SCRATCH_REFERENCE_LIMIT, type ScratchReference, type ScratchReferenceKind } from '@/lib/references/core';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -37,6 +37,14 @@ const KIND_ICONS: Record<ScratchReferenceKind, typeof FileText> = {
     media: Film,
 };
 
+/**
+ * What to show under the label: the passage itself, the page's address, the
+ * original image/media address; a file's name already is the label.
+ */
+function detailOf(item: ScratchReference): string {
+    return item.kind === 'text' ? item.payload.text || '' : item.kind === 'file' ? '' : item.payload.url || item.payload.filename || item.payload.path || '';
+}
+
 /** Whole minutes left before `expiresAt`, never below 0; null when kept. */
 function minutesLeft(ref: ScratchReference, now: number): number | null {
     if (!ref.expiresAt) return null;
@@ -47,6 +55,9 @@ function ScratchRow({
     item,
     now,
     busy,
+    selected,
+    inserted,
+    onToggle,
     onInsert,
     onPromote,
     onRemove,
@@ -54,6 +65,9 @@ function ScratchRow({
     item: ScratchReference;
     now: number;
     busy: boolean;
+    selected: boolean;
+    inserted: boolean;
+    onToggle: () => void;
     onInsert: () => void;
     onPromote: () => void;
     onRemove: () => void;
@@ -61,25 +75,50 @@ function ScratchRow({
     const { t } = useI18n();
     const Icon = KIND_ICONS[item.kind];
     const left = minutesLeft(item, now);
-    // What to show under the label: the passage itself, the page's address,
-    // the original image/media address; a file's name already is the label.
-    const detail =
-        item.kind === 'text' ? item.payload.text || '' : item.kind === 'file' ? '' : item.payload.url || item.payload.filename || item.payload.path || '';
+    const detail = detailOf(item);
     // One row = one object on the table. The label carries the object, the
     // countdown carries the urgency; the three verbs (into the question, keep
     // as @, drop) only show on hover so the tray reads as a list, not a form.
+    // Clicking the row itself ticks it for a batch insert — the kind icon turns
+    // into the check so the list gains no checkbox column until one is needed.
     return (
-        <li className="group -mx-3 flex items-start gap-2.5 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted/50 motion-reduce:transition-none">
-            <Icon size={14} className="mt-1 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
+        <li
+            className={cn(
+                'group -mx-3 flex items-start gap-2.5 rounded-lg px-3 py-2.5 transition-colors motion-reduce:transition-none',
+                selected ? 'bg-muted/70' : 'hover:bg-muted/50'
+            )}
+        >
+            <button
+                type="button"
+                role="checkbox"
+                aria-checked={selected}
+                aria-label={t(selected ? 'references.scratch.deselect' : 'references.scratch.select')}
+                onClick={onToggle}
+                className={cn(
+                    'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md transition-colors motion-reduce:transition-none',
+                    selected ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                )}
+            >
+                {selected ? <Check size={12} strokeWidth={2.5} /> : <Icon size={14} />}
+            </button>
+            <div className="min-w-0 flex-1 cursor-default" onClick={onToggle}>
                 <div className="flex items-baseline gap-2">
                     <span className="min-w-0 flex-1 truncate text-left text-sm text-foreground">{item.label}</span>
+                    {inserted ? (
+                        <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                            <Check size={11} />
+                            {t('references.scratch.inserted')}
+                        </span>
+                    ) : null}
                     <span className={cn('shrink-0 text-xs tabular-nums', left !== null && left <= 3 ? 'text-red-500' : 'text-muted-foreground')}>
                         {left === null ? t('references.scratch.kept') : t('references.scratch.minutesLeft', { count: left })}
                     </span>
                 </div>
                 {detail ? <p className="mt-0.5 line-clamp-2 break-all text-left text-xs leading-5 text-muted-foreground">{detail}</p> : null}
-                <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none">
+                <div
+                    className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+                    onClick={e => e.stopPropagation()}
+                >
                     <button type="button" className={ACTION_CLASS} disabled={busy} onClick={onInsert}>
                         <CornerDownLeft size={12} />
                         {t('references.scratch.insert')}
@@ -154,8 +193,34 @@ export function ScratchReferencesEntry() {
     const [open, setOpen] = useState(false);
     const [busyId, setBusyId] = useState<string | null>(null);
     const [now, setNow] = useState(() => Date.now());
+    const [query, setQuery] = useState('');
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    // Rows put into the draft while this dialog has been open. The dialog stays
+    // up after an insert (closing it made the user travel back to reopen it for
+    // the next row), so the row itself has to say it went in.
+    const [insertedIds, setInsertedIds] = useState<string[]>([]);
     const { data, mutate } = useSWR(SCRATCH_SWR_KEY, () => referencesApiClient.listScratch(), options);
-    const items = data ?? [];
+    const items = useMemo(() => data ?? [], [data]);
+
+    const visibleItems = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        if (!q) return items;
+        return items.filter(item => item.label.toLowerCase().includes(q) || detailOf(item).toLowerCase().includes(q));
+    }, [items, query]);
+    // A row that expired or was removed drops out of the selection too.
+    const selectedItems = useMemo(
+        () => selectedIds.map(id => items.find(item => item.id === id)).filter((x): x is ScratchReference => Boolean(x)),
+        [selectedIds, items]
+    );
+
+    // Per-visit state: the filter, the ticks and the "added" marks belong to
+    // one opening of the tray.
+    useEffect(() => {
+        if (open) return;
+        setQuery('');
+        setSelectedIds([]);
+        setInsertedIds([]);
+    }, [open]);
 
     // The countdown is the tray's whole point; tick it while the page is open.
     useEffect(() => {
@@ -165,13 +230,41 @@ export function ScratchReferencesEntry() {
         return () => clearInterval(timer);
     }, [open]);
 
+    // A single insert leaves the tray open (Been: closing it on every add
+    // meant a trip back to the sidebar per reference), so the composer must
+    // not take focus — see PendingReferenceInsert.keepFocus.
     const insert = useCallback(
         (item: ScratchReference) => {
-            setPendingInsert(makeReferenceInsert({ label: item.label, uri: item.uri, kind: 'scratch' }));
-            setOpen(false);
+            setPendingInsert(makeReferenceInsert({ label: item.label, uri: item.uri, kind: 'scratch' }, { keepFocus: true }));
+            setInsertedIds(prev => (prev.includes(item.id) ? prev : [...prev, item.id]));
+            setSelectedIds(prev => prev.filter(id => id !== item.id));
         },
         [setPendingInsert]
     );
+
+    const toggle = useCallback(
+        (item: ScratchReference) => {
+            setSelectedIds(prev => {
+                if (prev.includes(item.id)) return prev.filter(id => id !== item.id);
+                if (prev.length >= SCRATCH_REFERENCE_LIMIT) {
+                    toast.error(t('references.scratch.limit'));
+                    return prev;
+                }
+                return [...prev, item.id];
+            });
+        },
+        [t]
+    );
+
+    // The batch goes over as ONE request: the composer lays the tokens down in
+    // a single pass (see PendingReferenceInsert.extraTokens). Then the tray
+    // closes — a batch is the "I'm done gathering" gesture.
+    const insertSelected = useCallback(() => {
+        const [first, ...rest] = selectedItems.map(item => ({ label: item.label, uri: item.uri, kind: 'scratch' as const }));
+        if (!first) return;
+        setPendingInsert(makeReferenceInsert(first, { extraTokens: rest }));
+        setOpen(false);
+    }, [selectedItems, setPendingInsert]);
 
     const promote = useCallback(
         async (item: ScratchReference) => {
@@ -240,17 +333,49 @@ export function ScratchReferencesEntry() {
                             <X size={16} />
                         </Button>
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5">
+                    {items.length > 0 ? (
+                        <div className="flex shrink-0 items-center gap-2 px-6 pb-2">
+                            <div className="flex h-8 flex-1 items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 focus-within:border-border">
+                                <Search size={13} className="shrink-0 text-muted-foreground" />
+                                <input
+                                    type="text"
+                                    value={query}
+                                    onChange={e => setQuery(e.target.value)}
+                                    placeholder={t('references.scratch.searchPlaceholder')}
+                                    aria-label={t('references.scratch.searchPlaceholder')}
+                                    className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                                />
+                                {query ? (
+                                    <button
+                                        type="button"
+                                        aria-label={t('common.clear')}
+                                        onClick={() => setQuery('')}
+                                        className="shrink-0 text-muted-foreground hover:text-foreground"
+                                    >
+                                        <X size={12} />
+                                    </button>
+                                ) : null}
+                            </div>
+                        </div>
+                    ) : null}
+                    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
                         {items.length === 0 ? (
                             <p className="py-6 text-center text-xs leading-relaxed text-muted-foreground">{t('references.scratch.empty')}</p>
+                        ) : visibleItems.length === 0 ? (
+                            <p className="py-6 text-center text-xs leading-relaxed text-muted-foreground">
+                                {t('references.scratch.noMatch', { query: query.trim() })}
+                            </p>
                         ) : (
                             <ul className="space-y-0.5 py-1">
-                                {items.map(item => (
+                                {visibleItems.map(item => (
                                     <ScratchRow
                                         key={item.id}
                                         item={item}
                                         now={now}
                                         busy={busyId === item.id}
+                                        selected={selectedIds.includes(item.id)}
+                                        inserted={insertedIds.includes(item.id)}
+                                        onToggle={() => toggle(item)}
                                         onInsert={() => insert(item)}
                                         onPromote={() => void promote(item)}
                                         onRemove={() => void remove(item)}
@@ -260,6 +385,20 @@ export function ScratchReferencesEntry() {
                         )}
                         {busyId ? <Loader2 size={14} className="mx-auto mt-2 animate-spin text-muted-foreground" /> : null}
                     </div>
+                    {selectedItems.length > 0 ? (
+                        <div className="flex shrink-0 items-center gap-3 border-t border-border/60 px-6 py-3">
+                            <span className="text-xs tabular-nums text-muted-foreground">
+                                {t('references.scratch.selectedCount', { count: selectedItems.length })}
+                            </span>
+                            <button type="button" className={cn(ACTION_CLASS, 'text-muted-foreground')} onClick={() => setSelectedIds([])}>
+                                {t('references.scratch.clearSelection')}
+                            </button>
+                            <Button size="sm" className="ml-auto" onClick={insertSelected}>
+                                <CornerDownLeft size={12} />
+                                {t('references.scratch.insertSelected', { count: selectedItems.length })}
+                            </Button>
+                        </div>
+                    ) : null}
                 </DialogContent>
             </Dialog>
         </>

@@ -351,43 +351,73 @@ function ChatComposerInner({
     );
 
     /**
-     * Insert a reference as a `@label` badge at the caret (replacing an active
-     * `@query` trigger run) and register its token.
+     * Insert references as `@label` badges at the caret (the first replacing an
+     * active `@query` trigger run) and register their tokens. Several at once
+     * are laid down in ONE pass: refs are assigned on render, so two sequential
+     * single inserts would both read the pre-insert draft and the second would
+     * overwrite the first. Returns the labels actually inserted (a scratch
+     * reference over the per-question cap is skipped with a toast).
      */
-    const insertReferenceToken = useCallback(
-        (candidate: { uri: string; kind: ComposerReferenceToken['kind']; title: string }, options?: { replaceTrigger?: boolean }): string | null => {
-            const currentTokens = referenceTokensRef.current;
+    const insertReferenceTokens = useCallback(
+        (
+            candidates: ReadonlyArray<{ uri: string; kind: ComposerReferenceToken['kind']; title: string }>,
+            options?: { replaceTrigger?: boolean; focus?: boolean }
+        ): string[] => {
+            if (candidates.length === 0) return [];
+            let tokens = referenceTokensRef.current;
+            const textarea = internalTextareaRef.current;
+            let text = inputRef.current;
+            let caret = textarea && document.activeElement === textarea ? textarea.selectionStart : text.length;
             // Temporary references are capped per question (Been's rule: at
             // most five on the table per turn) — counted on the draft text, so
             // a deleted @ frees its slot.
-            if (candidate.kind === 'scratch' && !currentTokens.some(t => t.uri === candidate.uri)) {
-                const inDraft = tokensInDraft(inputRef.current, currentTokens).filter(t => t.kind === 'scratch');
-                if (inDraft.length >= SCRATCH_REFERENCE_LIMIT) {
-                    toast.error(t('references.scratch.limit'));
-                    return null;
+            let scratchInDraft = tokensInDraft(text, tokens).filter(t => t.kind === 'scratch').length;
+            const labels: string[] = [];
+            let overLimit = false;
+            candidates.forEach((candidate, index) => {
+                const known = tokens.some(t => t.uri === candidate.uri);
+                if (candidate.kind === 'scratch' && !known) {
+                    if (scratchInDraft >= SCRATCH_REFERENCE_LIMIT) {
+                        overLimit = true;
+                        return;
+                    }
+                    scratchInDraft += 1;
                 }
-            }
-            const label = allocateTokenLabel(candidate.title, candidate.uri, currentTokens);
-            const nextTokens = currentTokens.some(t => t.uri === candidate.uri)
-                ? currentTokens
-                : [...currentTokens, { label, uri: candidate.uri, kind: candidate.kind }];
-            const textarea = internalTextareaRef.current;
-            const current = inputRef.current;
-            const caret = textarea && document.activeElement === textarea ? textarea.selectionStart : current.length;
-            const { text, caret: nextCaret } = insertReferenceShorthand(current, caret, label, options);
-            onReferenceTokensChange?.(nextTokens);
+                const label = allocateTokenLabel(candidate.title, candidate.uri, tokens);
+                if (!known) tokens = [...tokens, { label, uri: candidate.uri, kind: candidate.kind }];
+                // Only the first insertion may swallow the `@query` the user typed.
+                const step = insertReferenceShorthand(text, caret, label, index === 0 ? options : { replaceTrigger: false });
+                text = step.text;
+                caret = step.caret;
+                labels.push(label);
+            });
+            if (overLimit) toast.error(t('references.scratch.limit'));
+            if (labels.length === 0) return labels;
+            const nextCaret = caret;
+            onReferenceTokensChange?.(tokens);
             onInputChange(text);
             setRefPickerOpen(false);
             setRefSearchValue('');
-            setTimeout(() => {
-                const node = internalTextareaRef.current;
-                if (!node) return;
-                node.focus();
-                node.setSelectionRange(nextCaret, nextCaret);
-            }, 0);
-            return label;
+            // `focus: false` when the request comes from a surface that stays
+            // open (the 参考 tray): focusing the composer would count as
+            // focus-outside for a modal dialog and dismiss it under the user.
+            if (options?.focus !== false) {
+                setTimeout(() => {
+                    const node = internalTextareaRef.current;
+                    if (!node) return;
+                    node.focus();
+                    node.setSelectionRange(nextCaret, nextCaret);
+                }, 0);
+            }
+            return labels;
         },
         [onInputChange, onReferenceTokensChange, t]
+    );
+
+    const insertReferenceToken = useCallback(
+        (candidate: { uri: string; kind: ComposerReferenceToken['kind']; title: string }, options?: { replaceTrigger?: boolean }): string | null =>
+            insertReferenceTokens([candidate], options)[0] ?? null,
+        [insertReferenceTokens]
     );
 
     const handleReferenceSelect = useCallback(
@@ -460,9 +490,12 @@ function ChatComposerInner({
         if (consumedReferenceInsertRef.current === pendingReferenceInsert.nonce) return;
         consumedReferenceInsertRef.current = pendingReferenceInsert.nonce;
         setPendingReferenceInsert(null);
-        const { token, submitPrompt } = pendingReferenceInsert;
+        const { token, extraTokens, submitPrompt, keepFocus } = pendingReferenceInsert;
         const draft = inputRef.current;
-        const label = insertReferenceToken({ uri: token.uri, kind: token.kind, title: token.label }, { replaceTrigger: false });
+        const [label] = insertReferenceTokens(
+            [token, ...(extraTokens ?? [])].map(item => ({ uri: item.uri, kind: item.kind, title: item.label })),
+            { replaceTrigger: false, focus: !keepFocus }
+        );
         if (!submitPrompt || !label) return;
         // A custom selection action sends at once — but only over an empty
         // draft; half-typed text is the user's, so then the line lands under
@@ -470,7 +503,7 @@ function ChatComposerInner({
         const line = `${submitPrompt} @${label} `;
         if (!draft.trim() && slashPicker?.onSubmitContent) slashPicker.onSubmitContent(line);
         else onInputChange(`${draft.trimEnd()}${draft.trim() ? '\n' : ''}${line}`);
-    }, [pendingReferenceInsert, referencePicker, insertReferenceToken, setPendingReferenceInsert, slashPicker, onInputChange]);
+    }, [pendingReferenceInsert, referencePicker, insertReferenceTokens, setPendingReferenceInsert, slashPicker, onInputChange]);
 
     // A selection quick action hands over a whole message. Same rule as
     // above: an empty draft sends it at once, a half-typed one gets it

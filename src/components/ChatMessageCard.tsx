@@ -3514,10 +3514,13 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             full: date.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'medium' }),
         };
     })();
+    // Same box height as the size="icon" buttons beside it (size-7), so its
+    // tooltip anchors at the same top edge as theirs — as bare inline text the
+    // tooltip hung a few px lower than its neighbours'.
     const sentAtLabel = sentAt && (
         <Tooltip>
             <TooltipTrigger asChild>
-                <time dateTime={sentAt.iso} className="shrink-0 cursor-default select-none px-1 text-[11px] tabular-nums">
+                <time dateTime={sentAt.iso} className="inline-flex h-7 shrink-0 cursor-default select-none items-center px-1 text-[11px] tabular-nums">
                     {sentAt.short}
                 </time>
             </TooltipTrigger>
