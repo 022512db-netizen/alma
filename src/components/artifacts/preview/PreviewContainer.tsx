@@ -34,7 +34,7 @@ import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
 import { pendingElementPickAtom, makePendingElementPick, previewHighlightAtom, type PickedElementPayload } from '@/atoms/elementPick';
-import { browserTabsAtom, makeBlankTab, tabLabel, type BrowserTab, type WorkspaceBrowserState } from '@/atoms/browserTabs';
+import { browserTabsAtom, makeBlankTab, makeTabId, tabLabel, type BrowserTab, type WorkspaceBrowserState } from '@/atoms/browserTabs';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { BrowserTabView, type BrowserTabHandle, type WebviewContextMenuParams } from './BrowserTabView';
 import { useAddScratchReference } from '@/components/references/scratchReferences';
@@ -42,7 +42,9 @@ import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Plus, X } from 'lucide-react';
+import { Pin, PinOff, Plus, X } from 'lucide-react';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { loadPinnedBrowserTabs, persistPinnedBrowserTabs, setTabPinned, withPinnedTabs } from '@/lib/browserTabPins';
 
 // Keys that should be prevented from scrolling when preview is running (for games etc.)
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
@@ -537,15 +539,31 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     const isSecure = currentUrl.startsWith('https://');
 
     // --- Tab lifecycle ------------------------------------------------------
-    // Seed a first (blank) tab whenever a workspace has none yet.
+    // Seed a workspace's strip: its remembered pinned tabs (lib/browserTabPins.ts)
+    // plus the blank tab every strip starts with; a strip that already exists
+    // only gets the pins it is missing.
     useEffect(() => {
         if (!workspaceId) return;
-        setWsBrowser(s => {
-            if (s.tabs.length > 0) return s;
-            const t = makeBlankTab();
-            return { tabs: [t], activeTabId: t.id };
-        });
+        const pins = loadPinnedBrowserTabs(workspaceId);
+        setWsBrowser(s => withPinnedTabs(s, pins, makeTabId, makeBlankTab));
     }, [workspaceId, setWsBrowser]);
+    // Remember the pinned subset whenever the strip changes. An unseeded strip
+    // (no tabs yet) says nothing about pins and must not erase them.
+    const liveTabs = wsBrowser?.tabs;
+    useEffect(() => {
+        if (!workspaceId || !liveTabs?.length) return;
+        persistPinnedBrowserTabs(workspaceId, liveTabs);
+    }, [workspaceId, liveTabs]);
+
+    const handleTogglePin = useCallback(
+        (tabId: string) => {
+            setWsBrowser(s => {
+                const tab = s.tabs.find(t => t.id === tabId);
+                return tab ? setTabPinned(s, tabId, !tab.pinned) : s;
+            });
+        },
+        [setWsBrowser]
+    );
 
     const handleNewTab = useCallback(() => {
         const t = makeBlankTab();
@@ -566,7 +584,8 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
         (tabId: string) => {
             setWsBrowser(s => {
                 const idx = s.tabs.findIndex(t => t.id === tabId);
-                if (idx < 0) return s;
+                // A pinned tab is closed by unpinning it first, like a browser's.
+                if (idx < 0 || s.tabs[idx].pinned) return s;
                 const remaining = s.tabs.filter(t => t.id !== tabId);
                 if (remaining.length === 0) {
                     const t = makeBlankTab();
@@ -696,47 +715,78 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
             >
                 {tabs.map(tab => {
                     const isActive = tab.id === activeTabId;
+                    const pinned = !!tab.pinned;
                     return (
-                        <div
-                            key={tab.id}
-                            role="tab"
-                            aria-selected={isActive}
-                            onClick={() => handleSelectTab(tab.id)}
-                            onAuxClick={e => {
-                                // Middle-click closes, like a real browser.
-                                if (e.button === 1) handleCloseTab(tab.id);
-                            }}
-                            className={cn(
-                                'group flex items-center gap-1.5 h-6 pl-2.5 pr-1 rounded-md cursor-default select-none shrink-0 max-w-[160px] transition-colors',
-                                isActive ? 'bg-background border border-border shadow-sm' : 'hover:bg-muted/60 border border-transparent'
-                            )}
-                            title={(tab.origin === 'agent' ? i18n.t('artifactsUi.openedByAgent') + ' · ' : '') + (tab.url || tabLabel(tab))}
-                        >
-                            {tab.loading ? (
-                                <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
-                            ) : tab.origin === 'agent' ? (
-                                <Bot className={cn('size-3 shrink-0', isActive ? 'text-foreground/70' : 'text-muted-foreground')} />
-                            ) : (
-                                <Globe className={cn('size-3 shrink-0', isActive ? 'text-foreground/70' : 'text-muted-foreground')} />
-                            )}
-                            <span className={cn('flex-1 min-w-0 truncate text-left text-xs', isActive ? 'text-foreground' : 'text-muted-foreground')}>
-                                {tabLabel(tab)}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={e => {
-                                    e.stopPropagation();
-                                    handleCloseTab(tab.id);
-                                }}
-                                className={cn(
-                                    'flex items-center justify-center size-4 rounded shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors',
-                                    !isActive && 'opacity-0 group-hover:opacity-100'
-                                )}
-                                title={i18n.t('artifactsUi.closeTab')}
-                            >
-                                <X className="size-3" />
-                            </button>
-                        </div>
+                        <ContextMenu key={tab.id}>
+                            <ContextMenuTrigger asChild>
+                                <div
+                                    role="tab"
+                                    aria-selected={isActive}
+                                    onClick={() => handleSelectTab(tab.id)}
+                                    onAuxClick={e => {
+                                        // Middle-click closes, like a real browser.
+                                        if (e.button === 1) handleCloseTab(tab.id);
+                                    }}
+                                    className={cn(
+                                        'group flex items-center gap-1.5 h-6 pl-2.5 pr-1 rounded-md cursor-default select-none shrink-0 transition-colors',
+                                        pinned ? 'max-w-[132px]' : 'max-w-[160px]',
+                                        isActive ? 'bg-background border border-border shadow-sm' : 'hover:bg-muted/60 border border-transparent'
+                                    )}
+                                    title={(tab.origin === 'agent' ? i18n.t('artifactsUi.openedByAgent') + ' · ' : '') + (tab.url || tabLabel(tab))}
+                                >
+                                    {tab.loading ? (
+                                        <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
+                                    ) : tab.origin === 'agent' ? (
+                                        <Bot className={cn('size-3 shrink-0', isActive ? 'text-foreground/70' : 'text-muted-foreground')} />
+                                    ) : (
+                                        <Globe className={cn('size-3 shrink-0', isActive ? 'text-foreground/70' : 'text-muted-foreground')} />
+                                    )}
+                                    <span className={cn('flex-1 min-w-0 truncate text-left text-xs', isActive ? 'text-foreground' : 'text-muted-foreground')}>
+                                        {tabLabel(tab)}
+                                    </span>
+                                    {/* A pinned tab shows its pin where the close would be; clicking it lets go. */}
+                                    {pinned ? (
+                                        <button
+                                            type="button"
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                handleTogglePin(tab.id);
+                                            }}
+                                            className="flex items-center justify-center size-4 rounded shrink-0 text-muted-foreground/70 hover:bg-muted hover:text-foreground transition-colors"
+                                            title={i18n.t('artifactsUi.unpinTab')}
+                                        >
+                                            <Pin className="size-2.5" />
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                handleCloseTab(tab.id);
+                                            }}
+                                            className={cn(
+                                                'flex items-center justify-center size-4 rounded shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors',
+                                                !isActive && 'opacity-0 group-hover:opacity-100'
+                                            )}
+                                            title={i18n.t('artifactsUi.closeTab')}
+                                        >
+                                            <X className="size-3" />
+                                        </button>
+                                    )}
+                                </div>
+                            </ContextMenuTrigger>
+                            <ContextMenuContent className="w-44">
+                                <ContextMenuItem className="gap-2" disabled={!tab.url} onClick={() => handleTogglePin(tab.id)}>
+                                    {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                                    {i18n.t(pinned ? 'artifactsUi.unpinTab' : 'artifactsUi.pinTab')}
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem className="gap-2" disabled={pinned} onClick={() => handleCloseTab(tab.id)}>
+                                    <X className="size-3.5" />
+                                    {i18n.t('artifactsUi.closeTab')}
+                                </ContextMenuItem>
+                            </ContextMenuContent>
+                        </ContextMenu>
                     );
                 })}
                 <button

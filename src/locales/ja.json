@@ -3736,6 +3736,8 @@
         "importProfileFailed": "ブラウザプロファイルをインポートできません",
         "openedByAgent": "エージェントが開きました",
         "closeTab": "タブを閉じる",
+        "pinTab": "タブを固定",
+        "unpinTab": "固定を解除",
         "newTab": "新しいタブ",
         "runDevServer": "開発サーバーを起動",
         "searchHtmlFiles": "HTML ファイルを検索...",

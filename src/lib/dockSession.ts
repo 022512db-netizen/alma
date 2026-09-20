@@ -30,7 +30,7 @@ export interface DockSession {
     activeTab: ArtifactSidebarTab;
     selectedFilePath: string | null;
     /** Browser tabs by URL only; ids are per-process and are re-minted on restore. */
-    browserTabs: Array<{ url: string; title: string; origin?: BrowserTab['origin'] }>;
+    browserTabs: Array<{ url: string; title: string; origin?: BrowserTab['origin']; pinned?: boolean }>;
     /** Index into `browserTabs`, or -1 when none/blank was active. */
     activeBrowserTab: number;
     savedAt: number;
@@ -74,7 +74,7 @@ export function snapshotBrowserTabs(state: WorkspaceBrowserState | undefined): P
     const active = state?.tabs.find(t => t.id === state.activeTabId);
     const activeBrowserTab = active?.url ? tabs.findIndex(t => t.id === active.id) : -1;
     return {
-        browserTabs: tabs.map(t => ({ url: t.url, title: t.title, origin: t.origin })),
+        browserTabs: tabs.map(t => ({ url: t.url, title: t.title, origin: t.origin, pinned: t.pinned || undefined })),
         activeBrowserTab,
     };
 }
@@ -94,6 +94,7 @@ export function restoreBrowserTabs(session: Pick<DockSession, 'browserTabs' | 'a
         canGoForward: false,
         loading: true,
         origin: t.origin,
+        pinned: t.pinned || undefined,
     }));
     const active = tabs[session.activeBrowserTab] ?? tabs[tabs.length - 1];
     return { tabs, activeTabId: active.id };

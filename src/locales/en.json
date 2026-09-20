@@ -3879,6 +3879,8 @@
         "importProfileFailed": "Could not import browser profile",
         "openedByAgent": "Opened by agent",
         "closeTab": "Close tab",
+        "pinTab": "Pin tab",
+        "unpinTab": "Unpin tab",
         "newTab": "New tab",
         "runDevServer": "Run dev server",
         "searchHtmlFiles": "Search HTML files...",

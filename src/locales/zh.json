@@ -3870,6 +3870,8 @@
         "importProfileFailed": "无法导入浏览器配置文件",
         "openedByAgent": "由 agent 打开",
         "closeTab": "关闭标签页",
+        "pinTab": "固定标签页",
+        "unpinTab": "取消固定",
         "newTab": "新标签页",
         "runDevServer": "运行开发服务器",
         "searchHtmlFiles": "搜索 HTML 文件...",

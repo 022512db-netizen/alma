@@ -25,6 +25,11 @@ export interface BrowserTab {
     loading: boolean;
     /** Who opened the tab — 'agent' tabs get a subtle marker in the strip. */
     origin?: 'user' | 'agent';
+    /**
+     * Kept at the front of the strip, not closable there, and remembered per
+     * workspace across relaunches (lib/browserTabPins.ts).
+     */
+    pinned?: boolean;
 }
 
 export interface WorkspaceBrowserState {

@@ -1,5 +1,6 @@
-import { atom } from 'jotai';
+import { atom, type SetStateAction } from 'jotai';
 import type { ComposerReferenceToken } from '@/lib/references/core';
+import { loadPinnedMentionTabs, persistMentionPins } from '@/lib/mentionPins';
 
 /**
  * Handoff channel for "reference this" affordances (message action bar,
@@ -89,8 +90,22 @@ export interface MentionTab {
 /** A bare `@` opens the (empty) page; it closes again if nothing is chosen. */
 export const mentionArmedAtom = atom(false);
 
-/** Attached objects, in the order they were attached. */
-export const mentionTabsAtom = atom<MentionTab[]>([]);
+/**
+ * Attached objects, in the order they were attached. Starts with the tabs that
+ * were pinned when the app last ran, and writes the pinned subset back on every
+ * change, so a pin outlives the process (lib/mentionPins.ts).
+ */
+const mentionTabsBaseAtom = atom<MentionTab[]>(loadPinnedMentionTabs());
+export const mentionTabsAtom = atom(
+    get => get(mentionTabsBaseAtom),
+    (get, set, update: SetStateAction<MentionTab[]>) => {
+        const prev = get(mentionTabsBaseAtom);
+        const next = typeof update === 'function' ? update(prev) : update;
+        if (next === prev) return;
+        set(mentionTabsBaseAtom, next);
+        persistMentionPins(prev, next);
+    }
+);
 
 /** Which tab is showing. Null falls back to the last one. */
 export const activeMentionUriAtom = atom<string | null>(null);
