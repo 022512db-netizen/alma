@@ -21,6 +21,9 @@ final class ThreadModel {
     private(set) var lastError: String?
     /// Bumped once per applied delta batch; views observing it re-render cheaply.
     private(set) var streamTick = 0
+    /// Bumped when a reply stops streaming, so the view can settle the
+    /// conversation against the composer once the final render is in.
+    private(set) var turnEndTick = 0
     /// Bumped when the user sends: the list follows their own message.
     private(set) var sendTick = 0
     /// A user message being rewritten in the composer; sending replaces it
@@ -161,6 +164,7 @@ final class ThreadModel {
             isGenerating = on
             if !on && reason != "reset" {
                 for id in accumulators.keys { finalizeStreaming(id) }
+                turnEndTick &+= 1
             }
         case "message_added":
             guard let m = ChatMessage(e.data) else { break }
@@ -223,6 +227,7 @@ final class ThreadModel {
             isGenerating = false
         case "generation_completed":
             if let id = e.data["assistantMessageId"]?.string { finalizeStreaming(id) }
+            turnEndTick &+= 1
         case "title_generated":
             if let title = e.data["title"]?.string { thread?.title = title }
         default:

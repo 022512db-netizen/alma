@@ -68,6 +68,19 @@ struct ChatView: View {
                 .onChange(of: model.sendTick) { _, _ in
                     withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
+                .onChange(of: model.turnEndTick) { _, _ in
+                    // The finished reply is laid out differently from the
+                    // streamed one (highlighting, pagers, the server's final
+                    // snapshot). If the reader was at the bottom, keep them
+                    // there once that final layout has landed.
+                    guard atBottom else { return }
+                    Task { @MainActor in
+                        for delay in [0, 250] {
+                            try? await Task.sleep(for: .milliseconds(delay))
+                            withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         Button {
@@ -90,6 +103,9 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerView(model: model)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if DevFlags.keyboardInset > 0 { Color.clear.frame(height: DevFlags.keyboardInset) }
         }
         .environment(lightbox)
         .environment(model)

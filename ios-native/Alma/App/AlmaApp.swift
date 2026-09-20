@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct AlmaApp: App {
@@ -10,13 +11,52 @@ struct AlmaApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
-                .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+                .preferredColorScheme(Appearance.scheme(appearance))
+                .onAppear { Appearance.apply(appearance) }
+                .onChange(of: appearance) { _, raw in Appearance.apply(raw) }
                 .onOpenURL { url in
                     if let link = PairingLink.parse(url.absoluteString) { app.pendingPairingLink = link }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { app.resume() }
+        }
+    }
+}
+
+/// The theme setting lives in UserDefaults; `preferredColorScheme` on the
+/// root only reaches the root's own presentation, so a sheet that is open
+/// while the reader flips the switch (Settings itself, most of the time)
+/// would stay in the old scheme. Overriding the window's style reaches
+/// every presentation at once, including sheets opened later and the
+/// keyboard.
+enum Appearance {
+    static func scheme(_ raw: String) -> ColorScheme? {
+        switch raw {
+        case "light": .light
+        case "dark": .dark
+        default: nil
+        }
+    }
+
+    @MainActor static func apply(_ raw: String) {
+        let style: UIUserInterfaceStyle = switch raw {
+        case "light": .light
+        case "dark": .dark
+        default: .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                if window.overrideUserInterfaceStyle != style { window.overrideUserInterfaceStyle = style }
+                // A presented sheet carries its own override (SwiftUI pins
+                // the scheme it was presented under), so the window's
+                // change alone would leave it in the old scheme.
+                var vc = window.rootViewController
+                while let v = vc {
+                    if v.overrideUserInterfaceStyle != style { v.overrideUserInterfaceStyle = style }
+                    vc = v.presentedViewController
+                }
+            }
         }
     }
 }

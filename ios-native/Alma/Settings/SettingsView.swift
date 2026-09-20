@@ -55,6 +55,9 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.large])
+        // The sheet is its own presentation: it has to state the scheme
+        // itself to follow the switch it hosts.
+        .preferredColorScheme(Appearance.scheme(appearance))
     }
 }
 

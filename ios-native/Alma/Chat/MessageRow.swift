@@ -41,8 +41,8 @@ private struct UserRow: View {
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
                         .textSelection(.enabled)
                 }
-                if !generating, (message.metadata.versionCount ?? 1) > 1 {
-                    VersionPager(message: message)
+                if (message.metadata.versionCount ?? 1) > 1 {
+                    VersionPager(message: message, locked: generating)
                 }
             }
             .opacity(message.isOptimistic ? 0.7 : 1)
@@ -94,8 +94,12 @@ private struct FileChip: View {
 }
 
 /// ‹ 1/2 › under a message that has sibling versions (retries and edits).
+// Stays in the layout while a turn is running (merely locked): removing it
+// and putting it back would move everything around it just as the reply
+// finishes, which reads as the conversation jumping under the composer.
 struct VersionPager: View {
     let message: ChatMessage
+    var locked = false
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var busy = false
 
@@ -112,13 +116,15 @@ struct VersionPager: View {
             arrow("chevron.right", enabled: index < count, direction: "next")
         }
         .animation(Motion.snappy, value: index)
+        .opacity(locked ? 0.45 : 1)
+        .animation(Motion.snappy, value: locked)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Version \(index) of \(count)")
     }
 
     private func arrow(_ symbol: String, enabled: Bool, direction: String) -> some View {
         Button {
-            guard let thread, !busy else { return }
+            guard let thread, !busy, !locked else { return }
             Haptics.selection()
             busy = true
             Task { await thread.switchVersion(message.id, direction: direction); busy = false }
@@ -130,7 +136,7 @@ struct VersionPager: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!enabled || busy)
+        .disabled(!enabled || busy || locked)
     }
 }
 
@@ -162,8 +168,8 @@ private struct AssistantRow: View {
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
             }
-            if !generating, (message.metadata.versionCount ?? 1) > 1 {
-                VersionPager(message: message).padding(.leading, -8)
+            if (message.metadata.versionCount ?? 1) > 1 {
+                VersionPager(message: message, locked: generating).padding(.leading, -8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
