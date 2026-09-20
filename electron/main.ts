@@ -2561,7 +2561,9 @@ async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle, k
         // stay above System Settings (a normal-level window) — the previous
         // 'screen-saver' level parked the overlay above literally everything
         // on screen, which looked broken whenever positioning failed.
-        permissionOverlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        // `skipTransformProcessType`: see pip/pipStack.ts — the default flips
+        // Alma to a UIElement app and leaves ghost Dock tiles behind.
+        permissionOverlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
         permissionOverlayWin.setAlwaysOnTop(true, 'floating');
     }
 

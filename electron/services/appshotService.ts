@@ -404,11 +404,14 @@ class AppshotService {
         // on the active Space instead, then revert on the next blur so the
         // user's normal Space pinning resumes once they click away.
         if (mainWin && !mainWin.isDestroyed()) {
+            // `skipTransformProcessType` on BOTH calls: the default does a
+            // UIElement→Foreground process-type round trip, and every such
+            // trip can leave a ghost Alma tile in the Dock (see pipStack.ts).
             if (process.platform === 'darwin' && !mainWin.isVisibleOnAllWorkspaces()) {
-                mainWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+                mainWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
                 const revert = () => {
                     if (!mainWin.isDestroyed()) {
-                        mainWin.setVisibleOnAllWorkspaces(false);
+                        mainWin.setVisibleOnAllWorkspaces(false, { skipTransformProcessType: true });
                     }
                     mainWin.removeListener('blur', revert);
                 };

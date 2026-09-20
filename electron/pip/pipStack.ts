@@ -215,7 +215,19 @@ function ensureWindow(): BrowserWindow {
     });
     // Follow the user across Spaces and over full-screen apps — the whole point
     // of a PIP is watching the agent while you work in another app.
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    //
+    // `skipTransformProcessType` is load-bearing: without it Electron's
+    // `visibleOnFullScreen` calls TransformProcessType(UIElement) on the whole
+    // app — Alma's Dock tile disappears — and the next thing that transforms it
+    // back (`app.dock.show()`, a `setVisibleOnAllWorkspaces(false)`) makes the
+    // Dock grow a NEW tile while the old one lingers. Each round trip leaves a
+    // ghost tile that survives quit and even a reboot (Electron #24407 — VS
+    // Code's answer was "never call any dock related API"). A user reported
+    // fifteen Alma icons in their Dock. The collection behaviour alone
+    // (CanJoinAllSpaces + FullScreenAuxiliary) is what lets the panel float
+    // over other apps' full-screen Spaces; the process transform was never
+    // needed for it.
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     win.setAlwaysOnTop(true, 'floating');
     // The renderer stays preload-free: its controls "navigate" to sentinel URLs
     // that we intercept here.

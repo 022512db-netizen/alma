@@ -14,9 +14,10 @@
  *    Alma to the foreground.
  *
  * 2. **BrowserWindow fallback** (safety net): a `type: 'panel'`
- *    BrowserWindow with `focusable: false`, plus the `app.dock.show()`
- *    workaround (see af72d06d) to undo AppKit's activation-policy
- *    demote. Used when:
+ *    BrowserWindow with `focusable: false`, made cross-Space with
+ *    `skipTransformProcessType` so Alma's activation policy is never
+ *    touched (the old `app.dock.show()` counter-toggle left ghost Dock
+ *    tiles behind). Used when:
  *      - non-darwin (the addon target is `none` on Windows/Linux)
  *      - the addon failed to load (binary missing / ABI mismatch)
  *      - `ALMA_NATIVE_NOTIFICATIONS=0` explicitly set as an escape hatch
@@ -319,12 +320,13 @@ class NotificationsManager {
             //
             // NOTE: this BrowserWindow path is the FALLBACK used when the
             // native NSWindow path (alma-notifications addon) is unavailable
-            // or opted out via ALMA_NATIVE_NOTIFICATIONS=0. The combination
-            // `type: 'panel'` + cross-Space + status-level still flips NSApp
-            // into accessory mode (hiding Alma's dock icon) — see
-            // af72d06d. The `app.dock.show()` workaround below patches over
-            // it. Phase 6 deletes this whole path; the native impl matches
-            // Yansu's clean approach.
+            // or opted out via ALMA_NATIVE_NOTIFICATIONS=0. af72d06d blamed
+            // the `type: 'panel'` + cross-Space + status-level combination
+            // for flipping NSApp into accessory mode; the actual culprit was
+            // `setVisibleOnAllWorkspaces(…, { visibleOnFullScreen: true })`,
+            // which by default runs TransformProcessType(UIElement) on the
+            // whole app — see pip/pipStack.ts. Phase 6 deletes this whole
+            // path; the native impl matches Yansu's clean approach.
             focusable: false,
             type: isMac ? 'panel' : undefined,
             webPreferences: {
@@ -342,20 +344,18 @@ class NotificationsManager {
         });
 
         if (isMac) {
-            panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+            // `skipTransformProcessType` keeps Alma a Foreground app, so the
+            // Dock tile never blinks out and the old `app.dock.show()`
+            // counter-toggle is gone — that UIElement→Foreground round trip
+            // is exactly what leaves ghost Alma tiles in the Dock
+            // (Electron #24407).
+            panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
             // `pop-up-menu` rather than `screen-saver` — the screen-saver
             // level (kCGScreenSaverWindowLevel) interacts with the
             // panel + cross-Space combo to demote NSApp's activation
             // policy more aggressively. See af72d06d for the matching
             // moreMenu fix in electron/main.ts.
             panel.setAlwaysOnTop(true, 'pop-up-menu');
-            // Defensive: even at pop-up-menu level the combo
-            // (`focusable: false` + `type: 'panel'` + cross-Space) is
-            // enough to flip NSApp into accessory mode and hide the dock
-            // icon — empirically verified. Reverses the policy switch
-            // as the panel mounts. The native NSWindow path doesn't need
-            // this guard because it sets `Transient | IgnoresCycle`.
-            if (app.dock) void app.dock.show().catch(() => {});
         } else {
             panel.setAlwaysOnTop(true);
         }
