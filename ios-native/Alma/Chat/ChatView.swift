@@ -62,6 +62,10 @@ struct ChatView: View {
                             .onAppear { withAnimation(Motion.snappy) { atBottom = true } }
                             .onDisappear { withAnimation(Motion.snappy) { atBottom = false } }
                     }
+                    // A conversation shorter than the reading area starts at
+                    // the top like any page, instead of being pushed down
+                    // against the composer by the bottom anchor.
+                    .frame(minHeight: max(0, viewport - 16), alignment: .top)
                     .padding(.top, 8)
                     .padding(.bottom, 8)
                 }
