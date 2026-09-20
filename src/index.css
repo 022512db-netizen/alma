@@ -2111,3 +2111,46 @@ html.alma-capturing .mac-traffic-light > div > svg {
 .team-row-flash {
     animation: team-row-flash 1.2s ease-out;
 }
+
+/* Toasts that carry an action (scratch reference added / about to expire):
+   sonner's one-row layout squeezes a CJK title and its hint beside the button.
+   Restack them — icon + title on top, the hint and the button on a row below
+   (Been). [data-content] is dissolved so title and description can take their
+   own grid cells; the close button is absolutely positioned and unaffected. */
+[data-sonner-toast][data-styled='true']:has([data-button]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
+    row-gap: 6px;
+    align-items: center;
+}
+[data-sonner-toast][data-styled='true']:has([data-button]) [data-icon] {
+    grid-column: 1;
+    grid-row: 1;
+    margin: 0;
+}
+[data-sonner-toast][data-styled='true']:has([data-button]) [data-content] {
+    display: contents;
+}
+[data-sonner-toast][data-styled='true']:has([data-button]) [data-title] {
+    grid-column: 2 / -1;
+    grid-row: 1;
+}
+[data-sonner-toast][data-styled='true']:has([data-button]):not(:has([data-icon])) [data-title] {
+    grid-column: 1 / -1;
+}
+[data-sonner-toast][data-styled='true']:has([data-button]) [data-description] {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    align-self: center;
+    /* The hint reads as a hint: a step smaller and quieter than the title. */
+    font-size: 12px;
+    line-height: 1.45;
+    opacity: 0.72;
+}
+[data-sonner-toast][data-styled='true']:has([data-button]) [data-button] {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+    margin: 0;
+}
