@@ -45,6 +45,9 @@ class SubagentAccumulatorClass {
 
     // Callback for notifying React of state changes
     private onChange?: (taskId: string, message: SubagentMessage, threadId: string) => void;
+    // Further listeners: every mounted conversation pane (the routed one and a
+    // split pane) subscribes here and filters by its own thread.
+    private changeListeners = new Set<(taskId: string, message: SubagentMessage, threadId: string) => void>();
 
     private snapshotLoader?: LiveSubagentSnapshotLoader;
     private hydrationInFlight = new Map<string, Promise<void>>();
@@ -55,6 +58,14 @@ class SubagentAccumulatorClass {
      */
     setOnChange(callback: ((taskId: string, message: SubagentMessage, threadId: string) => void) | undefined): void {
         this.onChange = callback;
+    }
+
+    /** Subscribe to subagent changes; returns the unsubscribe. */
+    addChangeListener(listener: (taskId: string, message: SubagentMessage, threadId: string) => void): () => void {
+        this.changeListeners.add(listener);
+        return () => {
+            this.changeListeners.delete(listener);
+        };
     }
 
     /**
@@ -503,12 +514,13 @@ class SubagentAccumulatorClass {
     }
 
     private notifyChange(taskId: string): void {
-        if (this.onChange) {
-            const subagent = this.getSubagent(taskId);
-            const threadId = this.accumulators.get(taskId)?.threadId;
-            if (subagent && threadId) {
-                this.onChange(taskId, subagent, threadId);
-            }
+        if (!this.onChange && this.changeListeners.size === 0) return;
+        const subagent = this.getSubagent(taskId);
+        const threadId = this.accumulators.get(taskId)?.threadId;
+        if (!subagent || !threadId) return;
+        this.onChange?.(taskId, subagent, threadId);
+        for (const listener of this.changeListeners) {
+            listener(taskId, subagent, threadId);
         }
     }
 }

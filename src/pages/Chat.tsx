@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } fr
 import { LoadingOrb } from '@/components/ui/loading-orb';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAtom, useSetAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
@@ -43,6 +43,8 @@ import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts
 import { pendingElementPickAtom, elementPickHiddenContextsAtom, buildElementPickMessage, serialiseElementPickContexts } from '@/atoms/elementPick';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
+import { PhoneComposer } from '@/components/phone/PhoneComposer';
+import { PhoneMessageActions } from '@/components/phone/PhoneMessageActions';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import {
     focusComposerBox,
@@ -60,6 +62,9 @@ import {
 } from '@/components/artifacts/dockGeometry';
 import { useBottomProximity } from '@/hooks/useBottomProximity';
 import { useReferenceDropZone } from '@/hooks/useReferenceDropZone';
+import { useThreadSplitDropZone } from '@/hooks/useThreadSplitDropZone';
+import { useThreadPane, useThreadPaneId } from '@/contexts/useThreadPane';
+import { splitAfterDrop, type ChatSplitSide } from '@/lib/chatSplit';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
@@ -82,7 +87,7 @@ import { threadStates } from '@/lib/threadState';
 import { createPortal } from 'react-dom';
 import { FocusActivityCard } from '@/components/FocusActivityCard';
 import { activityPulse } from '@/components/ai-elements/activity-segment';
-import { activeMentionUriAtom, ephemeralMentionAtom, mentionArmedAtom, mentionTabsAtom } from '@/atoms/references';
+import { ephemeralMentionAtom, mentionArmedAtom, mentionTabsAtom } from '@/atoms/references';
 import { reconcileMentionTabs, tabsAfterSend } from '@/lib/mentionInspector';
 import { shouldCollapseComposer } from '@/lib/composerCollapse';
 import { cn } from '@/lib/utils';
@@ -207,6 +212,11 @@ function buildMessageContentParts(text: string, attachments: QueuedMessage['atta
     return contentParts;
 }
 
+// The phone gets its own composer + long-press message actions; the choice is
+// per build, so it is made once at module load rather than on every render.
+const isPhoneShell = typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
+const Composer = isPhoneShell ? PhoneComposer : ChatComposer;
+
 export function Chat({
     models,
     setSelectedModel,
@@ -294,7 +304,8 @@ export function Chat({
         }
     }, [artifactFocusMode]);
 
-    const { threadId } = useParams<{ threadId: string }>();
+    const threadId = useThreadPaneId();
+    const threadPane = useThreadPane();
     const navigate = useNavigate();
     // Mirror the latest thread into a ref so callbacks handed to memoized message
     // cards (e.g. onBranchRequest) can read it WITHOUT listing currentThread as a
@@ -1232,25 +1243,25 @@ export function Chat({
     // only scopes searches (files/messages/plans) to this thread + workspace.
     // A thread row dragged out of the sidebar (or a chip out of a sent message)
     // has two places to land. On the composer it becomes an @ mention — the
-    // object rides along with the next message. On the conversation itself it
-    // opens beside the conversation instead: a pinned tab on the rail's @ page,
-    // to read while this thread carries on. Pinned, not ephemeral — a drop is
-    // deliberate, and the next click in the messages must not put it away.
-    const setActiveMentionUri = useSetAtom(activeMentionUriAtom);
-    const openReferenceBeside = useCallback(
-        (token: ComposerReferenceToken) => {
-            setMentionTabs(prev => {
-                const existing = prev.find(tab => tab.token.uri === token.uri);
-                if (!existing) return [...prev, { token, pinned: true, attached: false }];
-                return existing.pinned ? prev : prev.map(tab => (tab === existing ? { ...tab, pinned: true } : tab));
-            });
-            setActiveMentionUri(token.uri);
-            setArtifactSidebarTab('mentions');
-            setArtifactSidebarOpen(true);
+    // object rides along with the next message. On the edges of the
+    // conversation it splits the view instead: the dragged thread opens as a
+    // second, fully working conversation beside (left / right) or under this
+    // one, each with its own composer. In the split pane itself a drop swaps
+    // which thread that pane shows; the routed pane stays where it is.
+    const openThreadBeside = useCallback(
+        (droppedThreadId: string, side: ChatSplitSide) => {
+            if (!threadPane) return;
+            const currentSplit = threadPane.split;
+            const next = threadPane.secondary
+                ? droppedThreadId === threadId || !currentSplit
+                    ? currentSplit
+                    : { threadId: droppedThreadId, side: currentSplit.side }
+                : splitAfterDrop(currentSplit, threadId, droppedThreadId, side);
+            if (next !== currentSplit) threadPane.setSplit(next);
         },
-        [setMentionTabs, setActiveMentionUri, setArtifactSidebarTab, setArtifactSidebarOpen]
+        [threadPane, threadId]
     );
-    const { active: paneDropActive, dropZoneProps: paneDropZoneProps } = useReferenceDropZone({ onDrop: openReferenceBeside });
+    const { active: paneDropActive, zone: paneDropZone, dropZoneProps: paneDropZoneProps } = useThreadSplitDropZone({ onDropThread: openThreadBeside });
     const { active: composerDropActive, dropZoneProps: composerDropZoneProps } = useReferenceDropZone({ nested: true });
     const referencePicker = useMemo<ReferencePickerConfig>(
         () => ({ threadId: threadId ?? null, workspaceId: currentThread?.artifactWorkspaceId ?? currentThread?.workspaceId ?? null }),
@@ -3122,10 +3133,23 @@ export function Chat({
 
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...paneDropZoneProps}>
-            {/* A reference held over the conversation: the pane answers with the
-                same primary frame the composer shows, so the two destinations
-                (open beside / mention) read as one system and never light together. */}
-            {paneDropActive && <div aria-hidden className="pointer-events-none absolute bottom-3 left-3 right-0 top-0 z-20 rounded-md border border-primary" />}
+            {/* A thread held over the conversation: the half of the pane it would
+                open in lights up (left / right / under); over the neutral middle
+                only the frame shows, in the same primary the composer's own
+                drop cue uses, so the three destinations read as one system. */}
+            {paneDropActive && (
+                <div
+                    aria-hidden
+                    className={cn(
+                        'pointer-events-none absolute z-20 rounded-md border border-primary transition-[left,right,top,bottom,background-color] duration-150',
+                        paneDropZone ? 'bg-primary/8' : 'bg-transparent',
+                        paneDropZone === 'left' && 'bottom-3 left-3 right-1/2 top-0',
+                        paneDropZone === 'right' && 'bottom-3 left-1/2 right-0 top-0',
+                        paneDropZone === 'bottom' && 'bottom-3 left-3 right-0 top-1/2',
+                        !paneDropZone && 'bottom-3 left-3 right-0 top-0'
+                    )}
+                />
+            )}
             {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
                 // Top breath above the first message (pt-3 + pb-2 = 20px). The Crew pill used to
                 // live here, but as a top-right badge it unavoidably either covered the (right-
@@ -3652,8 +3676,9 @@ export function Chat({
                     stays tucked against the input in every thread state (empty, short, scrolled).
                     Once answered, the read-only summary renders in the thread at the tool-call. */}
                         <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
+                        {isPhoneShell && <PhoneMessageActions />}
 
-                        <ChatComposer
+                        <Composer
                             input={input}
                             onInputChange={handleInputChange}
                             referenceDropActive={composerDropActive}

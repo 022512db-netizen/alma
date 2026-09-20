@@ -1,4 +1,13 @@
-import { type ComposerReferenceToken, formatInlineReference, formatReferenceUri, isReferenceUri, parseReferenceUri, sanitizeReferenceLabel } from './core';
+import {
+    type ComposerReferenceToken,
+    type ReferenceKind,
+    REFERENCE_KINDS,
+    formatInlineReference,
+    formatReferenceUri,
+    isReferenceUri,
+    parseReferenceUri,
+    sanitizeReferenceLabel,
+} from './core';
 
 /**
  * A reference in flight on the native drag clipboard.
@@ -13,12 +22,31 @@ import { type ComposerReferenceToken, formatInlineReference, formatReferenceUri,
  * text field still lands something readable.
  */
 export const REFERENCE_DRAG_MIME = 'application/x-alma-reference';
+/**
+ * The token's kind, mirrored as an empty entry under its own type. During
+ * dragover the payload is sealed but the type list is readable, and a pane
+ * offering to split for a thread must know before the drop that it IS a
+ * thread being dragged — a file or a message gets no split zones.
+ */
+const REFERENCE_DRAG_KIND_PREFIX = `${REFERENCE_DRAG_MIME}-kind-`;
 
 export function setReferenceDragData(dataTransfer: DataTransfer, token: ComposerReferenceToken): void {
     const label = sanitizeReferenceLabel(token.label);
     dataTransfer.effectAllowed = 'copyLink';
     dataTransfer.setData(REFERENCE_DRAG_MIME, JSON.stringify({ ...token, label }));
+    dataTransfer.setData(`${REFERENCE_DRAG_KIND_PREFIX}${token.kind}`, '1');
     dataTransfer.setData('text/plain', formatInlineReference(label, token.uri));
+}
+
+/** The dragged reference's kind, readable during dragover; null when not ours or unmarked. */
+export function referenceDragKind(dataTransfer: DataTransfer | null | undefined): ReferenceKind | null {
+    if (!dataTransfer) return null;
+    for (const type of Array.from(dataTransfer.types)) {
+        if (!type.startsWith(REFERENCE_DRAG_KIND_PREFIX)) continue;
+        const kind = type.slice(REFERENCE_DRAG_KIND_PREFIX.length);
+        if ((REFERENCE_KINDS as readonly string[]).includes(kind)) return kind as ReferenceKind;
+    }
+    return null;
 }
 
 /** Cheap check usable during dragover, when the data itself is not readable yet. */

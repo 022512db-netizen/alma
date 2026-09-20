@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
-import { useParams } from 'react-router-dom';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, startTransition } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { Layout } from '@/components/Layout';
+import { ChatSplitHost } from '@/components/ChatSplitHost';
+import { useThreadPane, useThreadPaneId } from '@/contexts/useThreadPane';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
@@ -37,6 +38,13 @@ import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceCont
 
 /** Minimum spacing between streaming-delta commits into React state (~25 Hz). See deltaFlushTimerRef. */
 const DELTA_FLUSH_MIN_INTERVAL_MS = 40;
+
+// Threads shown in a split pane right now. The routed ChatLayout feeds the
+// module-level delta accumulator for every thread EXCEPT these (so background
+// threads still accumulate while you are elsewhere); a split pane feeds only
+// its own. One feeder per thread — tool_output_streaming deltas carry no
+// replay guard and would double up otherwise.
+const secondaryPaneThreadIds = new Set<string>();
 
 // SWR fetcher for thread data. The result is stamped with the fetch START
 // time so the ledger's recency fence can tell genuine server snapshots from
@@ -90,7 +98,11 @@ interface ChatLayoutProps {
 }
 
 export function ChatLayout({ children }: ChatLayoutProps) {
-    const { threadId } = useParams<{ threadId: string }>();
+    const threadId = useThreadPaneId();
+    // A split pane (a thread dropped beside the routed one) runs this same data
+    // layer for its own thread, bare: no window chrome, no artifact rail
+    // binding, and it feeds the module accumulators only for its own thread.
+    const secondary = useThreadPane()?.secondary ?? false;
     const { settings } = useSettings();
     const { providers } = useProvidersWithSync();
     const { recordModelUsage } = useModelUsage();
@@ -271,8 +283,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // after a reload all surface through this one callback, so a transcript
     // that arrives from the server later than its deltas still reaches the card.
     useEffect(() => {
-        subagentAccumulator.setSnapshotLoader(id => chatApiClient.getLiveSubagentSnapshots(id));
-        subagentAccumulator.setOnChange((_taskId, subagent, subagentThreadId) => {
+        if (!secondary) subagentAccumulator.setSnapshotLoader(id => chatApiClient.getLiveSubagentSnapshots(id));
+        const unsubscribe = subagentAccumulator.addChangeListener((_taskId, subagent, subagentThreadId) => {
             if (subagentThreadId !== threadIdRef.current) return;
             // Defense against a backend that mislabels threadId: the parent
             // must be on this thread's active path (or the path is not known yet).
@@ -280,10 +292,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             queueSubagentUpdate(subagent);
         });
         return () => {
-            subagentAccumulator.setOnChange(undefined);
-            subagentAccumulator.setSnapshotLoader(undefined);
+            unsubscribe();
+            if (!secondary) subagentAccumulator.setSnapshotLoader(undefined);
         };
-    }, [queueSubagentUpdate]);
+    }, [queueSubagentUpdate, secondary]);
 
     // Use SWR for thread data fetching (automatic deduplication, caching).
     // keepPreviousData prevents unmount/remount during thread switches by
@@ -642,6 +654,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     // Initialize workspace for thread (artifact workspace or regular workspace)
     useEffect(() => {
+        if (secondary) return;
         const initWorkspaceForThread = async () => {
             // Ensure currentThread matches the URL threadId to avoid race conditions
             // during thread transitions with animation delays
@@ -686,6 +699,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         };
         initWorkspaceForThread();
     }, [
+        secondary,
         threadId,
         currentThread?.id,
         currentThread?.enableArtifacts,
@@ -712,7 +726,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // avoids a redundant getWorkspace on every ordinary thread switch. initWorkspace's fast
     // paths are idempotent, so a single heal converges and this cannot loop.
     useEffect(() => {
-        if (!threadId || currentThread?.id !== threadId) return;
+        if (secondary || !threadId || currentThread?.id !== threadId) return;
         const targetWorkspaceId =
             currentThread?.enableArtifacts && currentThread?.artifactWorkspaceId ? currentThread.artifactWorkspaceId : currentThread?.workspaceId;
         if (!targetWorkspaceId) return;
@@ -750,6 +764,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         artifactBoundWorkspaceId,
         artifactBoundThreadId,
         initWorkspace,
+        secondary,
     ]);
 
     // Sync SWR thread data to local state (for real-time updates from WebSocket)
@@ -950,10 +965,22 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         prevThreadIdRef.current = threadId;
     }, [threadId]);
 
+    useLayoutEffect(() => {
+        if (!secondary || !threadId) return;
+        secondaryPaneThreadIds.add(threadId);
+        return () => {
+            secondaryPaneThreadIds.delete(threadId);
+        };
+    }, [secondary, threadId]);
+
     // NOTE: the SWR cache's `isGenerating` flag is kept in sync app-wide (including
     // when no chat route is mounted) by <ThreadGenerationCacheSync /> in App.tsx.
     useEffect(() => {
         if (!threadId) return;
+
+        // Whether THIS instance feeds the shared delta accumulator for a thread's events.
+        const ownsFeed = (eventThreadId: string | undefined): boolean =>
+            secondary ? eventThreadId === threadId : !(eventThreadId && secondaryPaneThreadIds.has(eventThreadId));
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type === 'message_deleted') {
@@ -997,7 +1024,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const newMessage = message.data as ChatMessage;
 
                 // Always initialize delta accumulator (keeps state when user switches away and back)
-                deltaAccumulator.initMessage(newMessage);
+                if (ownsFeed(newMessage.threadId)) deltaAccumulator.initMessage(newMessage);
                 markLiveWrite(newMessage.id);
 
                 // Only update React state for current thread
@@ -1078,7 +1105,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const deltaPayload = message.data as MessageDeltaPayload;
 
                 // Always apply deltas to accumulator (keeps state current when user switches away and back)
-                const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
+                const updatedMessage = ownsFeed(deltaPayload.threadId) ? deltaAccumulator.applyDeltas(deltaPayload) : null;
                 markLiveWrite(deltaPayload.messageId);
 
                 // Only update React state for current thread
@@ -1153,7 +1180,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const messageData = message.data as ChatMessage;
 
                 // Always sync the accumulator (keeps state current when user switches away and back)
-                deltaAccumulator.syncMessage(messageData);
+                if (ownsFeed(messageData.threadId)) deltaAccumulator.syncMessage(messageData);
                 markLiveWrite(messageData.id);
 
                 // Only update React state for current thread
@@ -1198,7 +1225,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const previousParts = accMsgBefore?.message.parts ?? [];
                 const previousSnapshotId = accMsgBefore?.metadata?.snapshotId;
 
-                if (isAccumulating) {
+                if (isAccumulating && ownsFeed(messageData.threadId)) {
                     // Merge metadata into accumulated message without touching text content.
                     deltaAccumulator.syncMessage(messageData);
                 }
@@ -1268,7 +1295,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         deltaFlushTimerRef.current = null;
                     }
                 }
-                if (completedData.threadId) {
+                if (completedData.threadId && ownsFeed(completedData.threadId)) {
                     deltaAccumulator.cleanupThread(completedData.threadId);
                     subagentAccumulator.cleanupByThread(completedData.threadId);
                 }
@@ -1278,6 +1305,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Live inner tool calls from a run_script sandbox — accumulate so the
             // run_script card can show them as they happen (independent of thread switch).
             if (message.type === 'ptc_inner_call') {
+                if (secondary) return;
                 const payload = message.data as { parentToolCallId?: string; call?: PtcInnerCall };
                 if (payload?.parentToolCallId && payload.call) {
                     ptcLiveCalls.push(payload.parentToolCallId, payload.call);
@@ -1287,8 +1315,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
             // Handle subagent streaming events. The accumulator is always fed
             // regardless of the current thread (state survives switching away and
-            // back); React state is updated through its onChange callback, which
-            // applies the current-thread / active-path guards and coalesces.
+            // back); React state is updated through its change listeners, which
+            // apply each pane's current-thread / active-path guards and coalesce.
+            // The routed pane is the one feeder; a split pane only listens.
+            if (secondary) return;
             if (message.type === 'subagent_message_added') {
                 subagentAccumulator.initMessage(message.data as SubagentMessageAddedPayload);
                 return;
@@ -1317,6 +1347,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         };
     }, [
         threadId,
+        secondary,
         applyPendingDeletions,
         markMessageDeleting,
         setActivePath,
@@ -1433,12 +1464,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         ]
     );
 
+    if (secondary) {
+        return <ChatSlotContext.Provider value={chatSlot}>{CHAT_SLOT_ELEMENT}</ChatSlotContext.Provider>;
+    }
+
     return (
         <>
             {currentThread && <ThreadResourcesButton messages={currentThread.messages} workspacePath={workspacePath} />}
             <ChatSlotContext.Provider value={chatSlot}>
                 <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
-                    {CHAT_SLOT_ELEMENT}
+                    {CHAT_SPLIT_HOST_ELEMENT}
                 </Layout>
             </ChatSlotContext.Provider>
         </>
@@ -1458,10 +1493,28 @@ function ChatSlot() {
     return React.isValidElement(slot.children) ? React.cloneElement(slot.children, slot.props) : slot.children;
 }
 
+/**
+ * The routed pane plus, when a thread has been dropped beside it, a split pane
+ * running the same `children` (the route's <Chat />) under its own ChatLayout.
+ */
+function ChatSplitSlot() {
+    const slot = useContext(ChatSlotContext);
+    const children = slot?.children;
+    // Stable per route element, so the split pane's subtree bails out of the
+    // routed pane's per-delta context updates.
+    const secondaryTree = useMemo(() => <ChatLayout>{children}</ChatLayout>, [children]);
+    return <ChatSplitHost secondary={secondaryTree}>{CHAT_SLOT_ELEMENT}</ChatSplitHost>;
+}
+
 // One element for the lifetime of the module: identical `children` on every
 // ChatLayout render is what lets memo(Layout) skip re-rendering.
 const CHAT_SLOT_ELEMENT = (
     <div className="h-full">
         <ChatSlot />
+    </div>
+);
+const CHAT_SPLIT_HOST_ELEMENT = (
+    <div className="h-full">
+        <ChatSplitSlot />
     </div>
 );

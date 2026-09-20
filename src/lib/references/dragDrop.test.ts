@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REFERENCE_DRAG_MIME, isReferenceDrag, readReferenceDragData, setReferenceDragData, threadDragProps } from './dragDrop';
+import { REFERENCE_DRAG_MIME, isReferenceDrag, readReferenceDragData, referenceDragKind, setReferenceDragData, threadDragProps } from './dragDrop';
 
 function fakeDataTransfer(): DataTransfer {
     const store = new Map<string, string>();
@@ -20,6 +20,17 @@ describe('reference drag payload', () => {
         expect(isReferenceDrag(dt)).toBe(true);
         expect(readReferenceDragData(dt)).toEqual({ uri: 'alma://thread/t1', kind: 'thread', label: 'Fix PR rate limits' });
         expect(dt.getData('text/plain')).toBe('@[Fix PR rate limits](alma://thread/t1)');
+        expect(referenceDragKind(dt)).toBe('thread');
+    });
+
+    it('exposes the kind through the type list alone, and only known kinds', () => {
+        const dt = fakeDataTransfer();
+        setReferenceDragData(dt, { uri: 'alma://file/x', kind: 'file', label: 'x' });
+        expect(referenceDragKind(dt)).toBe('file');
+        const odd = fakeDataTransfer();
+        odd.setData(`${REFERENCE_DRAG_MIME}-kind-bogus`, '1');
+        expect(referenceDragKind(odd)).toBeNull();
+        expect(referenceDragKind(null)).toBeNull();
     });
 
     it('ignores drags that are not ours', () => {

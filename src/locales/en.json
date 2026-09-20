@@ -175,6 +175,12 @@
         "title": "Chat",
         "newChat": "New Chat",
         "editMode": "Edit",
+        "splitPane": {
+            "close": "Close split",
+            "openLeft": "Open on the left",
+            "openRight": "Open on the right",
+            "openBottom": "Open below"
+        },
         "sendMessage": "Send Message",
         "typing": "Type a message...",
         "clearHistory": "Clear History",
