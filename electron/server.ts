@@ -18943,7 +18943,9 @@ Rules:
 - ONLY emit IDs you have actually seen in this conversation's context. Never fabricate thread or message IDs — invalid links render as a struck-through grey label and look broken.
 - URL-encode the \`text\` value of compose links (encode spaces, quotes, newlines, \`&\`, \`#\`).
 - Use markdown link syntax with a meaningful label: \`[继续上次的笔记](alma://thread/abc123)\` is good; bare URLs are ugly.
-- These links are for in-app navigation/drafting. They cannot execute actions, run skills, or send messages on their own — the user always confirms.`;
+- These links are for in-app navigation/drafting. They cannot execute actions, run skills, or send messages on their own — the user always confirms.
+
+WEB LINKS — When you cite a web page, weave it into the sentence as a markdown link with a short descriptive label (2–6 words, in the user's language) that says what the page is: \`[模型说明](https://huggingface.co/…)\`, \`[leaderboard source](https://…)\`. The chat draws the site's favicon in front of the label, so do not repeat the site name in it. Never paste bare URLs into prose — only show a raw URL when the user asks for it or needs to copy it.`;
 
                 let systemPrompt =
                     (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +

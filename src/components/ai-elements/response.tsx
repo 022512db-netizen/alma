@@ -21,6 +21,7 @@ import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
 import { parsePreviewUrl } from '@/lib/previewLink';
 import { PreviewLinkChip } from './preview-link';
+import { WebLink } from './web-link';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 import { Wand2 } from 'lucide-react';
@@ -374,6 +375,15 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
             <AlmaLink href={href!} className={className}>
                 {children}
             </AlmaLink>
+        );
+    }
+
+    // Real web links: favicon + short description, Codex-style.
+    if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+        return (
+            <WebLink href={href} className={className} {...props}>
+                {children}
+            </WebLink>
         );
     }
 

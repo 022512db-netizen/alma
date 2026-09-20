@@ -9,6 +9,7 @@ import remarkMath from 'remark-math';
 import { CitationPopover } from './citation-popover';
 import { AsyncCode } from './async-code-block';
 import { PreviewLinkChip } from './preview-link';
+import { WebLink } from './web-link';
 import { parsePreviewUrl } from '@/lib/previewLink';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
@@ -46,6 +47,15 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
     const preview = workspaceCtx && href ? parsePreviewUrl(href) : null;
     if (preview) {
         return <PreviewLinkChip url={preview.url} label={preview.label} className={className} />;
+    }
+
+    // Real web links: favicon + short description, Codex-style.
+    if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+        return (
+            <WebLink href={href} className={className} {...props}>
+                {children}
+            </WebLink>
+        );
     }
 
     const isIncomplete = href === 'streamdown:incomplete-link';
