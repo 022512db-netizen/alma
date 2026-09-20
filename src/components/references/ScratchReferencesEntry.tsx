@@ -373,7 +373,7 @@ export function ScratchReferencesEntry() {
                     ) : null}
                     <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
                         {items.length === 0 ? (
-                            <p className="py-6 text-center text-xs leading-relaxed text-muted-foreground">{t('references.scratch.empty')}</p>
+                            <p className="py-6 text-center text-xs leading-relaxed text-balance text-muted-foreground">{t('references.scratch.empty')}</p>
                         ) : visibleItems.length === 0 ? (
                             <p className="py-6 text-center text-xs leading-relaxed text-muted-foreground">
                                 {t('references.scratch.noMatch', { query: query.trim() })}

@@ -4082,7 +4082,7 @@
             "added": "Added as a reference — kept for 30 minutes",
             "title": "References",
             "description": "Material for the discussion at hand; cleared after 30 minutes unless you keep it as an @.",
-            "empty": "No temporary references yet. Right-click (or select) a file in the sidebar, text or an image in a message, or a page in the browser and choose \"Add as reference\".",
+            "empty": "No temporary references yet. Right-click a file, message text or image, or a web page and choose \"Add as reference\".",
             "insert": "Add to this message",
             "promote": "Keep as @",
             "promoted": "Kept as a permanent reference",
