@@ -12,6 +12,7 @@ import { StreamingContext } from './streaming-context';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
+import { isPhoneShell } from '@/lib/phoneShell';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { fadeComponents } from './fadeText';
@@ -558,6 +559,10 @@ export const Response = memo(
                                 // static mode only for completed history so thread-open
                                 // height restore sees real content on the first layout.
                                 {...props}
+                                // Phone: no table copy/download row (long-press
+                                // copies the message; a CSV download has nowhere
+                                // to go on iOS). Code blocks keep their header copy.
+                                controls={isPhoneShell() ? { table: false, mermaid: false } : props.controls}
                                 mode={streamdownMode}
                                 children={displayContent}
                             />

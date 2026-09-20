@@ -106,6 +106,7 @@ import { settingsSyncClient } from '@/lib/settingsSync';
 import { pluginsApiClient } from '@/services/pluginsApiClient';
 import { formatGenerationErrorForDisplay, type GenerationErrorData } from '@/lib/generationError';
 import { getPresentationToolProgress } from '@/lib/presentationToolProgress';
+import { isPhoneShell } from '@/lib/phoneShell';
 
 interface ChatProps {
     currentThread?: ChatThreadWithMessages | null;
@@ -214,7 +215,6 @@ function buildMessageContentParts(text: string, attachments: QueuedMessage['atta
 
 // The phone gets its own composer + long-press message actions. Read at
 // render, not module load: the iOS runtime tags <body> after imports run.
-const isPhoneShell = () => typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
 
 export function Chat({
     models,
