@@ -11,6 +11,9 @@ import {
     formatReferenceUri,
     materializeDraft,
     parsePickerQuery,
+    kindForPrefix,
+    REFERENCE_KIND_META,
+    type ReferenceKind,
     parseReferenceUri,
     sanitizeReferenceLabel,
     segmentDraft,
@@ -202,5 +205,29 @@ describe('picker query', () => {
         expect(parsePickerQuery('vps:deb')).toEqual({ kind: 'host', query: 'deb' });
         expect(parsePickerQuery('nope:x')).toEqual({ kind: null, query: 'nope:x' });
         expect(parsePickerQuery('plain')).toEqual({ kind: null, query: 'plain' });
+    });
+
+    it('accepts localized kind aliases and the full-width colon', () => {
+        expect(parsePickerQuery('片段:x')).toEqual({ kind: 'snippet', query: 'x' });
+        expect(parsePickerQuery('主机：deb')).toEqual({ kind: 'host', query: 'deb' });
+        expect(parsePickerQuery('会话:')).toEqual({ kind: 'thread', query: '' });
+        expect(parsePickerQuery('文件:src')).toEqual({ kind: 'file', query: 'src' });
+        expect(parsePickerQuery('消息:hi')).toEqual({ kind: 'message', query: 'hi' });
+        expect(parsePickerQuery('项目:alma')).toEqual({ kind: 'project', query: 'alma' });
+        expect(parsePickerQuery('工具:ls')).toEqual({ kind: 'tool', query: 'ls' });
+        expect(parsePickerQuery('工具调用:ls')).toEqual({ kind: 'tool', query: 'ls' });
+        expect(parsePickerQuery('MCP 服务:gh')).toEqual({ kind: 'mcp', query: 'gh' });
+        expect(parsePickerQuery('スニペット:x')).toEqual({ kind: 'snippet', query: 'x' });
+        expect(parsePickerQuery('SKILL:brow')).toEqual({ kind: 'skill', query: 'brow' });
+        expect(parsePickerQuery('看看这个:x')).toEqual({ kind: null, query: '看看这个:x' });
+        expect(parsePickerQuery(':x')).toEqual({ kind: null, query: ':x' });
+    });
+
+    it('lists every kind with the first alias in English so autocompletion stays ASCII', () => {
+        for (const kind of Object.keys(REFERENCE_KIND_META) as ReferenceKind[]) {
+            const [first] = REFERENCE_KIND_META[kind].prefixes;
+            expect(first, kind).toMatch(/^[a-z]+$/);
+            expect(kindForPrefix(first)).toBe(kind);
+        }
     });
 });

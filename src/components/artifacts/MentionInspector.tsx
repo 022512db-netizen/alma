@@ -13,11 +13,21 @@
  */
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useAtom } from 'jotai';
-import { ArrowRight, FileText, Globe, Loader2, Pencil, Pin, PinOff, Settings2, SquareTerminal, X } from 'lucide-react';
+import { ArrowRight, FileText, Globe, Loader2, Pencil, Pin, PinOff, Settings2, SquareTerminal, Trash2, X } from 'lucide-react';
 import { useSWRConfig } from 'swr';
 import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { activeMentionUriAtom, ephemeralMentionAtom, mentionTabsAtom } from '@/atoms/references';
@@ -63,6 +73,8 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
     const [renameOpen, setRenameOpen] = useState(false);
     const [renameValue, setRenameValue] = useState('');
     const [renaming, setRenaming] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [deleting, setDeleting] = useState(false);
     const { mutate } = useSWRConfig();
 
     useEffect(() => {
@@ -119,6 +131,31 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
             toast.error(message);
         } finally {
             setRenaming(false);
+        }
+    };
+
+    // A snippet that should never have existed (the tray's 「升级为 @」 is easy
+    // to hit by accident) goes away from here too: the row leaves the strip,
+    // and the picker / chips re-resolve so nothing keeps advertising it.
+    const handleDelete = async () => {
+        if (!activeUri || resolved?.kind !== 'snippet' || deleting) return;
+        setDeleting(true);
+        try {
+            await referencesApiClient.deleteSnippet(resolved.id);
+            const uri = activeUri;
+            if (ephemeral?.uri === uri) setEphemeral(null);
+            setTabs(prev => prev.filter(tab => tab.token.uri !== uri));
+            void mutate(key => Array.isArray(key) && (key[0] === 'reference-picker' || (key[0] === 'reference-resolve' && key[1] === uri)), undefined, {
+                revalidate: true,
+            });
+            setDeleteOpen(false);
+            toast.success(i18n.t('references.deleteSnippet.deleted'), { description: resolved.title });
+        } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            setError(message);
+            toast.error(message);
+        } finally {
+            setDeleting(false);
         }
     };
 
@@ -212,6 +249,17 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                                         <Pencil className="size-3.5" />
                                     </button>
                                 ) : null}
+                                {resolved.kind === 'snippet' ? (
+                                    <button
+                                        type="button"
+                                        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+                                        aria-label={i18n.t('references.deleteSnippet.action')}
+                                        title={i18n.t('references.deleteSnippet.action')}
+                                        onClick={() => setDeleteOpen(true)}
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </button>
+                                ) : null}
                             </div>
                             {resolved.subtitle && !isThread && <p className="mt-0.5 text-xs text-muted-foreground">{resolved.subtitle}</p>}
                         </div>
@@ -279,6 +327,29 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <AlertDialog open={deleteOpen} onOpenChange={open => !deleting && setDeleteOpen(open)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{i18n.t('references.deleteSnippet.title')}</AlertDialogTitle>
+                        <AlertDialogDescription>{i18n.t('references.deleteSnippet.description', { title: resolved?.title ?? '' })}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={deleting}>{i18n.t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            disabled={deleting}
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                            onClick={e => {
+                                e.preventDefault();
+                                void handleDelete();
+                            }}
+                        >
+                            {deleting ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : null}
+                            {i18n.t('references.deleteSnippet.confirm')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 });

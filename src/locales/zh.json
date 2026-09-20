@@ -4051,6 +4051,13 @@
             "hint": "只修改名称，不会改动片段原文、来源或已有引用。",
             "saved": "片段名称已更新"
         },
+        "deleteSnippet": {
+            "action": "删除片段",
+            "title": "删除这个片段？",
+            "description": "「{{title}}」会被永久删除；已经发出的消息里对它的引用会失效。",
+            "confirm": "删除",
+            "deleted": "片段已删除"
+        },
         "recipes": {
             "ready": "「{{title}}」— 这些材料现在可以提取成一个可重复任务",
             "extract": "提取",

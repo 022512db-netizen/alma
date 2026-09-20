@@ -4060,6 +4060,13 @@
             "hint": "This changes only the name, not the original text, source, or existing references.",
             "saved": "Snippet name updated"
         },
+        "deleteSnippet": {
+            "action": "Delete snippet",
+            "title": "Delete this snippet?",
+            "description": "“{{title}}” is removed for good; references to it in sent messages stop resolving.",
+            "confirm": "Delete",
+            "deleted": "Snippet deleted"
+        },
         "recipes": {
             "ready": "“{{title}}” — these materials can be extracted into a repeatable task",
             "extract": "Extract",

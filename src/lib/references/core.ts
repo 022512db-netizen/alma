@@ -101,21 +101,21 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     file: {
         label: 'File',
         order: 10,
-        prefixes: ['file', 'f', 'path'],
+        prefixes: ['file', 'f', 'path', '文件', 'ファイル'],
         modelHint: 'A file or directory in a workspace. Resolve gives the absolute path (and host) — read/edit it with your file tools.',
         scope: 'project',
     },
     project: {
         label: 'Project',
         order: 20,
-        prefixes: ['project', 'proj', 'workspace', 'ws'],
+        prefixes: ['project', 'proj', 'workspace', 'ws', '项目', '工作区', 'プロジェクト'],
         modelHint: 'A workspace/project folder (local or on an SSH host). Resolve gives its path, host and recent threads.',
         scope: 'global',
     },
     host: {
         label: 'Host',
         order: 30,
-        prefixes: ['host', 'vps', 'server', 'ssh', 'env'],
+        prefixes: ['host', 'vps', 'server', 'ssh', 'env', '主机', '服务器', 'ホスト'],
         modelHint:
             'A machine: `local` or a registered SSH host. Resolve gives the ssh target; run commands there with `ssh <target> <cmd>` or by switching the workspace to a project on that host.',
         scope: 'global',
@@ -123,77 +123,77 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     agent: {
         label: 'Agent',
         order: 40,
-        prefixes: ['agent', 'a'],
+        prefixes: ['agent', 'a', '智能体', 'エージェント'],
         modelHint: 'A managed specialist agent profile. Delegate to it with the Task tool using `agent_id: <id>`.',
         scope: 'global',
     },
     skill: {
         label: 'Skill',
         order: 50,
-        prefixes: ['skill', 's'],
+        prefixes: ['skill', 's', '技能', 'スキル'],
         modelHint: 'An installed skill. Load it with the Skill tool (by name) before following its instructions.',
         scope: 'global',
     },
     prompt: {
         label: 'Prompt',
         order: 60,
-        prefixes: ['prompt', 'rule', 'p'],
+        prefixes: ['prompt', 'rule', 'p', '提示词', '提示', 'プロンプト'],
         modelHint: 'A saved prompt / rule text. Resolve returns the full text — treat it as instructions to follow.',
         scope: 'global',
     },
     thread: {
         label: 'Thread',
         order: 70,
-        prefixes: ['thread', 'chat', 't'],
+        prefixes: ['thread', 'chat', 't', '会话', '线程', '对话', 'スレッド'],
         modelHint: 'Another conversation. Resolve gives its title and a digest; `alma ref resolve <uri> --full` returns the transcript.',
         scope: 'global',
     },
     message: {
         label: 'Message',
         order: 80,
-        prefixes: ['message', 'msg', 'm'],
+        prefixes: ['message', 'msg', 'm', '消息', 'メッセージ'],
         modelHint: 'A single message (addressed by slot, so it follows edits). Resolve returns its text.',
         scope: 'thread',
     },
     snippet: {
         label: 'Snippet',
         order: 90,
-        prefixes: ['snippet', 'quote', 'sel'],
+        prefixes: ['snippet', 'quote', 'sel', '片段', '引用', 'スニペット'],
         modelHint: 'A text selection captured from a message. Resolve returns the exact quoted text plus its source.',
         scope: 'thread',
     },
     mission: {
         label: 'Mission',
         order: 100,
-        prefixes: ['mission'],
+        prefixes: ['mission', '任务', 'ミッション'],
         modelHint: 'An agent-crew mission. Resolve gives objective, status, sprints and runs.',
         scope: 'thread',
     },
     plan: {
         label: 'Plan',
         order: 110,
-        prefixes: ['plan'],
+        prefixes: ['plan', '计划', 'プラン'],
         modelHint: 'A Plan Weave plan, task or block in a workspace. Drive it with `alma plan …` from that workspace.',
         scope: 'project',
     },
     mcp: {
         label: 'MCP Server',
         order: 120,
-        prefixes: ['mcp'],
+        prefixes: ['mcp', 'MCP 服务', 'MCP服务', 'MCP サーバー', 'MCPサーバー'],
         modelHint: 'An MCP server. Resolve lists its tools; call them through the normal tool surface.',
         scope: 'global',
     },
     model: {
         label: 'Model',
         order: 130,
-        prefixes: ['model', 'llm'],
+        prefixes: ['model', 'llm', '模型', 'モデル'],
         modelHint: 'A provider:model id. Use it for Task `model` or when the user asks to run something with this model.',
         scope: 'global',
     },
     memory: {
         label: 'Memory',
         order: 140,
-        prefixes: ['memory', 'mem'],
+        prefixes: ['memory', 'mem', '记忆', 'メモリ'],
         modelHint:
             "A semantic memory card in Alma's memory store (created by `alma memory add` or auto-extraction) — NOT a Markdown file under a memory/ directory; those are plain files (@file). Resolve returns its content.",
         scope: 'global',
@@ -201,14 +201,14 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     artifact: {
         label: 'Artifact',
         order: 85,
-        prefixes: ['artifact', 'art'],
+        prefixes: ['artifact', 'art', '制品', 'アーティファクト'],
         modelHint: 'A generated artifact (code/html/react/mermaid/svg/script) inside a message. Resolve returns its title, type and content.',
         scope: 'thread',
     },
     tool: {
         label: 'Tool Call',
         order: 86,
-        prefixes: ['tool', 'call'],
+        prefixes: ['tool', 'call', '工具', '工具调用', 'ツール', 'ツール呼び出し'],
         modelHint:
             'One tool call made in a conversation. Resolve returns the tool name, input and result — use it to refer back to "what that search/command found".',
         scope: 'thread',
@@ -216,28 +216,28 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     task: {
         label: 'Task',
         order: 45,
-        prefixes: ['task', 'run', 'subagent'],
+        prefixes: ['task', 'run', 'subagent', '子任务', 'タスク'],
         modelHint: 'A specific subagent run. Resolve gives its agent, status and output summary; resume/inspect via the Task tooling.',
         scope: 'global',
     },
     provider: {
         label: 'Provider',
         order: 132,
-        prefixes: ['provider'],
+        prefixes: ['provider', '服务商', 'プロバイダー'],
         modelHint: 'An AI provider configuration. Resolve lists its enabled models.',
         scope: 'global',
     },
     cron: {
         label: 'Scheduled Task',
         order: 145,
-        prefixes: ['cron', 'schedule', 'routine'],
+        prefixes: ['cron', 'schedule', 'routine', '定时任务', '定时', '予約タスク'],
         modelHint: 'A scheduled/cron job. Resolve gives its schedule, what it runs and last-run status; manage with `alma cron …`.',
         scope: 'global',
     },
     module: {
         label: 'Module',
         order: 150,
-        prefixes: ['module', 'mod', 'settings'],
+        prefixes: ['module', 'mod', 'settings', '模块', 'モジュール'],
         modelHint:
             "An Alma capability module — the COLLECTION of one kind of object plus its management verbs (e.g. @Themes can switch/randomize, @Remote Hosts can test all). Resolve gives the module's CLI cheatsheet; a specific object of that kind is its own @.",
         scope: 'global',
@@ -245,7 +245,7 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     mail: {
         label: 'Email',
         order: 155,
-        prefixes: ['mail', 'email', '邮件'],
+        prefixes: ['mail', 'email', '邮件', 'メール'],
         modelHint:
             'An ingested email (inbox item / 原料仓). Resolve gives headers, body and attachment file paths. Draft a reply/forward with `alma mail draft <id> …`; the USER confirms sending — never send yourself.',
         scope: 'global',
@@ -253,7 +253,7 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     rearview: {
         label: 'Rearview',
         order: 160,
-        prefixes: ['rearview', 'rv', '倒后镜'],
+        prefixes: ['rearview', 'rv', '倒后镜', 'リアビュー'],
         modelHint:
             'A 倒后镜 trail line — the system waypoints one run passed through (closed vocabulary; ✓ receipt, ! explicit failure, ? no reliable receipt — never coerce ? into either). Resolve gives the line and a pointer back to its thread; explore with `alma rearview show|stats|diff|filter|freeze`. Never decide to share/upload it for the user.',
         scope: 'global',
@@ -261,7 +261,7 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     bundle: {
         label: 'Record Bundle',
         order: 164,
-        prefixes: ['bundle', 'bun', '记录束', '束'],
+        prefixes: ['bundle', 'bun', '记录束', '束', '記録バンドル'],
         modelHint:
             'A 记录束 — a user-picked set of conversation turn cards, stored as POINTERS only (never copies). Lightweight by design: it exists so several turns can be referenced at once, or handed to a 结晶 as formation material, without minting a top-level object per pick. Resolve gives the turn anchors and their previews.',
         scope: 'global',
@@ -269,7 +269,7 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     crystal: {
         label: 'Crystal',
         order: 165,
-        prefixes: ['crystal', 'cry', '结晶', '晶'],
+        prefixes: ['crystal', 'cry', '结晶', '晶', '結晶'],
         modelHint:
             'A 结晶 (crystallization) object — something the user kept naming (nucleus) or chose to observe (seed), condensing toward a formal @-object. Candidates can be referenced and fed materials but NEVER executed; only the user can approve crystallization, and a formal crystal still resolves to content only (promotion to Skill/rule is a separate, higher gate).',
         scope: 'global',
@@ -277,7 +277,7 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     scratch: {
         label: 'Temporary reference',
         order: 8,
-        prefixes: ['scratch', 'ref', '参考', '临时'],
+        prefixes: ['scratch', 'ref', '参考', '临时', '临时参考', '一時参照'],
         modelHint:
             'A temporary reference the user gathered for the discussion at hand (a text passage, a file, an image, a web page or a media file). It lives 30 minutes from capture: resolve gives its content/path while it lives; an expired one has no content left — say so and ask the user to add it again or keep it. If one is worth keeping, SUGGEST the user keep it (升级为 @, which turns it into a snippet/file); you cannot promote it yourself.',
         scope: 'global',
@@ -729,23 +729,45 @@ export function dematerializeDraft(text: string): { text: string; tokens: Compos
 const PREFIX_TO_KIND: Map<string, ReferenceKind> = (() => {
     const map = new Map<string, ReferenceKind>();
     for (const kind of REFERENCE_KINDS) {
-        for (const p of REFERENCE_KIND_META[kind].prefixes) map.set(p, kind);
+        for (const p of REFERENCE_KIND_META[kind].prefixes) map.set(normalizeKindAlias(p), kind);
         map.set(kind, kind);
     }
     return map;
 })();
 
+/**
+ * `<prefix>:<query>` at the start of a picker query. The prefix may be any
+ * alias in the kind registry — English, 中文 or 日本語 (the picker shows the
+ * kind list in the UI language, so `@片段:` must work as well as
+ * `@snippet:`) — and the colon may be the full-width `：` a CJK keyboard
+ * produces. Aliases are matched case- and space-insensitively. Returns
+ * `(prefix, rest)` when `raw` starts with `<something>:`, else null.
+ */
+export function splitPickerPrefix(raw: string): { prefix: string; rest: string } | null {
+    const i = raw.search(/[:：]/);
+    if (i <= 0 || i > 24) return null;
+    // Inner spaces are allowed so 「MCP 服务:」 works; callers decide what an
+    // unknown spaced prefix means (the picker treats it as plain text).
+    const prefix = raw.slice(0, i).trim();
+    if (!prefix) return null;
+    return { prefix, rest: raw.slice(i + 1) };
+}
+
+export function normalizeKindAlias(alias: string): string {
+    return alias.toLowerCase().replace(/\s+/g, '');
+}
+
 export function parsePickerQuery(raw: string): { kind: ReferenceKind | null; query: string } {
-    const m = /^([a-zA-Z]{1,12}):(.*)$/.exec(raw);
-    if (m) {
-        const kind = PREFIX_TO_KIND.get(m[1].toLowerCase());
-        if (kind) return { kind, query: m[2] };
+    const split = splitPickerPrefix(raw);
+    if (split) {
+        const kind = PREFIX_TO_KIND.get(normalizeKindAlias(split.prefix));
+        if (kind) return { kind, query: split.rest };
     }
     return { kind: null, query: raw };
 }
 
 export function kindForPrefix(prefix: string): ReferenceKind | null {
-    return PREFIX_TO_KIND.get(prefix.toLowerCase()) ?? null;
+    return PREFIX_TO_KIND.get(normalizeKindAlias(prefix)) ?? null;
 }
 
 // ---------------------------------------------------------------------------

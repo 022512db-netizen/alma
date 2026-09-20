@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import useSWR from 'swr';
-import { AlertCircle, ChevronLeft, Star } from 'lucide-react';
+import useSWR, { useSWRConfig } from 'swr';
+import { AlertCircle, ChevronLeft, Star, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { referencesApiClient, type ReferenceKindInfo } from '@/services';
-import { REFERENCE_KIND_META, type ReferenceCandidate, type ReferenceKind } from '@/lib/references/core';
+import { REFERENCE_KIND_META, normalizeKindAlias, splitPickerPrefix, type ReferenceCandidate, type ReferenceKind } from '@/lib/references/core';
 import { ReferenceKindIcon } from './referenceKindIcon';
 
 export interface ReferencePickerProps {
@@ -40,30 +41,34 @@ interface Analysis {
     invalidPrefix: string | null;
 }
 
-function analyze(raw: string, kinds: ReferenceKindInfo[]): Analysis {
+function analyze(raw: string, kinds: ReferenceKindInfo[], labelOf: (kind: ReferenceKind) => string): Analysis {
     const available = kinds.filter(k => k.available);
+    // Every spelling of a kind a person may type before the colon: its id,
+    // the registry aliases (English + 中文 + 日本語) and the label the picker
+    // itself shows in the UI language — if the list says 「片段」, `@片段:`
+    // has to land there.
+    const names = (k: ReferenceKindInfo) =>
+        [k.kind, k.label, labelOf(k.kind), ...k.prefixes, ...(REFERENCE_KIND_META[k.kind]?.prefixes ?? [])].map(normalizeKindAlias).filter(Boolean);
     const byPrefix = new Map<string, ReferenceKindInfo>();
     for (const k of available) {
-        byPrefix.set(k.kind, k);
-        for (const p of k.prefixes) byPrefix.set(p, k);
+        for (const n of names(k)) if (!byPrefix.has(n)) byPrefix.set(n, k);
     }
-    const colon = /^([a-zA-Z_-]+):(.*)$/.exec(raw);
+    const colon = splitPickerPrefix(raw);
     if (colon) {
-        const prefix = colon[1].toLowerCase();
+        const prefix = normalizeKindAlias(colon.prefix);
         const hit = byPrefix.get(prefix);
-        if (hit) return { kindFilter: hit.kind, query: colon[2], typeMatches: [], invalidPrefix: null };
+        if (hit) return { kindFilter: hit.kind, query: colon.rest, typeMatches: [], invalidPrefix: null };
+        // A spaced, unknown head is prose with a colon in it, not a mistyped kind.
+        if (/\s/.test(colon.prefix)) return { kindFilter: null, query: raw, typeMatches: [], invalidPrefix: null };
         // Unknown type before the colon → suggest close matches, don't silently
         // fall back to a generic search (which reads as "I'm in that type").
         // Bidirectional: "mcp_tool" should recover "mcp" (prefix.startsWith(kindPrefix)),
         // and "mc" should still suggest "mcp" (kindPrefix.startsWith(prefix)).
-        const cands = (k: ReferenceKindInfo) => [k.kind, k.label.toLowerCase(), ...k.prefixes];
-        const matches = available.filter(k => cands(k).some(x => x.startsWith(prefix) || prefix.startsWith(x)));
-        return { kindFilter: null, query: '', typeMatches: matches, invalidPrefix: colon[1] };
+        const matches = available.filter(k => names(k).some(x => x.startsWith(prefix) || prefix.startsWith(x)));
+        return { kindFilter: null, query: '', typeMatches: matches, invalidPrefix: colon.prefix };
     }
-    const typed = raw.trim().toLowerCase();
-    const typeMatches = typed
-        ? available.filter(k => k.kind.startsWith(typed) || k.label.toLowerCase().startsWith(typed) || k.prefixes.some(p => p.startsWith(typed)))
-        : [];
+    const typed = normalizeKindAlias(raw.trim());
+    const typeMatches = typed ? available.filter(k => names(k).some(x => x.startsWith(typed))) : [];
     return { kindFilter: null, query: raw, typeMatches, invalidPrefix: null };
 }
 
@@ -87,7 +92,8 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
         dedupingInterval: 60000,
     });
     const kindList = useMemo(() => kinds ?? [], [kinds]);
-    const { kindFilter, query, typeMatches, invalidPrefix } = useMemo(() => analyze(searchValue, kindList), [searchValue, kindList]);
+    const kindLabel = useCallback((k: ReferenceKind) => t(`references.kinds.${k}`, { defaultValue: REFERENCE_KIND_META[k].label }), [t]);
+    const { kindFilter, query, typeMatches, invalidPrefix } = useMemo(() => analyze(searchValue, kindList, kindLabel), [searchValue, kindList, kindLabel]);
     const favoritesFilterActive = favoritesOnly && (!kindFilter || kindFilter === 'thread');
     const visibleTypeMatches = useMemo(() => (favoritesFilterActive ? [] : typeMatches), [favoritesFilterActive, typeMatches]);
     const debouncedQuery = useDebounced(query, 120);
@@ -153,7 +159,6 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
     }, [open, selectedIndex]);
 
     const scopeLabel = useCallback((s: 'thread' | 'project' | 'global') => t(`references.scope.${s}`), [t]);
-    const kindLabel = useCallback((k: ReferenceKind) => t(`references.kinds.${k}`, { defaultValue: REFERENCE_KIND_META[k].label }), [t]);
 
     const activate = useCallback(
         (row: Row) => {
@@ -165,6 +170,29 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
             }
         },
         [onKindPick, onSelect, onOpenChange]
+    );
+
+    // Snippets are the one kind a person makes by hand — and by mis-tap: the
+    // scratch tray's 「升级为 @」 sits where a quick click lands, so useless
+    // snippets pile up. Let the list that shows them also remove them.
+    const { mutate } = useSWRConfig();
+    const deleteSnippet = useCallback(
+        async (cand: ReferenceCandidate) => {
+            try {
+                await referencesApiClient.deleteSnippet(cand.id);
+                void mutate(
+                    key => Array.isArray(key) && (key[0] === 'reference-picker' || (key[0] === 'reference-resolve' && key[1] === cand.uri)),
+                    undefined,
+                    {
+                        revalidate: true,
+                    }
+                );
+                toast.success(t('references.deleteSnippet.deleted'), { description: cand.title });
+            } catch (err) {
+                toast.error(err instanceof Error ? err.message : String(err));
+            }
+        },
+        [mutate, t]
     );
 
     useEffect(() => {
@@ -332,6 +360,8 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                                                   selected={i === selectedIndex}
                                                   onHover={() => setSelectedIndex(i)}
                                                   onClick={() => activate({ type: 'obj', cand: c })}
+                                                  onDelete={c.kind === 'snippet' ? () => void deleteSnippet(c) : undefined}
+                                                  deleteLabel={t('references.deleteSnippet.action')}
                                               />
                                           );
                                       })}
@@ -358,6 +388,8 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                                           selected={i === selectedIndex}
                                           onHover={() => setSelectedIndex(i)}
                                           onClick={() => activate({ type: 'obj', cand: c })}
+                                          onDelete={c.kind === 'snippet' ? () => void deleteSnippet(c) : undefined}
+                                          deleteLabel={t('references.deleteSnippet.action')}
                                           showKind
                                       />
                                   );
@@ -385,6 +417,8 @@ function ObjectRow({
     selected,
     onHover,
     onClick,
+    onDelete,
+    deleteLabel,
     showKind,
 }: {
     c: ReferenceCandidate;
@@ -392,6 +426,9 @@ function ObjectRow({
     selected: boolean;
     onHover: () => void;
     onClick: () => void;
+    /** Present only for objects the row may remove (snippets); shown on hover / selection. */
+    onDelete?: () => void;
+    deleteLabel?: string;
     showKind?: boolean;
 }) {
     return (
@@ -400,7 +437,7 @@ function ObjectRow({
             onClick={onClick}
             onMouseEnter={onHover}
             className={cn(
-                'flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors',
+                'group flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors',
                 selected ? 'bg-foreground/10 text-foreground' : 'hover:bg-foreground/5 hover:text-foreground'
             )}
         >
@@ -410,6 +447,24 @@ function ObjectRow({
                 {c.subtitle && <p className="mt-0.5 truncate text-xs text-muted-foreground">{c.subtitle}</p>}
             </div>
             {showKind && <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground/60">{REFERENCE_KIND_META[c.kind].label}</span>}
+            {onDelete && (
+                <button
+                    type="button"
+                    aria-label={deleteLabel}
+                    title={deleteLabel}
+                    onClick={e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onDelete();
+                    }}
+                    className={cn(
+                        'shrink-0 rounded p-0.5 text-muted-foreground/60 transition-opacity hover:text-destructive',
+                        selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    )}
+                >
+                    <Trash2 className="size-3.5" />
+                </button>
+            )}
         </div>
     );
 }
