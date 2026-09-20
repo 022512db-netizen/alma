@@ -12,6 +12,8 @@ struct RootView: View {
                 ThreadsView()
             }
         }
+        .foregroundStyle(Theme.Text.primary)
+        .background(Theme.Surface.background.ignoresSafeArea())
         .alert("Connect this iPhone to Alma?", isPresented: Binding(get: { app.pendingPairingLink != nil }, set: { if !$0 { app.pendingPairingLink = nil } })) {
             Button("Connect") {
                 if let l = app.pendingPairingLink { try? app.pair(with: l) }

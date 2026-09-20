@@ -23,6 +23,7 @@ struct ThreadsView: View {
                     ForEach(0..<6, id: \.self) { _ in
                         ThreadRowSkeleton()
                     }
+                    .listRowBackground(Color.clear)
                 } else if filtered.isEmpty {
                     ContentUnavailableView(
                         query.isEmpty ? "No chats yet" : "No results",
@@ -30,6 +31,7 @@ struct ThreadsView: View {
                         description: Text(query.isEmpty ? "Start one below." : "Try another search.")
                     )
                     .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 } else {
                     ForEach(filtered) { t in
                         NavigationLink(value: t.id) {
@@ -48,10 +50,13 @@ struct ThreadsView: View {
                             } label: { Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star") }
                             .tint(.orange)
                         }
+                        .listRowBackground(Color.clear)
                     }
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.Surface.background.ignoresSafeArea())
             .refreshable { await app.refreshThreads() }
             .task {
                 #if DEBUG

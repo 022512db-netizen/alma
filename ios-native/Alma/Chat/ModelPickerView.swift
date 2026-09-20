@@ -57,6 +57,9 @@ struct ModelPickerView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.Surface.grouped)
+            .listRowBackground(Theme.Surface.cell)
             .searchable(text: $query, prompt: "Search models")
             .navigationTitle("Model")
             .navigationBarTitleDisplayMode(.inline)

@@ -40,6 +40,9 @@ struct SettingsView: View {
                     LabeledContent("Models available", value: "\(app.models.count)")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.Surface.grouped)
+            .listRowBackground(Theme.Surface.cell)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

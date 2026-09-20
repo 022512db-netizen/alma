@@ -41,6 +41,7 @@ struct ChatView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 8)
                 }
+                .background(Theme.Surface.background.ignoresSafeArea())
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: model.streamTick) { _, _ in
@@ -125,7 +126,7 @@ struct ErrorRow: View {
     let retry: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+            Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive)
             Text(text).font(.subheadline).foregroundStyle(.secondary)
             Spacer()
             Button("Retry", action: retry).font(.subheadline.weight(.semibold))

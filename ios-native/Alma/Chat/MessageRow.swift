@@ -222,7 +222,7 @@ struct ToolLine: View {
 
     private var status: (String, Color)? {
         switch part.state {
-        case "output-error": return ("xmark.circle.fill", .red)
+        case "output-error": return ("xmark.circle.fill", Theme.Text.destructive)
         case "output-available": return ("checkmark.circle.fill", .secondary)
         case "approval-requested": return ("hand.raised.fill", .orange)
         default: return nil
@@ -313,7 +313,7 @@ struct ToolDetailSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     statusLine
                     if let e = part.errorText {
-                        Text(e).font(.callout).foregroundStyle(.red)
+                        Text(e).font(.callout).foregroundStyle(Theme.Text.destructive)
                     }
                     if let p = primaryInput {
                         codeSection(p.key.replacingOccurrences(of: "_", with: " ").capitalized, p.value)
@@ -333,7 +333,7 @@ struct ToolDetailSheet: View {
                     }
                     if let sh = shell {
                         if !sh.stdout.isEmpty { codeSection("Output", sh.stdout) }
-                        if !sh.stderr.isEmpty { codeSection("Errors", sh.stderr, tint: .red) }
+                        if !sh.stderr.isEmpty { codeSection("Errors", sh.stderr, tint: Theme.Text.destructive) }
                         if sh.stdout.isEmpty, sh.stderr.isEmpty, part.state == "output-available" {
                             Text("No output").font(.callout).foregroundStyle(.tertiary)
                         }
@@ -357,7 +357,7 @@ struct ToolDetailSheet: View {
         HStack(spacing: 6) {
             switch part.state {
             case "output-error":
-                Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Text.destructive)
                 Text("Failed")
             case "output-available":
                 if let sh, let code = sh.exitCode, code != 0 {

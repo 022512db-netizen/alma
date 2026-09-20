@@ -87,7 +87,7 @@ struct ComposerView: View {
                         .font(.body.weight(.bold))
                         .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(model.isGenerating || canSend ? Theme.accent : Color.secondary.opacity(0.4), in: Circle())
+                        .background(model.isGenerating || canSend ? Theme.accent : Theme.Palette.mutedForeground.opacity(0.45), in: Circle())
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .disabled(!model.isGenerating && !canSend)
