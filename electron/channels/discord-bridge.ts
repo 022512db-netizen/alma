@@ -925,24 +925,63 @@ When someone talks to you, check their profile if you need context about them.${
                         tar: 'application/x-tar',
                         gz: 'application/gzip',
                     };
+                    // Only types the model pipeline can actually consume get
+                    // inlined as file parts (text-like → decoded, DOCX →
+                    // extracted, PDF → native where supported). Everything else —
+                    // a screen recording, a zip, an xlsx — used to be base64'd
+                    // whole into the user message: tens of MB in the DB and a
+                    // provider rejection ("'file part media type video/mp4'
+                    // functionality not supported") on this AND every later
+                    // turn of the thread. Those now become a one-line note with
+                    // the CDN link so the agent can still fetch it with a tool.
+                    const INLINE_MAX_BYTES = 20 * 1024 * 1024;
+                    const canInline = (mt: string) =>
+                        mt === 'application/pdf' ||
+                        mt === 'application/json' ||
+                        mt === 'application/xml' ||
+                        mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+                        mt.startsWith('text/') ||
+                        /\+(json|xml)$/.test(mt);
+                    const attachmentNotes: string[] = [];
                     for (const file of filePaths) {
                         try {
+                            const ext = file.name.split('.').pop()?.toLowerCase() || '';
+                            const mimeType = (file.contentType || fileMimeTypes[ext] || 'application/octet-stream').split(';')[0].trim();
+                            if (!canInline(mimeType)) {
+                                attachmentNotes.push(`[Attachment "${file.name}" (${mimeType}) not inlined — fetch it from ${file.url} if you need it]`);
+                                continue;
+                            }
                             // Download from Discord CDN URL directly into memory (no disk I/O)
                             const resp = await fetch(file.url, { signal: AbortSignal.timeout(30000) });
                             if (!resp.ok) continue;
+                            const declaredLength = Number(resp.headers.get('content-length') || 0);
+                            if (declaredLength > INLINE_MAX_BYTES) {
+                                attachmentNotes.push(
+                                    `[Attachment "${file.name}" (${mimeType}, ${Math.round(declaredLength / 1_048_576)} MB) too large to inline — fetch it from ${file.url} if you need it]`
+                                );
+                                continue;
+                            }
                             const fileBuffer = Buffer.from(await resp.arrayBuffer());
+                            if (fileBuffer.length > INLINE_MAX_BYTES) {
+                                attachmentNotes.push(
+                                    `[Attachment "${file.name}" (${mimeType}, ${Math.round(fileBuffer.length / 1_048_576)} MB) too large to inline — fetch it from ${file.url} if you need it]`
+                                );
+                                continue;
+                            }
                             const base64 = fileBuffer.toString('base64');
-                            const ext = file.name.split('.').pop()?.toLowerCase() || '';
-                            const mimeType = file.contentType || fileMimeTypes[ext] || 'application/octet-stream';
                             parts.push({
                                 type: 'file',
                                 url: `data:${mimeType};base64,${base64}`,
-                                mediaType: mimeType,
+                                mediaType: mimeType === 'application/xml' ? 'text/xml' : mimeType,
                                 filename: file.name,
                             });
                         } catch {
                             /* ignore */
                         }
+                    }
+                    if (attachmentNotes.length > 0) {
+                        const textPart = parts[0] as { type: string; text: string };
+                        textPart.text = `${textPart.text}\n\n${attachmentNotes.join('\n')}`.trim();
                     }
                 }
 

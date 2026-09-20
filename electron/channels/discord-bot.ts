@@ -209,10 +209,7 @@ export class DiscordBot {
             // Gateway resumes can replay dispatches — dedupe by message id so a
             // replay can't persist the same user message twice.
             if (this.seenMessages.checkAndMark(msg.id)) return;
-            fs.appendFileSync(
-                '/tmp/alma-ref-debug.log',
-                `${new Date().toISOString()} MSG_CREATE id=${msg.id} ref=${msg.reference?.messageId ?? 'none'} ch=${msg.channel.id}\n`
-            );
+            botDebugLog(`[DiscordBot] messageCreate id=${msg.id} ref=${msg.reference?.messageId ?? 'none'} ch=${msg.channel.id}`);
             this.handleMessage(msg);
         });
 
@@ -390,10 +387,6 @@ export class DiscordBot {
                 processedText = processedText.replace(new RegExp(`<@!?${this.client.user.id}>`, 'g'), '').trim();
             }
 
-            fs.appendFileSync(
-                '/tmp/alma-ref-debug.log',
-                `${new Date().toISOString()} BEFORE_REF hasRef=${!!msg.reference?.messageId} refMsgId=${msg.reference?.messageId}\n`
-            );
             // Build reply context
             if (msg.reference?.messageId) {
                 try {
@@ -404,9 +397,8 @@ export class DiscordBot {
                         processedText = `[Replying to ${isBotMsg ? 'your' : referencedMsg.author.displayName + "'s"} message: "${quotedText}"] ${processedText}`;
                     }
                     // Download attachments from referenced message (e.g. images user is asking about)
-                    fs.appendFileSync(
-                        '/tmp/alma-ref-debug.log',
-                        `${new Date().toISOString()} REF msgId=${msg.reference.messageId} attachments=${referencedMsg.attachments.size} embeds=${referencedMsg.embeds?.length || 0}\n`
+                    botDebugLog(
+                        `[DiscordBot] reply ref msgId=${msg.reference.messageId} attachments=${referencedMsg.attachments.size} embeds=${referencedMsg.embeds?.length || 0}`
                     );
                     for (const attachment of Array.from(referencedMsg.attachments.values())) {
                         try {

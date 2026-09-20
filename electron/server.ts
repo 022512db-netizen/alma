@@ -10481,6 +10481,47 @@ export class APIServer {
                     continue;
                 }
 
+                // Anything that is not an image (or a PDF, handled above) is a
+                // binary blob no chat provider accepts as a file part — video/mp4,
+                // zip, xlsx, octet-stream… Exactly like the PDF case, such a part
+                // lives in the THREAD HISTORY and is replayed on every turn, so a
+                // single screen recording attached in a Discord channel made the
+                // bot answer every later message with "'file part media type
+                // video/mp4' functionality not supported". Substitute a text
+                // placeholder that keeps the attachment's existence visible to the
+                // model; it also heals already-poisoned threads.
+                //
+                // Checked both BEFORE the gallery-cache inlining below (attachments
+                // are stored as localhost URLs with a declared mediaType, so a
+                // 20 MB video must not be read and base64-inlined just to be
+                // dropped) and AFTER it (an undeclared type is only known once
+                // the bytes have been sniffed).
+                const unsupportedPlaceholder = (mediaType: string | undefined, data: string | undefined): TextPart | undefined => {
+                    const declaredType = mediaType || (data?.startsWith('data:') ? data.slice(5, Math.max(5, data.indexOf(';'))) : '');
+                    const isImagePart = declaredType.startsWith('image/') || (data?.startsWith('data:image/') ?? false);
+                    const isPdf = declaredType === 'application/pdf' || (data?.startsWith('data:application/pdf') ?? false);
+                    if (isImagePart || isPdf) return undefined;
+                    const approxBytes = data?.startsWith('data:') && data.includes(';base64,') ? Math.floor((data.length - data.indexOf(',') - 1) * 0.75) : 0;
+                    const sizeNote =
+                        approxBytes > 0
+                            ? `, ~${approxBytes >= 1_048_576 ? `${(approxBytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(approxBytes / 1024))} KB`}`
+                            : '';
+                    console.log(
+                        `[processFilePartsToText] Replaced unsupported file part with placeholder: ${declaredType || 'unknown'}${filename ? ` (${filename})` : ''}`
+                    );
+                    return {
+                        type: 'text',
+                        text: `[Attachment${filename ? ` "${filename}"` : ''} (${declaredType || 'unknown type'}${sizeNote}) omitted — the current model cannot take this kind of file as input. If it matters, ask the user for a link, a screenshot, or a transcript instead.]`,
+                    } as TextPart;
+                };
+                if (filePart.mediaType) {
+                    const placeholder = unsupportedPlaceholder(filePart.mediaType, dataStr);
+                    if (placeholder) {
+                        newContent.push(placeholder);
+                        continue;
+                    }
+                }
+
                 // Inline local gallery-cache files as base64 data URLs.
                 //
                 // Image (and other file) parts are stored in the DB as
@@ -10514,7 +10555,8 @@ export class APIServer {
                         // one agree (Anthropic rejects a header/type mismatch).
                         const semi = inlined.indexOf(';');
                         const inlinedType = inlined.startsWith('data:') && semi > 5 ? inlined.slice(5, semi) : filePart.mediaType;
-                        newContent.push({ ...filePart, mediaType: inlinedType, data: inlined } as FilePart);
+                        const placeholder = unsupportedPlaceholder(inlinedType, inlined);
+                        newContent.push(placeholder ?? ({ ...filePart, mediaType: inlinedType, data: inlined } as FilePart));
                         continue;
                     }
                 }
@@ -10542,8 +10584,11 @@ export class APIServer {
                     }
                 }
 
-                // Keep original part for other file types (images, PDFs, etc.)
-                newContent.push(part);
+                // Keep original part for images and provider-supported PDFs.
+                // (Shapes we could not stringify — provider references — are
+                // left alone; only an undeclared type on real bytes is judged here.)
+                const trailingPlaceholder = dataStr ? unsupportedPlaceholder(filePart.mediaType, dataStr) : undefined;
+                newContent.push(trailingPlaceholder ?? part);
             }
 
             processedMessages.push({ ...mm, content: newContent });
