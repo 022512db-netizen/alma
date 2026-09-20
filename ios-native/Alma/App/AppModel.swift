@@ -141,7 +141,7 @@ final class AppModel {
     /// Foreground / network change: the tunnel is usually dead by now.
     func resume() {
         guard pairing != nil else { return }
-        Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present", privacy: .public))")
+        Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
         Task { [backend, socket, questionSocket] in
             if let relay = backend as? RelayBackend {
@@ -175,7 +175,7 @@ final class AppModel {
             }
             status = .online
         } catch {
-            Log.app.error("bootstrap failed: \(error.localizedDescription, privacy: .public)")
+            Log.app.error("bootstrap failed: \(error.localizedDescription)")
             status = .offline(error.localizedDescription)
         }
     }
@@ -218,10 +218,20 @@ final class AppModel {
         threadModels[id] = m
     }
 
-    func releaseThreadModel(_ id: String) {
-        guard let m = threadModels[id], !m.isGenerating else { return }
-        threadModels[id] = nil
-        if let draft = m.draftId { threadModels[draft] = nil }
+    /// A chat view on screen must own its registry slot: a release fired
+    /// by a presentation change (or a sibling view's teardown) would
+    /// otherwise leave a live page whose events route nowhere.
+    func attach(_ m: ThreadModel) {
+        threadModels[m.threadId] = m
+        if let draft = m.draftId { threadModels[draft] = m }
+    }
+
+    /// Only the instance that owns the slot may vacate it: a page that was
+    /// replaced by a fresh model for the same thread must not evict it.
+    func releaseThreadModel(_ m: ThreadModel) {
+        guard threadModels[m.threadId] === m, !m.hasPendingWork else { return }
+        threadModels[m.threadId] = nil
+        if let draft = m.draftId, threadModels[draft] === m { threadModels[draft] = nil }
     }
 
     func createThread(title: String, workspaceId: String? = nil) async throws -> ChatThread {
@@ -318,6 +328,10 @@ final class AppModel {
             break
         }
         if let tid = e.threadId, let m = threadModels[tid] { m.handle(e) }
-        if e.type == "sync_connected" { for m in threadModels.values { m.resync() } }
+        if e.type == "sync_connected" {
+            // A draft keeps two slots (draft id and server id) for one model.
+            var seen = Set<ObjectIdentifier>()
+            for m in threadModels.values where seen.insert(ObjectIdentifier(m)).inserted { m.resync() }
+        }
     }
 }

@@ -54,6 +54,7 @@ final class ThreadModel {
             thread = t
             isGenerating = t.isGenerating
         }
+        Log.chat.info("model init \(threadId) seeded=\(self.thread != nil) api=\(app.api != nil)")
         load()
     }
 
@@ -97,6 +98,7 @@ final class ThreadModel {
 
     var title: String { thread?.title ?? "" }
 
+
     func load() {
         loadTask?.cancel()
         loadTask = Task { await fetch() }
@@ -105,11 +107,17 @@ final class ThreadModel {
     func resync() { load() }
 
     private func fetch() async {
-        guard let api = app.api else { return }
+        guard let api = app.api else {
+            Log.chat.error("fetch \(self.threadId) skipped: no api")
+            return
+        }
         let requestedAt = Date()
         do {
             let (t, snapshot) = try await api.thread(threadId)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                Log.chat.info("fetch \(self.threadId) cancelled after \(Date().timeIntervalSince(requestedAt).secs)")
+                return
+            }
             thread = t
             isGenerating = t.isGenerating || app.generatingIds.contains(threadId)
             let (merged, _) = ledger.reconcile(prev: loaded ? messages : nil, snapshot: snapshot, requestedAt: requestedAt)
@@ -118,10 +126,12 @@ final class ThreadModel {
             for m in merged where accumulators[m.id] != nil {
                 accumulators[m.id]?.reconcile(snapshot: m, authoritative: true)
             }
+            Log.chat.info("fetch \(self.threadId) ok: snapshot=\(snapshot.count) merged=\(merged.count) wasLoaded=\(self.loaded) title=\(t.title) \(Date().timeIntervalSince(requestedAt).secs)")
             loaded = true
             loadError = nil
+            await settleUnacked(snapshot: snapshot)
         } catch {
-            Log.chat.error("fetch \(self.threadId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            Log.chat.error("fetch \(self.threadId) failed: \(error.localizedDescription)")
             if !loaded { loadError = error.localizedDescription }
         }
     }
@@ -144,42 +154,97 @@ final class ThreadModel {
         }
         isGenerating = true
         lastError = nil
+        pendingSend = nil
         sendTick &+= 1
-        guard await ensureCreated() else {
-            Log.chat.error("send: thread creation failed after \(Date().timeIntervalSince(t0))s: \(self.lastError ?? "", privacy: .public)")
-            // The row stays so Retry can resend it.
-            pendingDraftSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files) }
+        // Whatever fails below, the bubble stays and Retry resends it: a
+        // message the reader typed is never silently thrown away.
+        func fail(_ reason: String) {
+            pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files) }
             isGenerating = false
+            lastError = reason
+        }
+        guard await ensureCreated() else {
+            Log.chat.error("send: thread creation failed after \(Date().timeIntervalSince(t0).secs): \(self.lastError ?? "")")
+            fail(lastError ?? "Couldn't create the chat")
             return
         }
-        Log.chat.info("send: thread ready after \(Date().timeIntervalSince(t0))s")
+        Log.chat.info("send: thread ready after \(Date().timeIntervalSince(t0).secs)")
         guard let socket = app.socket else {
-            if let optimisticId { messages.removeAll { $0.id == optimisticId } }
-            isGenerating = false
-            lastError = "Not connected"
+            Log.chat.error("send: no thread socket")
+            fail(RelayError.notConnected.localizedDescription)
             return
         }
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? app.reasoningEffort : nil
         do {
             try await socket.generate(.init(threadId: threadId, model: model, text: text, files: files, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort))
-            Log.chat.info("send: generate_response sent after \(Date().timeIntervalSince(t0))s")
+            Log.chat.info("send: generate_response sent after \(Date().timeIntervalSince(t0).secs)")
+            // Written is not delivered: a frame put on a tunnel that dies
+            // a moment later reaches nobody. The send stays pending until
+            // the Mac echoes it back (message_added with our optimistic id)
+            // or a resync proves it landed; otherwise it is sent again.
+            if let optimisticId {
+                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: files)
+                watchAck(optimisticId)
+            }
         } catch {
-            Log.chat.error("send: generate_response failed after \(Date().timeIntervalSince(t0))s: \(error.localizedDescription, privacy: .public)")
-            if let optimisticId { messages.removeAll { $0.id == optimisticId } }
-            isGenerating = false
-            lastError = error.localizedDescription
+            Log.chat.error("send: generate_response failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
+            fail(error.localizedDescription)
         }
     }
 
-    /// A message sent into a draft whose server row could not be created;
-    /// Retry sends it again instead of only recreating the row.
+    /// A message whose send did not reach the Mac (row creation, socket
+    /// gap, tunnel error); its bubble stays and Retry sends it again.
     private struct PendingSend {
         let optimisticId: String
         let text: String
         let files: [(mediaType: String, dataURL: String, filename: String)]
     }
-    private var pendingDraftSend: PendingSend?
+    private var pendingSend: PendingSend?
+    /// Sends whose frame was written but not yet echoed by the Mac.
+    private var unacked: [String: PendingSend] = [:]
+    private var ackWatches: [String: Task<Void, Never>] = [:]
+
+    /// True while this thread still has work the reader expects to land.
+    var hasPendingWork: Bool { isGenerating || !unacked.isEmpty || pendingSend != nil }
+
+    private func acknowledge(_ optimisticId: String) {
+        guard unacked.removeValue(forKey: optimisticId) != nil else { return }
+        ackWatches.removeValue(forKey: optimisticId)?.cancel()
+        Log.chat.info("send acknowledged \(optimisticId)")
+    }
+
+    /// If the echo has not arrived after a healthy interval, ask the Mac
+    /// directly; the fetch either proves the row exists or resends.
+    private func watchAck(_ optimisticId: String) {
+        ackWatches[optimisticId]?.cancel()
+        ackWatches[optimisticId] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, let self, self.unacked[optimisticId] != nil else { return }
+            Log.chat.error("send \(optimisticId) unacknowledged after 15s; verifying")
+            await self.fetch()
+        }
+    }
+
+    /// After a snapshot: every pending send the Mac does not have is sent
+    /// again (its bubble moves to the end, as a fresh send would).
+    private func settleUnacked(snapshot: [ChatMessage]) async {
+        guard !unacked.isEmpty else { return }
+        let landed = Set(snapshot.compactMap(\.metadata.optimisticId))
+        let ids = Array(unacked.keys)
+        for id in ids {
+            guard let p = unacked[id] else { continue }
+            if landed.contains(id) || !messages.contains(where: { $0.id == id && $0.isOptimistic }) {
+                acknowledge(id)
+                continue
+            }
+            Log.chat.error("send \(id) never reached the Mac; resending")
+            unacked[id] = nil
+            ackWatches.removeValue(forKey: id)?.cancel()
+            messages.removeAll { $0.id == id }
+            await send(text: p.text, files: p.files)
+        }
+    }
 
     func retry(assistantMessageId: String) async {
         guard let socket = app.socket else { return }
@@ -201,8 +266,8 @@ final class ThreadModel {
 
     func retryLast() async {
         lastError = nil
-        if let p = pendingDraftSend {
-            pendingDraftSend = nil
+        if let p = pendingSend {
+            pendingSend = nil
             messages.removeAll { $0.id == p.optimisticId }
             await send(text: p.text, files: p.files)
             return
@@ -251,6 +316,7 @@ final class ThreadModel {
             }
         case "message_added":
             guard let m = ChatMessage(e.data) else { break }
+            if let opt = m.metadata.optimisticId { acknowledge(opt) }
             ledger.markLiveWrite(m.id)
             if !activePath.contains(m.id) { activePath.append(m.id) }
             ledger.merge(m, into: &messages)
@@ -336,4 +402,8 @@ final class ThreadModel {
             ledger.merge(m, into: &messages)
         }
     }
+}
+
+private extension TimeInterval {
+    var secs: String { String(format: "%.2fs", self) }
 }

@@ -105,7 +105,7 @@ actor RelayTunnel {
     func removeObserver(_ id: UUID) { stateObservers[id] = nil }
 
     private func setState(_ s: TunnelState) {
-        Log.relay.info("tunnel state \(String(describing: s), privacy: .public) (epoch \(self.epoch))")
+        Log.relay.info("tunnel state \(String(describing: s)) (epoch \(self.epoch))")
         state = s
         for h in stateObservers.values { h(s) }
         if case .ready = s {
@@ -166,7 +166,7 @@ actor RelayTunnel {
                     await self.handle(message)
                 } catch {
                     guard await self.epoch == myEpoch else { return }
-                    Log.relay.error("tunnel receive failed: \(error.localizedDescription, privacy: .public)")
+                    Log.relay.error("tunnel receive failed: \(error.localizedDescription)")
                     await self.fail("Relay tunnel closed")
                     return
                 }
@@ -201,7 +201,7 @@ actor RelayTunnel {
     }
 
     private func fail(_ reason: String) {
-        Log.relay.error("tunnel failed: \(reason, privacy: .public)")
+        Log.relay.error("tunnel failed: \(reason)")
         teardown(reason: reason)
     }
 
@@ -229,7 +229,7 @@ actor RelayTunnel {
         httpCalls = [:]
         for (_, c) in pendingOpens { c.resume(throwing: RelayError.closed(reason)) }
         pendingOpens = [:]
-        Log.relay.info("tunnel teardown: \(reason, privacy: .public); dropping \(self.httpCalls.count) requests, \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
+        Log.relay.info("tunnel teardown: \(reason); dropping \(self.httpCalls.count) requests, \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
         for (_, s) in sockets { s._finish() }
         sockets = [:]
         setState(.closed(reason))
@@ -399,7 +399,7 @@ actor RelayTunnel {
             pendingOpens.removeValue(forKey: id)?.resume()
         case "werr":
             let msg = frame["message"] as? String ?? "Desktop could not open the socket"
-            Log.relay.error("socket \(id, privacy: .public) werr: \(msg, privacy: .public)")
+            Log.relay.error("socket \(id) werr: \(msg)")
             pendingOpens.removeValue(forKey: id)?.resume(throwing: RelayError.upstream(msg))
             sockets.removeValue(forKey: id)?._finish()
         case "wmsg":
@@ -407,7 +407,7 @@ actor RelayTunnel {
             if let text = frame["s"] as? String { s._deliver(.text(text)) }
             else if let b = frame["b"] as? String, let bytes = Base64URL.decode(b) { s._deliver(.data(bytes)) }
         case "wclose":
-            Log.relay.info("socket \(id, privacy: .public) closed by desktop")
+            Log.relay.info("socket \(id) closed by desktop")
             pendingOpens.removeValue(forKey: id)?.resume(throwing: RelayError.closed("Socket closed"))
             sockets.removeValue(forKey: id)?._finish()
         default:
@@ -466,7 +466,7 @@ actor RelayTunnel {
 
     private func timeOutHead(_ id: String) {
         guard let call = httpCalls[id], call.head != nil else { return }
-        Log.relay.error("request \(id, privacy: .public) timed out waiting for the Mac")
+        Log.relay.error("request \(id) timed out waiting for the Mac")
         failCall(id, RelayError.upstream("The Mac did not respond in time"))
     }
 
@@ -489,7 +489,7 @@ actor RelayTunnel {
         let id = "w\(counter)"
         let socket = TunneledSocket(id: id, tunnel: self)
         sockets[id] = socket
-        Log.relay.info("socket \(id, privacy: .public) opening \(path, privacy: .public)")
+        Log.relay.info("socket \(id) opening \(path)")
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             pendingOpens[id] = c
             Task { [weak self] in
@@ -499,7 +499,7 @@ actor RelayTunnel {
             Task { [weak self] in
                 try? await Task.sleep(for: Self.headTimeout)
                 guard let self, await self.pendingOpens[id] != nil else { return }
-                Log.relay.error("socket \(id, privacy: .public) open timed out")
+                Log.relay.error("socket \(id) open timed out")
                 await self.failOpen(id, RelayError.upstream("The Mac did not open the socket in time"))
             }
         }

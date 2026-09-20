@@ -38,6 +38,7 @@ struct SettingsView: View {
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.versionString)
                     LabeledContent("Models available", value: "\(app.models.count)")
+                    NavigationLink("Connection log") { ConnectionLogView() }
                 }
             }
             .scrollContentBackground(.hidden)

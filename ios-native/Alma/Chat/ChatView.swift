@@ -211,7 +211,14 @@ struct ChatView: View {
             // The turn just ended: pick up whatever it wrote.
             if !generating { Task { await model.workspace.loadChanges() } }
         }
-        .onDisappear { app.releaseThreadModel(model.threadId) }
+        .onAppear {
+            Log.chat.info("chat view appear \(model.threadId)")
+            app.attach(model)
+        }
+        .onDisappear {
+            Log.chat.info("chat view disappear \(model.threadId)")
+            app.releaseThreadModel(model)
+        }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" { showModelPicker = true }

@@ -36,6 +36,7 @@ actor ThreadSocket {
     private var stopped = false
     private var subscribers: [UUID: AsyncStream<ThreadEvent>.Continuation] = [:]
     private(set) var isConnected = false
+    private var waiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
 
     init(backend: any Backend) { self.backend = backend }
 
@@ -66,6 +67,7 @@ actor ThreadSocket {
         await socket?.close()
         socket = nil
         setConnected(false)
+        resumeWaiters(false)
     }
 
     /// Tear down the current socket so the loop dials again immediately.
@@ -77,6 +79,33 @@ actor ThreadSocket {
         guard isConnected != v else { return }
         isConnected = v
         publish(.local(v ? "sync_connected" : "sync_disconnected"))
+        if v { resumeWaiters(true) }
+    }
+
+    private func resumeWaiters(_ ok: Bool) {
+        let w = waiters
+        waiters.removeAll()
+        for c in w.values { c.resume(returning: ok) }
+    }
+
+    /// A frame sent while the socket is between dials (a tunnel teardown,
+    /// a resume from background) must not fail on the spot: the reader has
+    /// already seen their bubble land. Wait, bounded, for the loop to
+    /// reconnect; the bound covers a full relay handshake plus one redial.
+    private func waitConnected(timeout: Duration) async -> Bool {
+        if socket != nil { return true }
+        let id = UUID()
+        return await withCheckedContinuation { c in
+            waiters[id] = c
+            Task { [weak self] in
+                try? await Task.sleep(for: timeout)
+                await self?.timeoutWaiter(id)
+            }
+        }
+    }
+
+    private func timeoutWaiter(_ id: UUID) {
+        waiters.removeValue(forKey: id)?.resume(returning: false)
     }
 
     private func run() async {
@@ -97,7 +126,7 @@ actor ThreadSocket {
                 socket = nil
                 setConnected(false)
             } catch {
-                Log.socket.error("threads socket dial failed: \(error.localizedDescription, privacy: .public)")
+                Log.socket.error("threads socket dial failed: \(error.localizedDescription)")
                 socket = nil
                 setConnected(false)
             }
@@ -109,8 +138,14 @@ actor ThreadSocket {
     }
 
     private func send(_ type: String, _ data: JSONValue) async throws {
+        if socket == nil {
+            Log.socket.info("send \(type): no socket, waiting for reconnect")
+            let t0 = Date()
+            let ok = await waitConnected(timeout: .seconds(30))
+            Log.socket.info("send \(type): reconnect wait \(ok ? "succeeded" : "timed out") after \(Int(Date().timeIntervalSince(t0)))s")
+        }
         guard let socket else {
-            Log.socket.error("send \(type, privacy: .public) with no socket")
+            Log.socket.error("send \(type) with no socket")
             throw RelayError.notConnected
         }
         let frame: JSONValue = ["type": .string(type), "data": data]
