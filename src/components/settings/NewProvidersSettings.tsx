@@ -3975,9 +3975,12 @@ export function NewProvidersSettings() {
                             >
                                 {isActive && (
                                     <Card className={cn('flex h-full w-full flex-col overflow-hidden', isIOS ? 'border-0 p-1 shadow-none' : 'p-6')}>
-                                        <div className="flex items-center justify-between gap-4">
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <h3 className="text-lg font-medium">{provider.name}</h3>
+                                        {/* Narrow panels: the action drops to its own line before the name has to truncate; badges never wrap. */}
+                                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                                            <div className="flex min-w-0 grow items-center gap-2">
+                                                <h3 className="min-w-0 truncate text-lg font-medium" title={provider.name}>
+                                                    {provider.name}
+                                                </h3>
                                                 <Badge variant="secondary" className="text-[10px] uppercase">
                                                     {i18n.t('settings.providersUi.pluginBadge')}
                                                 </Badge>
