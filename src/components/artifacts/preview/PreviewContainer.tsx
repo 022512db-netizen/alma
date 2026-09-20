@@ -35,7 +35,17 @@ import { cn } from '@/lib/utils';
 import { stripAnsi } from '@/lib/stripAnsi';
 import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
 import { pendingElementPickAtom, makePendingElementPick, previewHighlightAtom, type PickedElementPayload } from '@/atoms/elementPick';
-import { browserTabsAtom, makeBlankTab, makeTabId, openPopupFromTab, tabLabel, type BrowserTab, type WorkspaceBrowserState } from '@/atoms/browserTabs';
+import {
+    browserTabsAtom,
+    claimTabForUser,
+    isUserOwnedTab,
+    makeBlankTab,
+    makeTabId,
+    openPopupFromTab,
+    tabLabel,
+    type BrowserTab,
+    type WorkspaceBrowserState,
+} from '@/atoms/browserTabs';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { BrowserTabView, type BrowserTabHandle, type WebviewContextMenuParams } from './BrowserTabView';
 import { useAddScratchReference } from '@/components/references/scratchReferences';
@@ -144,9 +154,10 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     // is reading; binding a user page flags it `userOwned`, so main asks for a
     // separate agent tab instead of navigating the user's page away.
     const agentTabId = wsBrowser?.agentTabId;
-    const boundTabId = agentTabId && tabs.some(t => t.id === agentTabId) ? agentTabId : activeTabId;
+    // A pinned tab is never the agent's, even if the agent opened it once.
+    const boundTabId = agentTabId && tabs.some(t => t.id === agentTabId && !t.pinned) ? agentTabId : activeTabId;
     const boundTab = tabs.find(t => t.id === boundTabId);
-    const boundUserOwned = !!boundTab?.url && boundTab.origin !== 'agent';
+    const boundUserOwned = isUserOwnedTab(boundTab);
     const tabRefs = useRef<Map<string, BrowserTabHandle>>(new Map());
     const wcIdByTab = useRef<Map<string, number>>(new Map());
 
@@ -159,7 +170,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
             const wcId = tabId ? wcIdByTab.current.get(tabId) : undefined;
             if (!iab || !workspaceId || typeof wcId !== 'number') return;
             const t = tabsRef.current.find(x => x.id === tabId);
-            void iab.register(workspaceId, wcId, { userOwned: !!t?.url && t.origin !== 'agent' });
+            void iab.register(workspaceId, wcId, { userOwned: isUserOwnedTab(t) });
         },
         [workspaceId]
     );
@@ -555,9 +566,12 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 }
             }
 
+            // Typing a URL is the person taking this tab: if it was the agent's,
+            // the agent gets a fresh one next time instead of steering this one.
+            setWsBrowser(s => claimTabForUser(s, activeTabId));
             navigateActiveTo(url);
         },
-        [addressBarValue, navigateActiveTo]
+        [addressBarValue, activeTabId, navigateActiveTo, setWsBrowser]
     );
 
     const handleGoBack = useCallback(() => {

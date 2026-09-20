@@ -125,9 +125,15 @@ export function setTabPinned(state: WorkspaceBrowserState, tabId: string, pinned
     const tab = state.tabs.find(t => t.id === tabId);
     if (!tab || !!tab.pinned === pinned) return state;
     const rest = state.tabs.filter(t => t.id !== tabId);
-    const updated = { ...tab, pinned: pinned || undefined };
+    // Pinning is the person claiming the page: an agent tab that gets pinned
+    // stops being the agent's working tab (see isUserOwnedTab).
+    const updated: BrowserTab = pinned ? { ...tab, pinned: true, origin: 'user' } : { ...tab, pinned: undefined };
     // Both moves land on the seam between the two groups.
-    return { ...state, tabs: [...rest.filter(t => t.pinned), updated, ...rest.filter(t => !t.pinned)] };
+    return {
+        ...state,
+        tabs: [...rest.filter(t => t.pinned), updated, ...rest.filter(t => !t.pinned)],
+        agentTabId: pinned && state.agentTabId === tabId ? undefined : state.agentTabId,
+    };
 }
 
 function localStorageOrNull(): Storage | null {

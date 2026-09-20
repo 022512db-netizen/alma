@@ -80,4 +80,11 @@ describe('browser tab pins', () => {
         expect(unpinnedA.tabs[1].pinned).toBeUndefined();
         expect(setTabPinned(unpinnedA, a.id, false)).toBe(unpinnedA);
     });
+
+    it('pinning the agent’s tab makes it the user’s and releases it as the agent’s working tab', () => {
+        const agent = { ...tab('https://a.test/'), origin: 'agent' as const };
+        const next = setTabPinned({ tabs: [agent], activeTabId: agent.id, agentTabId: agent.id }, agent.id, true);
+        expect(next.tabs[0]).toMatchObject({ pinned: true, origin: 'user' });
+        expect(next.agentTabId).toBeUndefined();
+    });
 });

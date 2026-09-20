@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeBlankTab, openPopupFromTab, openUrlInTabs, type WorkspaceBrowserState } from './browserTabs';
+import { claimTabForUser, isUserOwnedTab, makeBlankTab, openPopupFromTab, openUrlForAgent, openUrlInTabs, type WorkspaceBrowserState } from './browserTabs';
 
 describe('openUrlInTabs', () => {
     it('opens the first page in the blank tab the panel starts with', () => {
@@ -61,5 +61,34 @@ describe('openPopupFromTab', () => {
         expect(next.tabs.map(t => t.url)).toEqual(['https://a.test', 'https://popup.test']);
         expect(next.activeTabId).toBe(next.tabs[1].id);
         expect(next.tabs[1].origin).toBeUndefined();
+    });
+});
+
+describe('tab ownership', () => {
+    it('treats any page the agent did not open, and any pinned page, as the user’s', () => {
+        expect(isUserOwnedTab(undefined)).toBe(false);
+        expect(isUserOwnedTab(makeBlankTab())).toBe(false);
+        expect(isUserOwnedTab({ ...makeBlankTab(), url: 'https://a.test' })).toBe(true);
+        expect(isUserOwnedTab({ ...makeBlankTab(), url: 'https://a.test', origin: 'agent' })).toBe(false);
+        // Been: the agent opened it once, he pinned it and kept reading it —
+        // that pin makes it his, however the tab was born.
+        expect(isUserOwnedTab({ ...makeBlankTab(), url: 'https://a.test', origin: 'agent', pinned: true })).toBe(true);
+    });
+
+    it('claiming a tab flips it to the user and releases it as the agent’s working tab', () => {
+        const agent = { ...makeBlankTab(), url: 'https://a.test', origin: 'agent' as const };
+        const next = claimTabForUser({ tabs: [agent], activeTabId: agent.id, agentTabId: agent.id }, agent.id, { url: 'https://b.test' });
+        expect(next.tabs[0]).toMatchObject({ id: agent.id, url: 'https://b.test', origin: 'user' });
+        expect(next.agentTabId).toBeUndefined();
+    });
+
+    it('leaves a pinned agent-born tab alone when the user is reading it', () => {
+        const pinned = { ...makeBlankTab(), url: 'https://a.test', origin: 'agent' as const, pinned: true };
+        const { state, background } = openUrlForAgent({ tabs: [pinned], activeTabId: pinned.id }, 'https://search.test', { userReading: true });
+        expect(background).toBe(true);
+        expect(state.tabs[0]).toBe(pinned);
+        expect(state.activeTabId).toBe(pinned.id);
+        expect(state.tabs[1]).toMatchObject({ url: 'https://search.test', origin: 'agent' });
+        expect(state.agentTabId).toBe(state.tabs[1].id);
     });
 });

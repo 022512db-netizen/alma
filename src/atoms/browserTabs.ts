@@ -86,6 +86,32 @@ export function openUrlInTabs(state: WorkspaceBrowserState | undefined, url: str
  * the agent's own or blank, or nobody is looking, does the new tab come to
  * the front.
  */
+/**
+ * Does this tab belong to the person, so the agent must not load its own URL
+ * over it? Any page the agent did not open — and any PINNED page, whoever
+ * opened it: pinning is the person saying "keep this one" (Been: Alma ran her
+ * searches in the pinned tab he was keeping, because the agent had opened it
+ * once and it never stopped counting as hers).
+ */
+export function isUserOwnedTab(tab: BrowserTab | undefined): boolean {
+    return !!tab?.url && (tab.origin !== 'agent' || !!tab.pinned);
+}
+
+/**
+ * The person took a tab over — pinned it or typed a URL into it: it becomes
+ * theirs, and if it was the agent's working tab the agent lets go of it and
+ * gets a fresh one next time it browses.
+ */
+export function claimTabForUser(state: WorkspaceBrowserState, tabId: string, patch: Partial<BrowserTab> = {}): WorkspaceBrowserState {
+    const tab = state.tabs.find(t => t.id === tabId);
+    if (!tab) return state;
+    return {
+        ...state,
+        tabs: state.tabs.map(t => (t.id === tabId ? { ...t, ...patch, origin: 'user' as const } : t)),
+        agentTabId: state.agentTabId === tabId ? undefined : state.agentTabId,
+    };
+}
+
 export function openUrlForAgent(
     state: WorkspaceBrowserState | undefined,
     url: string,
@@ -103,7 +129,7 @@ export function openUrlForAgent(
             background: false,
         };
     }
-    const userReading = options.userReading && !!active?.url && active.origin !== 'agent';
+    const userReading = options.userReading && isUserOwnedTab(active);
     const blank = cur.tabs.find(t => !t.url);
     if (blank) {
         return {
