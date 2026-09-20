@@ -20,6 +20,11 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var model: String?
     var isGenerating: Bool
     var isFavorited: Bool
+    /// Project this thread lives in (a workspace id); nil or a session
+    /// workspace means "no project".
+    var workspaceId: String?
+    /// Desktop sidebar pin slot 1…3, nil when not pinned.
+    var sidebarPinSlot: Int?
     var activePath: [String]
     var createdAt: Date
     var updatedAt: Date
@@ -32,6 +37,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         model = json["model"]?.string
         isGenerating = json["isGenerating"]?.bool ?? false
         isFavorited = json["isFavorited"]?.bool ?? false
+        workspaceId = json["workspaceId"]?.string
+        sidebarPinSlot = json["sidebarPinSlot"]?.int
         activePath = json["metadata"]?["activePath"]?.array?.compactMap(\.string) ?? []
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date()
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
@@ -41,6 +48,41 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     mutating func apply(_ json: JSONValue) {
         guard let next = ChatThread(json) else { return }
         self = next
+    }
+}
+
+/// A workspace row from GET /api/workspaces. Projects are the root
+/// workspaces; worktrees hang off a parent and fold into it in the list.
+struct Workspace: Identifiable, Sendable, Equatable {
+    let id: String
+    var name: String
+    var path: String
+    var isTemporary: Bool
+    var isSession: Bool
+    var isWorktree: Bool
+    var parentWorkspaceId: String?
+    var threadCount: Int
+
+    /// Mirrors src/lib/workspaceDisplay.ts: session workspaces and names
+    /// that are really paths show as the folder's basename.
+    var displayName: String {
+        if isSession || name.contains("/") || name.contains("\\") {
+            let base = (path.isEmpty ? name : path).split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? name
+            return base.isEmpty ? name : base
+        }
+        return name
+    }
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.string else { return nil }
+        self.id = id
+        name = json["name"]?.string ?? ""
+        path = json["path"]?.string ?? ""
+        isTemporary = json["isTemporary"]?.bool ?? false
+        isSession = json["isSession"]?.bool ?? false
+        isWorktree = json["isWorktree"]?.bool ?? false
+        parentWorkspaceId = json["parentWorkspaceId"]?.string
+        threadCount = json["threadCount"]?.int ?? 0
     }
 }
 

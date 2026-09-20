@@ -3,22 +3,60 @@
 
 import SwiftUI
 
+enum ThreadsLayout: String, CaseIterable {
+    case recents, projects
+    var label: String { self == .recents ? "Recents" : "Projects" }
+}
+
 struct ThreadsView: View {
     @Environment(AppModel.self) private var app
     @State private var path: [String] = []
     @State private var query = ""
     @State private var showSettings = false
     @State private var creating = false
+    @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents
+    /// Collapsed project ids, kept per phone (it is a reading preference,
+    /// not something to sync with the Mac's sidebar).
+    @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "threads.collapsedProjects") ?? [])
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var filtered: [ChatThread] {
         let q = query.trimmingCharacters(in: .whitespaces)
         let base = app.threads
-        return q.isEmpty ? base : base.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        guard !q.isEmpty else { return base }
+        return base.filter { t in
+            t.displayTitle.localizedCaseInsensitiveContains(q)
+                || (app.workspace(for: t)?.displayName.localizedCaseInsensitiveContains(q) ?? false)
+        }
+    }
+
+    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces) }
+    private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
+    /// With no projects at all, section headers would only add noise.
+    private var showsGroups: Bool { layout == .projects && groups.contains(where: \.isProject) }
+
+    private func setCollapsed(_ id: String, _ on: Bool) {
+        Haptics.selection()
+        withAnimation(Motion.snappy) {
+            if on { collapsed.insert(id) } else { collapsed.remove(id) }
+        }
+        UserDefaults.standard.set(Array(collapsed).sorted(), forKey: "threads.collapsedProjects")
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if app.threadsLoaded && !app.threads.isEmpty {
+                    // Scrolls with the list: it is a view option, not chrome.
+                    Picker("Layout", selection: $layout) {
+                        ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowInsets(EdgeInsets(top: 2, leading: Theme.Spacing.gutter, bottom: 4, trailing: Theme.Spacing.gutter))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
                 if !app.threadsLoaded {
                     ForEach(0..<6, id: \.self) { _ in
                         ThreadRowSkeleton()
@@ -32,31 +70,41 @@ struct ThreadsView: View {
                     )
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                } else {
-                    ForEach(filtered) { t in
-                        NavigationLink(value: t.id) {
-                            ThreadRow(thread: t)
+                } else if showsGroups {
+                    if !pinned.isEmpty {
+                        Section {
+                            ForEach(pinned) { t in row(t, showProject: true) }
+                        } header: {
+                            GroupHeader(title: "Pinned", symbol: "pin.fill", count: nil, collapsed: nil)
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) {
-                                Haptics.impact(.medium)
-                                Task { await app.deleteThread(t.id) }
-                            } label: { Label("Delete", systemImage: "trash") }
-                        }
-                        .swipeActions(edge: .leading) {
-                            Button {
-                                Haptics.selection()
-                                Task { await app.toggleFavorite(t) }
-                            } label: { Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star") }
-                            .tint(.orange)
-                        }
-                        .listRowBackground(Color.clear)
+                        .listSectionSeparator(.hidden, edges: .top)
                     }
+                    ForEach(groups) { g in
+                        let isCollapsed = collapsed.contains(g.id) && !searching
+                        Section {
+                            if !isCollapsed {
+                                ForEach(g.threads) { t in row(t, showProject: false) }
+                            }
+                        } header: {
+                            Button { setCollapsed(g.id, !isCollapsed) } label: {
+                                GroupHeader(title: g.title, symbol: g.isProject ? nil : "tray", count: g.threads.count, collapsed: isCollapsed)
+                            }
+                            .buttonStyle(.pressableRow)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+                        }
+                        .listSectionSeparator(.hidden, edges: .top)
+                    }
+                } else {
+                    ForEach(filtered) { t in row(t, showProject: true) }
                 }
             }
             .listStyle(.plain)
+            .listSectionSpacing(10)
             .scrollContentBackground(.hidden)
             .background(Theme.Surface.background.ignoresSafeArea())
+            .animation(Motion.snappy, value: layout)
+            .onChange(of: layout) { _, _ in Haptics.selection() }
             .refreshable { await app.refreshThreads() }
             .task {
                 #if DEBUG
@@ -95,8 +143,78 @@ struct ThreadsView: View {
     }
 }
 
+extension ThreadsView {
+    @ViewBuilder
+    fileprivate func row(_ t: ChatThread, showProject: Bool) -> some View {
+        NavigationLink(value: t.id) {
+            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                Haptics.impact(.medium)
+                Task { await app.deleteThread(t.id) }
+            } label: { Label("Delete", systemImage: "trash") }
+        }
+        .swipeActions(edge: .leading) {
+            Button {
+                Haptics.selection()
+                Task { await app.toggleFavorite(t) }
+            } label: { Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star") }
+            .tint(.orange)
+        }
+        .listRowBackground(Color.clear)
+    }
+}
+
+/// Section header for a project: monogram, name, count, disclosure.
+struct GroupHeader: View {
+    let title: String
+    /// Symbol instead of a monogram, for the non-project sections.
+    let symbol: String?
+    let count: Int?
+    /// nil = not collapsible.
+    let collapsed: Bool?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(symbol == nil ? Theme.accent.opacity(0.14) : Theme.Surface.code)
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                } else {
+                    Text(String(title.prefix(1)).uppercased())
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .frame(width: 22, height: 22)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            if let count {
+                Text("\(count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let collapsed {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(collapsed ? -90 : 0))
+            }
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .textCase(nil)
+    }
+}
+
 struct ThreadRow: View {
     let thread: ChatThread
+    var project: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -110,6 +228,10 @@ struct ThreadRow: View {
                         .lineLimit(1)
                 }
                 HStack(spacing: 6) {
+                    if let project {
+                        Text(project).lineLimit(1).layoutPriority(1)
+                        Text("·")
+                    }
                     if thread.isGenerating {
                         GeneratingDot()
                         Text("Working…").foregroundStyle(Theme.accent)

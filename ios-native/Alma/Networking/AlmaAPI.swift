@@ -53,6 +53,13 @@ final class AlmaAPI: Sendable {
         return (r.json?.array ?? []).compactMap(ChatThread.init)
     }
 
+    /// Worktrees are included so threads in them can be folded into their
+    /// root project (the desktop sidebar does the same).
+    func workspaces() async throws -> [Workspace] {
+        let r = try check(await backend.get("/api/workspaces?includeWorktrees=true"))
+        return (r.json?.array ?? []).compactMap(Workspace.init)
+    }
+
     func thread(_ id: String) async throws -> (ChatThread, [ChatMessage]) {
         let r = try check(await backend.get("/api/threads/\(id)"))
         guard let json = r.json, let t = ChatThread(json) else { throw APIError(status: r.status, message: "Bad thread payload") }

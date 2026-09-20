@@ -31,6 +31,7 @@ final class AppModel {
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
     private(set) var threadsLoaded = false
+    private(set) var workspaces: [Workspace] = []
 
     /// A pairing link that arrived from outside the app, awaiting confirmation.
     var pendingPairingLink: PairingLink?
@@ -75,6 +76,7 @@ final class AppModel {
         Pairing.clear()
         pairing = nil
         threads = []
+        workspaces = []
         threadsLoaded = false
         models = []
         status = .unpaired
@@ -151,10 +153,13 @@ final class AppModel {
             async let s = api.settings()
             async let m = api.models()
             async let t = api.threads()
+            async let w = api.workspaces()
             let (settings, models, threads) = try await (s, m, t)
             self.settings = settings
             self.models = models
             self.threads = threads.sorted { $0.updatedAt > $1.updatedAt }
+            // Projects are decoration on the list; the list must not wait on them.
+            self.workspaces = (try? await w) ?? self.workspaces
             threadsLoaded = true
             if selectedModel == nil || !models.contains(where: { $0.id == selectedModel }) {
                 selectedModel = settings.defaultModel ?? models.first?.id
@@ -167,7 +172,18 @@ final class AppModel {
 
     func refreshThreads() async {
         guard let api else { return }
+        async let w = api.workspaces()
         if let t = try? await api.threads() { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
+        if let w = try? await w { workspaces = w }
+    }
+
+    func refreshWorkspaces() async {
+        guard let api, let w = try? await api.workspaces() else { return }
+        workspaces = w
+    }
+
+    func workspace(for thread: ChatThread) -> Workspace? {
+        ThreadGrouping.project(for: thread, in: workspaces)
     }
 
     // MARK: Threads
@@ -268,6 +284,9 @@ final class AppModel {
         case "title_generated":
             if let id = e.data["id"]?.string, let title = e.data["title"]?.string,
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = title }
+        case "workspace_created", "workspace_updated", "workspace_deleted":
+            // Same as the desktop hook: the payload is a hint, the list is the truth.
+            Task { await refreshWorkspaces() }
         default:
             break
         }
