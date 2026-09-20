@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { AtSign, Loader2, MessageSquareQuote, Paperclip, Quote } from 'lucide-react';
+import { AtSign, Languages, Loader2, MessageSquareQuote, Paperclip, Quote } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,12 +11,14 @@ import { makeComposerSend, makeReferenceInsert, pendingComposerSendAtom, pending
 import { sanitizeReferenceLabel } from '@/lib/references/core';
 import { normalizeSelectionActions, quickAskMessage } from '@/lib/references/selectionActions';
 import { useAddScratchReference } from './scratchReferences';
+import { offersTranslation, useInlineTranslate } from '@/hooks/useInlineTranslate';
 
 interface SelectionState {
     text: string;
     messageId: string;
     left: number;
     top: number;
+    translatable: boolean;
 }
 
 const MIN_SELECTION_CHARS = 3;
@@ -52,6 +54,10 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
     const buttonRef = useRef<HTMLButtonElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const addScratch = useAddScratchReference();
+    const { translateRange } = useInlineTranslate();
+    // Where the toolbar stood when 「翻译」 was clicked: a quiet pill waits there
+    // while the tool model works, so a slow answer does not look like a dead click.
+    const [translating, setTranslating] = useState<{ left: number; top: number } | null>(null);
 
     useEffect(() => {
         if (!threadId) return;
@@ -85,7 +91,7 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                 setState(null);
                 return;
             }
-            setState({ text, messageId: startMessage, left: rect.left + rect.width / 2, top: rect.top });
+            setState({ text, messageId: startMessage, left: rect.left + rect.width / 2, top: rect.top, translatable: offersTranslation(text, range) });
         };
         const onMouseUp = () => {
             cancelAnimationFrame(raf);
@@ -168,6 +174,21 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
         void addScratch({ kind: 'text', payload: { text: selection.text }, threadId });
     }, [state, threadId, addScratch]);
 
+    // 「翻译」: the passage is rewritten in the UI language where it stands, and
+    // reads that way until clicked. Offered only when its script differs from
+    // the UI language's, so text the person already reads is not cluttered.
+    const handleTranslate = useCallback(() => {
+        if (!state) return;
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0) return;
+        const range = selection.getRangeAt(0).cloneRange();
+        const at = { left: state.left, top: state.top };
+        setState(null);
+        selection.removeAllRanges();
+        setTranslating(at);
+        void translateRange(range).finally(() => setTranslating(null));
+    }, [state, translateRange]);
+
     const top = state ? Math.max(8, state.top - 36) : 0;
     const left = state ? Math.min(Math.max(60, state.left), window.innerWidth - 60) : 0;
 
@@ -199,6 +220,17 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                         <Paperclip size={12} />
                         {t('references.scratch.add')}
                     </button>
+                    {state.translatable && (
+                        <button
+                            type="button"
+                            onClick={handleTranslate}
+                            className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                            aria-label={t('translate.action')}
+                        >
+                            <Languages size={12} />
+                            {t('translate.action')}
+                        </button>
+                    )}
                     {actions.map(action => (
                         <button
                             key={action.label}
@@ -210,6 +242,22 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                             {action.label}
                         </button>
                     ))}
+                </div>
+            ) : null}
+            {translating ? (
+                <div
+                    role="status"
+                    style={{
+                        position: 'fixed',
+                        top: Math.max(8, translating.top - 36),
+                        left: Math.min(Math.max(60, translating.left), window.innerWidth - 60),
+                        transform: 'translateX(-50%)',
+                        zIndex: 60,
+                    }}
+                    className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs text-muted-foreground shadow-md"
+                >
+                    <Loader2 size={12} className="animate-spin" />
+                    {t('translate.busy')}
                 </div>
             ) : null}
 

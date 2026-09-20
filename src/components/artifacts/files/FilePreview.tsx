@@ -1,6 +1,20 @@
 import { memo, useMemo, useState, useEffect, useLayoutEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
 import i18n from '@/lib/i18n';
-import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen, FileWarning, Pencil, Save, X, ExternalLink as ExternalLinkIcon } from 'lucide-react';
+import {
+    Loader2,
+    FileCode,
+    PenLine,
+    Quote,
+    Code,
+    Eye,
+    PanelLeftOpen,
+    FileWarning,
+    Pencil,
+    Save,
+    X,
+    ExternalLink as ExternalLinkIcon,
+    Languages,
+} from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -13,6 +27,7 @@ import { getFileTypeInfo, isBinaryFileType } from '@/lib/fileTypeUtils';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Streamdown } from 'streamdown';
+import { offersTranslation, useInlineTranslate } from '@/hooks/useInlineTranslate';
 
 // Lazy load preview components for binary files
 const ImagePreview = lazy(() => import('./previews/ImagePreview').then(m => ({ default: m.ImagePreview })));
@@ -543,6 +558,8 @@ interface SelectionPopup {
     // container's top edge (which reads as it hiding behind the file-path header).
     placement: 'above' | 'below';
     text: string;
+    // The rendered-markdown preview offers 「翻译」 when the selection reads in another script.
+    translatable?: boolean;
     // Source line range when it can be determined. The code viewer always knows it;
     // the rendered-markdown preview only when the selected text can be located in
     // the source, so the popup omits the L-label otherwise.
@@ -552,7 +569,17 @@ interface SelectionPopup {
 
 // The floating "Quote" action shown over a text selection, shared by the code viewer
 // and the rendered-markdown preview so the two surfaces look and behave identically.
-function QuotePopup({ popup, onQuote }: { popup: SelectionPopup; onQuote: () => void }) {
+function QuotePopup({
+    popup,
+    onQuote,
+    onTranslate,
+    translating,
+}: {
+    popup: SelectionPopup;
+    onQuote: () => void;
+    onTranslate?: () => void;
+    translating?: boolean;
+}) {
     const ref = useRef<HTMLDivElement>(null);
     // Keep the popup inside its scroll container: a selection that ends near the right
     // edge (narrow preview pane, long line) would otherwise push it out of view and grow
@@ -564,13 +591,15 @@ function QuotePopup({ popup, onQuote }: { popup: SelectionPopup; onQuote: () => 
         if (!el || !parent) return;
         const overflow = popup.x + 8 + el.offsetWidth - (parent.clientWidth - 8);
         setShiftX(overflow > 0 ? -overflow : 0);
-    }, [popup]);
+        // The 「翻译中…」 label is wider than 「翻译」, so re-fit when the state flips.
+    }, [popup, translating]);
     return (
         <div
             ref={ref}
+            data-selection-popup=""
             className={cn(
                 'absolute z-50 animate-in fade-in zoom-in-95 duration-150',
-                'flex items-center gap-1.5 p-1 rounded-lg',
+                'flex items-center gap-1.5 p-1 rounded-lg whitespace-nowrap',
                 'bg-popover border border-border shadow-lg'
             )}
             style={{
@@ -590,6 +619,21 @@ function QuotePopup({ popup, onQuote }: { popup: SelectionPopup; onQuote: () => 
                 <Quote className="size-3.5" />
                 <span>{i18n.t('common.quote')}</span>
             </button>
+            {onTranslate && (
+                <button
+                    type="button"
+                    onClick={onTranslate}
+                    disabled={translating}
+                    className={cn(
+                        'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
+                        'text-foreground hover:bg-muted disabled:opacity-60',
+                        'transition-colors duration-150'
+                    )}
+                >
+                    {translating ? <Loader2 className="size-3.5 animate-spin" /> : <Languages className="size-3.5" />}
+                    <span>{translating ? i18n.t('translate.busy') : i18n.t('translate.action')}</span>
+                </button>
+            )}
             {popup.startLine !== undefined && (
                 <span className="pr-1 text-[10px] text-muted-foreground font-mono">
                     L{popup.startLine}
@@ -654,6 +698,8 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
 
     const handleMouseUp = useCallback(
         (e: React.MouseEvent) => {
+            // A click on the popup's own buttons is not a new selection.
+            if ((e.target as Element | null)?.closest?.('[data-selection-popup]')) return;
             const container = containerRef.current;
             const selection = window.getSelection();
             if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
@@ -677,6 +723,7 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
                 y: viewportY + container.scrollTop,
                 placement: viewportY < POPUP_ABOVE_REACH ? 'below' : 'above',
                 text,
+                translatable: offersTranslation(text, range),
                 ...locateMarkdownSelection(content, text),
             });
         },
@@ -694,6 +741,17 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
         window.getSelection()?.removeAllRanges();
         setSelectionPopup(null);
     }, [selectionPopup, filePath, setFileQuote]);
+
+    // 「翻译」 on a rendered document: the passage reads in the UI language where
+    // it stands until clicked; the popup stays put, spinning, while the model works.
+    const { busy: translating, translateRange } = useInlineTranslate();
+    const handleTranslate = useCallback(() => {
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0) return;
+        const range = selection.getRangeAt(0).cloneRange();
+        selection.removeAllRanges();
+        void translateRange(range).finally(() => setSelectionPopup(null));
+    }, [translateRange]);
 
     // Clear popup when clicking elsewhere
     useEffect(() => {
@@ -714,7 +772,14 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
                     {content}
                 </Streamdown>
             </div>
-            {selectionPopup && <QuotePopup popup={selectionPopup} onQuote={handleQuote} />}
+            {selectionPopup && (
+                <QuotePopup
+                    popup={selectionPopup}
+                    onQuote={handleQuote}
+                    onTranslate={selectionPopup.translatable ? handleTranslate : undefined}
+                    translating={translating}
+                />
+            )}
         </OverflowContainer>
     );
 }

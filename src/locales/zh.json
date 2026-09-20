@@ -4317,5 +4317,11 @@
         "resetAction": "恢复",
         "resetDesc": "把侧边栏和右侧面板恢复为默认宽度。",
         "dividerHint": "双击恢复默认宽度"
+    },
+    "translate": {
+        "action": "翻译",
+        "busy": "翻译中…",
+        "clickToRevert": "点击显示原文",
+        "failed": "翻译失败，请重试。"
     }
 }

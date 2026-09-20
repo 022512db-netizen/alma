@@ -4326,5 +4326,11 @@
         "resetAction": "Reset",
         "resetDesc": "Restore the default widths of the sidebar and the right-hand panel.",
         "dividerHint": "Double-click to restore the default width"
+    },
+    "translate": {
+        "action": "Translate",
+        "busy": "Translating…",
+        "clickToRevert": "Click to show the original",
+        "failed": "Could not translate — try again."
     }
 }

@@ -26,6 +26,7 @@ import {
     FileText,
     Image as ImageIcon,
     Film,
+    Languages,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
@@ -45,6 +46,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Pin, PinOff, Plus, X } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { loadPinnedBrowserTabs, persistPinnedBrowserTabs, setTabPinned, withPinnedTabs } from '@/lib/browserTabPins';
+import { guestTranslatorScript, shouldOfferTranslation, targetLanguageName, type InlineTranslationPrepared } from '@/lib/inlineTranslation';
+import { referencesApiClient } from '@/services';
 
 // Keys that should be prevented from scrolling when preview is running (for games etc.)
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
@@ -277,6 +280,34 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
         },
         [guestMenu, currentUrl, activeTab?.title, capturePage, addScratch, workspaceId]
     );
+    // 「翻译」 from the page: the selection is rewritten in the UI language where
+    // it stands, inside the guest document, until clicked. The guest runs the
+    // same translator as the chat (src/lib/inlineTranslation/core.ts,
+    // serialised into it); the tool model call happens here, in the host.
+    const [guestTranslating, setGuestTranslating] = useState<{ x: number; y: number } | null>(null);
+    const translateFromMenu = useCallback(async () => {
+        const params = guestMenu;
+        setGuestMenu(null);
+        const handle = tabRefs.current.get(activeTabId);
+        if (!params || !handle) return;
+        const translator = guestTranslatorScript();
+        const prepared = await handle.executeJavaScript<InlineTranslationPrepared | null>(
+            `(() => { const t = ${translator}; const s = document.getSelection(); if (!s || s.rangeCount === 0 || s.isCollapsed) return null; return t.prepare(s.getRangeAt(0)); })()`
+        );
+        if (!prepared) return;
+        setGuestTranslating({ x: params.x, y: params.y });
+        try {
+            const translations = await referencesApiClient.translateSegments(prepared.segments, targetLanguageName(i18n.language));
+            await handle.executeJavaScript<boolean>(
+                `(() => { const t = ${translator}; const id = ${JSON.stringify(prepared.jobId)}; const ok = t.apply(id, ${JSON.stringify(translations)}); if (!ok) t.cancel(id); const s = document.getSelection(); if (s) s.removeAllRanges(); return ok; })()`
+            );
+        } catch (err) {
+            await handle.executeJavaScript(`(() => { const t = ${translator}; t.cancel(${JSON.stringify(prepared.jobId)}); })()`);
+            toast.error(err instanceof Error && err.message ? err.message : i18n.t('translate.failed'));
+        } finally {
+            setGuestTranslating(null);
+        }
+    }, [guestMenu, activeTabId]);
     useEffect(() => {
         if (!guestMenu) return;
         const onKey = (e: KeyboardEvent) => {
@@ -1097,6 +1128,12 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                     {i18n.t('references.scratch.addSelection')}
                                 </button>
                             )}
+                            {guestMenu.selectionText.trim() && shouldOfferTranslation(guestMenu.selectionText, i18n.language) && (
+                                <button type="button" className={GUEST_MENU_ITEM} onClick={() => void translateFromMenu()}>
+                                    <Languages className="size-3.5 shrink-0" />
+                                    {i18n.t('translate.action')}
+                                </button>
+                            )}
                             {guestMenu.mediaType === 'image' && guestMenu.srcURL && (
                                 <button type="button" className={GUEST_MENU_ITEM} onClick={() => void captureFromMenu('image')}>
                                     <ImageIcon className="size-3.5 shrink-0" />
@@ -1115,6 +1152,19 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             </button>
                         </div>
                     </>
+                )}
+                {guestTranslating && (
+                    <div
+                        role="status"
+                        className="absolute z-30 flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs text-muted-foreground shadow-md"
+                        style={{
+                            left: Math.min(guestTranslating.x, Math.max(0, (containerRef.current?.clientWidth ?? 0) - 120)),
+                            top: Math.min(guestTranslating.y, Math.max(0, (containerRef.current?.clientHeight ?? 0) - 32)),
+                        }}
+                    >
+                        <Loader2 className="size-3 animate-spin" />
+                        {i18n.t('translate.busy')}
+                    </div>
                 )}
                 {/* Overlay to prevent the webview from capturing mouse events during resize */}
                 {isResizing && <div className="absolute inset-0 z-10" />}

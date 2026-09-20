@@ -2154,3 +2154,17 @@ html.alma-capturing .mac-traffic-light > div > svg {
     justify-self: end;
     margin: 0;
 }
+
+/* In-place translation (select text → 「翻译」): the translated run reads as
+   part of the text, marked only by a quiet dashed underline; a click on it
+   brings the original back (src/lib/inlineTranslation). */
+.alma-inline-translation {
+    text-decoration: underline dashed;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.alma-inline-translation:hover {
+    text-decoration-color: color-mix(in srgb, currentColor 70%, transparent);
+}

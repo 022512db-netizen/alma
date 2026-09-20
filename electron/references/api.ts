@@ -29,6 +29,7 @@ import {
 } from './scratch';
 import { buildReferencedObjectsContext } from './context';
 import { createSnippetFromTurns, type SmallTextGenerator } from './extraction';
+import { translateSegments } from './translate';
 import { evaluateRecipes, markRecipeState } from './recipes';
 import { indexTemporalMessage } from './temporalIndex';
 import { readCalendarDateSources } from './calendarDateSources';
@@ -309,6 +310,28 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
                     limit: Number(str(req.query.limit)) || 50,
                 }),
             });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    // In-place translation of a selection (chat, file preview or the embedded
+    // browser): one segment per block, translated together by the tool model,
+    // returned in the same order so the caller can write each back where it
+    // stood. Nothing is stored — the translation lives only in the DOM.
+    app.post('/api/refs/translate', async (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as { segments?: unknown; target?: unknown };
+        const segments = Array.isArray(body.segments) ? body.segments.filter((s): s is string => typeof s === 'string') : [];
+        const target = typeof body.target === 'string' && body.target.trim() ? body.target.trim().slice(0, 40) : 'English';
+        if (!segments.length) return res.status(400).json({ error: 'segments are required' });
+        if (segments.length > 80 || segments.reduce((n, s) => n + s.length, 0) > 12000) {
+            return res.status(413).json({ error: 'Selection too long to translate in place — select less text.' });
+        }
+        if (!deps.generateSmallText) return res.status(503).json({ error: 'No tool model available — configure one in Settings → General.' });
+        try {
+            const translations = await translateSegments(segments, target, deps.generateSmallText);
+            if (!translations) return res.status(502).json({ error: 'Translation came back unusable — try again.' });
+            return res.json({ translations });
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
         }

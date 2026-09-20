@@ -253,6 +253,16 @@ class ReferencesAPIClient {
         return this.request<ReferenceSnippetCreated>('/api/refs/snippets', { method: 'POST', body: JSON.stringify(input) });
     }
 
+    /** Translate selection segments (one per block) into `target`; same order and count back. */
+    async translateSegments(segments: string[], target: string): Promise<string[]> {
+        const result = await this.request<{ translations: string[] }>(
+            '/api/refs/translate',
+            { method: 'POST', body: JSON.stringify({ segments, target }) },
+            60000
+        );
+        return result.translations;
+    }
+
     async createSnippetFromTurns(input: {
         threadId: string;
         anchorMessageIds: string[];

@@ -4183,5 +4183,11 @@
         "resetAction": "リセット",
         "resetDesc": "サイドバーと右側パネルの幅を既定に戻します。",
         "dividerHint": "ダブルクリックで既定の幅に戻す"
+    },
+    "translate": {
+        "action": "翻訳",
+        "busy": "翻訳中…",
+        "clickToRevert": "クリックで原文を表示",
+        "failed": "翻訳できませんでした。もう一度お試しください。"
     }
 }
