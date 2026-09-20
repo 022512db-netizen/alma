@@ -82,7 +82,7 @@ import { threadStates } from '@/lib/threadState';
 import { createPortal } from 'react-dom';
 import { FocusActivityCard } from '@/components/FocusActivityCard';
 import { activityPulse } from '@/components/ai-elements/activity-segment';
-import { ephemeralMentionAtom, mentionArmedAtom, mentionTabsAtom } from '@/atoms/references';
+import { activeMentionUriAtom, ephemeralMentionAtom, mentionArmedAtom, mentionTabsAtom } from '@/atoms/references';
 import { reconcileMentionTabs, tabsAfterSend } from '@/lib/mentionInspector';
 import { shouldCollapseComposer } from '@/lib/composerCollapse';
 import { cn } from '@/lib/utils';
@@ -1230,9 +1230,28 @@ export function Chat({
 
     // `@` reference picker config — the composer owns the mechanics; the page
     // only scopes searches (files/messages/plans) to this thread + workspace.
-    // A thread row dragged out of the sidebar can be dropped anywhere on this
-    // pane; it lands in the composer as an @ mention.
-    const { active: referenceDropActive, dropZoneProps: referenceDropZoneProps } = useReferenceDropZone();
+    // A thread row dragged out of the sidebar (or a chip out of a sent message)
+    // has two places to land. On the composer it becomes an @ mention — the
+    // object rides along with the next message. On the conversation itself it
+    // opens beside the conversation instead: a pinned tab on the rail's @ page,
+    // to read while this thread carries on. Pinned, not ephemeral — a drop is
+    // deliberate, and the next click in the messages must not put it away.
+    const setActiveMentionUri = useSetAtom(activeMentionUriAtom);
+    const openReferenceBeside = useCallback(
+        (token: ComposerReferenceToken) => {
+            setMentionTabs(prev => {
+                const existing = prev.find(tab => tab.token.uri === token.uri);
+                if (!existing) return [...prev, { token, pinned: true, attached: false }];
+                return existing.pinned ? prev : prev.map(tab => (tab === existing ? { ...tab, pinned: true } : tab));
+            });
+            setActiveMentionUri(token.uri);
+            setArtifactSidebarTab('mentions');
+            setArtifactSidebarOpen(true);
+        },
+        [setMentionTabs, setActiveMentionUri, setArtifactSidebarTab, setArtifactSidebarOpen]
+    );
+    const { active: paneDropActive, dropZoneProps: paneDropZoneProps } = useReferenceDropZone({ onDrop: openReferenceBeside });
+    const { active: composerDropActive, dropZoneProps: composerDropZoneProps } = useReferenceDropZone({ nested: true });
     const referencePicker = useMemo<ReferencePickerConfig>(
         () => ({ threadId: threadId ?? null, workspaceId: currentThread?.artifactWorkspaceId ?? currentThread?.workspaceId ?? null }),
         [threadId, currentThread?.artifactWorkspaceId, currentThread?.workspaceId]
@@ -3102,7 +3121,11 @@ export function Chat({
     const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed && !focusPulse.current);
 
     return (
-        <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...referenceDropZoneProps}>
+        <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...paneDropZoneProps}>
+            {/* A reference held over the conversation: the pane answers with the
+                same primary frame the composer shows, so the two destinations
+                (open beside / mention) read as one system and never light together. */}
+            {paneDropActive && <div aria-hidden className="pointer-events-none absolute bottom-3 left-3 right-0 top-0 z-20 rounded-md border border-primary" />}
             {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
                 // Top breath above the first message (pt-3 + pb-2 = 20px). The Crew pill used to
                 // live here, but as a top-right badge it unavoidably either covered the (right-
@@ -3370,6 +3393,7 @@ export function Chat({
                         // element. Two rounds of this guard were dead on arrival
                         // for exactly that reason.
                         style={artifactFocusMode && !composerPointerArmed ? { pointerEvents: 'none' } : undefined}
+                        {...composerDropZoneProps}
                         className={cn(
                             artifactFocusMode && (focusComposerCollapsed || focusComposerHidden) && 'hidden',
                             // Floating over a live page, the composer needs its
@@ -3632,7 +3656,7 @@ export function Chat({
                         <ChatComposer
                             input={input}
                             onInputChange={handleInputChange}
-                            referenceDropActive={referenceDropActive}
+                            referenceDropActive={composerDropActive}
                             referenceTokens={referenceTokens}
                             onReferenceTokensChange={handleReferenceTokensChange}
                             referencePicker={referencePicker}

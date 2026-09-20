@@ -12,6 +12,7 @@ import { makeReferenceInsert, pendingReferenceInsertAtom, ephemeralMentionAtom }
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { type ReferenceRelated } from '@/services';
 import { REFERENCE_KIND_META, parseReferenceUri, stripInlineReferences, type ReferenceBacklink, type ResolvedReference } from '@/lib/references/core';
+import { referenceDragProps } from '@/lib/references/dragDrop';
 import { ReferenceLinkDialog } from './ReferenceLinkDialog';
 import { ReferenceKindIcon } from './referenceKindIcon';
 import { referenceExcerpt, referenceFacts, threadGlimpse } from './referenceFacts';
@@ -137,6 +138,10 @@ export const ReferenceChip = memo(function ReferenceChip({
             }}
             data-reference-uri={uri}
             data-reference-kind={kind}
+            // A chip in a sent message is a second source of drags, like a
+            // sidebar row: onto the composer to mention it again, onto the
+            // conversation to read it beside this one.
+            {...referenceDragProps({ label: displayLabel, uri, kind })}
             className={cn(
                 // An inline-flex box takes its baseline from its first item, and an
                 // icon's baseline is its bottom edge, so with centred items the
