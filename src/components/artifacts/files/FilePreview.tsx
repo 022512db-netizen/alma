@@ -14,15 +14,20 @@ import {
     X,
     ExternalLink as ExternalLinkIcon,
     Languages,
+    Paperclip,
+    MessageSquareQuote,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
-import { useTheme } from '@/hooks';
+import { useTheme, useSettings } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useSetAtom } from 'jotai';
 import { fileQuoteAtom } from '@/atoms/quote';
+import { makeComposerSend, pendingComposerSendAtom } from '@/atoms/references';
+import { normalizeSelectionActions, quickAskMessage, type SelectionAction } from '@/lib/references/selectionActions';
+import { useAddScratchReference } from '@/components/references/scratchReferences';
 import { getFileTypeInfo, isBinaryFileType } from '@/lib/fileTypeUtils';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { OverflowContainer } from '@/components/ui/overflow-container';
@@ -567,44 +572,103 @@ interface SelectionPopup {
     endLine?: number;
 }
 
+const POPUP_SECONDARY_BUTTON = cn(
+    'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
+    'text-foreground hover:bg-muted disabled:opacity-60',
+    'transition-colors duration-150'
+);
+
+/**
+ * The two actions a selection in a document shares with a selection in a message
+ * (Been: the file preview had 引用 but not 加入参考 / 快捷提问): the passage goes on
+ * the temporary reference tray, or out as a one-off question with the passage
+ * quoted under it — plus the file it came from, which a message selection has
+ * no need to say.
+ */
+function useFileSelectionActions() {
+    const { settings } = useSettings();
+    const actions = useMemo(() => normalizeSelectionActions(settings?.chat?.selectionActions), [settings?.chat?.selectionActions]);
+    const addScratch = useAddScratchReference();
+    const setPendingSend = useSetAtom(pendingComposerSendAtom);
+    const scratch = useCallback(
+        (popup: SelectionPopup) => {
+            void addScratch({ kind: 'text', payload: { text: popup.text } });
+        },
+        [addScratch]
+    );
+    const quickAsk = useCallback(
+        (prompt: string, popup: SelectionPopup, filePath: string | null) => {
+            const where = filePath
+                ? popup.startLine !== undefined
+                    ? `${filePath}:${popup.startLine}${popup.endLine !== undefined && popup.endLine !== popup.startLine ? `-${popup.endLine}` : ''}`
+                    : filePath
+                : null;
+            setPendingSend(makeComposerSend(where ? `${quickAskMessage(prompt, popup.text)}\n\n— ${where}` : quickAskMessage(prompt, popup.text)));
+        },
+        [setPendingSend]
+    );
+    return { actions, scratch, quickAsk };
+}
+
 // The floating "Quote" action shown over a text selection, shared by the code viewer
 // and the rendered-markdown preview so the two surfaces look and behave identically.
 function QuotePopup({
     popup,
     onQuote,
+    onScratch,
     onTranslate,
     translating,
+    actions,
+    onAction,
 }: {
     popup: SelectionPopup;
     onQuote: () => void;
+    /** 「加入参考」: the passage goes on the temporary reference tray (same as the chat toolbar). */
+    onScratch?: () => void;
     onTranslate?: () => void;
     translating?: boolean;
+    /** The user's quick-ask actions from Settings › Chat, as the chat toolbar shows them. */
+    actions?: SelectionAction[];
+    onAction?: (prompt: string) => void;
 }) {
     const ref = useRef<HTMLDivElement>(null);
     // Keep the popup inside its scroll container: a selection that ends near the right
     // edge (narrow preview pane, long line) would otherwise push it out of view and grow
     // a horizontal scrollbar. Measured after layout since the label width is locale-bound.
     const [shiftX, setShiftX] = useState(0);
+    // A narrow pane (file tree open, half-width dock) can be narrower than the row of
+    // actions; rather than clip the last ones, cap the popup at the pane and let the
+    // actions wrap onto a second row.
+    const [maxWidth, setMaxWidth] = useState<number | undefined>(undefined);
+    // Measured so an 'above' popup grows upward when it wraps instead of onto the selection.
+    const [height, setHeight] = useState(28);
     useLayoutEffect(() => {
         const el = ref.current;
         const parent = el?.offsetParent as HTMLElement | null;
         if (!el || !parent) return;
-        const overflow = popup.x + 8 + el.offsetWidth - (parent.clientWidth - 8);
+        const cap = parent.clientWidth - 16;
+        setMaxWidth(cap > 0 ? cap : undefined);
+        setHeight(el.offsetHeight);
+        const overflow = popup.x + 8 + Math.min(el.offsetWidth, cap) - (parent.clientWidth - 8);
         setShiftX(overflow > 0 ? -overflow : 0);
         // The 「翻译中…」 label is wider than 「翻译」, so re-fit when the state flips.
-    }, [popup, translating]);
+    }, [popup, translating, actions?.length]);
     return (
         <div
             ref={ref}
             data-selection-popup=""
             className={cn(
                 'absolute z-50 animate-in fade-in zoom-in-95 duration-150',
-                'flex items-center gap-1.5 p-1 rounded-lg whitespace-nowrap',
+                'flex flex-wrap items-center gap-1.5 p-1 rounded-lg [&>*]:whitespace-nowrap',
                 'bg-popover border border-border shadow-lg'
             )}
             style={{
+                // Intrinsic width: an absolute box near the pane's right edge would otherwise
+                // shrink to the space left of it and stack the actions into a column.
+                width: 'max-content',
+                maxWidth,
                 left: Math.max(8, popup.x + 8 + shiftX),
-                top: popup.placement === 'below' ? popup.y + 20 : popup.y - 36,
+                top: popup.placement === 'below' ? popup.y + 20 : popup.y - 8 - height,
             }}
         >
             <button
@@ -619,6 +683,12 @@ function QuotePopup({
                 <Quote className="size-3.5" />
                 <span>{i18n.t('common.quote')}</span>
             </button>
+            {onScratch && (
+                <button type="button" onClick={onScratch} className={POPUP_SECONDARY_BUTTON}>
+                    <Paperclip className="size-3.5" />
+                    <span>{i18n.t('references.scratch.add')}</span>
+                </button>
+            )}
             {onTranslate && (
                 <button
                     type="button"
@@ -634,6 +704,13 @@ function QuotePopup({
                     <span>{translating ? i18n.t('translate.busy') : i18n.t('translate.action')}</span>
                 </button>
             )}
+            {onAction &&
+                actions?.map(action => (
+                    <button key={action.label} type="button" onClick={() => onAction(action.prompt)} className={POPUP_SECONDARY_BUTTON}>
+                        <MessageSquareQuote className="size-3.5" />
+                        <span>{action.label}</span>
+                    </button>
+                ))}
             {popup.startLine !== undefined && (
                 <span className="pr-1 text-[10px] text-muted-foreground font-mono">
                     L{popup.startLine}
@@ -742,6 +819,23 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
         setSelectionPopup(null);
     }, [selectionPopup, filePath, setFileQuote]);
 
+    const { actions, scratch, quickAsk } = useFileSelectionActions();
+    const handleScratch = useCallback(() => {
+        if (!selectionPopup) return;
+        scratch(selectionPopup);
+        window.getSelection()?.removeAllRanges();
+        setSelectionPopup(null);
+    }, [selectionPopup, scratch]);
+    const handleAction = useCallback(
+        (prompt: string) => {
+            if (!selectionPopup) return;
+            quickAsk(prompt, selectionPopup, filePath);
+            window.getSelection()?.removeAllRanges();
+            setSelectionPopup(null);
+        },
+        [selectionPopup, filePath, quickAsk]
+    );
+
     // 「翻译」 on a rendered document: the passage reads in the UI language where
     // it stands until clicked; the popup stays put, spinning, while the model works.
     const { busy: translating, translateRange } = useInlineTranslate();
@@ -776,8 +870,11 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
                 <QuotePopup
                     popup={selectionPopup}
                     onQuote={handleQuote}
+                    onScratch={handleScratch}
                     onTranslate={selectionPopup.translatable ? handleTranslate : undefined}
                     translating={translating}
+                    actions={actions}
+                    onAction={handleAction}
                 />
             )}
         </OverflowContainer>
@@ -948,6 +1045,23 @@ const ShikiHighlighter = memo(
             window.getSelection()?.removeAllRanges();
             setSelectionPopup(null);
         }, [selectionPopup, filePath, setFileQuote]);
+
+        const { actions, scratch, quickAsk } = useFileSelectionActions();
+        const handleScratch = useCallback(() => {
+            if (!selectionPopup) return;
+            scratch(selectionPopup);
+            window.getSelection()?.removeAllRanges();
+            setSelectionPopup(null);
+        }, [selectionPopup, scratch]);
+        const handleAction = useCallback(
+            (prompt: string) => {
+                if (!selectionPopup) return;
+                quickAsk(prompt, selectionPopup, filePath ?? null);
+                window.getSelection()?.removeAllRanges();
+                setSelectionPopup(null);
+            },
+            [selectionPopup, filePath, quickAsk]
+        );
 
         // Select-all scoping: a bare Cmd/Ctrl+A selects the entire app document. When the
         // code viewer is focused we instead confine the selection to just the file content.
@@ -1163,7 +1277,9 @@ const ShikiHighlighter = memo(
                     })}
                 </div>
 
-                {selectionPopup && <QuotePopup popup={selectionPopup} onQuote={handleQuote} />}
+                {selectionPopup && (
+                    <QuotePopup popup={selectionPopup} onQuote={handleQuote} onScratch={handleScratch} actions={actions} onAction={handleAction} />
+                )}
             </div>
         );
     },
