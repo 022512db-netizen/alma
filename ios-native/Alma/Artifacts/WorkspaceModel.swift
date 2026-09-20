@@ -8,7 +8,7 @@ import Observation
 
 @MainActor @Observable
 final class WorkspaceModel {
-    let threadId: String
+    private(set) var threadId: String
     private unowned let app: AppModel
 
     private(set) var workspaceId: String?
@@ -38,6 +38,9 @@ final class WorkspaceModel {
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var connectedFor: String?
+
+    /// A draft chat's server row landed under a different id.
+    func rebind(threadId: String) { self.threadId = threadId }
 
     init(threadId: String, app: AppModel) {
         self.threadId = threadId

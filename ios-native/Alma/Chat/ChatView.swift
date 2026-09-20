@@ -12,25 +12,52 @@ struct ChatView: View {
     @State private var showModelPicker = false
     @State private var showWorkspace = false
     @State private var lightbox = Lightbox()
+    /// After a send, the newest exchange is held at the top of the
+    /// reading area (ChatGPT-style) instead of sitting at the bottom: the
+    /// tail gets bottom padding worth the rest of the viewport, which
+    /// shrinks as the reply grows and is gone once the reply fills the
+    /// screen. Off until the reader sends in this view, so an old thread
+    /// opens without a gap.
+    @State private var holdTail = false
+    @State private var viewport: CGFloat = 0
+    @State private var tailHeight: CGFloat = 0
 
     private var workspaceId: String? { model.thread?.artifactWorkspace }
     private var showsWorkspaceButton: Bool { workspaceId != nil || model.workspace.hasChanges }
+
+    /// The tail is the last user message and everything after it.
+    private var tailStart: Int { model.messages.lastIndex(where: { $0.role == .user }) ?? 0 }
+    private var head: ArraySlice<ChatMessage> { model.messages.prefix(tailStart) }
+    private var tail: ArraySlice<ChatMessage> { model.messages.suffix(from: min(tailStart, model.messages.count)) }
+    private var holdHeight: CGFloat {
+        guard holdTail, viewport > 0 else { return 0 }
+        // Top padding, the gap to the sentinel, the sentinel, bottom padding.
+        return max(0, viewport - tailHeight - 8 - Theme.Spacing.messageGap - 1 - 8)
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                        ForEach(model.messages) { m in
-                            MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
+                        ForEach(head) { m in
+                            MessageRow(message: m, isLast: false, generating: model.isGenerating)
                                 .id(m.id)
                         }
-                        if model.isGenerating, model.messages.last?.role != .assistant {
-                            ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                        VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
+                            ForEach(tail) { m in
+                                MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
+                                    .id(m.id)
+                            }
+                            if model.isGenerating, model.messages.last?.role != .assistant {
+                                ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                            }
+                            if let err = model.lastError {
+                                ErrorRow(text: err) { Task { await model.retryLast() } }
+                            }
                         }
-                        if let err = model.lastError {
-                            ErrorRow(text: err) { Task { await model.retryLast() } }
-                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tailHeight = $0 }
+                        .padding(.bottom, holdHeight)
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { withAnimation(Motion.snappy) { atBottom = true } }
                             .onDisappear { withAnimation(Motion.snappy) { atBottom = false } }
@@ -59,6 +86,9 @@ struct ChatView: View {
                 // A tap anywhere in the conversation puts the keyboard away.
                 .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
                 .defaultScrollAnchor(.bottom)
+                // The scroll view's own size is already the safe region
+                // (the composer and keyboard insets are outside it).
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
                 .onChange(of: model.streamTick) { _, _ in
                     if atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
@@ -66,7 +96,13 @@ struct ChatView: View {
                     withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: model.sendTick) { _, _ in
+                    holdTail = true
                     withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                .onChange(of: holdHeight) { _, _ in
+                    // The hold is sized after the new message lays out;
+                    // keep the bottom pinned so the message lands at the top.
+                    if holdTail, atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: model.turnEndTick) { _, _ in
                     // The finished reply is laid out differently from the

@@ -13,11 +13,27 @@ struct ThreadsView: View {
     @State private var path: [String] = []
     @State private var query = ""
     @State private var showSettings = false
-    @State private var creating = false
     @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "threads.collapsedProjects") ?? [])
+    /// Pull-to-refresh, by hand: the system control sits above the large
+    /// title, but the list is what is reloading, so the spinner belongs at
+    /// the top of the list. The first row reports how far it has been
+    /// pulled past rest; past the threshold the pull is armed, and letting
+    /// go (the offset falling back) starts the refresh.
+    @State private var pullRest: CGFloat?
+    @State private var pullArmed = false
+    @State private var refreshing = false
+    private let pullThreshold: CGFloat = 84
+    private let refreshRoom: CGFloat = 36
+
+    /// Projects a new chat can be started in: root, durable workspaces.
+    private var projects: [Workspace] {
+        app.workspaces
+            .filter { !$0.isSession && !$0.isTemporary && !$0.isWorktree && $0.parentWorkspaceId == nil }
+            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+    }
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -44,6 +60,39 @@ struct ThreadsView: View {
         UserDefaults.standard.set(Array(collapsed).sorted(), forKey: "threads.collapsedProjects")
     }
 
+    private func newChat(in workspaceId: String?) {
+        // Open the page now; the server row is created behind it so a
+        // slow relay never holds the tap.
+        Haptics.impact(.light)
+        path.append(app.newDraftThread(workspaceId: workspaceId))
+    }
+
+    private func pulled(to y: CGFloat) {
+        guard let rest = pullRest else { pullRest = y; return }
+        if y < rest { pullRest = y }
+        guard !refreshing else { return }
+        let d = y - rest
+        if !pullArmed, d > pullThreshold {
+            pullArmed = true
+            Haptics.impact(.light)
+        } else if pullArmed, d < pullThreshold - 24 {
+            pullArmed = false
+            startRefresh()
+        }
+    }
+
+    private func startRefresh() {
+        withAnimation(Motion.snappy) { refreshing = true }
+        Task {
+            let started = Date()
+            await app.refreshThreads()
+            // Long enough to read as "it refreshed", even on a fast relay.
+            let remaining = 0.7 - Date().timeIntervalSince(started)
+            if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+            withAnimation(Motion.snappy) { refreshing = false }
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -53,7 +102,8 @@ struct ThreadsView: View {
                         ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .listRowInsets(EdgeInsets(top: 2, leading: Theme.Spacing.gutter, bottom: 4, trailing: Theme.Spacing.gutter))
+                    .pullProbe { pulled(to: $0) }
+                    .listRowInsets(EdgeInsets(top: refreshing ? 2 + refreshRoom : 2, leading: Theme.Spacing.gutter, bottom: 4, trailing: Theme.Spacing.gutter))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
@@ -68,6 +118,7 @@ struct ThreadsView: View {
                         systemImage: query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass",
                         description: Text(query.isEmpty ? "Start one below." : "Try another search.")
                     )
+                    .pullProbe { pulled(to: $0) }
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 } else if showsGroups {
@@ -87,7 +138,8 @@ struct ThreadsView: View {
                             }
                         } header: {
                             Button { setCollapsed(g.id, !isCollapsed) } label: {
-                                GroupHeader(title: g.title, symbol: g.isProject ? nil : "tray", count: g.threads.count, collapsed: isCollapsed)
+                                GroupHeader(title: g.title, symbol: g.isProject ? nil : "tray", count: g.threads.count, collapsed: isCollapsed,
+                                            onNew: g.isProject && app.status.isOnline ? { newChat(in: g.id) } : nil)
                             }
                             .buttonStyle(.pressableRow)
                             .accessibilityAddTraits(.isHeader)
@@ -100,12 +152,21 @@ struct ThreadsView: View {
                 }
             }
             .listStyle(.plain)
+            .coordinateSpace(name: "chats")
+            .overlay(alignment: .top) {
+                // Sits in the room the first row opens up, right where
+                // the list begins.
+                if refreshing {
+                    ProgressView().controlSize(.small).tint(Theme.Text.secondary)
+                        .frame(height: refreshRoom)
+                        .transition(.opacity)
+                }
+            }
             .listSectionSpacing(10)
             .scrollContentBackground(.hidden)
             .background(Theme.Surface.background.ignoresSafeArea())
             .animation(Motion.snappy, value: layout)
             .onChange(of: layout) { _, _ in Haptics.selection() }
-            .refreshable { await app.refreshThreads() }
             .task {
                 #if DEBUG
                 // Headless screenshot runs: open a thread straight away.
@@ -121,15 +182,16 @@ struct ThreadsView: View {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        guard !creating else { return }
-                        creating = true
-                        Haptics.impact(.light)
-                        Task {
-                            defer { creating = false }
-                            if let t = try? await app.createThread(title: ChatThread.untitled) { path.append(t.id) }
+                    // Tap: a new chat. Hold: a new chat in a project.
+                    Menu {
+                        ForEach(projects) { ws in
+                            Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
                         }
-                    } label: { Image(systemName: "square.and.pencil") }
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    } primaryAction: {
+                        newChat(in: nil)
+                    }
                     .disabled(!app.status.isOnline)
                 }
             }
@@ -166,6 +228,13 @@ extension ThreadsView {
     }
 }
 
+private extension View {
+    /// Reports how far down this row sits in the list, for pull detection.
+    func pullProbe(_ report: @escaping (CGFloat) -> Void) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("chats")).minY } action: { report($0) }
+    }
+}
+
 /// Section header for a project: monogram, name, count, disclosure.
 struct GroupHeader: View {
     let title: String
@@ -174,6 +243,8 @@ struct GroupHeader: View {
     let count: Int?
     /// nil = not collapsible.
     let collapsed: Bool?
+    /// Starts a chat in this project, when it is one.
+    var onNew: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -199,6 +270,17 @@ struct GroupHeader: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            if let onNew {
+                Button(action: onNew) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("New chat in \(title)")
+            }
             if let collapsed {
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold))

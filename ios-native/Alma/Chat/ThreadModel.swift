@@ -7,7 +7,13 @@ import Observation
 @MainActor
 @Observable
 final class ThreadModel {
-    let threadId: String
+    /// The server id. A draft starts out with its client-side draft id
+    /// and takes the real one once the row exists.
+    private(set) var threadId: String
+    /// Set when this chat was opened before the server row existed.
+    let draftId: String?
+    /// The project a draft is created under, if any.
+    private let draftWorkspaceId: String?
     private unowned let app: AppModel
 
     private(set) var thread: ChatThread?
@@ -36,9 +42,12 @@ final class ThreadModel {
     private var earlyDeltas: [String: [MessageDelta]] = [:]
     private var activePath: [String] = []
     private var loadTask: Task<Void, Never>?
+    private var creation: Task<Bool, Never>?
 
     init(threadId: String, app: AppModel) {
         self.threadId = threadId
+        self.draftId = nil
+        self.draftWorkspaceId = nil
         self.app = app
         workspace = WorkspaceModel(threadId: threadId, app: app)
         if let t = app.threads.first(where: { $0.id == threadId }) {
@@ -46,6 +55,44 @@ final class ThreadModel {
             isGenerating = t.isGenerating
         }
         load()
+    }
+
+    /// A new chat opens instantly: the page is empty and ready to type
+    /// into while the server row is created behind it. Sending waits for
+    /// that row, and nothing else needs it.
+    init(draft draftId: String, workspaceId: String?, app: AppModel) {
+        self.threadId = draftId
+        self.draftId = draftId
+        self.draftWorkspaceId = workspaceId
+        self.app = app
+        workspace = WorkspaceModel(threadId: draftId, app: app)
+        loaded = true
+        creation = Task { [weak self] in await self?.createOnServer() ?? false }
+    }
+
+    private func createOnServer() async -> Bool {
+        do {
+            let t = try await app.createThread(title: ChatThread.untitled, workspaceId: draftWorkspaceId)
+            thread = t
+            threadId = t.id
+            activePath = t.activePath
+            workspace.rebind(threadId: t.id)
+            app.adoptDraft(self, as: t.id)
+            lastError = nil
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// True once the server row exists; a failed creation is retried here.
+    private func ensureCreated() async -> Bool {
+        guard draftId != nil, thread == nil else { return true }
+        if let creation, await creation.value { return true }
+        let task = Task { await createOnServer() }
+        creation = task
+        return await task.value
     }
 
     var title: String { thread?.title ?? "" }
@@ -81,6 +128,7 @@ final class ThreadModel {
     // MARK: Sending
 
     func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)]) async {
+        guard await ensureCreated() else { return }
         guard let socket = app.socket else { lastError = "Not connected"; return }
         let replacing = editing?.id
         editing = nil
@@ -125,6 +173,7 @@ final class ThreadModel {
 
     func retryLast() async {
         lastError = nil
+        if draftId != nil, thread == nil { _ = await ensureCreated(); return }
         if let last = messages.last(where: { $0.role == .assistant && !$0.isOptimistic }) { await retry(assistantMessageId: last.id) }
     }
 

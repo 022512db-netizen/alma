@@ -195,13 +195,28 @@ final class AppModel {
         return m
     }
 
-    func releaseThreadModel(_ id: String) {
-        if let m = threadModels[id], !m.isGenerating { threadModels[id] = nil }
+    /// Opens a new chat before the server row exists; the id returned is
+    /// what the navigation path carries.
+    func newDraftThread(workspaceId: String? = nil) -> String {
+        let id = "draft-\(UUID().uuidString)"
+        threadModels[id] = ThreadModel(draft: id, workspaceId: workspaceId, app: self)
+        return id
     }
 
-    func createThread(title: String) async throws -> ChatThread {
+    /// The draft's server row landed: route its events under the real id.
+    func adoptDraft(_ m: ThreadModel, as id: String) {
+        threadModels[id] = m
+    }
+
+    func releaseThreadModel(_ id: String) {
+        guard let m = threadModels[id], !m.isGenerating else { return }
+        threadModels[id] = nil
+        if let draft = m.draftId { threadModels[draft] = nil }
+    }
+
+    func createThread(title: String, workspaceId: String? = nil) async throws -> ChatThread {
         guard let api else { throw RelayError.notConnected }
-        let t = try await api.createThread(title: title, model: selectedModel)
+        let t = try await api.createThread(title: title, model: selectedModel, workspaceId: workspaceId)
         upsert(t)
         return t
     }

@@ -22,6 +22,7 @@ private struct UserRow: View {
     private var files: [Part] { message.parts.filter { $0.kind == .file } }
 
     var body: some View {
+        let parsed = MessageText.parse(message.plainText)
         HStack(alignment: .bottom) {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
@@ -31,9 +32,14 @@ private struct UserRow: View {
                 ForEach(files.filter { !($0.mediaType ?? "").hasPrefix("image/") }) { p in
                     FileChip(name: p.filename ?? "file", mediaType: p.mediaType ?? "")
                 }
-                let text = message.plainText
-                if !text.isEmpty {
-                    Text(text)
+                if let quote = parsed.quote {
+                    QuoteCard(quote: quote)
+                }
+                ForEach(parsed.notes) { note in
+                    NoteCard(note: note)
+                }
+                if !parsed.plain.isEmpty {
+                    MentionText(segments: parsed.segments)
                         .font(.message)
                         .foregroundStyle(Theme.Bubble.userText)
                         .padding(.horizontal, 14)
@@ -60,8 +66,107 @@ private struct UserRow: View {
                 } label: { Label("Retry", systemImage: "arrow.clockwise") }
                 Divider()
             }
-            MessageMenu(text: message.plainText)
+            MessageMenu(text: parsed.plain)
         }
+    }
+}
+
+/// The typed text with `@[label](alma://…)` mentions set as `@label`.
+private struct MentionText: View {
+    let segments: [MessageText.Segment]
+
+    var body: some View {
+        segments.reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let s): acc + Text(s)
+            case .ref(let label, _): acc + Text("@" + label).fontWeight(.semibold)
+            }
+        }
+    }
+}
+
+/// A hidden block the composer or server put in the message (a system
+/// reminder, a picked element): one quiet line, the body on tap.
+private struct NoteCard: View {
+    let note: MessageText.Note
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                Haptics.selection()
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: note.symbol).font(.caption.weight(.medium))
+                    Text(note.label).font(.caption.weight(.semibold))
+                    if !open {
+                        Text(note.summary).font(.caption).foregroundStyle(Theme.Text.tertiary).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .foregroundStyle(Theme.Text.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                Divider().overlay(Theme.Surface.separator)
+                ScrollView {
+                    Text(note.content)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .frame(maxHeight: 260)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+    }
+}
+
+/// Lines quoted from a file, sent ahead of the question about them.
+private struct QuoteCard: View {
+    let quote: MessageText.Quote
+
+    private var lines: String {
+        quote.startLine == quote.endLine ? "L\(quote.startLine)" : "L\(quote.startLine)-\(quote.endLine)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "text.quote").font(.caption.weight(.medium))
+                Text((quote.filePath as NSString).lastPathComponent)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Text(lines).font(.caption2.monospacedDigit()).foregroundStyle(Theme.Text.tertiary)
+            }
+            .foregroundStyle(Theme.Text.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            Divider().overlay(Theme.Surface.separator)
+            Text(quote.content)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(Theme.Text.primary)
+                .lineLimit(12)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
     }
 }
 
@@ -151,7 +256,7 @@ private struct AssistantRow: View {
             ForEach(groupedParts(), id: \.id) { group in
                 switch group {
                 case .text(let p):
-                    MarkdownText(text: p.text, streaming: streaming && p.state == "streaming")
+                    MarkdownText(text: MessageText.stripToolPlaceholderLines(p.text), streaming: streaming && p.state == "streaming")
                 case .reasoning(let parts):
                     let stamped = parts.compactMap(\.reasoningDuration)
                     ReasoningRow(parts: parts,

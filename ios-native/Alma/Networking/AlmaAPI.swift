@@ -67,9 +67,10 @@ final class AlmaAPI: Sendable {
         return (t, messages)
     }
 
-    func createThread(title: String, model: String?) async throws -> ChatThread {
+    func createThread(title: String, model: String?, workspaceId: String? = nil) async throws -> ChatThread {
         var body: [String: JSONValue] = ["title": .string(title)]
         if let model { body["model"] = .string(model) }
+        if let workspaceId { body["workspaceId"] = .string(workspaceId) }
         let r = try check(await backend.post("/api/threads", json: .object(body)))
         guard let t = r.json.flatMap(ChatThread.init) else { throw APIError(status: r.status, message: "Bad thread payload") }
         return t
