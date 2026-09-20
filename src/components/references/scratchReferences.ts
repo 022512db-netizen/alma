@@ -49,7 +49,19 @@ export function useAddScratchReference() {
                     description: created.label,
                     action: {
                         label: t('references.scratch.insert'),
-                        onClick: () => setPendingInsert(makeReferenceInsert({ label: created.label, uri: created.uri, kind: 'scratch' })),
+                        onClick: event => {
+                            // Sonner remembers where focus came from when its
+                            // button takes it, and hands focus BACK there the
+                            // moment it leaves the toast. After a mouse
+                            // selection that is the message scroller — so the
+                            // @ landed in the draft while the caret went back
+                            // to the list, and the person had to click the
+                            // composer to type (Been). Let go of the button
+                            // first: focus returns to the scroller now, and the
+                            // composer's own focus then sticks.
+                            event.currentTarget.blur();
+                            setPendingInsert(makeReferenceInsert({ label: created.label, uri: created.uri, kind: 'scratch' }));
+                        },
                     },
                 });
                 return created;

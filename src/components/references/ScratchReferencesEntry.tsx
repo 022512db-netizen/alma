@@ -182,7 +182,12 @@ export function ScratchExpiryToasts() {
                 duration: 60_000,
                 action: {
                     label: t('references.scratch.promote'),
-                    onClick: () => {
+                    onClick: event => {
+                        // Let go of the toast's button before the @ lands, or
+                        // sonner hands focus back to where it came from (the
+                        // message list) instead of leaving it in the composer
+                        // — see useAddScratchReference.
+                        event.currentTarget.blur();
                         void referencesApiClient
                             .promoteScratch(data.id, threadId)
                             .then(result => {
