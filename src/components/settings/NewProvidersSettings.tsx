@@ -4333,6 +4333,7 @@ export function NewProvidersSettings() {
                                                         enabledModels={provider.models || []}
                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities || []}
                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                        onEditOptions={model => handleEditModelOptions(provider.id, model)}
                                                     />
                                                 ) : !provider.isLoadingModels && !provider.modelsError ? (
                                                     <p className="text-sm text-muted-foreground">{i18n.t('settings.providersUi.noModelsConnectFirst')}</p>
@@ -4690,25 +4691,28 @@ export function NewProvidersSettings() {
                             </div>
                         )}
 
-                        {/* Provider Options JSON Section */}
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">{i18n.t('settings.providersUi.providerOptionsJson')}</label>
-                            <textarea
-                                className="w-full h-32 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
-                                value={modelOptionsJson}
-                                onChange={e => {
-                                    setModelOptionsJson(e.target.value);
-                                    setModelOptionsError(null);
-                                }}
-                                placeholder='{\n  "thinking": { "type": "disabled" }\n}'
-                                spellCheck={false}
-                            />
-                            {modelOptionsError && <p className="text-sm text-destructive">{modelOptionsError}</p>}
-                            <p className="text-xs text-muted-foreground">
-                                {i18n.t('settings.providersUi.exampleLabel')} <code>{'{ "thinking": { "type": "disabled" } }'}</code>{' '}
-                                {i18n.t('settings.providersUi.disableReasoningExampleHint')}
-                            </p>
-                        </div>
+                        {/* Provider Options JSON Section — not for plugin providers: the plugin
+                            owns its request options, per-model JSON here is never applied. */}
+                        {providers.find(p => p.id === editingModelOptions?.providerId)?.type !== 'plugin' && (
+                            <div className="space-y-2">
+                                <label className="text-sm font-medium">{i18n.t('settings.providersUi.providerOptionsJson')}</label>
+                                <textarea
+                                    className="w-full h-32 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+                                    value={modelOptionsJson}
+                                    onChange={e => {
+                                        setModelOptionsJson(e.target.value);
+                                        setModelOptionsError(null);
+                                    }}
+                                    placeholder='{\n  "thinking": { "type": "disabled" }\n}'
+                                    spellCheck={false}
+                                />
+                                {modelOptionsError && <p className="text-sm text-destructive">{modelOptionsError}</p>}
+                                <p className="text-xs text-muted-foreground">
+                                    {i18n.t('settings.providersUi.exampleLabel')} <code>{'{ "thinking": { "type": "disabled" } }'}</code>{' '}
+                                    {i18n.t('settings.providersUi.disableReasoningExampleHint')}
+                                </p>
+                            </div>
+                        )}
 
                         {/* Per-model Custom Headers + Extra Body — custom providers only:
                             that's the request path where they're applied. */}

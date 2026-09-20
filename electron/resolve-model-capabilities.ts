@@ -37,6 +37,7 @@ import {
     type ModelCapabilities,
 } from './model-capabilities';
 import { parseModelString } from './model-utils';
+import { getPluginModelCapabilityOverrides } from './plugin-provider-capability-overrides';
 
 export interface ResolveCapabilitiesOptions {
     /** Include the `functionCallingViaXml` flag for API responses (default: false). */
@@ -45,10 +46,10 @@ export interface ResolveCapabilitiesOptions {
 
 /**
  * Merge a plugin provider's authoritative catalog fields (contextWindow /
- * maxOutputTokens) on top of the auto-detected base. Plugin providers have no
- * DB-backed override store — their catalog IS the override, so the plugin's
- * numeric limits win when present. Mirrors the plugin branch of the
- * `getThreadContextUsage` endpoint (server.ts).
+ * maxOutputTokens) on top of the auto-detected base. The plugin's numeric
+ * limits win when present: models.dev describes the vendor's public API, while
+ * the plugin describes the endpoint it actually talks to (the Codex plugin's
+ * gpt-5.6 is 272K, not the 1.05M models.dev lists for the OpenAI API).
  */
 function applyPluginCatalogOverrides(
     base: ModelCapabilities,
@@ -62,27 +63,63 @@ function applyPluginCatalogOverrides(
     };
 }
 
+export interface PluginModelCapabilityViews {
+    /** Auto-detected: models.dev base with the plugin catalog's limits applied. */
+    autoDetected: ModelCapabilities;
+    /** Auto-detected plus the user's Model Options overrides. */
+    effective: ModelCapabilities;
+    /** The user's overrides as stored, if any. */
+    overrides?: ModelCapabilities;
+}
+
+/**
+ * The ONE composition for a plugin provider's model capabilities, shared by the
+ * canonical resolver (chat, gauge, compaction) and the Settings listings, so
+ * the number the settings page shows is the number the compactor budgets
+ * against. `base` is the auto-detected lookup the caller already did (sync or
+ * async, `forApiResponse` matching `options.forApiResponse`).
+ */
+export function composePluginModelCapabilities(
+    providerId: string,
+    modelId: string,
+    base: ModelCapabilities,
+    pluginModel: { contextWindow?: number; maxOutputTokens?: number } | undefined,
+    options?: ResolveCapabilitiesOptions
+): PluginModelCapabilityViews {
+    const forApiResponse = options?.forApiResponse ?? false;
+    const autoDetected = applyPluginCatalogOverrides(base, pluginModel);
+    const overrides = getPluginModelCapabilityOverrides(providerId, modelId);
+    if (!overrides) return { autoDetected, effective: autoDetected };
+    const effective = getModelCapabilitiesWithOverridesSync(modelId, 'plugin', {
+        userCapabilities: overrides,
+        forApiResponse,
+        autoCapabilities: autoDetected,
+    });
+    return { autoDetected, effective, overrides };
+}
+
 /**
  * Resolve the EFFECTIVE capabilities of a model, honoring user overrides.
  *
  * Handles both database providers (user `capabilityOverrides` on the stored model)
- * and plugin providers (limits from the plugin's live catalog). Always safe to call
- * with just `(providerId, modelId)`.
+ * and plugin providers (limits from the plugin's live catalog, then the user's
+ * settings-stored overrides). Always safe to call with just `(providerId, modelId)`.
  */
 export async function resolveModelCapabilities(providerId: string, modelId: string, options?: ResolveCapabilitiesOptions): Promise<ModelCapabilities> {
     const forApiResponse = options?.forApiResponse ?? false;
 
-    // Plugin providers: no DB override store — the plugin's catalog is authoritative.
+    // Plugin providers: the plugin's catalog supplies the limits, the user's
+    // settings-stored overrides sit on top (no DB row to hang them on).
     if (providerRegistry.isPluginProvider(providerId)) {
         const base = forApiResponse ? await getModelCapabilitiesForApi(modelId, 'plugin') : await getModelCapabilities(modelId, 'plugin');
+        let pluginModel: { contextWindow?: number; maxOutputTokens?: number } | undefined;
         try {
             const pluginModels = await providerRegistry.getModels(providerId);
-            const pluginModel = pluginModels.find(m => m.id === modelId);
-            return applyPluginCatalogOverrides(base, pluginModel);
+            pluginModel = pluginModels.find(m => m.id === modelId);
         } catch (err) {
             console.error(`[resolveModelCapabilities] plugin getModels failed for ${providerId}:`, err);
-            return base;
         }
+        return composePluginModelCapabilities(providerId, modelId, base, pluginModel, { forApiResponse }).effective;
     }
 
     // Database providers: merge the user's capabilityOverrides over stored auto caps.
@@ -101,14 +138,15 @@ export async function resolveModelCapabilities(providerId: string, modelId: stri
 /**
  * Sync variant of {@link resolveModelCapabilities}. Only use after
  * `ensureCacheLoaded()` has run. Plugin providers are resolved against auto caps
- * only (the plugin catalog fetch is async and unavailable here); DB-provider
- * overrides are fully applied.
+ * plus the user's overrides (the plugin catalog fetch is async and unavailable
+ * here); DB-provider overrides are fully applied.
  */
 export function resolveModelCapabilitiesSync(providerId: string, modelId: string, options?: ResolveCapabilitiesOptions): ModelCapabilities {
     const forApiResponse = options?.forApiResponse ?? false;
 
     if (providerRegistry.isPluginProvider(providerId)) {
-        return forApiResponse ? getModelCapabilitiesForApiSync(modelId, 'plugin') : getModelCapabilitiesSync(modelId, 'plugin');
+        const base = forApiResponse ? getModelCapabilitiesForApiSync(modelId, 'plugin') : getModelCapabilitiesSync(modelId, 'plugin');
+        return composePluginModelCapabilities(providerId, modelId, base, undefined, { forApiResponse }).effective;
     }
 
     const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);

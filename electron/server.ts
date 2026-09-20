@@ -217,7 +217,13 @@ import {
 } from './model-capabilities';
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
 import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
-import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
+import { composePluginModelCapabilities, resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
+import {
+    getPluginProviderCapabilityOverrides,
+    getPluginProviderCapabilityOverridesKey,
+    sanitizeCapabilityOverrides,
+    type PluginProviderCapabilityOverrides,
+} from './plugin-provider-capability-overrides';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
 import { resolveNativeContextManagement } from './native-context-management';
@@ -7037,19 +7043,28 @@ export class APIServer {
 
         const pluginProviders = await Promise.all(
             pluginProviderInfos.map(async info => {
-                // Get models from the plugin provider
+                // Get models from the plugin provider. Capabilities are the same
+                // composition chat/gauge/compaction resolve (models.dev base + the
+                // plugin catalog's limits + the user's overrides), so the badges in
+                // Settings show the window the app actually budgets against.
                 let availableModels: Array<{
                     id: string;
                     name: string;
-                    capabilities?: Record<string, unknown>;
+                    capabilities?: ModelCapabilities;
+                    capabilityOverrides?: ModelCapabilities;
                 }> = [];
                 try {
                     const models = await providerRegistry.getModels(info.id);
-                    availableModels = models.map(m => ({
-                        id: m.id,
-                        name: m.name,
-                        capabilities: m.capabilities,
-                    }));
+                    const sdkType = providerRegistry.getSDKType(info.id);
+                    availableModels = models.map(m => {
+                        const views = composePluginModelCapabilities(info.id, m.id, getModelCapabilitiesForApiSync(m.id, sdkType), m, { forApiResponse: true });
+                        return {
+                            id: m.id,
+                            name: m.name,
+                            capabilities: views.effective,
+                            ...(views.overrides ? { capabilityOverrides: views.overrides } : {}),
+                        };
+                    });
                 } catch (error) {
                     console.error(`Failed to get models for plugin provider ${info.id}:`, error);
                 }
@@ -7153,6 +7168,32 @@ export class APIServer {
             this.broadcastSettingsSync('settings_updated', result);
         } catch (error) {
             console.error(`Failed to save enabled models for plugin provider ${providerId}:`, error);
+            throw error;
+        } finally {
+            releaseLock();
+        }
+    }
+
+    /**
+     * Persist the user's per-model capability overrides for a plugin provider
+     * (read side: plugin-provider-capability-overrides.ts). Same lock + broadcast
+     * discipline as the enabled-model list.
+     */
+    private async savePluginProviderCapabilityOverrides(providerId: string, overrides: PluginProviderCapabilityOverrides): Promise<void> {
+        const releaseLock = await this.acquireSettingsLock();
+        try {
+            const settings = databaseService.getSettings();
+            const parsed = settings?.settingsData ? JSON.parse(settings.settingsData) : {};
+
+            const key = getPluginProviderCapabilityOverridesKey(providerId);
+            if (Object.keys(overrides).length > 0) parsed[key] = overrides;
+            else delete parsed[key];
+
+            const savedSettings = databaseService.saveSettings(JSON.stringify(parsed));
+            const result = JSON.parse(savedSettings.settingsData);
+            this.broadcastSettingsSync('settings_updated', result);
+        } catch (error) {
+            console.error(`Failed to save capability overrides for plugin provider ${providerId}:`, error);
             throw error;
         } finally {
             releaseLock();
@@ -7855,14 +7896,19 @@ export class APIServer {
                         merged.push({ id, name: id });
                     }
 
-                    // Use sync versions to avoid blocking main thread with O(n) extractKnownModelId
+                    // Use sync versions to avoid blocking main thread with O(n) extractKnownModelId.
+                    // Same composition as resolveModelCapabilities: models.dev base, plugin
+                    // catalog limits, then the user's overrides.
+                    const catalogById = new Map(catalog.map(m => [m.id, m]));
                     const modelsWithCapabilities = merged.map(m => {
-                        const caps = getModelCapabilitiesForApiSync(m.id, sdkType);
+                        const views = composePluginModelCapabilities(providerId, m.id, getModelCapabilitiesForApiSync(m.id, sdkType), catalogById.get(m.id), {
+                            forApiResponse: true,
+                        });
                         return {
                             id: m.id,
                             name: m.name || m.id,
-                            capabilities: caps,
-                            autoDetectedCapabilities: caps,
+                            capabilities: views.effective,
+                            autoDetectedCapabilities: views.autoDetected,
                         };
                     });
 
@@ -8109,14 +8155,20 @@ export class APIServer {
                     const models = await providerRegistry.fetchModels(providerId);
                     const sdkType = providerRegistry.getSDKType(providerId);
 
-                    // Convert to ModelWithCapabilities format
+                    // Convert to ModelWithCapabilities format — the plugin catalog's limits
+                    // and the user's overrides applied, exactly as chat resolves them.
                     const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
-                        models.map(async m => ({
-                            id: m.id,
-                            name: m.name || m.id,
-                            capabilities: await getModelCapabilitiesForApi(m.id, sdkType),
-                            autoDetectedCapabilities: await getModelCapabilitiesForApi(m.id, sdkType),
-                        }))
+                        models.map(async m => {
+                            const views = composePluginModelCapabilities(providerId, m.id, await getModelCapabilitiesForApi(m.id, sdkType), m, {
+                                forApiResponse: true,
+                            });
+                            return {
+                                id: m.id,
+                                name: m.name || m.id,
+                                capabilities: views.effective,
+                                autoDetectedCapabilities: views.autoDetected,
+                            };
+                        })
                     );
 
                     // Persist fetched models into database so model capabilities are available
@@ -9461,6 +9513,25 @@ export class APIServer {
                     .filter((id: string) => id.length > 0);
 
                 await this.savePluginProviderEnabledModels(providerId, modelIds);
+
+                // The Model Options dialog sends the model list back with
+                // `capabilityOverrides` on the edited model (null = reset). Persist
+                // those in settings — plugin models have no DB row to carry them.
+                if (Array.isArray(availableModels)) {
+                    const next: PluginProviderCapabilityOverrides = { ...getPluginProviderCapabilityOverrides(providerId) };
+                    let changed = false;
+                    for (const entry of availableModels as unknown[]) {
+                        if (!entry || typeof entry !== 'object' || !('capabilityOverrides' in entry)) continue;
+                        const { id, capabilityOverrides } = entry as { id?: unknown; capabilityOverrides?: unknown };
+                        if (typeof id !== 'string' || id.length === 0) continue;
+                        const sanitized = sanitizeCapabilityOverrides(capabilityOverrides);
+                        if (JSON.stringify(next[id] ?? null) === JSON.stringify(sanitized)) continue;
+                        if (sanitized) next[id] = sanitized;
+                        else delete next[id];
+                        changed = true;
+                    }
+                    if (changed) await this.savePluginProviderCapabilityOverrides(providerId, next);
+                }
 
                 // Get updated plugin provider info for response
                 const pluginProviders = await this.getPluginProvidersForAPI();
@@ -12634,18 +12705,15 @@ export class APIServer {
                 });
             }
 
-            // Get model capabilities for context window with user overrides
-            const enabledModel = summaryProvider.dbProvider
-                ? (summaryProvider.dbProvider.availableModels || []).find((m: StoredProviderModel) => m.id === summaryParsed.modelId)
-                : null;
-            const summaryStoredCaps = enabledModel?.capabilities;
-            const summaryHasStoredCaps = summaryStoredCaps && Object.keys(summaryStoredCaps).length > 0;
-            const modelCapabilities = await getModelCapabilitiesWithOverrides(summaryParsed.modelId, summaryProvider.type, {
-                userCapabilities: enabledModel?.capabilityOverrides,
-                forApiResponse: false,
-                autoCapabilities: summaryHasStoredCaps ? summaryStoredCaps : undefined,
-            });
-            const contextWindow = effectiveContextWindow(summaryParsed.modelId, modelCapabilities.contextWindow);
+            // Budget against the CONVERSATION model's window — the one the next send
+            // must fit and the one the gauge measures against — not the summary
+            // model's. The composer's current selection (request body) wins, then the
+            // thread's saved model, then the summary model as a last resort.
+            const requestedModel = typeof req.body?.model === 'string' ? req.body.model : null;
+            const conversationParsed =
+                (requestedModel ? parseModelString(requestedModel) : null) ?? (thread.model ? parseModelString(thread.model) : null) ?? summaryParsed;
+            const modelCapabilities = await resolveModelCapabilities(conversationParsed.providerId, conversationParsed.modelId, { forApiResponse: false });
+            const contextWindow = effectiveContextWindow(conversationParsed.modelId, modelCapabilities.contextWindow);
 
             // Get workspace path from thread
             const workspace = thread.workspaceId ? databaseService.getAllWorkspaces().find(w => w.id === thread.workspaceId) : undefined;
@@ -19517,14 +19585,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 let summaryAiModel: LanguageModel | undefined;
 
                 if (autoCompactSettings?.enabled) {
-                    // Get model's context window size with user overrides (use 'openai' as fallback for plugin providers)
-                    const storedAutoCaps = enabledModel?.capabilities;
-                    const hasStoredAutoCaps = storedAutoCaps && Object.keys(storedAutoCaps).length > 0;
-                    const modelCapabilities = await getModelCapabilitiesWithOverrides(modelId, provider?.type ?? 'openai', {
-                        userCapabilities: enabledModel?.capabilityOverrides,
-                        forApiResponse: false,
-                        autoCapabilities: hasStoredAutoCaps ? storedAutoCaps : undefined,
-                    });
+                    // The SAME resolution the context gauge uses (resolveModelCapabilities:
+                    // DB overrides, or the plugin catalog + plugin overrides). This block
+                    // used to fall back to models.dev's 'openai' entry for plugin providers,
+                    // so the Codex plugin's gpt-5.6 budgeted against 1.05M while the gauge
+                    // showed 272K — the gauge read 145% and auto-compaction never fired.
+                    const modelCapabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false });
                     // A catalog's declared window is a claim; a rejection from the
                     // provider is a measurement. effectiveContextWindow lets the
                     // measurement win, which is the whole reason auto-compaction

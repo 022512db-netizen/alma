@@ -347,7 +347,14 @@ export class ChatAPIClient {
         });
     }
 
-    async compactThread(threadId: string): Promise<{
+    /**
+     * @param model the composer's current `providerId:modelId` — the window the
+     * compaction budgets against (same one the context gauge measures with).
+     */
+    async compactThread(
+        threadId: string,
+        model?: string
+    ): Promise<{
         success: boolean;
         compactedCount?: number;
         savedTokens?: number;
@@ -359,7 +366,7 @@ export class ChatAPIClient {
         // takes minutes; the default 30s header timeout aborted the request while
         // the server carried on, so the gauge showed "timed out" next to a
         // finished compaction.
-        return this.request(`/api/threads/${threadId}/compact`, { method: 'POST' }, COMPACT_REQUEST_TIMEOUT_MS);
+        return this.request(`/api/threads/${threadId}/compact`, { method: 'POST', body: JSON.stringify(model ? { model } : {}) }, COMPACT_REQUEST_TIMEOUT_MS);
     }
 
     async searchThreads(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<ThreadSearchResult[]> {

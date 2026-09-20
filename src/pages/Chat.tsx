@@ -2694,7 +2694,7 @@ export function Chat({
                 });
             });
             chatApiClient
-                .compactThread(threadId)
+                .compactThread(threadId, selectedModel)
                 .then(result => {
                     if (!result.success) {
                         setIsCompacting(false);
@@ -2954,6 +2954,7 @@ export function Chat({
                     <ContextGauge
                         usage={contextUsage}
                         threadId={threadId ?? null}
+                        model={selectedModel}
                         isCompacting={isCompacting}
                         overflowPending={overflowPending}
                         autoCompact={settings?.chat?.autoCompact ?? null}
@@ -2963,7 +2964,7 @@ export function Chat({
                 <PluginStatusBarInline />
             </>
         ),
-        [contextUsage, threadId, isCompacting, overflowPending, settings?.chat?.autoCompact, handleManualCompacted]
+        [contextUsage, threadId, selectedModel, isCompacting, overflowPending, settings?.chat?.autoCompact, handleManualCompacted]
     );
 
     // Provide sendMessage to context for child components (e.g., GitPRSection)

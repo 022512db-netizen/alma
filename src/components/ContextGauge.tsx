@@ -15,6 +15,8 @@ export interface ContextUsageInfo {
 interface ContextGaugeProps {
     usage: ContextUsageInfo;
     threadId: string | null;
+    /** The composer's current model — what the gauge measures against and what a manual compaction budgets for. */
+    model?: string;
     isCompacting: boolean;
     /** Provider-verified overflow: the next send will auto-compact first. */
     overflowPending: boolean;
@@ -67,7 +69,7 @@ function Ring({ percent, className }: { percent: number; className?: string }) {
  * opens a popover with the full picture (tokens, auto-compact threshold,
  * overflow warning) and a manual "Compact now" action.
  */
-export function ContextGauge({ usage, threadId, isCompacting, overflowPending, autoCompact, onCompacted }: ContextGaugeProps) {
+export function ContextGauge({ usage, threadId, model, isCompacting, overflowPending, autoCompact, onCompacted }: ContextGaugeProps) {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [compactBusy, setCompactBusy] = useState(false);
@@ -84,7 +86,7 @@ export function ContextGauge({ usage, threadId, isCompacting, overflowPending, a
         setCompactBusy(true);
         setCompactError(null);
         try {
-            const result = await chatApiClient.compactThread(threadId);
+            const result = await chatApiClient.compactThread(threadId, model);
             if (!result.success) {
                 setCompactError(
                     result.code === 'nothing_to_compact'
