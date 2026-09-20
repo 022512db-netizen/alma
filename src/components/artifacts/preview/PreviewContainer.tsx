@@ -1115,6 +1115,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         tab={tab}
                         active={tab.id === activeTabId}
                         keepPainting={tab.id === boundTabId && tab.origin === 'agent'}
+                        interactive={isVisible}
                         partition={PREVIEW_BROWSER_PARTITION}
                         onNavState={patch => updateTab(tab.id, patch)}
                         onReady={id => handleTabReady(tab.id, id)}

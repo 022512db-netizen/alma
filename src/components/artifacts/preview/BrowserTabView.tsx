@@ -57,6 +57,14 @@ interface BrowserTabViewProps {
      * an invisible, unclickable one underneath the active tab keeps them live.
      */
     keepPainting?: boolean;
+    /**
+     * Whether the browser is on screen at all. The keep-alive host parks the
+     * whole browser invisibly over the app while the sidebar is closed, and
+     * `pointer-events` is per element: the active tab's own `auto` would win
+     * over the host's `none` and turn the invisible guest into a click-eating
+     * wall over the thread list (Been's 空气墙). Off → no tab takes input.
+     */
+    interactive?: boolean;
     partition: string;
     /** Report live nav-state changes (url/title/history/loading) back to the tab store. */
     onNavState: (patch: Partial<BrowserTab>) => void;
@@ -78,7 +86,7 @@ interface BrowserTabViewProps {
  * at a time.
  */
 export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(function BrowserTabView(
-    { tab, active, keepPainting = false, partition, onNavState, onReady, onDidNavigate, onContextMenu },
+    { tab, active, keepPainting = false, interactive = true, partition, onNavState, onReady, onDidNavigate, onContextMenu },
     ref
 ) {
     const webviewRef = useRef<WebviewElement | null>(null);
@@ -219,7 +227,7 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
                 border: 'none',
                 display: active || keepPainting ? 'flex' : 'none',
                 opacity: active ? 1 : 0,
-                pointerEvents: active ? 'auto' : 'none',
+                pointerEvents: active && interactive ? 'auto' : 'none',
                 zIndex: active ? 1 : 0,
             }}
             // @ts-expect-error webview is an Electron-specific element
