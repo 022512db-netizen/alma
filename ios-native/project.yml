@@ -56,6 +56,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Alma uses the camera to scan the pairing QR code shown on your Mac.
         NSPhotoLibraryUsageDescription: Alma attaches images from your photo library to chat messages.
+        NSPhotoLibraryAddUsageDescription: Alma saves images from chats to your photo library when you ask it to.
         NSLocalNetworkUsageDescription: Alma connects to your Mac on the local network to sync chats and stream responses.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

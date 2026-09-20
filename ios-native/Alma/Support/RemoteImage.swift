@@ -32,17 +32,25 @@ struct RemoteImage: View {
     let url: String
     var maxHeight: CGFloat = 260
     @Environment(AppModel.self) private var app
+    @Environment(Lightbox.self) private var lightbox: Lightbox?
     @State private var image: UIImage?
     @State private var failed = false
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxHeight: maxHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                Button {
+                    lightbox?.show(image, url: url)
+                } label: {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxHeight: maxHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Image")
+                .accessibilityHint("Opens full screen")
             } else {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Theme.Surface.code)

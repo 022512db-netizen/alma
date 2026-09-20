@@ -9,6 +9,7 @@ struct ChatView: View {
     @Environment(AppModel.self) private var app
     @State private var atBottom = true
     @State private var showModelPicker = false
+    @State private var lightbox = Lightbox()
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -73,6 +74,11 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerView(model: model, showModelPicker: $showModelPicker)
+        }
+        .environment(lightbox)
+        .fullScreenCover(item: $lightbox.item) { item in
+            ImageLightboxView(item: item) { lightbox.item = nil }
+                .presentationBackground(.clear)
         }
         .navigationTitle(ChatThread.displayTitle(model.title))
         .navigationBarTitleDisplayMode(.inline)

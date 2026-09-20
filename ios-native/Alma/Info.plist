@@ -42,6 +42,8 @@
 	<string>Alma uses the camera to scan the pairing QR code shown on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Alma connects to your Mac on the local network to sync chats and stream responses.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Alma saves images from chats to your photo library when you ask it to.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Alma attaches images from your photo library to chat messages.</string>
 	<key>UILaunchScreen</key>

@@ -69,6 +69,7 @@ struct MarkdownText: View {
                 } else {
                     Markdown(block.text)
                         .markdownTheme(.alma)
+                        .markdownImageProvider(AlmaImageProvider())
                         .markdownTextStyle(\.code) {
                             FontFamilyVariant(.monospaced)
                             FontSize(.em(0.9))
@@ -217,5 +218,13 @@ final class Highlighter: @unchecked Sendable {
         if cache.count > 200 { cache.removeAll() }
         cache[key] = result
         return result
+    }
+}
+
+/// Markdown images go through the same tunnel-aware loader as attachments,
+/// so `![](http://localhost:23001/api/gallery/...)` works from the phone.
+struct AlmaImageProvider: ImageProvider {
+    func makeImage(url: URL?) -> some View {
+        RemoteImage(url: url?.absoluteString ?? "")
     }
 }
