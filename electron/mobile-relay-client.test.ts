@@ -1,0 +1,109 @@
+// A desktop that the relay replaced (close 4000) must not dial back in on its
+// own: two desktops sharing one pairing would otherwise replace each other
+// every second and the phone would land on a different database each time.
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const { sockets, FakeSocket } = await vi.hoisted(async () => {
+    const { EventEmitter } = await import('node:events');
+    const sockets: FakeSocket[] = [];
+    class FakeSocket extends EventEmitter {
+        static OPEN = 1;
+        readyState = 1;
+        bufferedAmount = 0;
+        sent: string[] = [];
+        closed: Array<[number | undefined, string | undefined]> = [];
+        constructor(public url: string) {
+            super();
+            sockets.push(this);
+        }
+        send(data: string) {
+            this.sent.push(data);
+        }
+        close(code?: number, reason?: string) {
+            this.closed.push([code, reason]);
+        }
+    }
+    return { sockets, FakeSocket };
+});
+type FakeSocket = InstanceType<typeof FakeSocket>;
+
+vi.mock('ws', () => ({ default: FakeSocket }));
+vi.mock('./network', () => ({ getProxyNodeAgent: () => undefined }));
+
+import { MobileRelayClient, RELAY_CLOSE_REPLACED, REPLACED_MESSAGE } from './mobile-relay-client';
+
+const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+async function connectedClient(onStateChange?: (s: { state: string }) => void) {
+    const client = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false, onStateChange });
+    client.start();
+    await flush();
+    const ws = sockets[sockets.length - 1];
+    ws.emit('open');
+    ws.emit('message', JSON.stringify({ t: 'registered' }));
+    expect(client.getStatus().state).toBe('connected');
+    return { client, ws };
+}
+
+describe('MobileRelayClient replaced by another desktop', () => {
+    beforeEach(() => {
+        sockets.length = 0;
+        vi.useFakeTimers();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    it('stands down on close 4000 instead of reconnecting', async () => {
+        const states: string[] = [];
+        const { client, ws } = await connectedClient(s => states.push(s.state));
+        ws.emit('close', RELAY_CLOSE_REPLACED, Buffer.from('Replaced by a newer connection'));
+        expect(client.getStatus()).toEqual({ state: 'replaced', lastError: REPLACED_MESSAGE, connectedAt: null });
+        expect(states).toEqual(['connecting', 'connected', 'replaced']);
+
+        // No backoff timer ever fires a new dial.
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        await flush();
+        expect(sockets).toHaveLength(1);
+        expect(client.getStatus().state).toBe('replaced');
+    });
+
+    it('reconnect() takes the pairing back deliberately', async () => {
+        const { client, ws } = await connectedClient();
+        ws.emit('close', RELAY_CLOSE_REPLACED, Buffer.from('Replaced by a newer connection'));
+        client.reconnect();
+        await flush();
+        expect(sockets).toHaveLength(2);
+        expect(client.getStatus().state).toBe('connecting');
+        const next = sockets[1];
+        next.emit('open');
+        expect(JSON.parse(next.sent[0]).t).toBe('register');
+        next.emit('message', JSON.stringify({ t: 'registered' }));
+        expect(client.getStatus().state).toBe('connected');
+        expect(client.getStatus().lastError).toBeNull();
+    });
+
+    it('still auto-reconnects after an ordinary drop', async () => {
+        const { client, ws } = await connectedClient();
+        ws.emit('close', 1006, Buffer.from(''));
+        expect(client.getStatus().state).toBe('error');
+        await vi.advanceTimersByTimeAsync(1_000);
+        await flush();
+        expect(sockets).toHaveLength(2);
+    });
+
+    it('a replaced client that is then stopped reports stopped', async () => {
+        const { client, ws } = await connectedClient();
+        ws.emit('close', RELAY_CLOSE_REPLACED, Buffer.from(''));
+        client.stop();
+        expect(client.getStatus().state).toBe('stopped');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(sockets).toHaveLength(1);
+    });
+});

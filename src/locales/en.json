@@ -1323,11 +1323,14 @@
             "enable": "Enable",
             "disable": "Disable",
             "status": "Status",
+            "replaced": "Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other.",
+            "reconnect": "Use this Mac",
             "state": {
                 "stopped": "Off",
                 "connecting": "Connecting…",
                 "connected": "Connected",
-                "error": "Error"
+                "error": "Error",
+                "replaced": "Taken over"
             },
             "pairTitle": "Pair your phone",
             "pairDescription": "Scan with your phone camera to open Alma and connect, or paste the URL into Alma → Settings → Connection.",

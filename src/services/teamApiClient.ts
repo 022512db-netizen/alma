@@ -15,7 +15,7 @@ export interface TeamRelayStatus {
     signedIn: boolean;
     accountEmail: string | null;
     url: string | null;
-    state: 'stopped' | 'connecting' | 'connected' | 'error';
+    state: 'stopped' | 'connecting' | 'connected' | 'error' | 'replaced';
     lastError: string | null;
 }
 

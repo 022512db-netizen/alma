@@ -38,7 +38,15 @@ export interface MobileRelayConfig {
     onStateChange?: (status: MobileRelayStatus) => void;
 }
 
-export type MobileRelayState = 'stopped' | 'connecting' | 'connected' | 'error';
+/**
+ * `replaced`: the relay closed this socket with code 4000 because another
+ * desktop registered the same pairing. The client stays down instead of
+ * dialing back in — two desktops that both auto-reconnect replace each other
+ * every second, the phone lands on a different machine (and a different
+ * database) each time, and every thread it opens 404s. Whoever registered
+ * last keeps the session; `reconnect()` takes it back on purpose.
+ */
+export type MobileRelayState = 'stopped' | 'connecting' | 'connected' | 'error' | 'replaced';
 
 export interface MobileRelayStatus {
     state: MobileRelayState;
@@ -48,6 +56,9 @@ export interface MobileRelayStatus {
 
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
+/** Relay close code: another agent registered the same pairing. */
+export const RELAY_CLOSE_REPLACED = 4000;
+export const REPLACED_MESSAGE = 'Another Alma desktop took over this pairing';
 const CHUNK_SIZE = 256 * 1024;
 const BACKPRESSURE_LIMIT = 16 * 1024 * 1024;
 
@@ -84,6 +95,32 @@ export class MobileRelayClient {
 
     start(): void {
         this.stopped = false;
+        this.connect();
+    }
+
+    /**
+     * Dial in again now — the only way out of `replaced`, and a manual retry
+     * for `error`. Any pending backoff timer is dropped; the reconnect is
+     * deliberate, so the relay gives this desktop the session.
+     */
+    reconnect(): void {
+        if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+        }
+        this.reconnectDelay = RECONNECT_MIN_MS;
+        this.stopped = false;
+        if (this.ws) {
+            const ws = this.ws;
+            this.ws = null;
+            try {
+                ws.close(1000, 'Reconnecting');
+            } catch {
+                /* ignore */
+            }
+        }
+        this.teardownTunnels();
+        this.connectedAt = null;
         this.connect();
     }
 
@@ -169,12 +206,29 @@ export class MobileRelayClient {
         ws.on('close', (code, reason) => {
             if (this.ws !== ws) return;
             this.ws = null;
+            if (code === RELAY_CLOSE_REPLACED) {
+                this.onReplaced();
+                return;
+            }
             this.onDisconnect(code === 1000 ? null : `Relay connection closed (${code}${reason?.length ? `: ${reason}` : ''})`);
         });
 
         ws.on('error', error => {
             this.lastError = error instanceof Error ? error.message : String(error);
         });
+    }
+
+    /** Another desktop registered this pairing: stand down, don't fight back. */
+    private onReplaced(): void {
+        this.teardownTunnels();
+        this.connectedAt = null;
+        if (this.stopped) {
+            this.setState('stopped');
+            return;
+        }
+        this.lastError = REPLACED_MESSAGE;
+        console.warn(`[MobileRelay] ${REPLACED_MESSAGE}; staying disconnected until reconnect()`);
+        this.setState('replaced');
     }
 
     private onDisconnect(error: string | null): void {

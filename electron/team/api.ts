@@ -35,7 +35,7 @@ export interface TeamRelayStatus {
     accountEmail: string | null;
     /** Public base URL members can join through; null until the tunnel is up. */
     url: string | null;
-    state: 'stopped' | 'connecting' | 'connected' | 'error';
+    state: 'stopped' | 'connecting' | 'connected' | 'error' | 'replaced';
     lastError: string | null;
 }
 

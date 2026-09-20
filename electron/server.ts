@@ -4005,6 +4005,17 @@ export class APIServer {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
         });
+        // Take the pairing back after another desktop replaced this one
+        // (state 'replaced'), or retry an 'error' right now.
+        this.app.post('/api/mobile-relay/reconnect', (_req, res) => {
+            try {
+                if (this.mobileRelay) this.mobileRelay.reconnect();
+                else this.syncMobileRelayFromSettings();
+                res.json(this.getMobileRelayPublicStatus());
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
         this.app.post('/api/mobile-relay/disable', async (_req, res) => {
             try {
                 await this.mutateMobileRelaySettings(current => ({ ...current, enabled: false }));

@@ -1321,11 +1321,14 @@
             "enable": "启用",
             "disable": "停用",
             "status": "状态",
+            "replaced": "另一台 Alma 桌面端用同一配对登录了中继，现在由它为手机服务。这一台保持断开，避免两台互相顶替。",
+            "reconnect": "改用这台",
             "state": {
                 "stopped": "未启用",
                 "connecting": "连接中…",
                 "connected": "已连接",
-                "error": "出错"
+                "error": "出错",
+                "replaced": "已被接管"
             },
             "pairTitle": "配对手机",
             "pairDescription": "用手机相机扫码即可打开 Alma 并自动连接；也可以把下方链接粘贴到手机端 Alma → 设置 → 连接。",

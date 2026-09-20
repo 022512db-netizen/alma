@@ -27,7 +27,7 @@ interface RelayStatus {
     pairingLink: string | null;
     hasToken: boolean;
     accountEmail: string | null;
-    state: 'stopped' | 'connecting' | 'connected' | 'error';
+    state: 'stopped' | 'connecting' | 'connected' | 'error' | 'replaced';
     lastError: string | null;
     connectedAt: number | null;
 }
@@ -111,6 +111,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
             ...(tokenInput.trim() ? { relayToken: tokenInput.trim() } : {}),
         });
     const handleDisable = () => post('/api/mobile-relay/disable');
+    const handleReconnect = () => post('/api/mobile-relay/reconnect');
     const handleToggleE2E = (enabled: boolean) => post('/api/mobile-relay/e2e', { enabled });
     const handleSaveToken = async () => {
         await post('/api/mobile-relay/token', { relayToken: tokenInput.trim() });
@@ -165,12 +166,14 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
         connecting: t('settings.mobileRelay.state.connecting', 'Connecting…'),
         connected: t('settings.mobileRelay.state.connected', 'Connected'),
         error: t('settings.mobileRelay.state.error', 'Error'),
+        replaced: t('settings.mobileRelay.state.replaced', 'Taken over'),
     };
     const stateDot: Record<RelayStatus['state'], string> = {
         stopped: 'bg-muted-foreground/40',
         connecting: 'bg-muted-foreground',
         connected: 'bg-green-500',
         error: 'bg-destructive',
+        replaced: 'bg-amber-500',
     };
 
     return (
@@ -332,6 +335,20 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                     </div>
                     {status?.state === 'error' && status.lastError && !looksUnauthorized && (
                         <p className="text-left text-xs text-destructive break-all">{status.lastError}</p>
+                    )}
+                    {status?.state === 'replaced' && (
+                        <div className="flex items-start justify-between gap-4">
+                            <p className="text-left text-xs text-muted-foreground">
+                                {t(
+                                    'settings.mobileRelay.replaced',
+                                    'Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other.'
+                                )}
+                            </p>
+                            <Button variant="outline" size="sm" onClick={handleReconnect} disabled={busy} className="shrink-0">
+                                {busy ? <Loader2 size={14} className="animate-spin mr-1.5" /> : <RefreshCw size={14} className="mr-1.5" />}
+                                {t('settings.mobileRelay.reconnect', 'Use this Mac')}
+                            </Button>
+                        </div>
                     )}
                     {error && <p className="text-left text-xs text-destructive break-all">{error}</p>}
 
