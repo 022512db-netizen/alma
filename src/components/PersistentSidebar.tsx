@@ -35,7 +35,7 @@ function prewarmMoreMenuOnIdle() {
 }
 
 export const PersistentSidebar = memo(function PersistentSidebar() {
-    const { collapsed, toggleCollapsed, width, setWidth, isResizing, setIsResizing } = useSidebarContext();
+    const { collapsed, toggleCollapsed, width, setWidth, isResizing, setIsResizing, resetWidth } = useSidebarContext();
     const { sidebarVisible, fadeDuration, immediate } = useReveal();
     const { settings } = useSettings();
     // On phones the sidebar is a native-style overlay drawer, not a docked
@@ -92,6 +92,7 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                 width={width}
                 onWidthChange={setWidth}
                 onResizingChange={setIsResizing}
+                onResetWidth={resetWidth}
                 minWidth={200}
                 maxWidth={500}
             />

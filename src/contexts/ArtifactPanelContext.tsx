@@ -3,6 +3,7 @@ import { useSettings } from '@/hooks';
 import { ArtifactPanelContext } from './artifactPanelContextDef';
 import type { Artifact, ArtifactViewMode } from '@/types/artifact';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
+import { onLayoutReset } from '@/lib/layoutReset';
 
 export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
     const { settings, updateSettings } = useSettings();
@@ -46,6 +47,31 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
         lastWidthChangeTime.current = Date.now(); // Mark time of local change
         setWidthState(constrainedWidth);
     }, []);
+
+    // Divider double-click: default width, persisted right away. Stamps the
+    // local-change time so the settings→state sync above does not snap the
+    // panel back to the dragged width while the save is in flight.
+    const resetWidth = useCallback(() => {
+        const target = ARTIFACT_PANEL_DEFAULTS.defaultWidth;
+        widthRef.current = target;
+        lastWidthChangeTime.current = Date.now();
+        setWidthState(target);
+        if (settings && settings.ui?.artifactPanelWidth !== target) {
+            updateSettings({ ui: { ...settings.ui, artifactPanelWidth: target } });
+        }
+    }, [settings, updateSettings]);
+
+    // Whole-layout reset (lib/layoutReset.ts) persists both widths itself;
+    // follow it locally so the panel moves in the same frame as the sidebar.
+    useEffect(
+        () =>
+            onLayoutReset(() => {
+                widthRef.current = ARTIFACT_PANEL_DEFAULTS.defaultWidth;
+                lastWidthChangeTime.current = Date.now();
+                setWidthState(ARTIFACT_PANEL_DEFAULTS.defaultWidth);
+            }),
+        []
+    );
 
     const handleSetIsResizing = useCallback(
         (resizing: boolean) => {
@@ -127,6 +153,7 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
                 setWidth,
                 isResizing,
                 setIsResizing: handleSetIsResizing,
+                resetWidth,
                 activeArtifactId,
                 setActiveArtifactId,
                 viewMode,

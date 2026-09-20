@@ -47,6 +47,8 @@ export interface SettingsDeepItem {
 /** Everything an action's `run` may need from the host component. */
 export interface ActionRunContext {
     navigate: (path: string) => void;
+    /** Restore the default sidebar / artifact-panel widths (hooks/useResetLayout). */
+    resetLayout: () => void;
 }
 
 /** Environment facts used to gate action visibility. */

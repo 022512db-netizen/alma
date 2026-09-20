@@ -1,7 +1,11 @@
 import { ReactNode, useState, useCallback, useEffect, useRef } from 'react';
+import { useAtom } from 'jotai';
 import { useSettings } from '@/hooks';
+import { browserTabsAtom, makeTabId } from '@/atoms/browserTabs';
+import { getDockSessionStore, restoreBrowserTabs, snapshotBrowserTabs } from '@/lib/dockSession';
 import { ArtifactWorkspaceContext, type ArtifactSidebarTab, type StreamingFile, type TerminalSession } from './artifactWorkspaceContextDef';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
+import { onLayoutReset } from '@/lib/layoutReset';
 import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services';
 import { publishWorkspaceFiles } from '@/lib/fileReference';
@@ -113,6 +117,13 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [activeTab, setActiveTabState] = useState<ArtifactSidebarTab>('files');
     const [pinnedThreadIds, setPinnedThreadIds] = useState<string[]>(readPinnedThreads);
     const widthRef = useRef(width);
+    // The in-app browser's tabs (per workspace). Read here only to remember
+    // them across a relaunch (lib/dockSession.ts) and to seed them back.
+    const [browserTabs, setBrowserTabs] = useAtom(browserTabsAtom);
+    // A file to reopen once the context is bound to its workspace (relaunch resume).
+    // State, not a ref: initWorkspace sets it after awaits, i.e. after the render that
+    // already carried the new workspaceId, so only a state change re-runs the reopen effect.
+    const [pendingResumeFile, setPendingResumeFile] = useState<{ workspaceId: string; path: string } | null>(null);
     const lastWidthChangeTime = useRef<number>(0);
 
     // File tree state
@@ -252,6 +263,31 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setWidthState(constrainedWidth);
     }, []);
 
+    // Divider double-click: default width, persisted right away. Stamps the
+    // local-change time so the settings→state sync above does not snap the
+    // dock back to the dragged width while the save is in flight.
+    const resetWidth = useCallback(() => {
+        const target = ARTIFACT_PANEL_DEFAULTS.defaultWidth;
+        widthRef.current = target;
+        lastWidthChangeTime.current = Date.now();
+        setWidthState(target);
+        if (settings && settings.ui?.artifactPanelWidth !== target) {
+            updateSettings({ ui: { ...settings.ui, artifactPanelWidth: target } });
+        }
+    }, [settings, updateSettings]);
+
+    // Whole-layout reset (lib/layoutReset.ts) persists both widths itself;
+    // follow it locally so the dock moves in the same frame as the sidebar.
+    useEffect(
+        () =>
+            onLayoutReset(() => {
+                widthRef.current = ARTIFACT_PANEL_DEFAULTS.defaultWidth;
+                lastWidthChangeTime.current = Date.now();
+                setWidthState(ARTIFACT_PANEL_DEFAULTS.defaultWidth);
+            }),
+        []
+    );
+
     const handleSetIsResizing = useCallback(
         (resizing: boolean) => {
             const currentWidth = widthRef.current;
@@ -270,6 +306,25 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         },
         [settings, updateSettings]
     );
+
+    // Remember what the dock shows while it is open on a thread, so an update's
+    // restart can put it back (lib/dockSession.ts). Closing the dock on the
+    // thread forgets it — that close is a decision. A thread switch is not a
+    // close: cleanup() clears currentThreadId in the same batch it closes the
+    // dock, so the effect sees no thread and leaves the record alone.
+    useEffect(() => {
+        if (!currentThreadId || !workspaceId) return;
+        const store = getDockSessionStore();
+        if (!isOpen) {
+            if (userDismissedSidebar) store.remove(currentThreadId);
+            return;
+        }
+        // Browser tab loading/title churn re-runs this often; coalesce writes.
+        const timer = setTimeout(() => {
+            store.save(currentThreadId, { workspaceId, activeTab, selectedFilePath, ...snapshotBrowserTabs(browserTabs[workspaceId]) });
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [isOpen, userDismissedSidebar, currentThreadId, workspaceId, activeTab, selectedFilePath, browserTabs]);
 
     // Fetch file tree
     // targetWorkspaceId parameter allows explicit workspace specification to avoid race conditions
@@ -386,6 +441,15 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         },
         [setIsOpen, setActiveTab, setExplorerCollapsed]
     );
+
+    // Reopen the resumed thread's file once selectFile is bound to its workspace,
+    // and show it in the tree (without forcing the Files tab the way revealPath does).
+    useEffect(() => {
+        if (!pendingResumeFile || !workspaceId || pendingResumeFile.workspaceId !== workspaceId) return;
+        setPendingResumeFile(null);
+        void selectFile(pendingResumeFile.path);
+        setRevealPathRequest(prev => ({ path: pendingResumeFile.path, nonce: (prev?.nonce ?? 0) + 1 }));
+    }, [pendingResumeFile, workspaceId, selectFile]);
 
     // Re-load the currently selected file, bypassing the large-file preview limit.
     const loadSelectedFileAnyway = useCallback(() => {
@@ -799,6 +863,19 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                     if (newThreadId && readPinnedThreads().includes(newThreadId)) {
                         setIsOpenState(true);
                     }
+                    // First visit to this thread since launch, with a dock left open
+                    // there last time: bring back the tab, the file and the pages.
+                    // Also only ever OPENS (see above).
+                    const resume = newThreadId ? getDockSessionStore().takeForResume(newThreadId) : null;
+                    if (resume && resume.workspaceId === newWorkspaceId) {
+                        setIsOpenState(true);
+                        setActiveTabState(resume.activeTab);
+                        const seeded = restoreBrowserTabs(resume, makeTabId);
+                        if (seeded) {
+                            setBrowserTabs(prev => (prev[newWorkspaceId] ? prev : { ...prev, [newWorkspaceId]: seeded }));
+                        }
+                        setPendingResumeFile(resume.selectedFilePath ? { workspaceId: newWorkspaceId, path: resume.selectedFilePath } : null);
+                    }
 
                     // Fetch initial file tree via HTTP as a backup
                     // (WebSocket should send file_tree_sync, but this ensures we have data)
@@ -839,7 +916,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 }
             }
         },
-        [refreshFileTree, loadTerminalSessionsForThread]
+        [refreshFileTree, loadTerminalSessionsForThread, setBrowserTabs]
     );
 
     // Keep the ref pointing at the latest initWorkspace so the drain step above can
@@ -979,6 +1056,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 setFocusMode,
                 isResizing,
                 setIsResizing: handleSetIsResizing,
+                resetWidth,
                 activeTab,
                 setActiveTab,
                 fileTree,

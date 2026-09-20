@@ -1,6 +1,6 @@
 import { AppSettings } from '@/types';
 import { createDefaultManagedAgentsSettings, normalizeManagedAgentsSettings } from '@/lib/managedAgents';
-import { UI_FONT_SIZE_DEFAULT, UI_DENSITY_DEFAULT, clampUIFontSize } from '@/lib/ui-appearance-defaults';
+import { UI_FONT_SIZE_DEFAULT, UI_DENSITY_DEFAULT, UI_SIDEBAR_WIDTH_DEFAULT, clampUIFontSize } from '@/lib/ui-appearance-defaults';
 import { AUTO_COMPACT_DEFAULTS } from '@/lib/autoCompactDefaults';
 import { fetchWithTimeout } from './fetchWithTimeout';
 
@@ -75,7 +75,7 @@ const defaultSettings: AppSettings = {
         fontFamily: undefined,
         fontSize: UI_FONT_SIZE_DEFAULT,
         density: UI_DENSITY_DEFAULT,
-        sidebarWidth: 256,
+        sidebarWidth: UI_SIDEBAR_WIDTH_DEFAULT,
         showLineNumbers: false,
         wordWrap: true,
         showMinimap: false,

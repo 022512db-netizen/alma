@@ -10,6 +10,7 @@ import {
     type ResolvedSettingsDeep,
     type ResolvedSettingsNav,
 } from '@/hooks/useCommandPaletteItems';
+import { useResetLayout } from '@/hooks/useResetLayout';
 import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings } from 'lucide-react';
 
 interface CommandPaletteProps {
@@ -19,6 +20,7 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const navigate = useNavigate();
+    const resetLayout = useResetLayout();
     const { t } = useTranslation();
     const [query, setQuery] = useState('');
     const [visible, setVisible] = useState(false);
@@ -114,9 +116,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const handleActionSelect = useCallback(
         (item: ResolvedAction) => {
             onOpenChange(false);
-            void Promise.resolve(item.run({ navigate })).catch(console.error);
+            void Promise.resolve(item.run({ navigate, resetLayout })).catch(console.error);
         },
-        [onOpenChange, navigate]
+        [onOpenChange, navigate, resetLayout]
     );
 
     if (!open) return null;

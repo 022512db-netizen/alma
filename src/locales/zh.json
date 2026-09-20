@@ -4309,5 +4309,11 @@
             "clusterSpread": "跨天数",
             "clusterHint": "多少次重复出现才值得叫「一个项目」。只是关键词相似永远不够。"
         }
+    },
+    "layout": {
+        "reset": "恢复默认布局",
+        "resetAction": "恢复",
+        "resetDesc": "把侧边栏和右侧面板恢复为默认宽度。",
+        "dividerHint": "双击恢复默认宽度"
     }
 }

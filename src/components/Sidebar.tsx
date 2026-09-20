@@ -44,11 +44,23 @@ interface SidebarProps {
     width?: number;
     onWidthChange?: (width: number) => void;
     onResizingChange?: (isResizing: boolean) => void;
+    /** Divider double-click: restore the default width. */
+    onResetWidth?: () => void;
     minWidth?: number;
     maxWidth?: number;
 }
 
-export function Sidebar({ className, collapsed = false, onToggle, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: SidebarProps) {
+export function Sidebar({
+    className,
+    collapsed = false,
+    onToggle,
+    width,
+    onWidthChange,
+    onResizingChange,
+    onResetWidth,
+    minWidth = 200,
+    maxWidth = 400,
+}: SidebarProps) {
     const { t } = useI18n();
     const navigate = useNavigate();
     const location = useLocation();
@@ -1082,7 +1094,9 @@ export function Sidebar({ className, collapsed = false, onToggle, width, onWidth
                         'absolute top-0 right-0 w-1 h-full cursor-col-resize bg-transparent hover:bg-border/50 transition-colors z-20',
                         isResizing && 'bg-border'
                     )}
+                    title={onResetWidth ? t('layout.dividerHint') : undefined}
                     onMouseDown={handleMouseDown}
+                    onDoubleClick={onResetWidth}
                 />
             )}
 

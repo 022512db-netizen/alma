@@ -27,6 +27,15 @@ export const UI_FONT_SIZE_MAX = 32;
 export const UI_DENSITY_DEFAULT: UIDensity = 'compact';
 
 /**
+ * Default width of the left (thread) sidebar in px. Seeds
+ * `defaultSettings.ui.sidebarWidth`, and is what "reset layout" (a double-click
+ * on the divider, the command palette action, the settings button) puts back.
+ * The right-hand artifact panel's counterpart is
+ * `ARTIFACT_PANEL_DEFAULTS.defaultWidth` in types/artifact.ts.
+ */
+export const UI_SIDEBAR_WIDTH_DEFAULT = 256;
+
+/**
  * Maps each density to the CSS custom properties that describe its spacing.
  * ThemeContext writes the active density's tokens onto the document root as
  * inline styles, overriding the static `:root` fallback in src/index.css.

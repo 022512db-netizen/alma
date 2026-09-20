@@ -4318,5 +4318,11 @@
             "clusterSpread": "days apart",
             "clusterHint": "How much recurrence is required before Alma will call something a project. A shared keyword is never enough on its own."
         }
+    },
+    "layout": {
+        "reset": "Reset Layout",
+        "resetAction": "Reset",
+        "resetDesc": "Restore the default widths of the sidebar and the right-hand panel.",
+        "dividerHint": "Double-click to restore the default width"
     }
 }

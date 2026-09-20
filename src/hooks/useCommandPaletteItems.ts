@@ -41,6 +41,7 @@ import {
     Download,
     LayoutGrid,
     MessageSquarePlus,
+    Columns3,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { SettingsNavItem, SettingsToggleItem, SettingsDeepItem, PaletteActionItem, ActionRunContext } from '@/lib/commandPaletteRegistry';
@@ -168,6 +169,15 @@ const PALETTE_ACTIONS: PaletteActionItem[] = [
         icon: LayoutGrid,
         // The sidebars listen for this and open the manager.
         run: () => window.moreMenu?.emit('open-prompt-apps-manager'),
+    },
+    {
+        type: 'action',
+        id: 'action:reset-layout',
+        labelKey: 'layout.reset',
+        fallbackLabel: 'Reset Layout',
+        keywords: ['layout', 'reset', 'restore', 'default', 'sidebar', 'width', 'panel', 'columns'],
+        icon: Columns3,
+        run: ({ resetLayout }) => resetLayout(),
     },
     {
         type: 'action',

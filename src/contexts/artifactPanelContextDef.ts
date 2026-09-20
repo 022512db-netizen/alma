@@ -8,6 +8,8 @@ export interface ArtifactPanelContextValue {
     setWidth: (width: number) => void;
     isResizing: boolean;
     setIsResizing: (isResizing: boolean) => void;
+    /** Put the panel back to its default width and persist it (divider double-click). */
+    resetWidth: () => void;
     activeArtifactId: string | null;
     setActiveArtifactId: (id: string | null) => void;
     viewMode: ArtifactViewMode;

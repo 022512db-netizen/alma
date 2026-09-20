@@ -37,6 +37,7 @@ import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
 import { FileExplorer } from './files/FileExplorer';
 import { clampExplorerWidth, EXPLORER_DEFAULT_WIDTH } from './files/explorerGeometry';
+import { onLayoutReset } from '@/lib/layoutReset';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
@@ -99,6 +100,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         setWidth,
         isResizing,
         setIsResizing,
+        resetWidth,
         activeTab,
         setActiveTab,
         workspaceId,
@@ -236,6 +238,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const explorerRef = useRef<HTMLDivElement>(null);
     const explorerStartXRef = useRef(0);
     const explorerStartWidthRef = useRef(0);
+    // The explorer width is not persisted, so a whole-layout reset has to
+    // reach it through the event rather than through settings.
+    useEffect(() => onLayoutReset(() => setExplorerWidth(EXPLORER_DEFAULT_WIDTH)), []);
 
     // Track mounted state for animation
     const [isContentVisible, setIsContentVisible] = useState(isOpen);
@@ -957,7 +962,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         // with the divider). No resizing while focused.
                         (!effectiveIsOpen || isFocusMode) && 'pointer-events-none'
                     )}
+                    title={i18n.t('layout.dividerHint')}
                     onMouseDown={handleMouseDown}
+                    onDoubleClick={resetWidth}
                 >
                     <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 p-0.5 rounded bg-muted opacity-0 hover:opacity-100 transition-opacity">
                         <GripVertical className="size-3 text-muted-foreground" />
@@ -1179,7 +1186,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                                         'hover:bg-primary/20',
                                                         isExplorerResizing && 'bg-primary/30'
                                                     )}
+                                                    title={i18n.t('layout.dividerHint')}
                                                     onMouseDown={handleExplorerResizeStart}
+                                                    onDoubleClick={() => setExplorerWidth(EXPLORER_DEFAULT_WIDTH)}
                                                 />
                                             </div>
                                         )}

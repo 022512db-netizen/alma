@@ -53,6 +53,8 @@ export interface ArtifactWorkspaceContextValue {
     setWidth: (width: number) => void;
     isResizing: boolean;
     setIsResizing: (isResizing: boolean) => void;
+    /** Put the dock back to its default width and persist it (divider double-click). */
+    resetWidth: () => void;
     activeTab: ArtifactSidebarTab;
     setActiveTab: (tab: ArtifactSidebarTab) => void;
 

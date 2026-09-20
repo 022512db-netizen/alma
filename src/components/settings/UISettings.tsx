@@ -16,6 +16,7 @@ import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
 import type { ThreadLabel } from '@/types/threadLabel';
 import { LabelDialog } from '@/components/LabelDialog';
 import { UI_FONT_SIZE_DEFAULT, UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX, clampUIFontSize } from '@/lib/ui-appearance-defaults';
+import { isLayoutAtDefaults, resetLayoutUiSettings } from '@/lib/layoutReset';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { composeHapticSequence, fireHaptic, HAPTIC_DEFAULTS, HAPTIC_STYLES, HAPTIC_STRENGTHS } from '@/lib/haptics';
 import {
@@ -344,6 +345,25 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                             <span>300px</span>
                             <span>400px</span>
                         </div>
+                    </div>
+
+                    {/* Layout reset: both divider widths back to stock in one settings write.
+                        The main window's providers follow settings.ui, so this works from the
+                        separate settings window too. */}
+                    <div className="flex items-center justify-between gap-4">
+                        <div>
+                            <div className="text-sm font-medium">{t('layout.reset')}</div>
+                            <p className="text-xs text-muted-foreground mt-0.5">{t('layout.resetDesc')}</p>
+                        </div>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0"
+                            disabled={isLayoutAtDefaults(settings.ui)}
+                            onClick={() => onUpdate({ ui: resetLayoutUiSettings(settings.ui) })}
+                        >
+                            {t('layout.resetAction')}
+                        </Button>
                     </div>
                 </div>
             </Card>
