@@ -62,6 +62,8 @@ struct Part: Sendable, Equatable, Identifiable {
     var output: JSONValue = .null
     var errorText: String?
     var streamingOutput: StreamingOutput?
+    /// Server-stamped thinking time for a reasoning part, in seconds.
+    var reasoningDuration: Double?
     var raw: JSONValue
 
     init(_ json: JSONValue, index: Int = 0) {
@@ -93,6 +95,7 @@ struct Part: Sendable, Equatable, Identifiable {
         input = json["input"] ?? .null
         output = json["output"] ?? .null
         errorText = json["errorText"]?.string
+        if let ms = json["reasoningDurationMs"]?.double { reasoningDuration = ms / 1000 }
         if let so = json["streamingOutput"] {
             streamingOutput = StreamingOutput(stdout: so["stdout"]?.string ?? "", stderr: so["stderr"]?.string ?? "")
         }

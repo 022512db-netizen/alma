@@ -15,10 +15,14 @@ enum JSONValue: Sendable, Equatable, Hashable {
     init(any: Any?) {
         switch any {
         case nil, is NSNull: self = .null
-        case let b as Bool: self = .bool(b)
         case let n as NSNumber:
-            // NSNumber bools were caught above only when bridged as Bool; check objCType.
-            if String(cString: n.objCType) == "c" { self = .bool(n.boolValue) } else { self = .number(n.doubleValue) }
+            // NSNumber must be checked BEFORE `as Bool`: Foundation bridges the
+            // integers 0 and 1 to Bool as well, which turned `partIndex: 1` into
+            // `true` and broke every streaming delta aimed at part 1. Only a
+            // real CFBoolean (objCType "c"/"B") is a bool.
+            let t = String(cString: n.objCType)
+            if n === kCFBooleanTrue || n === kCFBooleanFalse || t == "c" || t == "B" { self = .bool(n.boolValue) } else { self = .number(n.doubleValue) }
+        case let b as Bool: self = .bool(b)
         case let i as Int: self = .number(Double(i))
         case let d as Double: self = .number(d)
         case let s as String: self = .string(s)

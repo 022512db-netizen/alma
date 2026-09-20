@@ -53,7 +53,10 @@ private struct AssistantRow: View {
                 case .text(let p):
                     MarkdownText(text: p.text, streaming: streaming && p.state == "streaming")
                 case .reasoning(let parts):
-                    ReasoningRow(parts: parts, streaming: streaming && parts.last?.state == "streaming", duration: message.metadata.reasoningDuration)
+                    let stamped = parts.compactMap(\.reasoningDuration)
+                    ReasoningRow(parts: parts,
+                                 streaming: streaming && parts.last?.state == "streaming",
+                                 duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
                 case .tools(let parts):
                     ToolGroupRow(parts: parts)
                 case .image(let p):
@@ -118,7 +121,7 @@ struct ReasoningRow: View {
     let parts: [Part]
     let streaming: Bool
     let duration: Double?
-    @State private var expanded = false
+    @State private var expanded = DevFlags.expandAll
 
     private var label: String {
         if streaming { return "Thinking…" }
@@ -166,6 +169,7 @@ struct ReasoningRow: View {
 struct ToolGroupRow: View {
     let parts: [Part]
     @State private var selected: Part?
+    @State private var autoOpened = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -177,6 +181,11 @@ struct ToolGroupRow: View {
         }
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .sheet(item: $selected) { p in ToolDetailSheet(part: p) }
+        .task {
+            #if DEBUG
+            if DevFlags.openFirstTool, !autoOpened, let first = parts.first { autoOpened = true; selected = first }
+            #endif
+        }
     }
 }
 
@@ -247,24 +256,85 @@ struct ToolDetailSheet: View {
     let part: Part
     @Environment(\.dismiss) private var dismiss
 
-    private var outputText: String {
-        if let so = part.streamingOutput, part.output.isNull, !(so.stdout + so.stderr).isEmpty {
-            return so.stdout + (so.stderr.isEmpty ? "" : "\n" + so.stderr)
+    /// Shell-style outputs ({stdout, stderr, exitCode}) read as a terminal
+    /// transcript; anything else falls back to JSON.
+    private struct ShellResult {
+        var stdout: String
+        var stderr: String
+        var exitCode: Int?
+        var durationMs: Double?
+        var timedOut: Bool
+    }
+
+    private var shell: ShellResult? {
+        if let so = part.streamingOutput, part.output.isNull {
+            return ShellResult(stdout: so.stdout, stderr: so.stderr, exitCode: nil, durationMs: nil, timedOut: false)
         }
+        guard let o = part.output.object, o["stdout"] != nil || o["stderr"] != nil else { return nil }
+        return ShellResult(stdout: o["stdout"]?.string ?? "",
+                           stderr: o["stderr"]?.string ?? "",
+                           exitCode: o["exitCode"]?.int,
+                           durationMs: o["durationMs"]?.double,
+                           timedOut: o["timedOut"]?.bool ?? false)
+    }
+
+    private var outputText: String {
         if let s = part.output.string { return s }
         if part.output.isNull { return "" }
         return part.output.prettyText
     }
 
+    /// The one input that matters gets the code box; the rest are a quiet key/value list.
+    private var primaryInput: (key: String, value: String)? {
+        for key in ["command", "code", "content", "new_string", "query", "pattern", "prompt", "url", "file_path", "path"] {
+            if let v = part.input[key]?.string, !v.isEmpty { return (key, v) }
+        }
+        return nil
+    }
+
+    private var secondaryInputs: [(String, String)] {
+        guard let o = part.input.object else { return [] }
+        return o.keys.sorted().compactMap { k in
+            if k == primaryInput?.key { return nil }
+            let v = o[k]!
+            let text = v.string ?? (v.isNull ? "" : v.prettyText)
+            return text.isEmpty ? nil : (k, text)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
+                    statusLine
                     if let e = part.errorText {
                         Text(e).font(.callout).foregroundStyle(.red)
                     }
-                    section("Input", part.input.isNull ? "" : (part.input.string ?? part.input.prettyText))
-                    section("Output", outputText)
+                    if let p = primaryInput {
+                        codeSection(p.key.replacingOccurrences(of: "_", with: " ").capitalized, p.value)
+                    } else if !part.input.isNull, part.input.object == nil {
+                        codeSection("Input", part.input.string ?? part.input.prettyText)
+                    }
+                    let extras = secondaryInputs
+                    if !extras.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(extras, id: \.0) { k, v in
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(k).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
+                                    Text(v).font(.callout).textSelection(.enabled)
+                                }
+                            }
+                        }
+                    }
+                    if let sh = shell {
+                        if !sh.stdout.isEmpty { codeSection("Output", sh.stdout) }
+                        if !sh.stderr.isEmpty { codeSection("Errors", sh.stderr, tint: .red) }
+                        if sh.stdout.isEmpty, sh.stderr.isEmpty, part.state == "output-available" {
+                            Text("No output").font(.callout).foregroundStyle(.tertiary)
+                        }
+                    } else {
+                        codeSection("Output", outputText)
+                    }
                 }
                 .padding(Theme.Spacing.gutter)
             }
@@ -277,16 +347,50 @@ struct ToolDetailSheet: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ text: String) -> some View {
+    private var statusLine: some View {
+        let sh = shell
+        HStack(spacing: 6) {
+            switch part.state {
+            case "output-error":
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                Text("Failed")
+            case "output-available":
+                if let sh, let code = sh.exitCode, code != 0 {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Text(sh.timedOut ? "Timed out" : "Exit \(code)")
+                } else {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                    Text("Done")
+                }
+            case "approval-requested":
+                Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+                Text("Waiting for approval on your Mac")
+            default:
+                ProgressView().controlSize(.small)
+                Text("Running")
+            }
+            if let ms = sh?.durationMs {
+                Text("·").foregroundStyle(.tertiary)
+                Text(ms < 1000 ? "\(Int(ms)) ms" : String(format: "%.1f s", ms / 1000))
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func codeSection(_ title: String, _ text: String, tint: Color? = nil) -> some View {
         if !text.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(text.count > 40_000 ? String(text.prefix(40_000)) + "\n…" : text)
                         .font(.code)
+                        .foregroundStyle(tint ?? .primary)
                         .textSelection(.enabled)
                         .padding(12)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
             }
         }

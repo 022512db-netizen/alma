@@ -62,17 +62,14 @@ struct DeltaAccumulator: Sendable {
     private mutating func applyOne(_ d: MessageDelta) -> Bool {
         switch d.type {
         case "text_append":
+            // Desktop rule (src/lib/deltaAccumulator.ts): a text delta only ever
+            // grows an existing text/reasoning part. Parts are created by
+            // part_add alone, never by an append that missed its target.
             let idx = d.json["partIndex"]?.int ?? -1
-            let text = d.json["text"]?.string ?? ""
-            let partType = d.json["partType"]?.string ?? "text"
-            if idx >= 0 && idx < message.parts.count {
-                message.parts[idx].text += text
-                message.parts[idx].state = "streaming"
-            } else {
-                var p = Part(.object(["type": .string(partType), "text": .string(text), "state": "streaming"]), index: message.parts.count)
-                p.index = message.parts.count
-                message.parts.append(p)
-            }
+            guard idx >= 0, idx < message.parts.count,
+                  message.parts[idx].kind == .text || message.parts[idx].kind == .reasoning else { return false }
+            message.parts[idx].text += d.json["text"]?.string ?? ""
+            message.parts[idx].state = "streaming"
             return true
         case "text_done":
             guard let idx = resolveIndex(d) else { return false }
