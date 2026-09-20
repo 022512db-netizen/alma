@@ -272,6 +272,10 @@ interface Window {
         isPairingLink: (link: string) => boolean;
         /** Persist a pairing link, switch to remote mode and reload. */
         applyPairingLink: (link: string) => Promise<'applied' | 'cancelled' | 'invalid'>;
+        /** The Mac this phone is paired with (host + whether the link is end-to-end encrypted), or null. */
+        getPairingInfo?: () => Promise<{ host: string; e2e: boolean } | null>;
+        /** Drop the stored pairing, return to phone-only mode and reload. */
+        forgetPairing?: () => Promise<void>;
     };
     /** iOS-only: Camera / Photo Library access via Capacitor. */
     almaCamera?: {

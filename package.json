@@ -157,6 +157,7 @@
         "jieba-wasm": "^2.4.0",
         "jpeg-js": "^0.4.4",
         "jsonrepair": "^3.14.0",
+        "jsqr": "^1.4.0",
         "jszip": "^3.10.1",
         "mailparser": "^3.9.15",
         "mammoth": "^1.11.0",

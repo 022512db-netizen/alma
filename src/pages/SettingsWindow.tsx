@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import i18n from '@/lib/i18n';
 import * as Sentry from '@sentry/electron/renderer';
 import { Button } from '@/components/ui/button';
@@ -39,7 +39,7 @@ import { ActivityRecorderSettings } from '@/components/settings/ActivityRecorder
 import { ComputerUseSettings } from '@/components/settings/ComputerUseSettings';
 import { AppshotsSettings } from '@/components/settings/AppshotsSettings';
 import { PermissionsSettings } from '@/components/settings/PermissionsSettings';
-import { IOSConnectionSettings } from '@/components/settings/IOSConnectionSettings';
+import { PhoneSettings } from '@/components/phone/PhoneSettings';
 import { MobileRelaySettings } from '@/components/settings/MobileRelaySettings';
 import { TeamSettings } from '@/components/settings/TeamSettings';
 import {
@@ -73,10 +73,7 @@ import {
     Cpu,
     Shield,
     Camera,
-    Plug2,
     Smartphone,
-    ChevronRight,
-    ChevronLeft,
     KeyRound,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
@@ -166,16 +163,6 @@ export function SettingsWindow() {
     };
 
     const allSettingsTabs: SettingsTab[] = [
-        ...(isIOS
-            ? [
-                  {
-                      id: 'ios-connection',
-                      name: 'Connection',
-                      icon: <Plug2 size={18} strokeWidth={1.6} />,
-                      component: IOSConnectionSettings as unknown as SettingsTab['component'],
-                  } satisfies SettingsTab,
-              ]
-            : []),
         {
             id: 'general',
             name: t('settings.general.title'),
@@ -385,33 +372,20 @@ export function SettingsWindow() {
     //   process. On iOS the device has its own permissions managed via
     //   iOS Settings → Alma, so the tab would be confusing/wrong.
     // - 'mobileRelay': pairs a phone with this desktop; on the phone itself
-    //   the equivalent surface is the Connection tab.
+    //   the equivalent surface is PhoneSettings → Your Mac.
+    // (The phone renders PhoneSettings instead of this tab set; the filter
+    // only matters for the search index and any code that inspects the list.)
     const iosHiddenTabs: ReadonlySet<string> = new Set(['permissions', 'mobileRelay', 'team']);
     const settingsTabs: SettingsTab[] = isIOS ? allSettingsTabs.filter(tab => !iosHiddenTabs.has(tab.id)) : allSettingsTabs;
     const visibleSettingsTabs = settingsTabs.filter(matchesSettingsSearch);
 
-    const [activeTab, setActiveTab] = useState(isIOS ? 'ios-connection' : 'general');
+    const [activeTab, setActiveTab] = useState('general');
     // Count badge on the Plugins nav item when installed plugins have updates
     const pluginUpdateCount = usePluginUpdates().length;
-    // iOS settings drill in like the native Settings app: a root list, then a
-    // pushed detail pane with a back chevron.
-    const [iosView, setIosView] = useState<'list' | 'detail'>('list');
-    // Edge-swipe-back: a rightward swipe that starts at the screen's left edge
-    // pops the detail pane, matching the system back gesture.
-    const iosSwipe = useRef<{ x: number; y: number; edge: boolean } | null>(null);
-    const handleIosTouchStart = (e: React.TouchEvent) => {
-        const t0 = e.touches[0];
-        iosSwipe.current = { x: t0.clientX, y: t0.clientY, edge: t0.clientX <= 28 };
-    };
-    const handleIosTouchEnd = (e: React.TouchEvent) => {
-        const start = iosSwipe.current;
-        iosSwipe.current = null;
-        if (!start?.edge) return;
-        const t0 = e.changedTouches[0];
-        if (t0.clientX - start.x > 70 && Math.abs(t0.clientY - start.y) < 60) {
-            setIosView('list');
-        }
-    };
+    // On the phone, the requested tab only decides which PhoneSettings
+    // section opens first ('ios-connection' / 'providers'); PhoneSettings
+    // owns its own navigation.
+    const [iosRequestedTab, setIosRequestedTab] = useState<string | null>(null);
     const [localSettings, setLocalSettings] = useState<AppSettings>();
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -479,9 +453,9 @@ export function SettingsWindow() {
                 if (raw) {
                     const { tab, anchor } = parseTabAnchor(raw);
                     setActiveTab(tab);
-                    // Deep link straight into the tab on the phone (e.g.
-                    // "Configure Provider" → providers detail pane).
-                    if (isIOS) setIosView('detail');
+                    // Deep link straight into a phone section (e.g.
+                    // "Configure Provider" → providers).
+                    if (isIOS) setIosRequestedTab(tab);
                     if (anchor) scrollToAnchor(anchor);
                 }
             }
@@ -560,109 +534,10 @@ export function SettingsWindow() {
     const activeTabConfig = settingsTabs.find(tab => tab.id === activeTab);
     const ActiveComponent = activeTabConfig?.component;
 
-    const renderActiveTab = () =>
-        isLoading ? (
-            <div className="flex items-center justify-center h-full">
-                <div className="text-center">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
-                    <p className="text-muted-foreground">{t('settings.loadingSettings')}</p>
-                </div>
-            </div>
-        ) : (
-            ActiveComponent &&
-            localSettings && (
-                <ErrorBoundary
-                    key={activeTab}
-                    message={t('settings.tabRenderError', 'This settings page failed to load. The error has been reported.')}
-                    onError={(error, info) => {
-                        Sentry.captureException(error, {
-                            tags: { area: 'settings-tab', settingsTab: activeTab },
-                            extra: { componentStack: info.componentStack },
-                        });
-                    }}
-                >
-                    <ActiveComponent settings={localSettings} onUpdate={handleSettingsUpdate} onNavigateToProviders={() => setActiveTab('providers')} />
-                </ErrorBoundary>
-            )
-        );
-
-    // iOS: native drill-in navigation (root list ⇄ pushed detail) instead of a
-    // desktop two-pane window.
+    // iOS: the phone has its own Settings (a short native list), not the
+    // desktop tab set squeezed into a drill-in.
     if (isIOS) {
-        return (
-            <div className="h-screen w-full bg-background text-foreground flex flex-col overflow-hidden">
-                <div className="relative flex-1 overflow-hidden">
-                    {/* Root list */}
-                    <div
-                        className="absolute inset-0 flex flex-col"
-                        style={{
-                            transform: iosView === 'detail' ? 'translateX(-28%)' : 'translateX(0)',
-                            transition: 'transform 320ms cubic-bezier(0.32,0.72,0,1)',
-                            filter: iosView === 'detail' ? 'brightness(0.96)' : 'none',
-                        }}
-                        aria-hidden={iosView === 'detail'}
-                    >
-                        {/* #root already pads env(safe-area-inset-top); only add a small gap here (avoid double inset). */}
-                        <div className="flex items-end justify-between px-5 pb-2 pt-3">
-                            <h1 className="text-[28px] font-bold tracking-tight">{t('settings.title', 'Settings')}</h1>
-                            <button onClick={handleCloseWindow} className="px-1 pb-1 text-[15px] font-medium text-primary active:opacity-50">
-                                {t('common.done', 'Done')}
-                            </button>
-                        </div>
-                        <div className="flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                            <div className="mt-2 overflow-hidden rounded-2xl bg-muted/40">
-                                {settingsTabs.map((tab, i) => (
-                                    <button
-                                        key={tab.id}
-                                        onClick={() => {
-                                            setActiveTab(tab.id);
-                                            setIosView('detail');
-                                        }}
-                                        className={`flex w-full items-center gap-3 px-4 py-3.5 text-left ${
-                                            i !== 0 ? 'border-t border-border/50' : ''
-                                        } active:bg-muted`}
-                                    >
-                                        <span className="flex h-7 w-7 items-center justify-center text-muted-foreground">{tab.icon}</span>
-                                        <span className="flex-1 text-left text-[15px] font-medium">{tab.name}</span>
-                                        {tab.id === 'plugins' && pluginUpdateCount > 0 && (
-                                            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
-                                                {pluginUpdateCount}
-                                            </span>
-                                        )}
-                                        <ChevronRight size={17} className="text-muted-foreground/60" />
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Pushed detail */}
-                    <div
-                        className="absolute inset-0 flex flex-col bg-background"
-                        onTouchStart={handleIosTouchStart}
-                        onTouchEnd={handleIosTouchEnd}
-                        style={{
-                            transform: iosView === 'detail' ? 'translateX(0)' : 'translateX(100%)',
-                            transition: 'transform 320ms cubic-bezier(0.32,0.72,0,1)',
-                            boxShadow: iosView === 'detail' ? '-8px 0 24px rgba(0,0,0,0.12)' : 'none',
-                        }}
-                    >
-                        {/* Nav bar — #root already pads the safe-area top; only add a small gap. */}
-                        <div className="flex items-center gap-1 border-b border-border px-2 pb-2 pt-3">
-                            <button onClick={() => setIosView('list')} className="flex items-center gap-0.5 py-1 pl-1 pr-2 text-primary active:opacity-50">
-                                <ChevronLeft size={22} />
-                                <span className="text-[15px]">{t('settings.title', 'Settings')}</span>
-                            </button>
-                            <div className="flex-1 truncate text-center text-[15px] font-semibold">{activeTabConfig?.name}</div>
-                            <div className="w-[76px]" />
-                        </div>
-                        <div key={activeTab} className="flex-1 overflow-y-auto px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
-                            {renderActiveTab()}
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
+        return <PhoneSettings initialSection={iosRequestedTab} onClose={handleCloseWindow} />;
     }
 
     return (
