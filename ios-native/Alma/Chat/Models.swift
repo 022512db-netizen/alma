@@ -4,8 +4,19 @@
 import Foundation
 
 struct ChatThread: Identifiable, Sendable, Equatable {
+    /// The server only auto-names threads whose title is exactly this
+    /// sentinel (see scheduleThreadTitleGeneration in electron/server.ts),
+    /// so the phone must create threads with it verbatim.
+    static let untitled = "New Chat"
+
     let id: String
     var title: String
+    /// What to show for a thread that has not been named yet.
+    var displayTitle: String { Self.displayTitle(title) }
+    static func displayTitle(_ title: String) -> String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty || t == untitled ? "New chat" : t
+    }
     var model: String?
     var isGenerating: Bool
     var isFavorited: Bool

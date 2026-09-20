@@ -79,7 +79,7 @@ struct ThreadsView: View {
                         Haptics.impact(.light)
                         Task {
                             defer { creating = false }
-                            if let t = try? await app.createThread(title: "New chat") { path.append(t.id) }
+                            if let t = try? await app.createThread(title: ChatThread.untitled) { path.append(t.id) }
                         }
                     } label: { Image(systemName: "square.and.pencil") }
                     .disabled(!app.status.isOnline)
@@ -105,7 +105,7 @@ struct ThreadRow: View {
                     if thread.isFavorited {
                         Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange)
                     }
-                    Text(thread.title.isEmpty ? "New chat" : thread.title)
+                    Text(thread.displayTitle)
                         .font(.body.weight(.medium))
                         .lineLimit(1)
                 }
