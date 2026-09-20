@@ -212,10 +212,9 @@ function buildMessageContentParts(text: string, attachments: QueuedMessage['atta
     return contentParts;
 }
 
-// The phone gets its own composer + long-press message actions; the choice is
-// per build, so it is made once at module load rather than on every render.
-const isPhoneShell = typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
-const Composer = isPhoneShell ? PhoneComposer : ChatComposer;
+// The phone gets its own composer + long-press message actions. Read at
+// render, not module load: the iOS runtime tags <body> after imports run.
+const isPhoneShell = () => typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
 
 export function Chat({
     models,
@@ -229,6 +228,8 @@ export function Chat({
     subagentMessages,
 }: ChatProps) {
     const { t } = useI18n();
+    const isPhone = isPhoneShell();
+    const Composer = isPhone ? PhoneComposer : ChatComposer;
     const { settings } = useSettings();
     const { mutate: globalMutate } = useSWRConfig();
     const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
@@ -3676,7 +3677,7 @@ export function Chat({
                     stays tucked against the input in every thread state (empty, short, scrolled).
                     Once answered, the read-only summary renders in the thread at the tool-call. */}
                         <PendingUserQuestionCards threadId={threadId} messages={visibleMessages} />
-                        {isPhoneShell && <PhoneMessageActions />}
+                        {isPhone && <PhoneMessageActions />}
 
                         <Composer
                             input={input}

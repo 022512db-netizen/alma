@@ -433,25 +433,27 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                 </div>
                 {/* Phone nav bar: push the actions to the trailing edge */}
                 {isIOS && <div className="flex-1" />}
-                <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setSearchOpen(true)}
-                                className={cn(
-                                    'p-0 transition-opacity duration-200',
-                                    isIOS ? 'h-11 w-11 opacity-80 active:opacity-50' : 'h-7 w-7 opacity-60 hover:opacity-100'
-                                )}
-                                title={i18n.t('common.search')}
-                            >
-                                <SearchIcon size={isIOS ? 20 : 14} />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">{i18n.t('common.searchThreads')}</TooltipContent>
-                    </Tooltip>
-                </div>
+                {!isIOS && (
+                    <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setSearchOpen(true)}
+                                    className={cn(
+                                        'p-0 transition-opacity duration-200',
+                                        isIOS ? 'h-11 w-11 opacity-80 active:opacity-50' : 'h-7 w-7 opacity-60 hover:opacity-100'
+                                    )}
+                                    title={i18n.t('common.search')}
+                                >
+                                    <SearchIcon size={isIOS ? 20 : 14} />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">{i18n.t('common.searchThreads')}</TooltipContent>
+                        </Tooltip>
+                    </div>
+                )}
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Tooltip>
                         <TooltipTrigger asChild>

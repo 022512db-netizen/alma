@@ -7,6 +7,7 @@
 import i18n from '@/lib/i18n';
 
 const en = {
+    home: { connectHint: 'Alma runs on your Mac. Pair this iPhone to start.', connectMac: 'Connect your Mac' },
     sheet: { cancel: 'Cancel', done: 'Done', back: 'Back' },
     settings: {
         title: 'Settings',
@@ -82,6 +83,7 @@ const en = {
 type PhoneStrings = typeof en;
 
 const zh: PhoneStrings = {
+    home: { connectHint: 'Alma 运行在你的 Mac 上。配对这台 iPhone 即可开始。', connectMac: '连接你的 Mac' },
     sheet: { cancel: '取消', done: '完成', back: '返回' },
     settings: {
         title: '设置',
@@ -155,6 +157,7 @@ const zh: PhoneStrings = {
 };
 
 const ja: PhoneStrings = {
+    home: { connectHint: 'Alma は Mac で動きます。この iPhone をペアリングして始めましょう。', connectMac: 'Mac に接続' },
     sheet: { cancel: 'キャンセル', done: '完了', back: '戻る' },
     settings: {
         title: '設定',

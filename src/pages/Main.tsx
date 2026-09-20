@@ -8,6 +8,7 @@ import type { TextUIPart, FileUIPart } from 'ai';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ChatComposer } from '@/components/ChatComposer';
+import { PhoneComposer } from '@/components/phone/PhoneComposer';
 import { takePendingGoal } from '@/lib/pendingGoal';
 import type { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
@@ -58,6 +59,7 @@ export function Main() {
     const hasNoProviders = !isLoadingProviders && providers.length === 0;
     // Phone empty-state points at Connection (providers live on the desktop).
     const isPhone = typeof document !== 'undefined' && document.body.dataset.platform === 'ios';
+    const Composer = isPhone ? PhoneComposer : ChatComposer;
 
     const enabledMCPToolIds = useMemo(() => {
         const enabledNames = new Set(mcpServers.filter(s => s.enabled).map(s => s.name));
@@ -746,7 +748,9 @@ export function Main() {
         []
     );
 
-    const showSuggestionsRow = suggestions.length > 0 || isLoadingSuggestions;
+    // No suggestion chips on the phone: the hero already fills the screen and
+    // the keyboard takes the rest.
+    const showSuggestionsRow = !isPhone && (suggestions.length > 0 || isLoadingSuggestions);
 
     // Track the natural height of the suggestions row's content so the
     // wrapper can interpolate to it via framer-motion. The parent of the
@@ -859,7 +863,7 @@ export function Main() {
                     className="hero-fade max-w-none will-change-transform"
                 >
                     <ReferenceOpenListener />
-                    <ChatComposer
+                    <Composer
                         input={input}
                         onInputChange={setInput}
                         referenceDropActive={referenceDropActive}
@@ -976,18 +980,18 @@ export function Main() {
                             API keys on the device. */}
                         {isPhone ? (
                             <>
-                                <p className="px-8 text-center text-xs text-muted-foreground">
-                                    {t('main.connectToStartIOS', 'Connect to your Mac — or configure a provider — to start chatting')}
+                                <p className="px-8 text-center text-[15px] leading-6 text-muted-foreground">
+                                    {t('phone.home.connectHint', 'Alma runs on your Mac. Pair this iPhone to start.')}
                                 </p>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
+                                <button
+                                    type="button"
                                     onClick={() => {
-                                        window.settingsWindow?.open('ios-connection').catch(console.error);
+                                        window.settingsWindow?.open('connection').catch(console.error);
                                     }}
+                                    className="h-11 rounded-full bg-primary px-6 text-[16px] font-semibold text-primary-foreground active:opacity-80"
                                 >
-                                    {t('main.openConnection', 'Set up Connection')}
-                                </Button>
+                                    {t('phone.home.connectMac', 'Connect your Mac')}
+                                </button>
                             </>
                         ) : (
                             <>
