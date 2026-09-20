@@ -47,6 +47,8 @@ export interface ReferenceSnippetRow {
  * hand, alive for 30 minutes. `payload` is JSON (see ScratchReferencePayload);
  * expiry empties it and sets expired_at, so an old @ in the history resolves
  * to "expired" rather than vanishing. `expires_at` NULL = kept for good.
+ * `cited_at` set = a sent message @-mentions it: it left the tray at expiry
+ * but its payload (and stored copy) stay, as part of the conversation record.
  */
 export interface ScratchReferenceRow {
     id: string;
@@ -60,6 +62,7 @@ export interface ScratchReferenceRow {
     expired_at: string | null;
     reminded_at: string | null;
     promoted_uri: string | null;
+    cited_at: string | null;
 }
 
 export interface CrystalTermRow {
@@ -1317,11 +1320,16 @@ export class DatabaseService {
                 expires_at TEXT,
                 expired_at TEXT,
                 reminded_at TEXT,
-                promoted_uri TEXT
+                promoted_uri TEXT,
+                cited_at TEXT
             )
         `);
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_scratch_references_expires ON scratch_references (expired_at, expires_at)');
+        } catch {}
+        // Migration: a scratch reference cited by a sent message keeps its content past expiry.
+        try {
+            this.sqlite.exec('ALTER TABLE scratch_references ADD COLUMN cited_at TEXT');
         } catch {}
 
         // 结晶 (crystallization): the pre-object stage of @-objects.
@@ -5283,7 +5291,7 @@ export class DatabaseService {
 
     updateScratchReference(
         id: string,
-        patch: Partial<Pick<ScratchReferenceRow, 'label' | 'payload' | 'expires_at' | 'expired_at' | 'reminded_at' | 'promoted_uri'>>
+        patch: Partial<Pick<ScratchReferenceRow, 'label' | 'payload' | 'expires_at' | 'expired_at' | 'reminded_at' | 'promoted_uri' | 'cited_at'>>
     ): ScratchReferenceRow | undefined {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
@@ -5300,6 +5308,20 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
         return this.sqlite.prepare('DELETE FROM scratch_references WHERE id = ?').run(id).changes > 0;
+    }
+
+    /**
+     * Does any stored message @-mention this scratch reference? Inline tokens
+     * are `@[label](alma://scratch/<id>)` in the message text; ids are
+     * fixed-length, so a substring match on the stored JSON is exact enough.
+     * Any branch counts — an edited-away turn is still part of the record.
+     */
+    isScratchReferenceCited(uri: string): boolean {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const like = `%${uri.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
+        return !!this.sqlite.prepare("SELECT 1 FROM chat_messages WHERE message LIKE ? ESCAPE '\\' LIMIT 1").get(like);
     }
 
     // --- 结晶 (crystallization) ---

@@ -279,7 +279,7 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         order: 8,
         prefixes: ['scratch', 'ref', '参考', '临时', '临时参考', '一時参照'],
         modelHint:
-            'A temporary reference the user gathered for the discussion at hand (a text passage, a file, an image, a web page or a media file). It lives 30 minutes from capture: resolve gives its content/path while it lives; an expired one has no content left — say so and ask the user to add it again or keep it. If one is worth keeping, SUGGEST the user keep it (升级为 @, which turns it into a snippet/file); you cannot promote it yourself.',
+            'A temporary reference the user gathered for the discussion at hand (a text passage, a file, an image, a web page or a media file). It lives 30 minutes from capture: resolve gives its content/path while it lives, and for as long as a sent message quotes it; an expired one that was never sent has no content left — say so and ask the user to add it again or keep it. If one is worth keeping, SUGGEST the user keep it (升级为 @, which turns it into a snippet/file); you cannot promote it yourself.',
         scope: 'global',
     },
 };
@@ -518,6 +518,8 @@ export interface ScratchReference {
     expiresAt: string | null;
     expiredAt: string | null;
     promotedUri: string | null;
+    /** Set when a sent message @-mentions it: content is kept past expiry. */
+    citedAt?: string | null;
 }
 
 export interface InlineReference {

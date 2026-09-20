@@ -12,6 +12,13 @@
  * Expiry does not delete the row: the payload is emptied and `expired_at` is
  * set, so an old `@` in the history resolves to "expired" (and says so to the
  * model) instead of disappearing.
+ *
+ * A reference the user SENT — a message @-mentions it — is different: it is
+ * part of the conversation record, not just material on the table. At expiry
+ * (or when removed from the tray) it leaves the tray like any other, but its
+ * content stays (`cited_at`), so the message still reads and the model still
+ * sees what was quoted. Otherwise the 30-minute clock quietly erased what the
+ * person had said (Been).
  */
 import crypto from 'crypto';
 import fs from 'fs/promises';
@@ -63,7 +70,31 @@ export function toScratchReference(row: ScratchReferenceRow): ScratchReference {
         expiresAt: row.expires_at,
         expiredAt: row.expired_at,
         promotedUri: row.promoted_uri,
+        citedAt: row.cited_at ?? null,
     };
+}
+
+/** Sent in a message: the content outlives the tray. */
+function isCited(row: ScratchReferenceRow): boolean {
+    return !!row.cited_at || databaseService.isScratchReferenceCited(formatReferenceUri('scratch', row.id));
+}
+
+/**
+ * Take a row off the table. Cited by a sent message → it only leaves the tray
+ * (`expired_at` + `cited_at`), content and stored copy intact; otherwise the
+ * payload is emptied and the copy dropped — or the row removed when `hard`.
+ */
+async function retireScratchReference(row: ScratchReferenceRow, now: number, options: { hard?: boolean } = {}): Promise<ScratchReferenceRow | undefined> {
+    const at = new Date(now).toISOString();
+    if (isCited(row)) {
+        return databaseService.updateScratchReference(row.id, { expired_at: at, cited_at: row.cited_at ?? at });
+    }
+    await removeCopy(row);
+    if (options.hard) {
+        databaseService.deleteScratchReference(row.id);
+        return undefined;
+    }
+    return databaseService.updateScratchReference(row.id, { expired_at: at, payload: '{}' });
 }
 
 function normalizeLabel(raw: string | null | undefined, fallback: string): string {
@@ -219,8 +250,7 @@ export function listScratchReferences(): ScratchReference[] {
 export async function deleteScratchReference(id: string): Promise<boolean> {
     const row = databaseService.getScratchReference(id);
     if (!row) return false;
-    await removeCopy(row);
-    databaseService.deleteScratchReference(id);
+    await retireScratchReference(row, Date.now(), { hard: true });
     invalidateResolveCache(formatReferenceUri('scratch', id));
     return true;
 }
@@ -238,7 +268,7 @@ export async function promoteScratchReference(
 ): Promise<{ uri: string; label: string; scratch: ScratchReference }> {
     const row = databaseService.getScratchReference(id);
     if (!row) throw new Error('Reference not found');
-    if (row.expired_at) throw new Error('This reference has expired');
+    if (row.expired_at && !row.cited_at) throw new Error('This reference has expired');
     const ref = toScratchReference(row);
     if (ref.promotedUri) return { uri: ref.promotedUri, label: ref.label, scratch: ref };
     let promotedUri: string;
@@ -284,8 +314,7 @@ export async function sweepScratchReferences(now = Date.now()): Promise<{ expire
         const at = Date.parse(row.expires_at);
         if (!Number.isFinite(at)) continue;
         if (at <= now) {
-            await removeCopy(row);
-            const updated = databaseService.updateScratchReference(row.id, { expired_at: new Date(now).toISOString(), payload: '{}' });
+            const updated = await retireScratchReference(row, now);
             invalidateResolveCache(formatReferenceUri('scratch', row.id));
             if (updated) expired.push(toScratchReference(updated));
         } else if (at - now <= SCRATCH_REFERENCE_REMIND_BEFORE_MS && !row.reminded_at) {
@@ -328,7 +357,7 @@ export const scratchProvider: ReferenceProvider = {
         const row = databaseService.getScratchReference(ref.id);
         if (!row) return null;
         const r = toScratchReference(row);
-        if (r.expiredAt) {
+        if (r.expiredAt && !r.citedAt) {
             return {
                 uri: ref.uri,
                 kind: 'scratch',
@@ -346,7 +375,11 @@ export const scratchProvider: ReferenceProvider = {
             };
         }
         const left = minutesLeft(r);
-        const life = left === null ? 'kept by the user (no longer expires)' : `temporary — expires in ${left} min`;
+        const life = r.expiredAt
+            ? 'quoted in a sent message — kept with the conversation'
+            : left === null
+              ? 'kept by the user (no longer expires)'
+              : `temporary — expires in ${left} min`;
         const base = {
             uri: ref.uri,
             kind: 'scratch' as const,
