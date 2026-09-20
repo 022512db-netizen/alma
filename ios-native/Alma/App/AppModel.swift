@@ -21,6 +21,9 @@ final class AppModel {
     private(set) var backend: (any Backend)?
     private(set) var api: AlmaAPI?
     private(set) var socket: ThreadSocket?
+    private var questionSocket: QuestionSocket?
+    /// Questions the Mac is blocked on right now, newest last.
+    private(set) var pendingQuestions: [PendingQuestion] = []
     private(set) var status: ConnectionStatus = .unpaired
 
     private(set) var settings = AppSettings(nil)
@@ -43,6 +46,7 @@ final class AppModel {
     /// Open per-thread models, kept alive while their views are on the stack.
     private var threadModels: [String: ThreadModel] = [:]
     private var eventTask: Task<Void, Never>?
+    private var questionTask: Task<Void, Never>?
     private var observerToken: UUID?
 
     init() {
@@ -98,19 +102,35 @@ final class AppModel {
                 self.handle(e)
             }
         }
+        let qs = QuestionSocket(backend: b)
+        questionSocket = qs
+        questionTask = Task { [weak self] in
+            let events = await qs.events()
+            await qs.start()
+            for await e in events {
+                guard let self, !Task.isCancelled else { return }
+                self.handleQuestion(e)
+            }
+        }
         Task { await self.bootstrap() }
     }
 
     func disconnect() {
         eventTask?.cancel()
         eventTask = nil
+        questionTask?.cancel()
+        questionTask = nil
         let s = socket
+        let q = questionSocket
         let b = backend
         Task {
             await s?.stop()
+            await q?.stop()
             await b?.shutdown()
         }
         socket = nil
+        questionSocket = nil
+        pendingQuestions = []
         backend = nil
         api = nil
         threadModels = [:]
@@ -121,6 +141,7 @@ final class AppModel {
         guard pairing != nil else { return }
         if backend == nil { connect(); return }
         Task { [socket] in await socket?.kick() }
+        Task { [questionSocket] in await questionSocket?.kick() }
         Task { await bootstrap() }
     }
 
@@ -185,6 +206,39 @@ final class AppModel {
     private func upsert(_ t: ChatThread) {
         if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
         threads.sort { $0.updatedAt > $1.updatedAt }
+    }
+
+    // MARK: Questions
+
+    func pendingQuestions(for threadId: String) -> [PendingQuestion] {
+        pendingQuestions.filter { $0.threadId == threadId }
+    }
+
+    private func handleQuestion(_ e: QuestionEvent) {
+        switch e {
+        case .connected:
+            Task { await refreshPendingQuestions() }
+        case .show(let q):
+            if let i = pendingQuestions.firstIndex(where: { $0.requestId == q.requestId }) { pendingQuestions[i] = q } else { pendingQuestions.append(q) }
+        case .resolved(let rid):
+            pendingQuestions.removeAll { $0.requestId == rid }
+        }
+    }
+
+    private func refreshPendingQuestions() async {
+        guard let api else { return }
+        if let list = try? await api.pendingQuestions() { pendingQuestions = list }
+    }
+
+    /// Answer (or skip) a pending question. The row leaves the list at once;
+    /// the socket's `resolved` frame is the authoritative confirmation.
+    func answerQuestion(_ q: PendingQuestion, answers: [QuestionAnswer]?) async {
+        guard let api else { return }
+        let action = answers == nil ? "decline" : "accept"
+        pendingQuestions.removeAll { $0.requestId == q.requestId }
+        if (try? await api.respond(to: q.requestId, action: action, answers: answers)) != true {
+            await refreshPendingQuestions()
+        }
     }
 
     // MARK: Events

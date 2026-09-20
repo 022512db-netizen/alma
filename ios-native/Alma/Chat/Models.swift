@@ -101,6 +101,11 @@ struct Part: Sendable, Equatable, Identifiable {
         }
     }
 
+    /// Set by the row that renders the part; parts don't carry their thread.
+    var threadIdHint: String?
+
+    func withThread(_ id: String) -> Part { var p = self; p.threadIdHint = id; return p }
+
     var isTool: Bool { if case .tool = kind { return true }; return false }
     var isDone: Bool { state == "done" || state == nil }
 }

@@ -59,6 +59,8 @@ private struct AssistantRow: View {
                                  duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
                 case .tools(let parts):
                     ToolGroupRow(parts: parts)
+                case .question(let p):
+                    QuestionCard(part: p.withThread(message.threadId))
                 case .image(let p):
                     RemoteImage(url: p.url ?? "")
                 }
@@ -73,10 +75,11 @@ private struct AssistantRow: View {
     }
 
     enum Group: Identifiable {
-        case text(Part), reasoning([Part]), tools([Part]), image(Part)
+        case text(Part), reasoning([Part]), tools([Part]), image(Part), question(Part)
         var id: String {
             switch self {
             case .text(let p), .image(let p): return "p\(p.index)"
+            case .question(let p): return "q\(p.toolCallId ?? String(p.index))"
             case .reasoning(let ps): return "r\(ps.first?.index ?? 0)"
             case .tools(let ps): return "t\(ps.first?.index ?? 0)"
             }
@@ -92,6 +95,8 @@ private struct AssistantRow: View {
                 out.append(.text(p))
             case .reasoning:
                 if case .reasoning(var ps) = out.last { ps.append(p); out[out.count - 1] = .reasoning(ps) } else { out.append(.reasoning([p])) }
+            case .tool where p.isQuestion:
+                out.append(.question(p))
             case .tool:
                 if case .tools(var ps) = out.last { ps.append(p); out[out.count - 1] = .tools(ps) } else { out.append(.tools([p])) }
             case .file where (p.mediaType ?? "").hasPrefix("image/"):

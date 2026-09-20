@@ -360,6 +360,12 @@ import {
 } from './context-compactor';
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
+import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
+import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
+import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
+import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
+import { subscribeUserQuestions } from './user-question';
+import { subscribeToolApprovals } from './tool-approval';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -4811,6 +4817,24 @@ export class APIServer {
                 res.json({ available: false, totalRuns: 0, totalToolCalls: 0, totalResultTokens: 0, totalStdoutTokens: 0, totalSavedTokens: 0, daily: [] });
             }
         });
+
+        // DEV ONLY: the handoff (tool approval / AskUserQuestion) endpoints are
+        // normally served by the E2E relay responder alone, never by this
+        // unauthenticated loopback server. A native phone build running against
+        // a plaintext `ALMA_DEV_BASE_URL` has no relay, so opt them in here for
+        // that case only.
+        if (process.env.NODE_ENV !== 'production' && process.env.ALMA_DEV_LOCAL_HANDOFF === '1') {
+            const serve = (handler: (path: string, method: string, body?: Buffer) => Response | null) => async (req: express.Request, res: express.Response) => {
+                const body = req.method === 'GET' ? undefined : Buffer.from(JSON.stringify(req.body ?? {}));
+                const out = handler(req.path, req.method, body);
+                if (!out) return res.status(404).json({ error: 'Route not found' });
+                res.status(out.status).type('application/json').send(await out.text());
+            };
+            this.app.get(HANDOFF_QUESTION_PATH, serve(handleHandoffQuestionRequest));
+            this.app.post(HANDOFF_QUESTION_PATH, serve(handleHandoffQuestionRequest));
+            this.app.get(HANDOFF_APPROVAL_PATH, serve(handleHandoffApprovalRequest));
+            this.app.post(HANDOFF_APPROVAL_PATH, serve(handleHandoffApprovalRequest));
+        }
 
         // Health check
         this.app.get('/api/health', (_req, res) => {
@@ -14792,6 +14816,20 @@ export class APIServer {
         this.wss.on('connection', (ws, req) => {
             const url = new URL(req.url || '', `http://${req.headers.host}`);
             const path = url.pathname;
+
+            if ((path === HANDOFF_QUESTION_WS_PATH || path === HANDOFF_APPROVAL_WS_PATH) && process.env.NODE_ENV !== 'production' && process.env.ALMA_DEV_LOCAL_HANDOFF === '1') {
+                // DEV ONLY mirror of the relay responder's handoff sockets (see /api/handoff/* above).
+                const notify = (event: unknown) => {
+                    try {
+                        ws.send(JSON.stringify(event));
+                    } catch {
+                        /* closing */
+                    }
+                };
+                const unsubscribe = path === HANDOFF_QUESTION_WS_PATH ? subscribeUserQuestions(notify) : subscribeToolApprovals(notify);
+                ws.on('close', unsubscribe);
+                return;
+            }
 
             if (path === '/ws/threads') {
                 // Thread sync WebSocket
