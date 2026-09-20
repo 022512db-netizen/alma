@@ -437,7 +437,13 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
 }
 
 export function quitAndInstall() {
-    getAutoUpdater().quitAndInstall(false, true);
+    // Windows: the NSIS package is the assisted installer (nsis.oneClick: false), so a
+    // non-silent install pops the full wizard — welcome page, directory picker, the lot —
+    // every time the user clicks "Restart to update". Pass isSilent so the installer runs
+    // with /S: it upgrades in place (the previous InstallLocation is read from the
+    // registry) and relaunches the app (isForceRunAfter). The same silent path is what
+    // autoInstallOnAppQuit uses. macOS/Linux ignore the flag.
+    getAutoUpdater().quitAndInstall(true, true);
 }
 
 export interface UpdateInfoPayload {
