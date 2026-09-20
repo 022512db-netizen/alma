@@ -7,8 +7,8 @@ struct MessageRow: View {
 
     var body: some View {
         switch message.role {
-        case .user: UserRow(message: message)
-        case .assistant: AssistantRow(message: message, streaming: isLast && generating)
+        case .user: UserRow(message: message, generating: generating)
+        case .assistant: AssistantRow(message: message, streaming: isLast && generating, generating: generating)
         case .system: EmptyView()
         }
     }
@@ -16,13 +16,20 @@ struct MessageRow: View {
 
 private struct UserRow: View {
     let message: ChatMessage
+    let generating: Bool
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+
+    private var files: [Part] { message.parts.filter { $0.kind == .file } }
 
     var body: some View {
         HStack(alignment: .bottom) {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
-                ForEach(message.parts.filter { $0.kind == .file && ($0.mediaType ?? "").hasPrefix("image/") }) { p in
+                ForEach(files.filter { ($0.mediaType ?? "").hasPrefix("image/") }) { p in
                     RemoteImage(url: p.url ?? "", maxHeight: 220)
+                }
+                ForEach(files.filter { !($0.mediaType ?? "").hasPrefix("image/") }) { p in
+                    FileChip(name: p.filename ?? "file", mediaType: p.mediaType ?? "")
                 }
                 let text = message.plainText
                 if !text.isEmpty {
@@ -34,17 +41,104 @@ private struct UserRow: View {
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
                         .textSelection(.enabled)
                 }
+                if !generating, (message.metadata.versionCount ?? 1) > 1 {
+                    VersionPager(message: message)
+                }
             }
             .opacity(message.isOptimistic ? 0.7 : 1)
         }
         .padding(.horizontal, Theme.Spacing.gutter)
-        .contextMenu { MessageMenu(text: message.plainText) }
+        .contextMenu {
+            if let thread, !generating, !message.isOptimistic {
+                Button {
+                    Haptics.selection()
+                    thread.beginEdit(message)
+                } label: { Label("Edit", systemImage: "pencil") }
+                Button {
+                    Haptics.impact(.light)
+                    Task { await thread.retry(afterUserMessageId: message.id) }
+                } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                Divider()
+            }
+            MessageMenu(text: message.plainText)
+        }
+    }
+}
+
+/// A document the user sent along: icon, name, and what kind of thing it is.
+private struct FileChip: View {
+    let name: String
+    let mediaType: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: FileKind.of(name: name, isDirectory: false).symbol)
+                .font(.body)
+                .foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                Text(Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 240, alignment: .leading)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
+    }
+
+    static func kindLabel(name: String, mediaType: String) -> String {
+        let ext = (name as NSString).pathExtension.uppercased()
+        if !ext.isEmpty { return ext }
+        return mediaType.split(separator: "/").last.map(String.init)?.uppercased() ?? "File"
+    }
+}
+
+/// ‹ 1/2 › under a message that has sibling versions (retries and edits).
+struct VersionPager: View {
+    let message: ChatMessage
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @State private var busy = false
+
+    private var index: Int { (message.metadata.versionIndex ?? 0) + 1 }
+    private var count: Int { message.metadata.versionCount ?? 1 }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            arrow("chevron.left", enabled: index > 1, direction: "prev")
+            Text("\(index)/\(count)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+            arrow("chevron.right", enabled: index < count, direction: "next")
+        }
+        .animation(Motion.snappy, value: index)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Version \(index) of \(count)")
+    }
+
+    private func arrow(_ symbol: String, enabled: Bool, direction: String) -> some View {
+        Button {
+            guard let thread, !busy else { return }
+            Haptics.selection()
+            busy = true
+            Task { await thread.switchVersion(message.id, direction: direction); busy = false }
+        } label: {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(enabled ? Theme.Text.secondary : Theme.Text.tertiary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled || busy)
     }
 }
 
 private struct AssistantRow: View {
     let message: ChatMessage
     let streaming: Bool
+    let generating: Bool
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -68,10 +162,22 @@ private struct AssistantRow: View {
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
             }
+            if !generating, (message.metadata.versionCount ?? 1) > 1 {
+                VersionPager(message: message).padding(.leading, -8)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.gutter)
-        .contextMenu { MessageMenu(text: message.plainText) }
+        .contextMenu {
+            if let thread, !generating {
+                Button {
+                    Haptics.impact(.light)
+                    Task { await thread.retry(assistantMessageId: message.id) }
+                } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                Divider()
+            }
+            MessageMenu(text: message.plainText)
+        }
     }
 
     enum Group: Identifiable {

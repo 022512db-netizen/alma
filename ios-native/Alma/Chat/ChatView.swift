@@ -3,6 +3,7 @@
 // only while the reader is already at the bottom.
 
 import SwiftUI
+import UIKit
 
 struct ChatView: View {
     @Bindable var model: ThreadModel
@@ -20,15 +21,6 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                        if !model.loaded && model.messages.isEmpty {
-                            if let err = model.loadError {
-                                ContentUnavailableView("Couldn't load", systemImage: "exclamationmark.triangle", description: Text(err))
-                            } else {
-                                ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
-                            }
-                        } else if model.messages.isEmpty {
-                            EmptyThreadHint().padding(.top, 80)
-                        }
                         ForEach(model.messages) { m in
                             MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
                                 .id(m.id)
@@ -46,14 +38,34 @@ struct ChatView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 8)
                 }
+                .chatScrollEdges()
                 .background(Theme.Surface.background.ignoresSafeArea())
+                .overlay {
+                    // Empty states sit in the middle of the reading area, not
+                    // at the top of an empty scroll view.
+                    if model.messages.isEmpty {
+                        if !model.loaded {
+                            if let err = model.loadError {
+                                ContentUnavailableView("Couldn't load", systemImage: "exclamationmark.triangle", description: Text(err))
+                            } else {
+                                ProgressView()
+                            }
+                        } else {
+                            EmptyThreadHint()
+                        }
+                    }
+                }
                 .scrollDismissesKeyboard(.interactively)
-                .softScrollEdges()
+                // A tap anywhere in the conversation puts the keyboard away.
+                .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: model.streamTick) { _, _ in
                     if atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: model.messages.count) { _, _ in
+                    withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                .onChange(of: model.sendTick) { _, _ in
                     withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .overlay(alignment: .bottomTrailing) {
@@ -77,9 +89,10 @@ struct ChatView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ComposerView(model: model, showModelPicker: $showModelPicker)
+            ComposerView(model: model)
         }
         .environment(lightbox)
+        .environment(model)
         .environment(model.workspace)
         .fullScreenCover(item: $lightbox.item) { item in
             ImageLightboxView(item: item) { lightbox.item = nil }
@@ -150,6 +163,11 @@ struct ChatView: View {
             #endif
         }
     }
+}
+
+@MainActor
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 private struct EmptyThreadHint: View {

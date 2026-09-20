@@ -73,4 +73,15 @@ extension View {
             self
         }
     }
+
+    /// The conversation: a firm edge under the title so text never reads
+    /// through it, a soft one under the floating composer.
+    @ViewBuilder
+    func chatScrollEdges() -> some View {
+        if #available(iOS 26, *) {
+            self.scrollEdgeEffectStyle(.hard, for: .top).scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            self
+        }
+    }
 }

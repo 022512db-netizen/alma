@@ -197,7 +197,10 @@ private struct ZoomableImage: View {
     }
 
     private func drag(in bounds: CGSize, fitted: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 6)
+        // Global space: the image itself moves and shrinks under the finger
+        // during a pull, so a local translation would chase its own offset
+        // and shake.
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .onChanged { value in
                 if scale > 1 {
                     pan = CGSize(width: lastPan.width + value.translation.width, height: lastPan.height + value.translation.height)

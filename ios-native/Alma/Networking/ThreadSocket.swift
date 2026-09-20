@@ -113,7 +113,7 @@ actor ThreadSocket {
         var threadId: String
         var model: String?
         var text: String?
-        var images: [(mediaType: String, dataURL: String, filename: String)] = []
+        var files: [(mediaType: String, dataURL: String, filename: String)] = []
         var optimisticId: String?
         var retryOfMessageId: String?
         var replaceMessageId: String?
@@ -124,7 +124,7 @@ actor ThreadSocket {
         var data: [String: JSONValue] = ["threadId": .string(r.threadId), "tools": ["__auto__"], "enabledMCPServerIds": []]
         if let m = r.model { data["model"] = .string(m) }
         if let text = r.text {
-            var parts: [JSONValue] = r.images.map { ["type": "file", "mediaType": .string($0.mediaType), "url": .string($0.dataURL), "filename": .string($0.filename)] }
+            var parts: [JSONValue] = r.files.map { ["type": "file", "mediaType": .string($0.mediaType), "url": .string($0.dataURL), "filename": .string($0.filename)] }
             parts.append(["type": "text", "text": .string(text)])
             data["userMessage"] = ["role": "user", "parts": .array(parts)]
         } else {

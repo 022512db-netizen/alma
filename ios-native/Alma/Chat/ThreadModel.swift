@@ -21,6 +21,12 @@ final class ThreadModel {
     private(set) var lastError: String?
     /// Bumped once per applied delta batch; views observing it re-render cheaply.
     private(set) var streamTick = 0
+    /// Bumped when the user sends: the list follows their own message.
+    private(set) var sendTick = 0
+    /// A user message being rewritten in the composer; sending replaces it
+    /// as a new version and regenerates everything after it.
+    struct EditTarget: Equatable { let id: String; let text: String }
+    private(set) var editing: EditTarget?
 
     private var ledger = ThreadLedger()
     private var accumulators: [String: DeltaAccumulator] = [:]
@@ -71,19 +77,26 @@ final class ThreadModel {
 
     // MARK: Sending
 
-    func send(text: String, images: [(mediaType: String, dataURL: String, filename: String)]) async {
+    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)]) async {
         guard let socket = app.socket else { lastError = "Not connected"; return }
-        let optimisticId = "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))"
-        let optimistic = ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, images: images)
-        ledger.merge(optimistic, into: &messages)
+        let replacing = editing?.id
+        editing = nil
+        // An edit lands as a sibling of the old message: the server's
+        // message_added truncates the old tail through the ledger, so no
+        // optimistic row is needed (and one would double up the slot).
+        let optimisticId = replacing == nil ? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))" : nil
+        if let optimisticId {
+            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files), into: &messages)
+        }
         isGenerating = true
         lastError = nil
+        sendTick &+= 1
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? app.reasoningEffort : nil
         do {
-            try await socket.generate(.init(threadId: threadId, model: model, text: text, images: images, optimisticId: optimisticId, reasoningEffort: effort))
+            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: files, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort))
         } catch {
-            messages.removeAll { $0.id == optimisticId }
+            if let optimisticId { messages.removeAll { $0.id == optimisticId } }
             isGenerating = false
             lastError = error.localizedDescription
         }
@@ -92,12 +105,45 @@ final class ThreadModel {
     func retry(assistantMessageId: String) async {
         guard let socket = app.socket else { return }
         isGenerating = true
+        lastError = nil
         try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId))
+    }
+
+    /// Regenerate the reply to a user message: its next assistant turn on
+    /// the visible path, or a fresh one if it has none yet.
+    func retry(afterUserMessageId id: String) async {
+        guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
+        if let next = messages[(i + 1)...].first(where: { $0.role == .assistant && !$0.isOptimistic }) {
+            await retry(assistantMessageId: next.id)
+        } else {
+            await retryLast()
+        }
     }
 
     func retryLast() async {
         lastError = nil
         if let last = messages.last(where: { $0.role == .assistant && !$0.isOptimistic }) { await retry(assistantMessageId: last.id) }
+    }
+
+    // MARK: Versions
+
+    func beginEdit(_ m: ChatMessage) {
+        editing = EditTarget(id: m.id, text: m.plainText)
+    }
+
+    func cancelEdit() { editing = nil }
+
+    /// Step to a sibling version (retry or edit) of a message. The server
+    /// swaps the tail of the active path and the refetch settles the list
+    /// through the ledger, so live writes are never clobbered.
+    func switchVersion(_ messageId: String, direction: String) async {
+        guard let api = app.api else { return }
+        do {
+            activePath = try await api.switchVersion(messageId: messageId, direction: direction)
+            await fetch()
+        } catch {
+            lastError = error.localizedDescription
+        }
     }
 
     func stop() async {

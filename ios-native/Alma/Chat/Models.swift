@@ -215,13 +215,13 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date.fromISO(json["timestamp"]?.string) ?? Date()
     }
 
-    init(optimisticId: String, threadId: String, text: String, images: [(mediaType: String, dataURL: String, filename: String)]) {
+    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)]) {
         id = optimisticId
         self.threadId = threadId
         role = .user
         var ps: [Part] = []
-        for img in images {
-            ps.append(Part(.object(["type": "file", "mediaType": .string(img.mediaType), "url": .string(img.dataURL), "filename": .string(img.filename)]), index: ps.count))
+        for f in files {
+            ps.append(Part(.object(["type": "file", "mediaType": .string(f.mediaType), "url": .string(f.dataURL), "filename": .string(f.filename)]), index: ps.count))
         }
         ps.append(Part(.object(["type": "text", "text": .string(text)]), index: ps.count))
         parts = ps
