@@ -2,7 +2,9 @@ import { useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
 import { toast } from 'sonner';
+import { useSetAtom } from 'jotai';
 import { useI18n } from '@/hooks';
+import { makeReferenceInsert, pendingReferenceInsertAtom } from '@/atoms/references';
 import { referencesApiClient } from '@/services';
 import type { ScratchReferenceKind, ScratchReferencePayload } from '@/lib/references/core';
 
@@ -19,11 +21,16 @@ export function useCurrentThreadId(): string | undefined {
  * The one entry point every capture surface uses: create the row, tell the
  * user it is on the table. Errors surface as a toast — a right-click menu has
  * no place of its own to report.
+ *
+ * The toast carries an "insert into the current prompt" action: most of the
+ * time the thing just captured is wanted in the very next message, and the
+ * trip to the tray to fetch it back was the whole cost (Been).
  */
 export function useAddScratchReference() {
     const { t } = useI18n();
     const { mutate } = useSWRConfig();
     const threadId = useCurrentThreadId();
+    const setPendingInsert = useSetAtom(pendingReferenceInsertAtom);
     return useCallback(
         async (input: {
             kind: ScratchReferenceKind;
@@ -35,13 +42,19 @@ export function useAddScratchReference() {
             try {
                 const created = await referencesApiClient.createScratch({ ...input, threadId: input.threadId ?? threadId ?? null });
                 void mutate(SCRATCH_SWR_KEY);
-                toast.success(t('references.scratch.added'), { description: created.label });
+                toast.success(t('references.scratch.added'), {
+                    description: created.label,
+                    action: {
+                        label: t('references.scratch.insert'),
+                        onClick: () => setPendingInsert(makeReferenceInsert({ label: created.label, uri: created.uri, kind: 'scratch' })),
+                    },
+                });
                 return created;
             } catch (err) {
                 toast.error(err instanceof Error ? err.message : String(err));
                 return null;
             }
         },
-        [t, mutate, threadId]
+        [t, mutate, threadId, setPendingInsert]
     );
 }
