@@ -1,0 +1,303 @@
+// The phone's answer to the desktop artifact sidebar: a sheet over the
+// chat with the project's files and the changes this thread made. Files
+// drill down folder by folder like the Files app; Changes lists every
+// path the agent touched and opens to a line diff.
+
+import SwiftUI
+
+struct WorkspaceSheet: View {
+    @Bindable var ws: WorkspaceModel
+    var initialTab: Tab = .files
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab: Tab = .files
+    @State private var path = NavigationPath()
+    @State private var lightbox = Lightbox()
+
+    enum Tab: String, CaseIterable {
+        case files, changes
+        var label: String { self == .files ? "Files" : "Changes" }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Group {
+                switch tab {
+                case .files: FolderView(ws: ws, folder: nil)
+                case .changes: ChangesListView(ws: ws)
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("Section", selection: $tab) {
+                    ForEach(Tab.allCases, id: \.self) { t in
+                        Text(t == .changes && ws.hasChanges ? "\(t.label) · \(ws.groups.count)" : t.label).tag(t)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+                .background(Theme.Surface.background)
+            }
+            .navigationTitle(ws.workspace?.displayName ?? "Workspace")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Toggle("Show Hidden Files", isOn: $ws.showHidden)
+                        Button {
+                            Task { await ws.loadAll() }
+                        } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                }
+            }
+            .navigationDestination(for: WorkspaceRoute.self) { route in
+                switch route {
+                case .folder(let p): FolderView(ws: ws, folder: p)
+                case .file(let p): FilePreviewView(ws: ws, path: p)
+                case .changes(let p): FileChangesView(ws: ws, filePath: p)
+                }
+            }
+        }
+        .tint(Theme.accent)
+        .environment(lightbox)
+        .fullScreenCover(item: $lightbox.item) { item in
+            ImageLightboxView(item: item) { lightbox.item = nil }
+                .presentationBackground(.clear)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.hidden)
+        .onChange(of: tab) { _, _ in Haptics.selection() }
+        .onAppear {
+            tab = initialTab
+            consumeOpenRequest()
+        }
+        .onChange(of: ws.openRequest) { _, _ in consumeOpenRequest() }
+        .task(id: ws.workspaceId) {
+            // Re-runs if the thread's workspace arrives after the sheet opened.
+            ws.connect()
+            await ws.loadAll()
+        }
+        .onDisappear { ws.disconnect() }
+    }
+
+    /// A tool row asked for a specific file: land on it directly.
+    private func consumeOpenRequest() {
+        guard let route = ws.openRequest else { return }
+        ws.openRequest = nil
+        if case .changes = route { tab = .changes } else { tab = .files }
+        path = NavigationPath()
+        path.append(route)
+    }
+}
+
+// MARK: - Files
+
+struct FolderView: View {
+    let ws: WorkspaceModel
+    /// nil = workspace root.
+    let folder: String?
+
+    private var nodes: [FileNode] { ws.children(of: folder) }
+
+    var body: some View {
+        Group {
+            if ws.workspaceMissing || ws.workspaceId == nil {
+                ContentUnavailableView("No project", systemImage: "folder.badge.questionmark",
+                                       description: Text("This chat isn't in a project, so there are no files to browse."))
+            } else if !ws.filesLoaded {
+                List {
+                    ForEach(0..<8, id: \.self) { _ in FileRowSkeleton() }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+            } else if let err = ws.filesError {
+                ContentUnavailableView {
+                    Label("Couldn't load files", systemImage: "exclamationmark.triangle")
+                } description: { Text(err) } actions: {
+                    Button("Try Again") { Task { await ws.loadFiles() } }
+                }
+            } else if nodes.isEmpty {
+                ContentUnavailableView("Empty folder", systemImage: "folder", description: Text("Nothing here yet."))
+            } else {
+                List(nodes) { n in
+                    NavigationLink(value: n.isDirectory ? WorkspaceRoute.folder(n.path) : WorkspaceRoute.file(n.path)) {
+                        FileRow(node: n)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .refreshable { await ws.loadFiles() }
+            }
+        }
+        .background(Theme.Surface.background.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(FolderTitle(title: folder.map { ($0 as NSString).lastPathComponent }))
+    }
+}
+
+/// The root keeps the sheet's own title (the workspace name); subfolders
+/// take theirs. Applying an empty title would blank the root's.
+private struct FolderTitle: ViewModifier {
+    let title: String?
+    func body(content: Content) -> some View {
+        if let title { content.navigationTitle(title) } else { content }
+    }
+}
+
+struct FileRow: View {
+    let node: FileNode
+
+    private var kind: FileKind { .of(name: node.name, isDirectory: node.isDirectory) }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            FileGlyph(kind: kind)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(node.name)
+                    .font(.body)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if node.isDirectory {
+                    Text(node.children.isEmpty ? "Empty" : "\(node.children.count) item\(node.children.count == 1 ? "" : "s")")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 6) {
+                        if let s = node.size { Text(ByteCountFormatter.string(fromByteCount: Int64(s), countStyle: .file)) }
+                        if let d = node.modifiedAt {
+                            Text("·")
+                            Text(d, format: .relative(presentation: .named))
+                        }
+                    }
+                    .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// A 28pt tile with the file's symbol; folders read in the accent, files stay quiet.
+struct FileGlyph: View {
+    let kind: FileKind
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(kind == .folder ? Theme.accent.opacity(0.14) : Theme.Surface.code)
+            Image(systemName: kind.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(kind == .folder ? Theme.accent : .secondary)
+        }
+        .frame(width: 28, height: 28)
+    }
+}
+
+struct FileRowSkeleton: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.Surface.code).frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 4).fill(Theme.Surface.code).frame(width: 160, height: 13)
+                RoundedRectangle(cornerRadius: 4).fill(Theme.Surface.code).frame(width: 70, height: 10)
+            }
+        }
+        .padding(.vertical, 6)
+        .redacted(reason: .placeholder)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+}
+
+// MARK: - Changes
+
+struct ChangesListView: View {
+    let ws: WorkspaceModel
+
+    var body: some View {
+        Group {
+            if !ws.changesLoaded {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if ws.groups.isEmpty {
+                ContentUnavailableView("No changes yet", systemImage: "pencil.line",
+                                       description: Text("Files the agent writes or edits in this chat will show up here."))
+            } else {
+                List {
+                    let groups = ws.groups
+                    HStack(spacing: 8) {
+                        DiffCount(added: groups.reduce(0) { $0 + $1.added }, removed: groups.reduce(0) { $0 + $1.removed })
+                        Text("in \(groups.count) file\(groups.count == 1 ? "" : "s")")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.footnote)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: Theme.Spacing.gutter, bottom: 6, trailing: Theme.Spacing.gutter))
+                    ForEach(groups) { g in
+                        NavigationLink(value: WorkspaceRoute.changes(g.filePath)) {
+                            ChangeRow(group: g)
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .refreshable { await ws.loadChanges() }
+            }
+        }
+        .background(Theme.Surface.background.ignoresSafeArea())
+    }
+}
+
+struct ChangeRow: View {
+    let group: FileChangeGroup
+
+    var body: some View {
+        HStack(spacing: 12) {
+            FileGlyph(kind: .of(name: group.name, isDirectory: false))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.name).font(.body).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 6) {
+                    if !group.folder.isEmpty {
+                        Text(group.folder).lineLimit(1).truncationMode(.head)
+                    }
+                    if group.writes.count > 1 {
+                        if !group.folder.isEmpty { Text("·") }
+                        Text("\(group.writes.count) changes")
+                    }
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            DiffCount(added: group.added, removed: group.removed)
+                .font(.footnote)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// "+12 −3" in the conventional colours, digits monospaced so columns line up.
+struct DiffCount: View {
+    let added: Int
+    let removed: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("+\(added)").foregroundStyle(Diff.addedText)
+            Text("−\(removed)").foregroundStyle(Diff.removedText)
+        }
+        .monospacedDigit()
+        .fontWeight(.medium)
+    }
+}
+
+enum Diff {
+    static let addedText = Theme.dyn(0x1f7a3e, 0x98c379)
+    static let removedText = Theme.dyn(0xb4373b, 0xe06c75)
+    static let addedFill = Theme.dyn(0x2ea043, 0x98c379).opacity(0.14)
+    static let removedFill = Theme.dyn(0xd73a49, 0xe06c75).opacity(0.14)
+}

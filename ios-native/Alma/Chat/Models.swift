@@ -25,6 +25,9 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var workspaceId: String?
     /// Desktop sidebar pin slot 1…3, nil when not pinned.
     var sidebarPinSlot: Int?
+    /// Explicit artifact workspace (desktop "enable artifacts" toggle).
+    var artifactWorkspaceId: String?
+    var enableArtifacts: Bool
     var activePath: [String]
     var createdAt: Date
     var updatedAt: Date
@@ -39,6 +42,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         isFavorited = json["isFavorited"]?.bool ?? false
         workspaceId = json["workspaceId"]?.string
         sidebarPinSlot = json["sidebarPinSlot"]?.int
+        artifactWorkspaceId = json["artifactWorkspaceId"]?.string
+        enableArtifacts = json["enableArtifacts"]?.bool ?? false
         activePath = json["metadata"]?["activePath"]?.array?.compactMap(\.string) ?? []
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date()
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
@@ -145,7 +150,7 @@ struct Part: Sendable, Equatable, Identifiable {
         url = json["url"]?.string
         filename = json["filename"]?.string
         toolCallId = json["toolCallId"]?.string
-        input = json["input"] ?? .null
+        input = json["input"] ?? json["rawInput"] ?? .null
         output = json["output"] ?? .null
         errorText = json["errorText"]?.string
         if let ms = json["reasoningDurationMs"]?.double { reasoningDuration = ms / 1000 }

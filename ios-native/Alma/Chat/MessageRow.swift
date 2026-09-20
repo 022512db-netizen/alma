@@ -175,11 +175,30 @@ struct ToolGroupRow: View {
     let parts: [Part]
     @State private var selected: Part?
     @State private var autoOpened = false
+    @Environment(WorkspaceModel.self) private var workspace: WorkspaceModel?
+
+    /// A finished Write/Edit whose file the panel knows about opens its
+    /// diff there instead of the raw tool sheet.
+    private func changesRoute(for p: Part) -> WorkspaceRoute? {
+        guard ["Write", "Edit", "MultiEdit"].contains(p.toolName ?? ""), p.state == "output-available",
+              let path = p.input["file_path"]?.string ?? p.input["path"]?.string,
+              let workspace, workspace.hasWrites(for: path) else { return nil }
+        return .changes(path)
+    }
+
+    private func open(_ p: Part) {
+        Haptics.selection()
+        if let route = changesRoute(for: p), let workspace {
+            workspace.openRequest = route
+        } else {
+            selected = p
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(parts) { p in
-                Button { selected = p; Haptics.selection() } label: { ToolLine(part: p) }
+                Button { open(p) } label: { ToolLine(part: p) }
                     .buttonStyle(.pressableRow)
                 if p.id != parts.last?.id { Divider().padding(.leading, 30) }
             }

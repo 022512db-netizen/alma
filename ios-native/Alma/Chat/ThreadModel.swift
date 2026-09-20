@@ -11,6 +11,9 @@ final class ThreadModel {
     private unowned let app: AppModel
 
     private(set) var thread: ChatThread?
+    /// Files and changes panel state; lives with the thread so it keeps
+    /// its place between opens.
+    let workspace: WorkspaceModel
     private(set) var messages: [ChatMessage] = []
     private(set) var isGenerating = false
     private(set) var loaded = false
@@ -28,6 +31,7 @@ final class ThreadModel {
     init(threadId: String, app: AppModel) {
         self.threadId = threadId
         self.app = app
+        workspace = WorkspaceModel(threadId: threadId, app: app)
         if let t = app.threads.first(where: { $0.id == threadId }) {
             thread = t
             isGenerating = t.isGenerating

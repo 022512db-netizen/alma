@@ -26,7 +26,7 @@ final class AlmaAPI: Sendable {
 
     init(backend: any Backend) { self.backend = backend }
 
-    private func check(_ r: HTTPResponse) throws -> HTTPResponse {
+    func check(_ r: HTTPResponse) throws -> HTTPResponse {
         guard r.isOK else {
             let msg = r.json?["error"]?.string ?? "HTTP \(r.status)"
             throw APIError(status: r.status, message: msg)

@@ -7,8 +7,11 @@ enum DevFlags {
     #if DEBUG
     nonisolated(unsafe) static let expandAll = ProcessInfo.processInfo.environment["ALMA_DEV_EXPAND"] == "1"
     nonisolated(unsafe) static let openFirstTool = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_TOOL"] == "1"
+    /// Which workspace tab a screenshot run should open on.
+    nonisolated(unsafe) static let workspaceTab: WorkspaceSheet.Tab = ProcessInfo.processInfo.environment["ALMA_DEV_WORKSPACE_TAB"] == "changes" ? .changes : .files
     #else
     static let expandAll = false
     static let openFirstTool = false
+    static let workspaceTab: WorkspaceSheet.Tab = .files
     #endif
 }

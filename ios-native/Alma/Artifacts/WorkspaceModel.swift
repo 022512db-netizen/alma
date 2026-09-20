@@ -1,0 +1,167 @@
+// State behind the workspace panel for one thread: the file tree, the
+// agent's writes, and a live socket that keeps both fresh while the panel
+// is open. Created with the ThreadModel so the panel remembers where the
+// reader was between opens.
+
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class WorkspaceModel {
+    let threadId: String
+    private unowned let app: AppModel
+
+    private(set) var workspaceId: String?
+    private(set) var workspace: Workspace?
+    /// The thread has no workspace, or the Mac no longer knows it.
+    private(set) var workspaceMissing = false
+
+    private(set) var files: [FileNode] = []
+    private(set) var filesLoaded = false
+    private(set) var filesError: String?
+
+    private(set) var writes: [FileWrite] = []
+    private(set) var stats: DiffStats?
+    private(set) var changesLoaded = false
+
+    /// Bumped per relative path on every file_change so an open preview reloads.
+    private(set) var fileVersions: [String: Int] = [:]
+
+    var showHidden: Bool = UserDefaults.standard.bool(forKey: "workspace.showHidden") {
+        didSet {
+            guard oldValue != showHidden else { return }
+            UserDefaults.standard.set(showHidden, forKey: "workspace.showHidden")
+            Task { await sendHiddenPreference(); await loadFiles() }
+        }
+    }
+
+    @ObservationIgnored private var socket: (any BackendSocket)?
+    @ObservationIgnored private var socketLoop: Task<Void, Never>?
+    @ObservationIgnored private var connectedFor: String?
+
+    init(threadId: String, app: AppModel) {
+        self.threadId = threadId
+        self.app = app
+    }
+
+    var api: AlmaAPI? { app.api }
+
+    var groups: [FileChangeGroup] { FileChangeGroup.group(writes, workspacePath: workspace?.path) }
+    var hasChanges: Bool { !writes.isEmpty }
+
+    /// Set by a tool row in the chat; ChatView presents the panel and the
+    /// sheet navigates there, then clears it.
+    var openRequest: WorkspaceRoute?
+
+    /// Whether this thread wrote the file at an absolute path.
+    func hasWrites(for absolutePath: String) -> Bool {
+        writes.contains { $0.filePath == absolutePath }
+    }
+
+    /// Point the panel at a workspace; a nil id means "no project".
+    func bind(workspaceId: String?) {
+        guard workspaceId != self.workspaceId else { return }
+        self.workspaceId = workspaceId
+        workspace = nil
+        files = []
+        filesLoaded = false
+        filesError = nil
+        workspaceMissing = workspaceId == nil
+        if connectedFor != nil { disconnect(); connect() }
+    }
+
+    func loadAll() async {
+        async let w: Void = loadWorkspace()
+        async let f: Void = loadFiles()
+        async let c: Void = loadChanges()
+        _ = await (w, f, c)
+    }
+
+    func loadWorkspace() async {
+        guard let api = app.api, let id = workspaceId else { workspaceMissing = true; return }
+        do {
+            workspace = try await api.workspace(id: id)
+            workspaceMissing = false
+        } catch {
+            if (error as? APIError)?.status == 404 { workspaceMissing = true }
+        }
+    }
+
+    func loadFiles() async {
+        guard let api = app.api, let id = workspaceId else { filesLoaded = true; return }
+        do {
+            files = try await api.workspaceFiles(id: id, showHidden: showHidden)
+            filesError = nil
+        } catch {
+            if files.isEmpty { filesError = error.localizedDescription }
+        }
+        filesLoaded = true
+    }
+
+    func loadChanges() async {
+        guard let api = app.api else { return }
+        async let w = api.threadFileWrites(threadId: threadId)
+        async let s = api.threadDiffStats(threadId: threadId)
+        if let w = try? await w { writes = w }
+        if let s = try? await s { stats = s }
+        changesLoaded = true
+    }
+
+    func node(at path: String) -> FileNode? { FileNode.find(path, in: files) }
+
+    func children(of path: String?) -> [FileNode] {
+        guard let path, !path.isEmpty else { return files }
+        return node(at: path)?.children ?? []
+    }
+
+    // MARK: - Live updates
+
+    func connect() {
+        guard let id = workspaceId, connectedFor != id, let backend = app.api?.backend else { return }
+        connectedFor = id
+        socketLoop = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let s = try await backend.socket(path: "/ws/workspace/\(id)")
+                socket = s
+                if showHidden { await sendHiddenPreference() }
+                for await m in s.messages {
+                    guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
+                    handle(json)
+                }
+            } catch {
+                // The panel still works from plain fetches; pull-to-refresh covers it.
+            }
+            if connectedFor == id { connectedFor = nil }
+        }
+    }
+
+    func disconnect() {
+        socketLoop?.cancel()
+        socketLoop = nil
+        if let s = socket { Task { await s.close() } }
+        socket = nil
+        connectedFor = nil
+    }
+
+    private func sendHiddenPreference() async {
+        guard let socket else { return }
+        let msg: JSONValue = ["type": "set_show_hidden_files", "showHiddenFiles": .bool(showHidden)]
+        try? await socket.send(text: msg.text)
+    }
+
+    private func handle(_ json: JSONValue) {
+        switch json["type"]?.string {
+        case "file_tree_sync":
+            files = FileNode.sorted((json["files"]?.array ?? []).compactMap(FileNode.init))
+            filesLoaded = true
+            filesError = nil
+        case "file_change":
+            if let p = json["path"]?.string {
+                fileVersions[p, default: 0] += 1
+            }
+        default:
+            break
+        }
+    }
+}

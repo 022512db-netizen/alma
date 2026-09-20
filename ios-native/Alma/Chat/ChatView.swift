@@ -9,7 +9,11 @@ struct ChatView: View {
     @Environment(AppModel.self) private var app
     @State private var atBottom = true
     @State private var showModelPicker = false
+    @State private var showWorkspace = false
     @State private var lightbox = Lightbox()
+
+    private var workspaceId: String? { model.thread?.artifactWorkspace }
+    private var showsWorkspaceButton: Bool { workspaceId != nil || model.workspace.hasChanges }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -76,6 +80,7 @@ struct ChatView: View {
             ComposerView(model: model, showModelPicker: $showModelPicker)
         }
         .environment(lightbox)
+        .environment(model.workspace)
         .fullScreenCover(item: $lightbox.item) { item in
             ImageLightboxView(item: item) { lightbox.item = nil }
                 .presentationBackground(.clear)
@@ -106,12 +111,42 @@ struct ChatView: View {
                 }
                 .buttonStyle(.pressableRow)
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                if showsWorkspaceButton {
+                    Button {
+                        Haptics.selection()
+                        showWorkspace = true
+                    } label: {
+                        Image(systemName: "folder")
+                            .overlay(alignment: .topTrailing) {
+                                // A quiet dot once this chat has written files.
+                                if model.workspace.hasChanges {
+                                    Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                                }
+                            }
+                    }
+                    .accessibilityLabel("Files and changes")
+                }
+            }
         }
         .sheet(isPresented: $showModelPicker) { ModelPickerView() }
+        .sheet(isPresented: $showWorkspace) { WorkspaceSheet(ws: model.workspace, initialTab: DevFlags.workspaceTab) }
+        .task(id: workspaceId) {
+            model.workspace.bind(workspaceId: workspaceId)
+            await model.workspace.loadChanges()
+        }
+        .onChange(of: model.workspace.openRequest) { _, req in
+            if req != nil, !showWorkspace { showWorkspace = true }
+        }
+        .onChange(of: model.isGenerating) { _, generating in
+            // The turn just ended: pick up whatever it wrote.
+            if !generating { Task { await model.workspace.loadChanges() } }
+        }
         .onDisappear { app.releaseThreadModel(model.threadId) }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" { showModelPicker = true }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "workspace" { showWorkspace = true }
             #endif
         }
     }
