@@ -55,9 +55,11 @@ struct PendingQuestionCard: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(height: 34)
-                    .background(complete ? Theme.accent : Color.secondary.opacity(0.35), in: Capsule())
+                    .background(complete ? Theme.accent : Theme.Palette.mutedForeground.opacity(0.35), in: Capsule())
                 }
+                .buttonStyle(.pressable)
                 .disabled(!complete || sending)
+                .animation(Motion.snappy, value: complete)
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
@@ -182,8 +184,8 @@ private struct OptionRow: View {
             .background(checked ? Theme.accent.opacity(0.10) : Theme.Surface.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.15), value: checked)
+        .buttonStyle(.pressableRow)
+        .animation(Motion.snappy, value: checked)
     }
 }
 

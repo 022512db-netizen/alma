@@ -35,34 +35,38 @@ struct ChatView: View {
                             ErrorRow(text: err) { Task { await model.retryLast() } }
                         }
                         Color.clear.frame(height: 1).id("bottom")
-                            .onAppear { withAnimation(.easeOut(duration: 0.15)) { atBottom = true } }
-                            .onDisappear { withAnimation(.easeOut(duration: 0.15)) { atBottom = false } }
+                            .onAppear { withAnimation(Motion.snappy) { atBottom = true } }
+                            .onDisappear { withAnimation(Motion.snappy) { atBottom = false } }
                     }
                     .padding(.top, 8)
                     .padding(.bottom, 8)
                 }
                 .background(Theme.Surface.background.ignoresSafeArea())
                 .scrollDismissesKeyboard(.interactively)
+                .softScrollEdges()
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: model.streamTick) { _, _ in
                     if atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: model.messages.count) { _, _ in
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         Button {
-                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                            withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                         } label: {
                             Image(systemName: "arrow.down")
                                 .font(.footnote.weight(.semibold))
-                                .frame(width: 34, height: 34)
-                                .background(.regularMaterial, in: Circle())
+                                .foregroundStyle(Theme.Text.primary)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                                .floatingChrome(Circle())
                         }
+                        .buttonStyle(.pressable)
                         .padding(.trailing, 16)
                         .padding(.bottom, 8)
-                        .transition(.scale.combined(with: .opacity))
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
                 }
             }
@@ -70,16 +74,31 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerView(model: model, showModelPicker: $showModelPicker)
         }
-        .navigationTitle(model.title.isEmpty ? "New chat" : model.title)
+        .navigationTitle(ChatThread.displayTitle(model.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(model.title.isEmpty ? "New chat" : model.title).font(.headline).lineLimit(1)
-                    if let m = app.models.first(where: { $0.id == (model.thread?.model ?? app.selectedModel) }) {
-                        Text(m.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                // ChatGPT-style: the title is the model switch.
+                Button {
+                    Haptics.selection()
+                    showModelPicker = true
+                } label: {
+                    VStack(spacing: 1) {
+                        Text(ChatThread.displayTitle(model.title)).font(.headline).lineLimit(1)
+                        HStack(spacing: 3) {
+                            if let m = app.models.first(where: { $0.id == (model.thread?.model ?? app.selectedModel) }) {
+                                Text(m.name).lineLimit(1)
+                            } else {
+                                Text("Model")
+                            }
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.pressableRow)
             }
         }
         .sheet(isPresented: $showModelPicker) { ModelPickerView() }

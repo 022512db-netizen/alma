@@ -55,9 +55,12 @@ struct ComposerView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
+                        .foregroundStyle(Theme.Text.primary)
                         .frame(width: 36, height: 36)
-                        .background(Theme.Surface.composer, in: Circle())
+                        .contentShape(Circle())
+                        .floatingChrome(Circle())
                 }
+                .buttonStyle(.pressable)
                 .disabled(!(currentModel?.vision ?? true))
 
                 HStack(alignment: .bottom, spacing: 6) {
@@ -80,23 +83,27 @@ struct ComposerView: View {
                     .padding(.trailing, 6)
                     .padding(.bottom, 5)
                 }
-                .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+                .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
 
                 Button(action: primaryAction) {
                     Image(systemName: model.isGenerating ? "stop.fill" : "arrow.up")
                         .font(.body.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(model.isGenerating || canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
                         .frame(width: 36, height: 36)
-                        .background(model.isGenerating || canSend ? Theme.accent : Theme.Palette.mutedForeground.opacity(0.45), in: Circle())
+                        .contentShape(Circle())
+                        .floatingChrome(Circle(), tint: model.isGenerating || canSend ? Theme.accent : nil)
                         .contentTransition(.symbolEffect(.replace))
                 }
+                .buttonStyle(.pressable)
                 .disabled(!model.isGenerating && !canSend)
+                .animation(Motion.snappy, value: canSend)
+                .animation(Motion.snappy, value: model.isGenerating)
             }
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.bottom, 8)
             .padding(.top, images.isEmpty ? 6 : 0)
         }
-        .background(.bar)
+        .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: pickerItems) { _, items in
             Task {

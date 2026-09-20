@@ -180,7 +180,7 @@ struct ToolGroupRow: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(parts) { p in
                 Button { selected = p; Haptics.selection() } label: { ToolLine(part: p) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressableRow)
                 if p.id != parts.last?.id { Divider().padding(.leading, 30) }
             }
         }
