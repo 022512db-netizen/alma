@@ -216,6 +216,9 @@ import {
     usageRecords,
     type UsageRecord,
     type NewUsageRecord,
+    auxUsageRecords,
+    type AuxUsageRecord,
+    type NewAuxUsageRecord,
     usageMigrationStatus,
     type UsageMigrationStatus,
     type UsageMigrationStatusType,
@@ -979,6 +982,27 @@ export class DatabaseService {
             )
         `;
 
+        // Token usage with no chat message of its own (tool model, subagents,
+        // vision). FK-free on purpose: deleting a thread must not erase spend.
+        const createAuxUsageRecordsTable = `
+            CREATE TABLE IF NOT EXISTS aux_usage_records (
+                id TEXT PRIMARY KEY,
+                purpose TEXT NOT NULL,
+                model TEXT,
+                provider_id TEXT,
+                thread_id TEXT,
+                date TEXT NOT NULL,
+                input_tokens INTEGER DEFAULT 0,
+                output_tokens INTEGER DEFAULT 0,
+                cached_input_tokens INTEGER DEFAULT 0,
+                cache_write_input_tokens INTEGER DEFAULT 0,
+                reasoning_tokens INTEGER DEFAULT 0,
+                total_tokens INTEGER DEFAULT 0,
+                timestamp TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        `;
+
         // Usage migration status table for tracking background migration progress
         const createUsageMigrationStatusTable = `
             CREATE TABLE IF NOT EXISTS usage_migration_status (
@@ -1139,6 +1163,9 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_usage_records_provider_date ON usage_records(provider_id, date)',
             'CREATE INDEX IF NOT EXISTS idx_usage_records_message_id ON usage_records(message_id)',
             'CREATE INDEX IF NOT EXISTS idx_usage_records_thread_id ON usage_records(thread_id)',
+            'CREATE INDEX IF NOT EXISTS idx_aux_usage_records_date ON aux_usage_records(date)',
+            'CREATE INDEX IF NOT EXISTS idx_aux_usage_records_model_date ON aux_usage_records(model, date)',
+            'CREATE INDEX IF NOT EXISTS idx_aux_usage_records_provider_date ON aux_usage_records(provider_id, date)',
             // Agent operation tracing indexes
             'CREATE INDEX IF NOT EXISTS idx_agent_op_traces_message ON agent_op_traces(message_id)',
             'CREATE INDEX IF NOT EXISTS idx_agent_op_traces_thread ON agent_op_traces(thread_id, started_at DESC)',
@@ -1205,6 +1232,7 @@ export class DatabaseService {
         this.sqlite.exec(createChannelMappingsTable);
         this.sqlite.exec(createMigrationsTable);
         this.sqlite.exec(createUsageRecordsTable);
+        this.sqlite.exec(createAuxUsageRecordsTable);
         this.sqlite.exec(createUsageMigrationStatusTable);
         this.sqlite.exec(createActivitySessionsTable);
         this.sqlite.exec(createActivityEventsTable);
@@ -8285,10 +8313,13 @@ export class DatabaseService {
             });
         }
 
-        return {
-            byModelAndDate: filteredByModelAndDate,
-            activityByDate,
-        };
+        return this.mergeAuxUsageStats(
+            {
+                byModelAndDate: filteredByModelAndDate,
+                activityByDate,
+            },
+            options
+        );
     }
 
     // ============================================================================
@@ -8367,6 +8398,206 @@ export class DatabaseService {
             console.error('Error saving usage record:', err);
             return null;
         }
+    }
+
+    /**
+     * Record token usage that belongs to no chat message: tool-model calls,
+     * subagent runs, vision. Shows up in the usage page next to main-model spend.
+     */
+    saveAuxUsageRecord(params: {
+        purpose: string;
+        model: string | null;
+        threadId?: string | null;
+        usage: {
+            inputTokens?: number;
+            outputTokens?: number;
+            cachedInputTokens?: number;
+            cacheWriteInputTokens?: number;
+            reasoningTokens?: number;
+            totalTokens?: number;
+        };
+        timestamp: string;
+    }): AuxUsageRecord | null {
+        if (!this.db || !this.sqlite) return null;
+
+        const { purpose, model, threadId, usage, timestamp } = params;
+        const providerId = model?.includes(':') ? model.split(':')[0] : null;
+        const date = timestamp.split('T')[0];
+        const totalTokens = usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+        if (totalTokens <= 0 && !(usage.inputTokens || usage.outputTokens)) return null;
+
+        const record: NewAuxUsageRecord = {
+            id: `aux_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+            purpose,
+            model,
+            providerId,
+            threadId: threadId ?? null,
+            date,
+            inputTokens: usage.inputTokens ?? 0,
+            outputTokens: usage.outputTokens ?? 0,
+            cachedInputTokens: usage.cachedInputTokens ?? 0,
+            cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
+            reasoningTokens: usage.reasoningTokens ?? 0,
+            totalTokens,
+            timestamp,
+            createdAt: new Date().toISOString(),
+        };
+
+        try {
+            return this.db.insert(auxUsageRecords).values(record).returning().get();
+        } catch (err) {
+            console.error('Error saving aux usage record:', err);
+            return null;
+        }
+    }
+
+    /**
+     * Aux usage rows aggregated with the same filters as the main stats, so
+     * both stats paths can fold them in. Rows carry `messageCount` = calls.
+     */
+    private getAuxUsageStats(options?: { fromDate?: string | null; toDate?: string | null; providerId?: string | null; modelId?: string | null }): {
+        byModelAndDate: Array<{
+            model: string;
+            date: string;
+            inputTokens: number;
+            outputTokens: number;
+            cachedTokens: number;
+            cacheWriteTokens: number;
+            reasoningTokens: number;
+            totalTokens: number;
+            messageCount: number;
+        }>;
+        activityByDate: Array<{ date: string; totalTokens: number }>;
+    } {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const conditions: string[] = [];
+        const params: (string | null)[] = [];
+        if (options?.fromDate) {
+            conditions.push('timestamp >= ?');
+            params.push(options.fromDate);
+        }
+        if (options?.toDate) {
+            conditions.push('timestamp <= ?');
+            params.push(options.toDate);
+        }
+        if (options?.providerId) {
+            conditions.push('provider_id = ?');
+            params.push(options.providerId);
+        }
+        if (options?.modelId) {
+            conditions.push("(model LIKE '%:' || ? OR model = ?)");
+            params.push(options.modelId, options.modelId);
+        }
+        const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+        const byModelAndDate = this.sqlite
+            .prepare(
+                `
+            SELECT
+                COALESCE(model, 'unknown') as model,
+                date,
+                SUM(COALESCE(input_tokens, 0)) as inputTokens,
+                SUM(COALESCE(output_tokens, 0)) as outputTokens,
+                SUM(COALESCE(cached_input_tokens, 0)) as cachedTokens,
+                SUM(COALESCE(cache_write_input_tokens, 0)) as cacheWriteTokens,
+                SUM(COALESCE(reasoning_tokens, 0)) as reasoningTokens,
+                SUM(COALESCE(total_tokens, 0)) as totalTokens,
+                COUNT(*) as messageCount
+            FROM aux_usage_records
+            ${whereClause}
+            GROUP BY model, date
+        `
+            )
+            .all(...params) as Array<{
+            model: string;
+            date: string;
+            inputTokens: number;
+            outputTokens: number;
+            cachedTokens: number;
+            cacheWriteTokens: number;
+            reasoningTokens: number;
+            totalTokens: number;
+            messageCount: number;
+        }>;
+
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        const oneYearAgoStr = oneYearAgo.toISOString().split('T')[0];
+        const activityByDate = this.sqlite
+            .prepare(
+                `
+            SELECT date, SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) as totalTokens
+            FROM aux_usage_records
+            WHERE date >= ?
+            GROUP BY date
+        `
+            )
+            .all(oneYearAgoStr) as Array<{ date: string; totalTokens: number }>;
+
+        return { byModelAndDate, activityByDate };
+    }
+
+    /**
+     * Merge aux usage into a stats result: same (model, date) rows are summed,
+     * new rows appended, and everything re-sorted by date then model.
+     */
+    private mergeAuxUsageStats<
+        T extends {
+            byModelAndDate: Array<{
+                model: string;
+                date: string;
+                inputTokens: number;
+                outputTokens: number;
+                cachedTokens: number;
+                cacheWriteTokens: number;
+                reasoningTokens: number;
+                totalTokens: number;
+                messageCount: number;
+            }>;
+            activityByDate: Array<{ date: string; totalTokens: number }>;
+        },
+    >(main: T, options?: { fromDate?: string | null; toDate?: string | null; providerId?: string | null; modelId?: string | null }): T {
+        let aux: ReturnType<DatabaseService['getAuxUsageStats']>;
+        try {
+            aux = this.getAuxUsageStats(options);
+        } catch (err) {
+            console.error('Error reading aux usage stats:', err);
+            return main;
+        }
+        if (aux.byModelAndDate.length === 0 && aux.activityByDate.length === 0) return main;
+
+        const rows = new Map<string, T['byModelAndDate'][number]>();
+        for (const row of main.byModelAndDate) rows.set(`${row.model}\u0000${row.date}`, { ...row });
+        for (const row of aux.byModelAndDate) {
+            const key = `${row.model}\u0000${row.date}`;
+            const prev = rows.get(key);
+            if (!prev) {
+                rows.set(key, { ...row });
+                continue;
+            }
+            prev.inputTokens += row.inputTokens;
+            prev.outputTokens += row.outputTokens;
+            prev.cachedTokens += row.cachedTokens;
+            prev.cacheWriteTokens += row.cacheWriteTokens;
+            prev.reasoningTokens += row.reasoningTokens;
+            prev.totalTokens += row.totalTokens;
+            prev.messageCount += row.messageCount;
+        }
+        const byModelAndDate = [...rows.values()].sort((a, b) =>
+            a.date < b.date ? -1 : a.date > b.date ? 1 : a.model < b.model ? -1 : a.model > b.model ? 1 : 0
+        );
+
+        const activity = new Map<string, number>();
+        for (const row of main.activityByDate) activity.set(row.date, row.totalTokens);
+        for (const row of aux.activityByDate) activity.set(row.date, (activity.get(row.date) ?? 0) + row.totalTokens);
+        const activityByDate = [...activity.entries()]
+            .map(([date, totalTokens]) => ({ date, totalTokens }))
+            .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+        return { ...main, byModelAndDate, activityByDate };
     }
 
     // ========================================================================
@@ -8549,10 +8780,13 @@ export class DatabaseService {
             totalTokens: number;
         }>;
 
-        return {
-            byModelAndDate,
-            activityByDate,
-        };
+        return this.mergeAuxUsageStats(
+            {
+                byModelAndDate,
+                activityByDate,
+            },
+            options
+        );
     }
 
     // ============================================================================

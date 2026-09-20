@@ -1192,6 +1192,29 @@ export const usageRecords = sqliteTable('usage_records', {
 export type UsageRecord = InferSelectModel<typeof usageRecords>;
 export type NewUsageRecord = InferInsertModel<typeof usageRecords>;
 
+// Auxiliary usage records - token usage that has no chat message of its own:
+// tool-model calls (titles, summaries, tool search…), subagent runs, vision.
+// Deliberately FK-free so a deleted thread never wipes what was spent on it.
+export const auxUsageRecords = sqliteTable('aux_usage_records', {
+    id: text('id').primaryKey(),
+    purpose: text('purpose').notNull(), // 'tool' | 'subagent' | 'vision' | 'channel'
+    model: text('model'), // providerId:modelId
+    providerId: text('provider_id'),
+    threadId: text('thread_id'), // parent thread when known, no FK
+    date: text('date').notNull(), // YYYY-MM-DD
+    inputTokens: integer('input_tokens').default(0),
+    outputTokens: integer('output_tokens').default(0),
+    cachedInputTokens: integer('cached_input_tokens').default(0),
+    cacheWriteInputTokens: integer('cache_write_input_tokens').default(0),
+    reasoningTokens: integer('reasoning_tokens').default(0),
+    totalTokens: integer('total_tokens').default(0),
+    timestamp: text('timestamp').notNull(),
+    createdAt: text('created_at').notNull(),
+});
+
+export type AuxUsageRecord = InferSelectModel<typeof auxUsageRecords>;
+export type NewAuxUsageRecord = InferInsertModel<typeof auxUsageRecords>;
+
 // Usage Migration Status - tracks background migration progress
 export type UsageMigrationStatusType = 'pending' | 'running' | 'completed' | 'failed';
 

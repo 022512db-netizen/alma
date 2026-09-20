@@ -62,6 +62,7 @@ import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './man
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
+import { recordAuxUsage } from '../usage-tracking';
 import { getReasoningProviderOptions, mergeProviderOptions } from '../reasoning-provider-options';
 import type { JSONObject } from '@ai-sdk/provider';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
@@ -162,7 +163,8 @@ async function resolvePreferredBuiltinModel(task: TaskRecord): Promise<LanguageM
     }
 
     try {
-        let preferredModel = (await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId)) as LanguageModel | null;
+        // usage:false — the run records one aux row from its totals below (recordSubagentUsage).
+        let preferredModel = (await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId, { usage: false })) as LanguageModel | null;
         if (!preferredModel) {
             appendTaskMessage(task.id, 'system', `⚠️ Preferred agent model is unavailable: ${rawModel}. Falling back to parent conversation model.`);
             return null;
@@ -2070,6 +2072,32 @@ export async function executeAgent(
             }
         } catch (err) {
             console.warn('[Subagent] Failed to capture final step metadata for hook:', err);
+        }
+
+        // One usage row for the whole run, under the model that actually ran it.
+        // Subagents on a different model than the parent (Grok planner under a
+        // Claude chat) were invisible on the usage page before this.
+        try {
+            const total = await finalResult.totalUsage;
+            recordAuxUsage(
+                {
+                    purpose: 'subagent',
+                    modelString: executionModelString ?? 'unknown',
+                    threadId: task.parentThreadId ?? threadId ?? null,
+                },
+                total && (total.inputTokens || total.outputTokens)
+                    ? {
+                          inputTokens: total.inputTokens ?? 0,
+                          outputTokens: total.outputTokens ?? 0,
+                          cachedInputTokens: total.inputTokenDetails?.cacheReadTokens ?? 0,
+                          cacheWriteInputTokens: total.inputTokenDetails?.cacheWriteTokens ?? 0,
+                          reasoningTokens: total.outputTokenDetails?.reasoningTokens ?? 0,
+                          totalTokens: (total.inputTokens ?? 0) + (total.outputTokens ?? 0),
+                      }
+                    : null
+            );
+        } catch (err) {
+            console.warn('[Subagent] Failed to record run usage:', err);
         }
 
         // Backstop finalize (idempotent — onFinish usually wins). Supplies the

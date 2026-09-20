@@ -22,6 +22,7 @@ import { getAihubmixModelMetadata } from './aihubmix-model-catalog';
 import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { withStreamingFallback } from './streaming-fallback';
+import { withUsageTracking, type UsagePurpose } from './usage-tracking';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -338,6 +339,27 @@ export async function getAIModel(provider: Provider, modelId: string, options?: 
 }
 
 /**
+ * Usage accounting for models handed out by `getAIModelByProviderId`.
+ *
+ * Default: every call is written to `aux_usage_records` as tool-model spend,
+ * because nearly every caller of this factory is a background task (titles,
+ * summaries, tool search, memory, vision, channels…) whose tokens otherwise
+ * never reach the usage page. Main-chat generations pass `usage: false` — they
+ * are accounted per assistant message in `usage_records` — and so does the
+ * subagent runner, which records one row per run from the run totals instead.
+ */
+export type ModelUsageOption = false | { purpose: UsagePurpose; threadId?: string | null };
+
+function applyUsageTracking<T>(model: T, providerId: string, modelId: string, usage: ModelUsageOption | undefined): T {
+    if (usage === false) return model;
+    return withUsageTracking(model, {
+        purpose: usage?.purpose ?? 'tool',
+        modelString: `${providerId}:${modelId}`,
+        threadId: usage?.threadId ?? null,
+    });
+}
+
+/**
  * Create an AI model instance for a plugin-registered provider.
  * Uses the plugin's getSDKConfig() to get { apiKey, baseURL, fetch } and creates
  * a model using the appropriate AI SDK based on the provider's sdkType.
@@ -451,7 +473,7 @@ export async function getProviderTypeById(providerId: string): Promise<string | 
  * @param modelId - The model ID to use
  * @returns The AI model instance, or null if provider not found/disabled/not authenticated
  */
-export async function getAIModelByProviderId(providerId: string, modelId: string, options?: { sessionId?: string }) {
+export async function getAIModelByProviderId(providerId: string, modelId: string, options?: { sessionId?: string; usage?: ModelUsageOption }) {
     console.log(`[AIModel] getAIModelByProviderId called: providerId=${providerId}, modelId=${modelId}, isPlugin=${isPluginProvider(providerId)}`);
     if (isPluginProvider(providerId)) {
         // Plugin provider - check authentication first
@@ -461,7 +483,7 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
             return null;
         }
         const model = await getAIModelForPluginProvider(providerId, modelId);
-        return withStreamingFallback(withUniversalMultimodalInput(model));
+        return applyUsageTracking(withStreamingFallback(withUniversalMultimodalInput(model)), providerId, modelId, options?.usage);
     } else {
         // Database provider
         const { databaseService } = await import('./database-sqlite');
@@ -469,7 +491,7 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
         if (!provider || !provider.enabled) {
             return null;
         }
-        return getAIModel(provider, modelId, options);
+        return applyUsageTracking(await getAIModel(provider, modelId, { sessionId: options?.sessionId }), providerId, modelId, options?.usage);
     }
 }
 

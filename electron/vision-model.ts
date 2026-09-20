@@ -174,7 +174,7 @@ export async function preprocessImagesWithVisionModel(messages: ModelMessage[], 
     const parsed = parseModelString(visionModelString);
     if (!parsed) return messages;
 
-    const visionModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+    const visionModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { usage: { purpose: 'vision' } });
     if (!visionModel) {
         console.warn(`[VisionModel] Configured vision model unavailable: ${visionModelString}; leaving images untouched`);
         return messages;

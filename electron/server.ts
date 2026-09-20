@@ -247,6 +247,7 @@ import { parseModelString, extractModelId } from './model-utils';
 import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
+import { withUsageTracking } from './usage-tracking';
 import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
 import { withUniversalMultimodalInput } from './multimodal-input';
@@ -4824,12 +4825,15 @@ export class APIServer {
         // a plaintext `ALMA_DEV_BASE_URL` has no relay, so opt them in here for
         // that case only.
         if (process.env.NODE_ENV !== 'production' && process.env.ALMA_DEV_LOCAL_HANDOFF === '1') {
-            const serve = (handler: (path: string, method: string, body?: Buffer) => Response | null) => async (req: express.Request, res: express.Response) => {
-                const body = req.method === 'GET' ? undefined : Buffer.from(JSON.stringify(req.body ?? {}));
-                const out = handler(req.path, req.method, body);
-                if (!out) return res.status(404).json({ error: 'Route not found' });
-                res.status(out.status).type('application/json').send(await out.text());
-            };
+            const serve =
+                (handler: (path: string, method: string, body?: Buffer) => Response | null) => async (req: express.Request, res: express.Response) => {
+                    const body = req.method === 'GET' ? undefined : Buffer.from(JSON.stringify(req.body ?? {}));
+                    const out = handler(req.path, req.method, body);
+                    if (!out) return res.status(404).json({ error: 'Route not found' });
+                    res.status(out.status)
+                        .type('application/json')
+                        .send(await out.text());
+                };
             this.app.get(HANDOFF_QUESTION_PATH, serve(handleHandoffQuestionRequest));
             this.app.post(HANDOFF_QUESTION_PATH, serve(handleHandoffQuestionRequest));
             this.app.get(HANDOFF_APPROVAL_PATH, serve(handleHandoffApprovalRequest));
@@ -11227,8 +11231,9 @@ export class APIServer {
 
             // Check if this is a plugin-registered provider
             if (providerRegistry.isPluginProvider(providerId)) {
-                // Plugin providers use unified getAIModelByProviderId from ai-model.ts
-                const pluginModel = await getAIModelByProviderId(providerId, modelId);
+                // Plugin providers use unified getAIModelByProviderId from ai-model.ts.
+                // usage:false — main-chat spend is accounted per message in usage_records.
+                const pluginModel = await getAIModelByProviderId(providerId, modelId, { usage: false });
                 if (!pluginModel) {
                     return res.status(404).json({ error: 'Plugin provider not found or not authenticated' });
                 }
@@ -12793,10 +12798,13 @@ export class APIServer {
             if (summaryProvider.isPlugin) {
                 summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
             } else if (summaryProvider.dbProvider) {
-                summaryAiModel = await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
-                    threadId,
-                    workspacePath: workspacePath || undefined,
-                });
+                summaryAiModel = withUsageTracking(
+                    await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                        threadId,
+                        workspacePath: workspacePath || undefined,
+                    }),
+                    { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
+                );
             }
             if (!summaryAiModel) {
                 return res.status(400).json({
@@ -14817,7 +14825,11 @@ export class APIServer {
             const url = new URL(req.url || '', `http://${req.headers.host}`);
             const path = url.pathname;
 
-            if ((path === HANDOFF_QUESTION_WS_PATH || path === HANDOFF_APPROVAL_WS_PATH) && process.env.NODE_ENV !== 'production' && process.env.ALMA_DEV_LOCAL_HANDOFF === '1') {
+            if (
+                (path === HANDOFF_QUESTION_WS_PATH || path === HANDOFF_APPROVAL_WS_PATH) &&
+                process.env.NODE_ENV !== 'production' &&
+                process.env.ALMA_DEV_LOCAL_HANDOFF === '1'
+            ) {
                 // DEV ONLY mirror of the relay responder's handoff sockets (see /api/handoff/* above).
                 const notify = (event: unknown) => {
                     try {
@@ -19704,10 +19716,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                     const pluginModel = await getAIModelByProviderId(parsedSummaryModel.providerId, parsedSummaryModel.modelId);
                                     summaryAiModel = pluginModel ?? undefined;
                                 } else if (summaryProvider.dbProvider) {
-                                    summaryAiModel = await this.getAIModel(summaryProvider.dbProvider, parsedSummaryModel.modelId, {
-                                        threadId,
-                                        workspacePath: workspacePath || undefined,
-                                    });
+                                    summaryAiModel = withUsageTracking(
+                                        await this.getAIModel(summaryProvider.dbProvider, parsedSummaryModel.modelId, {
+                                            threadId,
+                                            workspacePath: workspacePath || undefined,
+                                        }),
+                                        { purpose: 'tool', modelString: `${parsedSummaryModel.providerId}:${parsedSummaryModel.modelId}`, threadId }
+                                    );
                                 }
                                 console.log(`[AutoCompact] Summary AI model initialized: ${!!summaryAiModel}`);
                             }
@@ -20812,7 +20827,8 @@ Never:
                 // Get AI model - use unified function for plugin providers, standard method for database providers
                 let aiModel: LanguageModel;
                 if (isPluginProvider) {
-                    const pluginModel = await getAIModelByProviderId(providerId, modelId);
+                    // usage:false — this is a main-chat turn, accounted per message.
+                    const pluginModel = await getAIModelByProviderId(providerId, modelId, { usage: false });
                     if (!pluginModel) {
                         throw new Error('Plugin provider not found or not authenticated');
                     }
@@ -23421,10 +23437,13 @@ Never:
                             if (summaryProvider.isPlugin) {
                                 summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
                             } else if (summaryProvider.dbProvider) {
-                                summaryAiModel = await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
-                                    threadId,
-                                    workspacePath: workspacePath || undefined,
-                                });
+                                summaryAiModel = withUsageTracking(
+                                    await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                                        threadId,
+                                        workspacePath: workspacePath || undefined,
+                                    }),
+                                    { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
+                                );
                             }
                             if (!summaryAiModel) {
                                 console.log('[TokenLimit] Failed to create summary AI model, cannot compact');
@@ -26164,7 +26183,8 @@ Never:
 
             let aiModel: LanguageModel;
             if (providerRegistry.isPluginProvider(parsedModel.providerId)) {
-                const pluginModel = await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId);
+                // usage:false — the subagent runner records one row per run from its totals.
+                const pluginModel = await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId, { usage: false });
                 if (!pluginModel) {
                     throw new Error('Plugin provider not found or not authenticated');
                 }

@@ -1165,7 +1165,7 @@ export class TelegramBot {
                     const toolResult = await getEffectiveToolModel();
                     if (toolResult.model) {
                         const parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
-                        const ai = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                        const ai = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { usage: { purpose: 'channel' } });
                         if (ai) {
                             const { generateText } = await import('ai');
                             const result = await generateText({
@@ -2091,7 +2091,7 @@ export class TelegramBot {
             if (!toolResult.model) return;
             const parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
             const { getAIModelByProviderId } = await import('../ai-model');
-            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { usage: { purpose: 'channel' } });
             if (!aiModel) return;
 
             // Get recent group context for smarter decisions
@@ -2284,7 +2284,7 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             if (!toolResult.model) return;
             const parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
             const { getAIModelByProviderId } = await import('../ai-model');
-            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { usage: { purpose: 'channel' } });
             if (!aiModel) return;
 
             const { generateText } = await import('ai');
@@ -2348,7 +2348,7 @@ Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
             if (!toolModelResult.model) return;
             const parsed = parseModelString(toolModelResult.model);
             if (!parsed) return;
-            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { usage: { purpose: 'channel' } });
             if (!aiModel) return;
 
             // Get recent messages for analysis
