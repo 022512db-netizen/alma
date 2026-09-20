@@ -77,6 +77,8 @@ interface GTDSidebarProps {
     width?: number;
     onWidthChange?: (width: number) => void;
     onResizingChange?: (isResizing: boolean) => void;
+    /** Divider double-click: restore the default width. */
+    onResetWidth?: () => void;
     minWidth?: number;
     maxWidth?: number;
 }
@@ -448,7 +450,16 @@ const ThreadItem = React.memo(function ThreadItem({
     );
 });
 
-export function GTDSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: GTDSidebarProps) {
+export function GTDSidebar({
+    className,
+    collapsed = false,
+    width,
+    onWidthChange,
+    onResizingChange,
+    onResetWidth,
+    minWidth = 200,
+    maxWidth = 400,
+}: GTDSidebarProps) {
     const { t } = useI18n();
     const navigate = useNavigate();
     const location = useLocation();
@@ -1674,7 +1685,9 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                     'absolute top-0 right-0 w-1 h-full cursor-col-resize bg-transparent hover:bg-border/50 transition-colors z-20',
                     isResizing && 'bg-border'
                 )}
+                title={onResetWidth ? t('layout.dividerHint') : undefined}
                 onMouseDown={handleMouseDown}
+                onDoubleClick={onResetWidth}
             />
 
             {/* Delete confirmation dialog */}

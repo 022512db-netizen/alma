@@ -138,6 +138,8 @@ interface ProjectSidebarProps {
     width?: number;
     onWidthChange?: (width: number) => void;
     onResizingChange?: (isResizing: boolean) => void;
+    /** Divider double-click: restore the default width. */
+    onResetWidth?: () => void;
     minWidth?: number;
     maxWidth?: number;
 }
@@ -156,7 +158,16 @@ const PROJECT_GROUP_HEADER_HEIGHT = 34;
 const PROJECT_EMPTY_ROW_HEIGHT = 28;
 const PROJECT_THREAD_ROW_HEIGHT = 42;
 
-export function ProjectSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: ProjectSidebarProps) {
+export function ProjectSidebar({
+    className,
+    collapsed = false,
+    width,
+    onWidthChange,
+    onResizingChange,
+    onResetWidth,
+    minWidth = 200,
+    maxWidth = 400,
+}: ProjectSidebarProps) {
     const isWin98Theme = useIsWin98Theme();
     const { t, getCurrentLanguage } = useI18n();
     const dateLocale = getCurrentLanguage();
@@ -2186,7 +2197,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                             'absolute top-0 right-0 w-1 h-full cursor-col-resize bg-transparent hover:bg-border/50 transition-colors duration-200 z-20',
                             isResizing && 'bg-border/70'
                         )}
+                        title={onResetWidth ? t('layout.dividerHint') : undefined}
                         onMouseDown={handleMouseDown}
+                        onDoubleClick={onResetWidth}
                     />
                 )}
 
