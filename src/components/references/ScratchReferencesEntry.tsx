@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
@@ -81,10 +81,22 @@ function ScratchRow({
     // as @, drop) only show on hover so the tray reads as a list, not a form.
     // Clicking the row itself ticks it for a batch insert — the kind icon turns
     // into the check so the list gains no checkbox column until one is needed.
+    //
+    // The whole <li> is the click target and the checkbox button simply lets
+    // its click bubble up: the row is one thing, so its padding, its gaps and
+    // its detail line all tick it. Only the three verbs stop the bubble.
+    // (Been: a quick click on the lower part of a row "did nothing" — the
+    // hidden verb bar sat there, hit-testable at opacity 0, and ate the
+    // click; a click under the label even fired the invisible 加入.)
+    const verb = (fn: () => void) => (e: MouseEvent) => {
+        e.stopPropagation();
+        fn();
+    };
     return (
         <li
+            onClick={onToggle}
             className={cn(
-                'group -mx-3 flex items-start gap-2.5 rounded-lg px-3 py-2.5 transition-colors motion-reduce:transition-none',
+                'group -mx-3 flex cursor-default items-start gap-2.5 rounded-lg px-3 py-2.5 transition-colors motion-reduce:transition-none',
                 selected ? 'bg-muted/70' : 'hover:bg-muted/50'
             )}
         >
@@ -93,7 +105,6 @@ function ScratchRow({
                 role="checkbox"
                 aria-checked={selected}
                 aria-label={t(selected ? 'references.scratch.deselect' : 'references.scratch.select')}
-                onClick={onToggle}
                 className={cn(
                     'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md transition-colors motion-reduce:transition-none',
                     selected ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -101,7 +112,7 @@ function ScratchRow({
             >
                 {selected ? <Check size={12} strokeWidth={2.5} /> : <Icon size={14} />}
             </button>
-            <div className="min-w-0 flex-1 cursor-default" onClick={onToggle}>
+            <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                     <span className="min-w-0 flex-1 truncate text-left text-sm text-foreground">{item.label}</span>
                     {inserted ? (
@@ -115,21 +126,23 @@ function ScratchRow({
                     </span>
                 </div>
                 {detail ? <p className="mt-0.5 line-clamp-2 break-all text-left text-xs leading-5 text-muted-foreground">{detail}</p> : null}
-                <div
-                    className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
-                    onClick={e => e.stopPropagation()}
-                >
-                    <button type="button" className={ACTION_CLASS} disabled={busy} onClick={onInsert}>
+                {/* The verbs keep their line so the row never jumps, but only
+                    what can be seen can be clicked: `visibility` flips once the
+                    fade has finished, so a click that lands before the bar shows
+                    (or while it is still fading in) goes to the row and ticks it
+                    instead of firing a verb nobody saw. */}
+                <div className="invisible mt-1 flex items-center gap-1 opacity-0 [transition:opacity_150ms,visibility_0s_150ms] group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 motion-reduce:transition-none">
+                    <button type="button" className={ACTION_CLASS} disabled={busy} onClick={verb(onInsert)}>
                         <CornerDownLeft size={12} />
                         {t('references.scratch.insert')}
                     </button>
                     {!item.promotedUri && (
-                        <button type="button" className={ACTION_CLASS} disabled={busy} onClick={onPromote}>
+                        <button type="button" className={ACTION_CLASS} disabled={busy} onClick={verb(onPromote)}>
                             <AtSign size={12} />
                             {t('references.scratch.promote')}
                         </button>
                     )}
-                    <button type="button" className={cn(ACTION_CLASS, 'text-muted-foreground')} disabled={busy} onClick={onRemove}>
+                    <button type="button" className={cn(ACTION_CLASS, 'text-muted-foreground')} disabled={busy} onClick={verb(onRemove)}>
                         <Trash2 size={12} />
                         {t('references.scratch.remove')}
                     </button>
