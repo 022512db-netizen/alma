@@ -2872,7 +2872,9 @@
         },
         "project": {
             "uncategorized": "Uncategorized",
-            "working": "Working..."
+            "working": "Working...",
+            "showAll": "Show all · {{count}} more",
+            "showRecent": "Show recent only"
         },
         "hideExternalChats": "Hide External Chats",
         "showExternalChats": "Show External Chats"

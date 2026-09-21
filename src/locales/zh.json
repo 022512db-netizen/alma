@@ -2870,7 +2870,9 @@
         },
         "project": {
             "uncategorized": "未分类",
-            "working": "工作中..."
+            "working": "工作中...",
+            "showAll": "显示全部 · 还有 {{count}} 条",
+            "showRecent": "只看最近"
         },
         "hideExternalChats": "隐藏外部对话",
         "showExternalChats": "显示外部对话"

@@ -2769,7 +2769,9 @@
         },
         "project": {
             "uncategorized": "未分類",
-            "working": "作業中..."
+            "working": "作業中...",
+            "showAll": "すべて表示 · 他 {{count}} 件",
+            "showRecent": "最近のみ表示"
         }
     },
     "windowControls": {

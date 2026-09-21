@@ -6,7 +6,24 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { threadDragProps } from '@/lib/references/dragDrop';
 import { ThreadSplitPartnerLine } from '@/components/ThreadSplitPartnerLine';
-import { CheckSquare, ChevronRight, Copy, FolderPlus, IdCard, MoreHorizontal, Pencil, Pin, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
+import {
+    CheckSquare,
+    ChevronDown,
+    ChevronRight,
+    ChevronUp,
+    Copy,
+    FolderPlus,
+    IdCard,
+    MoreHorizontal,
+    Pencil,
+    Pin,
+    Plus,
+    Server,
+    Star,
+    Trash2,
+    ArrowUpCircle,
+    X,
+} from 'lucide-react';
 import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
@@ -154,10 +171,16 @@ interface ProjectGroup {
 type VirtualItem =
     | { type: 'group-header'; workspaceId: string; workspace: Workspace | null }
     | { type: 'group-empty'; workspaceId: string }
+    | { type: 'group-more'; workspaceId: string; hiddenCount: number; revealed: boolean }
     | { type: 'thread'; thread: ChatThread; workspaceId: string; indexInGroup: number };
 const PROJECT_GROUP_HEADER_HEIGHT = 34;
 const PROJECT_EMPTY_ROW_HEIGHT = 28;
 const PROJECT_THREAD_ROW_HEIGHT = 42;
+// An expanded project lists only its most recent threads; the rest fold into a
+// "show all" row (Discord request: a project with dozens of threads pushed
+// every other project off the screen). The row is the last one before the
+// next header so the cut is visible, and reveal is per project, per session.
+const PROJECT_RECENT_THREAD_LIMIT = 5;
 
 export function ProjectSidebar({
     className,
@@ -953,6 +976,19 @@ export function ProjectSidebar({
         });
     }, [baseProjectGroups, localProjectOrder, settings?.ui?.projectSidebarOrder]);
 
+    // Projects the user asked to list in full. Session-only on purpose: the
+    // fold is the resting state, a reveal is a moment of looking.
+    const [revealedProjects, setRevealedProjects] = useState<Set<string>>(() => new Set());
+    const toggleProjectRevealed = useCallback((workspaceId: string) => {
+        setRevealedProjects(prev => {
+            const next = new Set(prev);
+            if (next.has(workspaceId)) next.delete(workspaceId);
+            else next.add(workspaceId);
+            return next;
+        });
+    }, []);
+    const activeThreadId = location.pathname.match(/^\/chat\/([^/]+)/)?.[1] ?? null;
+
     // Flatten project groups into a single list for virtualization
     const virtualItems = useMemo(() => {
         const items: VirtualItem[] = [];
@@ -968,14 +1004,24 @@ export function ProjectSidebar({
                 if (group.threads.length === 0) {
                     items.push({ type: 'group-empty', workspaceId });
                 } else {
-                    group.threads.forEach((thread, indexInGroup) => {
+                    // The open thread is never folded away: landing on an old
+                    // thread (search, a link, history) reveals its project so the
+                    // highlighted row is on screen.
+                    const activeIndex = activeThreadId ? group.threads.findIndex(thread => thread.id === activeThreadId) : -1;
+                    const revealed = revealedProjects.has(workspaceId) || activeIndex >= PROJECT_RECENT_THREAD_LIMIT;
+                    const folds = group.threads.length > PROJECT_RECENT_THREAD_LIMIT;
+                    const visible = folds && !revealed ? group.threads.slice(0, PROJECT_RECENT_THREAD_LIMIT) : group.threads;
+                    visible.forEach((thread, indexInGroup) => {
                         items.push({ type: 'thread', thread, workspaceId, indexInGroup });
                     });
+                    if (folds) {
+                        items.push({ type: 'group-more', workspaceId, hiddenCount: group.threads.length - PROJECT_RECENT_THREAD_LIMIT, revealed });
+                    }
                 }
             }
         });
         return items;
-    }, [projectGroups, collapsedProjects]);
+    }, [projectGroups, collapsedProjects, revealedProjects, activeThreadId]);
 
     const groupThreadCounts = useMemo(() => {
         const counts = new Map<string, number>();
@@ -1203,7 +1249,7 @@ export function ProjectSidebar({
         estimateSize: index => {
             const item = virtualItems[index];
             if (item?.type === 'group-header') return PROJECT_GROUP_HEADER_HEIGHT;
-            if (item?.type === 'group-empty') return PROJECT_EMPTY_ROW_HEIGHT;
+            if (item?.type === 'group-empty' || item?.type === 'group-more') return PROJECT_EMPTY_ROW_HEIGHT;
             return PROJECT_THREAD_ROW_HEIGHT;
         },
         overscan: 5,
@@ -1212,6 +1258,7 @@ export function ProjectSidebar({
             if (!item) return index;
             if (item.type === 'group-header') return `header-${item.workspaceId}`;
             if (item.type === 'group-empty') return `empty-${item.workspaceId}`;
+            if (item.type === 'group-more') return `more-${item.workspaceId}`;
             return `thread-${item.thread.id}`;
         },
     });
@@ -1743,6 +1790,42 @@ export function ProjectSidebar({
                                                     <div className={cn(isStickySource && 'opacity-0 pointer-events-none')}>
                                                         {renderProjectGroupHeader(item.workspaceId, item.workspace)}
                                                     </div>
+                                                </div>
+                                            );
+                                        }
+
+                                        if (item.type === 'group-more') {
+                                            return (
+                                                <div
+                                                    key={`more-${item.workspaceId}-${density}`}
+                                                    data-index={virtualRow.index}
+                                                    ref={rowVirtualizer.measureElement}
+                                                    className="absolute left-0 top-0 w-full pl-[18px] pb-0.5"
+                                                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        data-testid="project-group-more"
+                                                        className={cn(
+                                                            'flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left text-[11px] text-muted-foreground/65 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none',
+                                                            collapsingGroup === item.workspaceId && 'project-row-exit'
+                                                        )}
+                                                        onClick={() => toggleProjectRevealed(item.workspaceId)}
+                                                    >
+                                                        {item.revealed ? (
+                                                            <ChevronUp className="size-3 shrink-0 opacity-70" />
+                                                        ) : (
+                                                            <ChevronDown className="size-3 shrink-0 opacity-70" />
+                                                        )}
+                                                        <span className="truncate">
+                                                            {item.revealed
+                                                                ? t('sidebar.project.showRecent', { defaultValue: 'Show recent only' })
+                                                                : t('sidebar.project.showAll', {
+                                                                      count: item.hiddenCount,
+                                                                      defaultValue: 'Show all · {{count}} more',
+                                                                  })}
+                                                        </span>
+                                                    </button>
                                                 </div>
                                             );
                                         }
