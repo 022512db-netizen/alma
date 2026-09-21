@@ -2,30 +2,32 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { Columns2, Rows2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useChatSplitGroup } from '@/hooks/useChatSplitGroups';
+import { containerOf } from '@/lib/chatSplitTrees';
+import { leavesOf } from '@/lib/chatSplit';
+import { useChatSplitTree } from '@/hooks/useChatSplitTrees';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 
 /**
  * The second line under a sidebar thread row for a thread that opens in a
  * split: the other threads sharing its window, in their order, and whether
- * they sit side by side or stacked. Every member's row shows it, so any of
- * them tells you what opening it brings along.
+ * this one sits beside or on top of its nearest neighbours. Every member's
+ * row shows it, so any of them tells you what opening it brings along.
  */
 export function ThreadSplitPartnerLine({ threadId, className }: { threadId: string; className?: string }) {
     const { t } = useTranslation();
-    const group = useChatSplitGroup(threadId);
+    const tree = useChatSplitTree(threadId);
     // Same SWR key as useThreads(true): a grouped row only joins the shared
     // cache, it does not fetch on its own.
-    const { data: threads } = useSWR(group ? 'threads?showExternal=true' : null, () => chatThreadManager.getThreads(true));
-    if (!group) return null;
-    const others = group.panes
+    const { data: threads } = useSWR(tree ? 'threads?showExternal=true' : null, () => chatThreadManager.getThreads(true));
+    if (!tree) return null;
+    const others = leavesOf(tree)
         .filter(pane => pane !== threadId)
         .map(pane => threads?.find(thread => thread.id === pane))
         .filter(thread => thread !== undefined)
         .map(thread => (thread.title === 'New Chat' ? t('chat.newChat') : thread.title));
     if (others.length === 0) return null;
     const title = others.join(' · ');
-    const Icon = group.axis === 'row' ? Columns2 : Rows2;
+    const Icon = containerOf(tree, threadId)?.branch.axis === 'column' ? Rows2 : Columns2;
     return (
         <div
             data-capture-redact=""

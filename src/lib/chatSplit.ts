@@ -2,34 +2,47 @@
  * Split-pane geometry for dropping a thread onto a conversation.
  *
  * A dragged thread hovering the edges of a conversation pane offers to open
- * beside it (left / right) or under it (bottom) as another fully working
- * conversation — its own message list, its own composer. Panes line up along
- * one axis, side by side or stacked, as many as the window has room for; a
- * later drop inserts next to the pane it lands on instead of replacing
- * anything. The middle of a pane offers nothing: the composer nested there
- * takes the drop as an `@` mention, and a drop over the messages themselves
- * would have no clear home.
+ * beside it (left / right), under it or above it as another fully working
+ * conversation — its own message list, its own composer. Panes nest the way
+ * an editor's do: a pane in a row can still be split top / bottom, which
+ * turns that pane into a column of two, and so on as long as the window has
+ * room. The middle of a pane offers nothing: the composer nested there takes
+ * the drop as an `@` mention, and a drop over the messages themselves would
+ * have no clear home.
  */
 export type ChatSplitSide = 'left' | 'right' | 'bottom' | 'top';
 
-/** Which way a group's panes line up: `row` side by side, `column` stacked. */
+export const CHAT_SPLIT_SIDES: readonly ChatSplitSide[] = ['left', 'right', 'top', 'bottom'];
+
+/** Which way a container's children line up: `row` side by side, `column` stacked. */
 export type ChatSplitAxis = 'row' | 'column';
 
+/** A pane (a thread id) or a container of panes lined up along one axis. */
+export type ChatSplitNode = string | ChatSplitBranch;
+
 /**
- * Threads sharing one window, in order along the axis (left to right, or top
- * to bottom). Always at least two; a group that shrinks below that dissolves.
+ * Children in order along the axis (left to right, or top to bottom). Always
+ * at least two, and never a child lined up the same way — a branch inside a
+ * branch always turns the axis. A tree that shrinks to one pane dissolves.
  */
-export interface ChatSplitGroup {
+export interface ChatSplitBranch {
     axis: ChatSplitAxis;
-    panes: readonly string[];
-    /** Each pane's share of the axis, summing to one; equal shares when absent. */
+    children: readonly ChatSplitNode[];
+    /** Each child's share of the axis, summing to one; equal shares when absent. */
     ratios?: readonly number[];
 }
 
-/** Fraction of the pane's width (or height), from either edge, that reads as "beside". */
-const SIDE_BAND = 0.3;
-/** Fraction of the pane's height, from the bottom, that reads as "under" in an unsplit pane. */
-const BOTTOM_BAND = 0.4;
+export function isSplitBranch(node: ChatSplitNode): node is ChatSplitBranch {
+    return typeof node !== 'string';
+}
+
+/** The pane ids under `node`, left to right and top to bottom. */
+export function leavesOf(node: ChatSplitNode): string[] {
+    return isSplitBranch(node) ? node.children.flatMap(leavesOf) : [node];
+}
+
+/** Fraction of the pane's width (or height), from each edge, that reads as "beside" / "above" / "under". */
+const EDGE_BAND = 0.3;
 
 export function axisOfSide(side: ChatSplitSide): ChatSplitAxis {
     return side === 'left' || side === 'right' ? 'row' : 'column';
@@ -42,22 +55,22 @@ export function dropsBefore(side: ChatSplitSide): boolean {
 
 /**
  * The split side a pointer at (x, y) within a `width` × `height` pane asks
- * for, or null in the neutral middle. An unsplit pane offers left, right and
- * bottom (the sides win in the lower corners); a pane already in a group only
- * offers the two ends along that group's axis, since panes line up one way.
+ * for, or null in the neutral middle. Each edge's band is the near 30% of
+ * the pane; where two bands overlap in a corner, the nearer edge wins. Only
+ * the `allowed` sides count, so a side with no room for a pane offers
+ * nothing rather than a drop that would do nothing.
  */
-export function splitZoneAt(x: number, y: number, width: number, height: number, axis: ChatSplitAxis | null = null): ChatSplitSide | null {
+export function splitZoneAt(x: number, y: number, width: number, height: number, allowed: readonly ChatSplitSide[] = CHAT_SPLIT_SIDES): ChatSplitSide | null {
     if (width <= 0 || height <= 0) return null;
     if (x < 0 || y < 0 || x > width || y > height) return null;
-    if (axis === 'column') {
-        if (y < height * SIDE_BAND) return 'top';
-        if (y > height * (1 - SIDE_BAND)) return 'bottom';
-        return null;
+    const distance: Record<ChatSplitSide, number> = { left: x, right: width - x, top: y, bottom: height - y };
+    const band: Record<ChatSplitSide, number> = { left: width * EDGE_BAND, right: width * EDGE_BAND, top: height * EDGE_BAND, bottom: height * EDGE_BAND };
+    let best: ChatSplitSide | null = null;
+    for (const side of allowed) {
+        if (distance[side] >= band[side]) continue;
+        if (best === null || distance[side] < distance[best]) best = side;
     }
-    if (x < width * SIDE_BAND) return 'left';
-    if (x > width * (1 - SIDE_BAND)) return 'right';
-    if (axis === null && y > height * (1 - BOTTOM_BAND)) return 'bottom';
-    return null;
+    return best;
 }
 
 /** How many panes of at least `minPx` fit along `totalPx`; never fewer than two, so a split always opens. */

@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { ChatSplitGroup, ChatSplitSide } from '@/lib/chatSplit';
+import type { ChatSplitBranch, ChatSplitSide } from '@/lib/chatSplit';
 
 /**
  * Which conversation pane a ChatLayout / Chat instance is. The routed pane has
@@ -10,10 +10,14 @@ import type { ChatSplitGroup, ChatSplitSide } from '@/lib/chatSplit';
 export interface ThreadPaneContextValue {
     threadId: string | undefined;
     secondary: boolean;
-    /** The group of panes sharing this window, if the routed thread is in one. */
-    group: ChatSplitGroup | null;
-    /** Whether the window has room for one more pane along the group's axis. */
-    canAddPane: boolean;
+    /** The split tree of panes sharing this window, if the routed thread is in one. */
+    tree: ChatSplitBranch | null;
+    /**
+     * Whether `threadId` may open on `side` of this pane right now: there is
+     * room for one more pane that way, or the thread is already there and
+     * would only move.
+     */
+    canSplit: (side: ChatSplitSide, threadId: string) => boolean;
     /** Open `threadId` on `side` of the pane showing `anchorThreadId`. */
     dropThread: (anchorThreadId: string, threadId: string, side: ChatSplitSide) => void;
     /** Take the pane showing `threadId` out of the window. */

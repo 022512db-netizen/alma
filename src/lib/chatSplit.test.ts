@@ -2,27 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { maxPanesFor, normalizeRatios, resizeSplitRatios, splitZoneAt, visiblePaneRange } from './chatSplit';
 
 describe('splitZoneAt', () => {
-    it('reads the left and right bands as sides', () => {
-        expect(splitZoneAt(10, 300, 1000, 800)).toBe('left');
-        expect(splitZoneAt(990, 300, 1000, 800)).toBe('right');
+    it('reads each band as its side', () => {
+        expect(splitZoneAt(10, 400, 1000, 800)).toBe('left');
+        expect(splitZoneAt(990, 400, 1000, 800)).toBe('right');
+        expect(splitZoneAt(500, 790, 1000, 800)).toBe('bottom');
+        expect(splitZoneAt(500, 10, 1000, 800)).toBe('top');
     });
 
-    it('reads the lower middle as bottom and the upper middle as nothing', () => {
-        expect(splitZoneAt(500, 700, 1000, 800)).toBe('bottom');
-        expect(splitZoneAt(500, 100, 1000, 800)).toBeNull();
+    it('reads the middle as nothing', () => {
+        expect(splitZoneAt(500, 400, 1000, 800)).toBeNull();
+        expect(splitZoneAt(301, 241, 1000, 800)).toBeNull();
     });
 
-    it('lets the sides win in the lower corners', () => {
-        expect(splitZoneAt(20, 780, 1000, 800)).toBe('left');
-        expect(splitZoneAt(980, 780, 1000, 800)).toBe('right');
+    it('lets the nearer edge win in a corner', () => {
+        expect(splitZoneAt(30, 790, 1000, 800)).toBe('bottom');
+        expect(splitZoneAt(10, 780, 1000, 800)).toBe('left');
+        expect(splitZoneAt(980, 5, 1000, 800)).toBe('top');
     });
 
-    it('offers only the ends along an existing group’s axis', () => {
-        expect(splitZoneAt(500, 700, 1000, 800, 'row')).toBeNull();
-        expect(splitZoneAt(10, 700, 1000, 800, 'row')).toBe('left');
-        expect(splitZoneAt(500, 100, 1000, 800, 'column')).toBe('top');
-        expect(splitZoneAt(500, 700, 1000, 800, 'column')).toBe('bottom');
-        expect(splitZoneAt(10, 400, 1000, 800, 'column')).toBeNull();
+    it('offers only the allowed sides, falling back to the next band in a corner', () => {
+        expect(splitZoneAt(500, 790, 1000, 800, ['left', 'right'])).toBeNull();
+        expect(splitZoneAt(10, 400, 1000, 800, ['left', 'right'])).toBe('left');
+        expect(splitZoneAt(10, 780, 1000, 800, ['top', 'bottom'])).toBe('bottom');
+        expect(splitZoneAt(500, 100, 1000, 800, [])).toBeNull();
     });
 
     it('ignores degenerate or outside points', () => {

@@ -1299,10 +1299,10 @@ export function Chat({
     // has two places to land. On the composer it becomes an @ mention — the
     // object rides along with the next message. On the edges of the
     // conversation it splits the view instead: the dragged thread opens as
-    // another fully working conversation beside (left / right) or under this
-    // one, each with its own composer, inserted next to whichever pane it was
-    // dropped on. Once the window has no room for one more, the edges go quiet
-    // — except for a thread already in the group, which only moves.
+    // another fully working conversation beside (left / right), under or
+    // above this one, each with its own composer, nested next to whichever
+    // pane it was dropped on. An edge with no room for one more pane that
+    // way goes quiet — except for a thread already there, which only moves.
     const openThreadBeside = useCallback(
         (droppedThreadId: string, side: ChatSplitSide) => {
             if (!threadPane || !threadId) return;
@@ -1311,7 +1311,7 @@ export function Chat({
         [threadPane, threadId]
     );
     const canOpenBeside = useCallback(
-        (droppedThreadId: string) => !threadPane || threadPane.canAddPane || (threadPane.group?.panes.includes(droppedThreadId) ?? false),
+        (droppedThreadId: string, side: ChatSplitSide) => !threadPane || threadPane.canSplit(side, droppedThreadId),
         [threadPane]
     );
     const {
@@ -1320,7 +1320,6 @@ export function Chat({
         dropZoneProps: paneDropZoneProps,
     } = useThreadSplitDropZone({
         onDropThread: openThreadBeside,
-        axis: threadPane?.group?.axis ?? null,
         canOpen: canOpenBeside,
     });
     const { active: composerDropActive, dropZoneProps: composerDropZoneProps } = useReferenceDropZone({ nested: true });
