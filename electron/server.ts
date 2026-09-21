@@ -32914,7 +32914,16 @@ Return a JSON array of 4-5 suggestion strings.`;
                         // prices from Model Options on top — those were ignored here,
                         // so a model without public pricing sat at $0 forever.
                         const storedModel = provider ? ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === mId) : undefined;
-                        const autoPricing = getModelPricingSync(mId, providerTypeForPricing || undefined) ?? storedModel?.capabilities?.pricing;
+                        // A plugin provider you sign in to (ChatGPT/Codex, Cursor,
+                        // SuperGrok, Antigravity) bills by subscription, not per
+                        // token; its SDK type is `openai`/`anthropic`, so models.dev
+                        // would answer with the vendor's API list price and a
+                        // ChatGPT Plus user saw dollars next to Codex while a Coding
+                        // Plan model read "Included" — same kind of plan, two answers.
+                        const subscriptionLogin = isPluginProv && providerRegistry.getAuthType(pId) === 'oauth';
+                        const autoPricing = subscriptionLogin
+                            ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+                            : (getModelPricingSync(mId, providerTypeForPricing || undefined) ?? storedModel?.capabilities?.pricing);
                         const userPricing = isPluginProv ? getPluginProviderCapabilityOverrides(pId)[mId]?.pricing : storedModel?.capabilityOverrides?.pricing;
                         pricingCache.set(row.model, userPricing ? { ...autoPricing, ...userPricing } : autoPricing);
                     }

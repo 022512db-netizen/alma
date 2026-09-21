@@ -276,6 +276,16 @@ class ProviderRegistry {
         return registered.definition.sdkType ?? 'openai';
     }
 
+    /**
+     * How the user signs in to a plugin provider. `oauth` means a login to a
+     * subscription account (ChatGPT/Codex, Cursor, SuperGrok, Antigravity…),
+     * which bills nothing per token — the usage page must not price those
+     * tokens at the vendor's API list price.
+     */
+    getAuthType(providerId: string): 'none' | 'api-key' | 'oauth' | undefined {
+        return this.providers.get(providerId)?.definition.authType;
+    }
+
     // =========================================================================
     // Multi-Account Support
     // =========================================================================
