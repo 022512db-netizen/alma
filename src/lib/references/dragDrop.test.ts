@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { REFERENCE_DRAG_MIME, isReferenceDrag, readReferenceDragData, referenceDragKind, setReferenceDragData, threadDragProps } from './dragDrop';
+import {
+    REFERENCE_DRAG_MIME,
+    isReferenceDrag,
+    readReferenceDragData,
+    referenceDragKind,
+    referenceDragUri,
+    setReferenceDragData,
+    threadDragProps,
+} from './dragDrop';
 
 function fakeDataTransfer(): DataTransfer {
     const store = new Map<string, string>();
@@ -8,7 +16,8 @@ function fakeDataTransfer(): DataTransfer {
         get types() {
             return Array.from(store.keys());
         },
-        setData: (type: string, value: string) => void store.set(type, value),
+        // Browsers lowercase custom types; mirror that so the uri marker proves it survives.
+        setData: (type: string, value: string) => void store.set(type.toLowerCase(), value),
         getData: (type: string) => store.get(type) ?? '',
     } as unknown as DataTransfer;
 }
@@ -31,6 +40,16 @@ describe('reference drag payload', () => {
         odd.setData(`${REFERENCE_DRAG_MIME}-kind-bogus`, '1');
         expect(referenceDragKind(odd)).toBeNull();
         expect(referenceDragKind(null)).toBeNull();
+    });
+
+    it('exposes the uri through the type list alone, case intact', () => {
+        const dt = fakeDataTransfer();
+        setReferenceDragData(dt, { uri: 'alma://thread/MixedCase-1', kind: 'thread', label: 'x' });
+        expect(referenceDragUri(dt)).toBe('alma://thread/MixedCase-1');
+        const odd = fakeDataTransfer();
+        odd.setData(`${REFERENCE_DRAG_MIME}-uri-zz`, '1');
+        expect(referenceDragUri(odd)).toBeNull();
+        expect(referenceDragUri(null)).toBeNull();
     });
 
     it('ignores drags that are not ours', () => {

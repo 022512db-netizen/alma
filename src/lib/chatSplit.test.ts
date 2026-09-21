@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampSplitRatio, splitAfterDrop, splitZoneAt } from './chatSplit';
+import { maxPanesFor, normalizeRatios, resizeSplitRatios, splitZoneAt, visiblePaneRange } from './chatSplit';
 
 describe('splitZoneAt', () => {
     it('reads the left and right bands as sides', () => {
@@ -17,38 +17,76 @@ describe('splitZoneAt', () => {
         expect(splitZoneAt(980, 780, 1000, 800)).toBe('right');
     });
 
+    it('offers only the ends along an existing group’s axis', () => {
+        expect(splitZoneAt(500, 700, 1000, 800, 'row')).toBeNull();
+        expect(splitZoneAt(10, 700, 1000, 800, 'row')).toBe('left');
+        expect(splitZoneAt(500, 100, 1000, 800, 'column')).toBe('top');
+        expect(splitZoneAt(500, 700, 1000, 800, 'column')).toBe('bottom');
+        expect(splitZoneAt(10, 400, 1000, 800, 'column')).toBeNull();
+    });
+
     it('ignores degenerate or outside points', () => {
         expect(splitZoneAt(5, 5, 0, 0)).toBeNull();
         expect(splitZoneAt(-1, 5, 100, 100)).toBeNull();
     });
 });
 
-describe('splitAfterDrop', () => {
-    it('opens the dropped thread on the requested side', () => {
-        expect(splitAfterDrop(null, 'a', 'b', 'right')).toEqual({ threadId: 'b', side: 'right' });
-    });
-
-    it('is a no-op for the pane’s own thread', () => {
-        const current = { threadId: 'c', side: 'left' as const };
-        expect(splitAfterDrop(current, 'a', 'a', 'right')).toBe(current);
-    });
-
-    it('keeps the same object when nothing changes, moves the pane when the side changes', () => {
-        const current = { threadId: 'b', side: 'right' as const };
-        expect(splitAfterDrop(current, 'a', 'b', 'right')).toBe(current);
-        expect(splitAfterDrop(current, 'a', 'b', 'bottom')).toEqual({ threadId: 'b', side: 'bottom' });
+describe('maxPanesFor', () => {
+    it('counts whole minimum-width panes, never fewer than two', () => {
+        expect(maxPanesFor(1180, 280)).toBe(4);
+        expect(maxPanesFor(900, 280)).toBe(3);
+        expect(maxPanesFor(400, 280)).toBe(2);
+        expect(maxPanesFor(0, 280)).toBe(2);
     });
 });
 
-describe('clampSplitRatio', () => {
-    it('keeps both panes at least the minimum', () => {
-        expect(clampSplitRatio(0.05, 1000, 280)).toBeCloseTo(0.28);
-        expect(clampSplitRatio(0.95, 1000, 280)).toBeCloseTo(0.72);
-        expect(clampSplitRatio(0.5, 1000, 280)).toBe(0.5);
+describe('normalizeRatios', () => {
+    it('falls back to equal shares for a missing or malformed list', () => {
+        expect(normalizeRatios(undefined, 3)).toEqual([1 / 3, 1 / 3, 1 / 3]);
+        expect(normalizeRatios([0.5, 0.5], 3)).toEqual([1 / 3, 1 / 3, 1 / 3]);
+        expect(normalizeRatios([0.5, Number.NaN], 2)).toEqual([0.5, 0.5]);
     });
 
-    it('falls back to half when the pane cannot fit two minimums', () => {
-        expect(clampSplitRatio(0.1, 400, 280)).toBe(0.5);
-        expect(clampSplitRatio(Number.NaN, 1000, 280)).toBe(0.5);
+    it('rescales a list that does not sum to one', () => {
+        expect(normalizeRatios([1, 3], 2)).toEqual([0.25, 0.75]);
+    });
+});
+
+describe('resizeSplitRatios', () => {
+    it('moves only the two panes around the divider and keeps both at the minimum', () => {
+        expect(resizeSplitRatios([0.5, 0.5], 0, 0.1, 1000, 280)).toEqual([0.6, 0.4]);
+        expect(resizeSplitRatios([0.5, 0.5], 0, 0.4, 1000, 280)).toEqual([0.72, 0.28]);
+        const three = resizeSplitRatios([1 / 3, 1 / 3, 1 / 3], 1, -0.5, 1200, 280);
+        expect(three[0]).toBeCloseTo(1 / 3);
+        expect(three[1]).toBeCloseTo(280 / 1200);
+        expect(three[2]).toBeCloseTo(2 / 3 - 280 / 1200);
+    });
+
+    it('leaves the shares alone when the pair cannot fit two minimums, or the index is off', () => {
+        expect(resizeSplitRatios([0.5, 0.5], 0, 0.1, 400, 280)).toEqual([0.5, 0.5]);
+        expect(resizeSplitRatios([0.5, 0.5], 1, 0.1, 1000, 280)).toEqual([0.5, 0.5]);
+    });
+});
+
+describe('visiblePaneRange', () => {
+    it('shows every pane when they fit', () => {
+        expect(visiblePaneRange(3, 1, 3)).toEqual([0, 3]);
+        expect(visiblePaneRange(2, 0, 5)).toEqual([0, 2]);
+    });
+
+    it('keeps the first panes while the routed one is among them', () => {
+        expect(visiblePaneRange(4, 0, 2)).toEqual([0, 2]);
+        expect(visiblePaneRange(4, 1, 2)).toEqual([0, 2]);
+    });
+
+    it('slides the window so the routed pane stays in view', () => {
+        expect(visiblePaneRange(4, 2, 2)).toEqual([1, 3]);
+        expect(visiblePaneRange(4, 3, 2)).toEqual([2, 4]);
+        expect(visiblePaneRange(4, 3, 3)).toEqual([1, 4]);
+    });
+
+    it('tolerates a routed index outside the group', () => {
+        expect(visiblePaneRange(4, -1, 2)).toEqual([0, 2]);
+        expect(visiblePaneRange(4, 9, 2)).toEqual([2, 4]);
     });
 });

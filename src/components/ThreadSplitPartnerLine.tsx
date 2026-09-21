@@ -1,34 +1,31 @@
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
-import { PanelBottom, PanelLeft, PanelRight, PanelTop, type LucideIcon } from 'lucide-react';
+import { Columns2, Rows2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ChatSplitSide } from '@/lib/chatSplit';
-import { useChatSplitPartner } from '@/hooks/useChatSplitPairs';
+import { useChatSplitGroup } from '@/hooks/useChatSplitGroups';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-
-const SIDE_ICON: Record<ChatSplitSide, LucideIcon> = {
-    left: PanelLeft,
-    right: PanelRight,
-    bottom: PanelBottom,
-    top: PanelTop,
-};
 
 /**
  * The second line under a sidebar thread row for a thread that opens in a
- * split: which thread shares its window, and on which side. Both ends of the
- * pairing show it, so either row tells you what opening it brings along.
+ * split: the other threads sharing its window, in their order, and whether
+ * they sit side by side or stacked. Every member's row shows it, so any of
+ * them tells you what opening it brings along.
  */
 export function ThreadSplitPartnerLine({ threadId, className }: { threadId: string; className?: string }) {
     const { t } = useTranslation();
-    const pair = useChatSplitPartner(threadId);
-    // Same SWR key as useThreads(true): a paired row only joins the shared
+    const group = useChatSplitGroup(threadId);
+    // Same SWR key as useThreads(true): a grouped row only joins the shared
     // cache, it does not fetch on its own.
-    const { data: threads } = useSWR(pair ? 'threads?showExternal=true' : null, () => chatThreadManager.getThreads(true));
-    if (!pair) return null;
-    const partner = threads?.find(thread => thread.id === pair.partnerId);
-    if (!partner) return null;
-    const title = partner.title === 'New Chat' ? t('chat.newChat') : partner.title;
-    const Icon = SIDE_ICON[pair.side];
+    const { data: threads } = useSWR(group ? 'threads?showExternal=true' : null, () => chatThreadManager.getThreads(true));
+    if (!group) return null;
+    const others = group.panes
+        .filter(pane => pane !== threadId)
+        .map(pane => threads?.find(thread => thread.id === pane))
+        .filter(thread => thread !== undefined)
+        .map(thread => (thread.title === 'New Chat' ? t('chat.newChat') : thread.title));
+    if (others.length === 0) return null;
+    const title = others.join(' · ');
+    const Icon = group.axis === 'row' ? Columns2 : Rows2;
     return (
         <div
             data-capture-redact=""

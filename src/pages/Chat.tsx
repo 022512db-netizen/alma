@@ -64,7 +64,7 @@ import { useBottomProximity } from '@/hooks/useBottomProximity';
 import { useReferenceDropZone } from '@/hooks/useReferenceDropZone';
 import { useThreadSplitDropZone } from '@/hooks/useThreadSplitDropZone';
 import { useThreadPane, useThreadPaneId } from '@/contexts/useThreadPane';
-import { splitAfterDrop, type ChatSplitSide } from '@/lib/chatSplit';
+import type { ChatSplitSide } from '@/lib/chatSplit';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
@@ -1298,24 +1298,31 @@ export function Chat({
     // A thread row dragged out of the sidebar (or a chip out of a sent message)
     // has two places to land. On the composer it becomes an @ mention — the
     // object rides along with the next message. On the edges of the
-    // conversation it splits the view instead: the dragged thread opens as a
-    // second, fully working conversation beside (left / right) or under this
-    // one, each with its own composer. In the split pane itself a drop swaps
-    // which thread that pane shows; the routed pane stays where it is.
+    // conversation it splits the view instead: the dragged thread opens as
+    // another fully working conversation beside (left / right) or under this
+    // one, each with its own composer, inserted next to whichever pane it was
+    // dropped on. Once the window has no room for one more, the edges go quiet
+    // — except for a thread already in the group, which only moves.
     const openThreadBeside = useCallback(
         (droppedThreadId: string, side: ChatSplitSide) => {
-            if (!threadPane) return;
-            const currentSplit = threadPane.split;
-            const next = threadPane.secondary
-                ? droppedThreadId === threadId || !currentSplit
-                    ? currentSplit
-                    : { threadId: droppedThreadId, side: currentSplit.side }
-                : splitAfterDrop(currentSplit, threadId, droppedThreadId, side);
-            if (next !== currentSplit) threadPane.setSplit(next);
+            if (!threadPane || !threadId) return;
+            threadPane.dropThread(threadId, droppedThreadId, side);
         },
         [threadPane, threadId]
     );
-    const { active: paneDropActive, zone: paneDropZone, dropZoneProps: paneDropZoneProps } = useThreadSplitDropZone({ onDropThread: openThreadBeside });
+    const canOpenBeside = useCallback(
+        (droppedThreadId: string) => !threadPane || threadPane.canAddPane || (threadPane.group?.panes.includes(droppedThreadId) ?? false),
+        [threadPane]
+    );
+    const {
+        active: paneDropActive,
+        zone: paneDropZone,
+        dropZoneProps: paneDropZoneProps,
+    } = useThreadSplitDropZone({
+        onDropThread: openThreadBeside,
+        axis: threadPane?.group?.axis ?? null,
+        canOpen: canOpenBeside,
+    });
     const { active: composerDropActive, dropZoneProps: composerDropZoneProps } = useReferenceDropZone({ nested: true });
     const referencePicker = useMemo<ReferencePickerConfig>(
         () => ({ threadId: threadId ?? null, workspaceId: currentThread?.artifactWorkspaceId ?? currentThread?.workspaceId ?? null }),
@@ -3188,7 +3195,7 @@ export function Chat({
     return (
         <div ref={paneRef} className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...paneDropZoneProps}>
             {/* A thread held over the conversation: the half of the pane it would
-                open in lights up (left / right / under); over the neutral middle
+                open in lights up (left / right / under / above); over the neutral middle
                 only the frame shows, in the same primary the composer's own
                 drop cue uses, so the three destinations read as one system. */}
             {paneDropActive && (
@@ -3200,6 +3207,7 @@ export function Chat({
                         paneDropZone === 'left' && 'bottom-3 left-3 right-1/2 top-0',
                         paneDropZone === 'right' && 'bottom-3 left-1/2 right-0 top-0',
                         paneDropZone === 'bottom' && 'bottom-3 left-3 right-0 top-1/2',
+                        paneDropZone === 'top' && 'bottom-1/2 left-3 right-0 top-0',
                         !paneDropZone && 'bottom-3 left-3 right-0 top-0'
                     )}
                 />

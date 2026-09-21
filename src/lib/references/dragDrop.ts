@@ -29,12 +29,35 @@ export const REFERENCE_DRAG_MIME = 'application/x-alma-reference';
  * thread being dragged — a file or a message gets no split zones.
  */
 const REFERENCE_DRAG_KIND_PREFIX = `${REFERENCE_DRAG_MIME}-kind-`;
+/**
+ * The token's URI, mirrored the same way so a pane can tell during dragover
+ * WHICH thread is coming — one already in its split group is a move, not a
+ * new pane, and must stay droppable when the group is full. Types are
+ * lowercased by the browser, so the URI rides as hex, which survives that.
+ */
+const REFERENCE_DRAG_URI_PREFIX = `${REFERENCE_DRAG_MIME}-uri-`;
+
+function toHex(text: string): string {
+    return Array.from(new TextEncoder().encode(text), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function fromHex(hex: string): string | null {
+    if (hex.length === 0 || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) return null;
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+        return null;
+    }
+}
 
 export function setReferenceDragData(dataTransfer: DataTransfer, token: ComposerReferenceToken): void {
     const label = sanitizeReferenceLabel(token.label);
     dataTransfer.effectAllowed = 'copyLink';
     dataTransfer.setData(REFERENCE_DRAG_MIME, JSON.stringify({ ...token, label }));
     dataTransfer.setData(`${REFERENCE_DRAG_KIND_PREFIX}${token.kind}`, '1');
+    dataTransfer.setData(`${REFERENCE_DRAG_URI_PREFIX}${toHex(token.uri)}`, '1');
     dataTransfer.setData('text/plain', formatInlineReference(label, token.uri));
 }
 
@@ -45,6 +68,17 @@ export function referenceDragKind(dataTransfer: DataTransfer | null | undefined)
         if (!type.startsWith(REFERENCE_DRAG_KIND_PREFIX)) continue;
         const kind = type.slice(REFERENCE_DRAG_KIND_PREFIX.length);
         if ((REFERENCE_KINDS as readonly string[]).includes(kind)) return kind as ReferenceKind;
+    }
+    return null;
+}
+
+/** The dragged reference's URI, readable during dragover; null when not ours or unmarked. */
+export function referenceDragUri(dataTransfer: DataTransfer | null | undefined): string | null {
+    if (!dataTransfer) return null;
+    for (const type of Array.from(dataTransfer.types)) {
+        if (!type.startsWith(REFERENCE_DRAG_URI_PREFIX)) continue;
+        const uri = fromHex(type.slice(REFERENCE_DRAG_URI_PREFIX.length));
+        if (uri && isReferenceUri(uri)) return uri;
     }
     return null;
 }
