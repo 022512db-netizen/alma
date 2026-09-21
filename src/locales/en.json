@@ -4019,6 +4019,7 @@
         "actions": {
             "referenceMessage": "Mention this message",
             "referenceSelection": "Mention selection",
+            "quoteSelection": "Quote selection",
             "referenceFile": "Mention in chat",
             "snippetCaptured": "Selection saved as a snippet reference"
         },

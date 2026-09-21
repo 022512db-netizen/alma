@@ -3876,6 +3876,7 @@
         "actions": {
             "referenceMessage": "このメッセージを参照",
             "referenceSelection": "選択範囲を参照",
+            "quoteSelection": "選択範囲を引用",
             "referenceFile": "チャットで参照",
             "snippetCaptured": "スニペット参照として保存しました"
         },

@@ -4010,6 +4010,7 @@
         "actions": {
             "referenceMessage": "引用这条消息",
             "referenceSelection": "引用选中内容",
+            "quoteSelection": "引用选中内容",
             "referenceFile": "在对话中引用",
             "snippetCaptured": "已保存为片段引用"
         },

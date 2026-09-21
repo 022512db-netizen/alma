@@ -572,11 +572,10 @@ interface SelectionPopup {
     endLine?: number;
 }
 
-const POPUP_SECONDARY_BUTTON = cn(
-    'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
-    'text-foreground hover:bg-muted disabled:opacity-60',
-    'transition-colors duration-150'
-);
+// One segment of the popup: the same button the chat's selection toolbar
+// (SelectionReferenceToolbar) draws, so a passage picked in a document and one
+// picked in a message get the same strip (Been: 侧边栏文件内的文本引用风格跟正文的不一致).
+const POPUP_BUTTON = cn('flex items-center gap-1.5 px-2 py-1 transition-colors first:rounded-l-md last:rounded-r-md hover:bg-muted disabled:opacity-60');
 
 /**
  * The two actions a selection in a document shares with a selection in a message
@@ -659,8 +658,8 @@ function QuotePopup({
             data-selection-popup=""
             className={cn(
                 'absolute z-50 animate-in fade-in zoom-in-95 duration-150',
-                'flex flex-wrap items-center gap-1.5 p-1 rounded-lg [&>*]:whitespace-nowrap',
-                'bg-popover border border-border shadow-lg'
+                'flex flex-wrap items-stretch divide-x divide-border rounded-md [&>*]:whitespace-nowrap',
+                'border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md'
             )}
             style={{
                 // Intrinsic width: an absolute box near the pane's right edge would otherwise
@@ -671,48 +670,31 @@ function QuotePopup({
                 top: popup.placement === 'below' ? popup.y + 20 : popup.y - 8 - height,
             }}
         >
-            <button
-                type="button"
-                onClick={onQuote}
-                className={cn(
-                    'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
-                    'bg-primary/10 text-primary hover:bg-primary/20',
-                    'transition-colors duration-150'
-                )}
-            >
-                <Quote className="size-3.5" />
-                <span>{i18n.t('common.quote')}</span>
+            <button type="button" onClick={onQuote} className={POPUP_BUTTON} aria-label={i18n.t('references.actions.quoteSelection')}>
+                <Quote size={12} />
+                <span>{i18n.t('references.actions.quoteSelection')}</span>
             </button>
             {onScratch && (
-                <button type="button" onClick={onScratch} className={POPUP_SECONDARY_BUTTON}>
-                    <Paperclip className="size-3.5" />
+                <button type="button" onClick={onScratch} className={POPUP_BUTTON} aria-label={i18n.t('references.scratch.add')}>
+                    <Paperclip size={12} />
                     <span>{i18n.t('references.scratch.add')}</span>
                 </button>
             )}
             {onTranslate && (
-                <button
-                    type="button"
-                    onClick={onTranslate}
-                    disabled={translating}
-                    className={cn(
-                        'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
-                        'text-foreground hover:bg-muted disabled:opacity-60',
-                        'transition-colors duration-150'
-                    )}
-                >
-                    {translating ? <Loader2 className="size-3.5 animate-spin" /> : <Languages className="size-3.5" />}
+                <button type="button" onClick={onTranslate} disabled={translating} className={POPUP_BUTTON} aria-label={i18n.t('translate.action')}>
+                    {translating ? <Loader2 size={12} className="animate-spin" /> : <Languages size={12} />}
                     <span>{translating ? i18n.t('translate.busy') : i18n.t('translate.action')}</span>
                 </button>
             )}
             {onAction &&
                 actions?.map(action => (
-                    <button key={action.label} type="button" onClick={() => onAction(action.prompt)} className={POPUP_SECONDARY_BUTTON}>
-                        <MessageSquareQuote className="size-3.5" />
+                    <button key={action.label} type="button" onClick={() => onAction(action.prompt)} className={POPUP_BUTTON}>
+                        <MessageSquareQuote size={12} />
                         <span>{action.label}</span>
                     </button>
                 ))}
             {popup.startLine !== undefined && (
-                <span className="pr-1 text-[10px] text-muted-foreground font-mono">
+                <span className="flex items-center px-2 font-mono text-[10px] font-normal text-muted-foreground">
                     L{popup.startLine}
                     {popup.endLine !== undefined && popup.endLine !== popup.startLine && `-${popup.endLine}`}
                 </span>
