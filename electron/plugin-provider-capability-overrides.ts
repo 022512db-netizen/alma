@@ -20,6 +20,8 @@ import type { ModelCapabilities } from './model-capabilities';
 /** The Model Options dialog edits exactly these; anything else is not an override. */
 const OVERRIDABLE_BOOLEAN_KEYS = ['vision', 'imageOutput', 'functionCalling', 'reasoning', 'embedding'] as const;
 const OVERRIDABLE_NUMBER_KEYS = ['contextWindow', 'maxOutputTokens'] as const;
+/** Unit prices in USD per million tokens; 0 is meaningful (a plan that includes the tokens). */
+const OVERRIDABLE_PRICING_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 
 export type PluginProviderCapabilityOverrides = Record<string, ModelCapabilities>;
 
@@ -34,7 +36,7 @@ export function getPluginProviderCapabilityOverridesKey(providerId: string): str
 export function sanitizeCapabilityOverrides(raw: unknown): ModelCapabilities | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const source = raw as Record<string, unknown>;
-    const result: Record<string, boolean | number> = {};
+    const result: Record<string, boolean | number | Record<string, number>> = {};
     for (const key of OVERRIDABLE_BOOLEAN_KEYS) {
         if (typeof source[key] === 'boolean') result[key] = source[key] as boolean;
     }
@@ -42,7 +44,20 @@ export function sanitizeCapabilityOverrides(raw: unknown): ModelCapabilities | n
         const value = source[key];
         if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = Math.floor(value);
     }
+    const pricing = sanitizePricingOverride(source.pricing);
+    if (pricing) result.pricing = pricing;
     return Object.keys(result).length > 0 ? (result as ModelCapabilities) : null;
+}
+
+function sanitizePricingOverride(raw: unknown): Record<string, number> | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const source = raw as Record<string, unknown>;
+    const result: Record<string, number> = {};
+    for (const key of OVERRIDABLE_PRICING_KEYS) {
+        const value = source[key];
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) result[key] = value;
+    }
+    return Object.keys(result).length > 0 ? result : null;
 }
 
 /** All per-model overrides stored for a plugin provider (modelId → overrides). */

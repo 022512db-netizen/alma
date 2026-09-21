@@ -1326,6 +1326,13 @@
             "status": "Status",
             "replaced": "Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other.",
             "reconnect": "Use this Mac",
+            "phones": {
+                "none": "No phone has connected yet — scan the code below with your phone.",
+                "unnamed": "Your phone",
+                "connectedNow": "Connected now",
+                "lastSeen": "Last seen {{when}}",
+                "justNow": "just now"
+            },
             "state": {
                 "stopped": "Off",
                 "connecting": "Connecting…",
@@ -1483,7 +1490,12 @@
             "noData": "No usage data",
             "noDataDesc": "Start chatting to see your usage statistics here",
             "migratingData": "Optimizing usage data for faster loading...",
-            "migrationFailed": "Usage data optimization failed"
+            "migrationFailed": "Usage data optimization failed",
+            "includedInPlan": "Included",
+            "includedInPlanHint": "This plan bills by subscription, not per token, so these tokens add nothing to the total.",
+            "noPricingHint": "No unit price is known for this model, so its tokens are not counted in the total. Set one under the model's Options in Providers.",
+            "includedModelsNote": "{{count}} in plan",
+            "unpricedModelsNote": "{{count}} unpriced"
         },
         "rtk": {
             "title": "Token Savings",
@@ -2607,6 +2619,12 @@
             "contextWindow": "Context Window",
             "autoValue": "Auto: {{value}}",
             "maxOutputTokens": "Max Output Tokens",
+            "pricing": "Unit Price",
+            "pricingUnit": "USD per 1M tokens",
+            "pricing_input": "Input",
+            "pricing_output": "Output",
+            "pricing_cacheRead": "Cache read",
+            "pricingUnknown": "Unknown",
             "providerOptionsJson": "Provider Options (JSON)",
             "exampleLabel": "Example:",
             "disableReasoningExampleHint": "to disable reasoning for models like doubao-seed-1.8",

@@ -1324,6 +1324,13 @@
             "status": "状态",
             "replaced": "另一台 Alma 桌面端用同一配对登录了中继，现在由它为手机服务。这一台保持断开，避免两台互相顶替。",
             "reconnect": "改用这台",
+            "phones": {
+                "none": "还没有手机连接过 — 用手机扫描下方二维码。",
+                "unnamed": "你的手机",
+                "connectedNow": "已连接",
+                "lastSeen": "最近连接 {{when}}",
+                "justNow": "刚刚"
+            },
             "state": {
                 "stopped": "未启用",
                 "connecting": "连接中…",
@@ -1481,7 +1488,12 @@
             "noData": "暂无使用数据",
             "noDataDesc": "开始聊天后即可在此查看使用统计",
             "migratingData": "正在优化使用数据以加快加载速度...",
-            "migrationFailed": "使用数据优化失败"
+            "migrationFailed": "使用数据优化失败",
+            "includedInPlan": "套餐内",
+            "includedInPlanHint": "该套餐按订阅计费而非按 Token 计费，这些 Token 不计入总费用。",
+            "noPricingHint": "该模型没有已知单价，其 Token 未计入总费用。可在「模型提供商」中打开该模型的选项设置单价。",
+            "includedModelsNote": "套餐内 {{count}} 个",
+            "unpricedModelsNote": "未定价 {{count}} 个"
         },
         "rtk": {
             "title": "Token 节省",
@@ -2605,6 +2617,12 @@
             "contextWindow": "上下文窗口",
             "autoValue": "自动：{{value}}",
             "maxOutputTokens": "最大输出 Token",
+            "pricing": "单价",
+            "pricingUnit": "美元 / 每百万 Token",
+            "pricing_input": "输入",
+            "pricing_output": "输出",
+            "pricing_cacheRead": "缓存读取",
+            "pricingUnknown": "未知",
             "providerOptionsJson": "服务商选项（JSON）",
             "exampleLabel": "示例：",
             "disableReasoningExampleHint": "可为 doubao-seed-1.8 等模型关闭推理",

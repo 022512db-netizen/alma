@@ -812,6 +812,7 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
     const mergedCapabilities: ModelCapabilities = {
         ...autoCapabilities,
         ...userCapabilities,
+        ...mergePricingOverride(autoCapabilities.pricing, userCapabilities.pricing),
     };
 
     // Special handling for functionCalling/functionCallingViaXml
@@ -866,6 +867,7 @@ export function getModelCapabilitiesWithOverridesSync(modelId: string, providerT
     const mergedCapabilities: ModelCapabilities = {
         ...autoCapabilities,
         ...userCapabilities,
+        ...mergePricingOverride(autoCapabilities.pricing, userCapabilities.pricing),
     };
 
     // Special handling for functionCalling/functionCallingViaXml
@@ -887,6 +889,16 @@ export function getModelCapabilitiesWithOverridesSync(modelId: string, providerT
     }
 
     return mergedCapabilities;
+}
+
+/**
+ * A user's pricing override is per field: setting only the output price in
+ * Model Options must keep the auto-detected input / cache prices, so the
+ * pricing object is merged rather than replaced like the scalar capabilities.
+ */
+function mergePricingOverride(auto: ModelPricing | undefined, user: ModelPricing | undefined): { pricing?: ModelPricing } {
+    if (!user || Object.keys(user).length === 0) return {};
+    return { pricing: { ...auto, ...user } };
 }
 
 /**

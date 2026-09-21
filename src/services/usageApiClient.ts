@@ -10,7 +10,14 @@ export interface UsageSummary {
     totalTokens: number;
     totalCost: number;
     messageCount: number;
+    /** Models billed as part of a plan (every token priced at 0) — not in totalCost. */
+    includedModelCount: number;
+    /** Models with no unit price anywhere — their tokens are not in totalCost. */
+    unknownPricingModelCount: number;
 }
+
+/** How a cost cell should read: a number, "included in the plan", or a blank. */
+export type UsagePricingStatus = 'priced' | 'included' | 'unknown';
 
 export interface UsageByProvider {
     providerId: string;
@@ -24,6 +31,7 @@ export interface UsageByProvider {
     totalTokens: number;
     cost: number;
     messageCount: number;
+    pricingStatus: UsagePricingStatus;
 }
 
 export interface UsageByModel {
@@ -38,6 +46,7 @@ export interface UsageByModel {
     totalTokens: number;
     cost: number;
     messageCount: number;
+    pricingStatus: UsagePricingStatus;
 }
 
 export interface UsageByDate {
@@ -62,6 +71,8 @@ export interface UsageStatsResponse {
     summary: UsageSummary;
     byProvider: UsageByProvider[];
     byModel: UsageByModel[];
+    /** false when the price list was still loading and every cost is a placeholder $0. */
+    pricingReady?: boolean;
     byDate: UsageByDate[];
     activityData: ActivityData[];
 }

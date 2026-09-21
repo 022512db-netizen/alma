@@ -1035,6 +1035,9 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
     );
 }
 
+/** Unit prices the Model Options dialog lets the user set (USD per million tokens). */
+const PRICING_KEYS = ['input', 'output', 'cacheRead'] as const;
+
 export function NewProvidersSettings() {
     const { t } = useI18n();
     const { track } = useAnalytics();
@@ -1774,6 +1777,15 @@ export function NewProvidersSettings() {
                 (userOverrides as any)[key] = editedValue;
             }
         }
+        // Unit prices are per field: keep only the ones the user changed, so the
+        // auto-detected price for the others still applies (0 is a real value —
+        // a plan that includes the tokens).
+        const pricingOverride: Record<string, number> = {};
+        for (const key of PRICING_KEYS) {
+            const editedValue = editingCapabilities.pricing?.[key];
+            if (editedValue !== undefined && editedValue !== autoDetectedCapabilities.pricing?.[key]) pricingOverride[key] = editedValue;
+        }
+        if (Object.keys(pricingOverride).length > 0) userOverrides.pricing = pricingOverride;
 
         // Use null (not undefined) to explicitly clear capabilityOverrides when reset to default.
         // undefined gets stripped by JSON.stringify, but null is preserved and signals "clear".
@@ -4579,7 +4591,8 @@ export function NewProvidersSettings() {
                                     editingCapabilities.reasoning !== autoDetectedCapabilities.reasoning ||
                                     editingCapabilities.embedding !== autoDetectedCapabilities.embedding ||
                                     editingCapabilities.contextWindow !== autoDetectedCapabilities.contextWindow ||
-                                    editingCapabilities.maxOutputTokens !== autoDetectedCapabilities.maxOutputTokens) && (
+                                    editingCapabilities.maxOutputTokens !== autoDetectedCapabilities.maxOutputTokens ||
+                                    PRICING_KEYS.some(key => editingCapabilities.pricing?.[key] !== autoDetectedCapabilities.pricing?.[key])) && (
                                     <Button
                                         variant="ghost"
                                         size="sm"
@@ -4702,6 +4715,47 @@ export function NewProvidersSettings() {
                                         }
                                         className="h-8"
                                     />
+                                </div>
+                            </div>
+                            {/* Unit prices — what the Usage page multiplies tokens by */}
+                            <div className="space-y-1.5 pt-1">
+                                <div className="flex items-baseline justify-between">
+                                    <label className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.pricing')}</label>
+                                    <span className="text-[11px] text-muted-foreground/70">{i18n.t('settings.providersUi.pricingUnit')}</span>
+                                </div>
+                                <div className="grid grid-cols-3 gap-3">
+                                    {PRICING_KEYS.map(key => {
+                                        const autoPrice = autoDetectedCapabilities.pricing?.[key];
+                                        const value = editingCapabilities.pricing?.[key];
+                                        return (
+                                            <div key={key} className="space-y-1">
+                                                <label className="text-[11px] text-muted-foreground/80">{i18n.t(`settings.providersUi.pricing_${key}`)}</label>
+                                                <Input
+                                                    type="number"
+                                                    min={0}
+                                                    step="any"
+                                                    inputMode="decimal"
+                                                    placeholder={
+                                                        autoPrice !== undefined
+                                                            ? i18n.t('settings.providersUi.autoValue', { value: `$${autoPrice}` })
+                                                            : i18n.t('settings.providersUi.pricingUnknown')
+                                                    }
+                                                    value={value ?? ''}
+                                                    onChange={e => {
+                                                        const raw = e.target.value;
+                                                        const parsed = raw === '' ? undefined : Number(raw);
+                                                        setEditingCapabilities(prev => {
+                                                            const pricing = { ...prev.pricing };
+                                                            if (parsed === undefined || !Number.isFinite(parsed) || parsed < 0) delete pricing[key];
+                                                            else pricing[key] = parsed;
+                                                            return { ...prev, pricing: Object.keys(pricing).length > 0 ? pricing : undefined };
+                                                        });
+                                                    }}
+                                                    className="h-8"
+                                                />
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
                         </div>

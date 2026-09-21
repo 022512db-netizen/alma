@@ -30,6 +30,104 @@ interface RelayStatus {
     state: 'stopped' | 'connecting' | 'connected' | 'error' | 'replaced';
     lastError: string | null;
     connectedAt: number | null;
+    phones?: PairedPhonesStatus;
+}
+
+interface PairedPhonesStatus {
+    connectedNow: boolean;
+    lastSeenAt: number | null;
+    devices: Array<{ name: string | null; appVersion: string | null; platform: string; lastSeenAt: number | null }>;
+}
+
+/** "just now" / "5 minutes ago" / "yesterday" in the UI language. */
+function formatLastSeen(lastSeenAt: number, language: string, justNow: string): string {
+    const elapsedMs = Date.now() - lastSeenAt;
+    if (elapsedMs < 60_000) return justNow;
+    let rtf: Intl.RelativeTimeFormat;
+    try {
+        rtf = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+    } catch {
+        rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+    }
+    const minutes = Math.round(elapsedMs / 60_000);
+    if (minutes < 60) return rtf.format(-minutes, 'minute');
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return rtf.format(-hours, 'hour');
+    return rtf.format(-Math.round(hours / 24), 'day');
+}
+
+function PairedPhones({ phones }: { phones: PairedPhonesStatus | undefined }) {
+    const { t, getCurrentLanguage } = useI18n();
+    const language = getCurrentLanguage();
+    const justNow = t('settings.mobileRelay.phones.justNow', 'just now');
+    const lastSeenLabel = (lastSeenAt: number | null) =>
+        lastSeenAt ? t('settings.mobileRelay.phones.lastSeen', 'Last seen {{when}}', { when: formatLastSeen(lastSeenAt, language, justNow) }) : null;
+
+    if (!phones || (!phones.connectedNow && phones.lastSeenAt === null && phones.devices.length === 0)) {
+        return (
+            <div className="flex items-center gap-3 rounded-md border border-dashed border-border px-3 py-2.5">
+                <Smartphone size={16} className="shrink-0 text-muted-foreground/70" />
+                <span className="flex-1 text-left text-xs text-muted-foreground">
+                    {t('settings.mobileRelay.phones.none', 'No phone has connected yet — scan the code below with your phone.')}
+                </span>
+            </div>
+        );
+    }
+
+    // Phones that granted notifications register themselves by name; one that
+    // didn't still shows up as a single anonymous row while it is talking to us.
+    const rows =
+        phones.devices.length > 0
+            ? phones.devices.map((device, index) => ({
+                  key: `${device.name ?? 'phone'}-${index}`,
+                  name: device.name || t('settings.mobileRelay.phones.unnamed', 'Your phone'),
+                  detail: device.appVersion ? `Alma ${device.appVersion}` : null,
+                  // Only one phone can hold the tunnel at a time; attribute
+                  // "connected now" to the one that registered most recently.
+                  connected: phones.connectedNow && index === mostRecentIndex(phones.devices),
+                  lastSeenAt: device.lastSeenAt ?? phones.lastSeenAt,
+              }))
+            : [
+                  {
+                      key: 'phone',
+                      name: t('settings.mobileRelay.phones.unnamed', 'Your phone'),
+                      detail: null,
+                      connected: phones.connectedNow,
+                      lastSeenAt: phones.lastSeenAt,
+                  },
+              ];
+
+    return (
+        <div className="divide-y divide-border rounded-md border border-border">
+            {rows.map(row => (
+                <div key={row.key} className="flex items-center gap-3 px-3 py-2.5">
+                    <Smartphone size={16} className="shrink-0 text-muted-foreground" />
+                    <div className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
+                        <span className="truncate text-sm font-medium">{row.name}</span>
+                        {row.detail && <span className="shrink-0 text-xs text-muted-foreground">{row.detail}</span>}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2 text-xs">
+                        {row.connected ? (
+                            <>
+                                <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+                                <span className="font-medium">{t('settings.mobileRelay.phones.connectedNow', 'Connected now')}</span>
+                            </>
+                        ) : (
+                            <span className="text-muted-foreground">{lastSeenLabel(row.lastSeenAt)}</span>
+                        )}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function mostRecentIndex(devices: PairedPhonesStatus['devices']): number {
+    let best = 0;
+    for (let i = 1; i < devices.length; i++) {
+        if ((devices[i].lastSeenAt ?? 0) > (devices[best].lastSeenAt ?? 0)) best = i;
+    }
+    return best;
 }
 
 export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
@@ -389,6 +487,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                               )}
                     </p>
                     <div className="space-y-4">
+                        <PairedPhones phones={status.phones} />
                         {qrDataUrl && (
                             <div className="flex justify-center">
                                 <div className="rounded-md bg-white p-3 border border-border">

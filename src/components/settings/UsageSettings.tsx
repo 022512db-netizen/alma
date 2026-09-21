@@ -5,7 +5,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ActivityCalendar, type Activity } from 'react-activity-calendar';
 import { Tooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
-import { usageApiClient, type UsageStatsResponse, type UsageStatsParams, type UsageByDate, type UsageMigrationStatus } from '@/services';
+import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import {
+    usageApiClient,
+    type UsageStatsResponse,
+    type UsageStatsParams,
+    type UsageByDate,
+    type UsageMigrationStatus,
+    type UsagePricingStatus,
+} from '@/services';
 import { useI18n, useTheme } from '@/hooks';
 import { Coins, MessageSquare, ArrowDownToLine, ArrowUpFromLine, Database, Loader2, RefreshCw } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
@@ -32,8 +40,40 @@ function formatCost(cost: number): string {
     return `$${cost.toFixed(2)}`;
 }
 
+/**
+ * A cost figure that is honest about $0: a coding plan's tokens read as
+ * "Included", a model nobody has a price for reads as a blank with a hint —
+ * neither is a cost of $0.0000.
+ */
+function CostValue({ cost, status, className }: { cost: number; status?: UsagePricingStatus; className?: string }) {
+    const { t } = useI18n();
+    if (status === 'included') {
+        return (
+            <UiTooltip>
+                <TooltipTrigger asChild>
+                    <span className={`text-xs text-muted-foreground ${className ?? ''}`}>{t('settings.usage.includedInPlan')}</span>
+                </TooltipTrigger>
+                <TooltipContent side="left">{t('settings.usage.includedInPlanHint')}</TooltipContent>
+            </UiTooltip>
+        );
+    }
+    if (status === 'unknown') {
+        return (
+            <UiTooltip>
+                <TooltipTrigger asChild>
+                    <span className={`text-muted-foreground/60 ${className ?? ''}`}>—</span>
+                </TooltipTrigger>
+                <TooltipContent side="left" className="max-w-[260px]">
+                    {t('settings.usage.noPricingHint')}
+                </TooltipContent>
+            </UiTooltip>
+        );
+    }
+    return <span className={`font-medium ${className ?? ''}`}>{formatCost(cost)}</span>;
+}
+
 // Simple bar chart component
-function SimpleBarChart({ data, maxValue }: { data: { name: string; value: number }[]; maxValue: number }) {
+function SimpleBarChart({ data, maxValue }: { data: { name: string; value: number; status?: UsagePricingStatus }[]; maxValue: number }) {
     const colors = ['bg-blue-500', 'bg-cyan-500', 'bg-indigo-500', 'bg-violet-500', 'bg-fuchsia-500'];
 
     return (
@@ -42,7 +82,7 @@ function SimpleBarChart({ data, maxValue }: { data: { name: string; value: numbe
                 <div key={item.name} className="space-y-1">
                     <div className="flex justify-between text-sm">
                         <span className="truncate max-w-[200px]">{item.name}</span>
-                        <span className="font-medium">{formatCost(item.value)}</span>
+                        <CostValue cost={item.value} status={item.status} />
                     </div>
                     <div className="h-2 bg-muted rounded-full overflow-hidden">
                         <div
@@ -196,6 +236,9 @@ export function UsageSettings() {
     } = useSWR<UsageStatsResponse>(['usage-stats', period], () => usageApiClient.getUsageStats(params), {
         revalidateOnFocus: false,
         dedupingInterval: 30000,
+        // The server answers fast with $0 costs while the price list is still
+        // loading and says so; ask again shortly instead of leaving them final.
+        refreshInterval: latest => (latest?.pricingReady === false ? 1500 : 0),
     });
 
     // Refresh stats when migration completes
@@ -233,12 +276,18 @@ export function UsageSettings() {
     const providerBarData = byProvider.map(p => ({
         name: p.providerName,
         value: p.cost,
+        status: p.pricingStatus,
     }));
 
     const modelBarData = byModel.slice(0, 10).map(m => ({
         name: m.modelId,
         value: m.cost,
+        status: m.pricingStatus,
     }));
+
+    const costNotes: string[] = [];
+    if (summary.includedModelCount > 0) costNotes.push(t('settings.usage.includedModelsNote', { count: summary.includedModelCount }));
+    if (summary.unknownPricingModelCount > 0) costNotes.push(t('settings.usage.unpricedModelsNote', { count: summary.unknownPricingModelCount }));
 
     const maxProviderCost = Math.max(...providerBarData.map(d => d.value), 0);
     const maxModelCost = Math.max(...modelBarData.map(d => d.value), 0);
@@ -312,6 +361,15 @@ export function UsageSettings() {
                     </CardHeader>
                     <CardContent>
                         <p className="text-2xl font-bold">{formatCost(summary.totalCost)}</p>
+                        {costNotes.length > 0 && (
+                            <div className="mt-1 space-y-0.5">
+                                {costNotes.map(note => (
+                                    <p key={note} className="text-[11px] leading-snug text-muted-foreground">
+                                        {note}
+                                    </p>
+                                ))}
+                            </div>
+                        )}
                     </CardContent>
                 </Card>
 
@@ -466,7 +524,9 @@ export function UsageSettings() {
                                             <td className="py-2 px-3 text-right">{formatNumber(m.outputTokens)}</td>
                                             <td className="py-2 px-3 text-right">{formatNumber(m.cachedTokens)}</td>
                                             <td className="py-2 px-3 text-right">{formatNumber(m.cacheWriteTokens)}</td>
-                                            <td className="py-2 px-3 text-right font-medium">{formatCost(m.cost)}</td>
+                                            <td className="py-2 px-3 text-right">
+                                                <CostValue cost={m.cost} status={m.pricingStatus} />
+                                            </td>
                                         </tr>
                                     ))}
                                 </tbody>

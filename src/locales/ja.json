@@ -1229,6 +1229,13 @@
             "status": "ステータス",
             "replaced": "同じペアリングで別の Alma デスクトップが接続し、いまはそちらがスマートフォンに応答しています。互いに置き換え合わないよう、こちらは切断したままにします。",
             "reconnect": "この Mac を使う",
+            "phones": {
+                "none": "まだスマートフォンが接続していません — 下のコードをスマートフォンで読み取ってください。",
+                "unnamed": "あなたのスマートフォン",
+                "connectedNow": "接続中",
+                "lastSeen": "最終接続 {{when}}",
+                "justNow": "たった今"
+            },
             "state": {
                 "stopped": "オフ",
                 "connecting": "接続中…",
@@ -1386,7 +1393,12 @@
             "noData": "使用データなし",
             "noDataDesc": "チャットを開始すると使用統計が表示されます",
             "migratingData": "使用データを最適化しています...",
-            "migrationFailed": "使用データの最適化に失敗しました"
+            "migrationFailed": "使用データの最適化に失敗しました",
+            "includedInPlan": "プラン内",
+            "includedInPlanHint": "このプランはトークン単位ではなくサブスクリプションで課金されるため、合計には含まれません。",
+            "noPricingHint": "このモデルの単価が不明なため、トークンは合計に含まれていません。プロバイダー設定のモデルオプションで単価を設定できます。",
+            "includedModelsNote": "プラン内 {{count}}",
+            "unpricedModelsNote": "単価なし {{count}}"
         },
         "rtk": {
             "title": "トークン節約",
@@ -2502,6 +2514,12 @@
             "contextWindow": "コンテキストウィンドウ",
             "autoValue": "自動：{{value}}",
             "maxOutputTokens": "最大出力トークン",
+            "pricing": "単価",
+            "pricingUnit": "USD / 100万トークン",
+            "pricing_input": "入力",
+            "pricing_output": "出力",
+            "pricing_cacheRead": "キャッシュ読み取り",
+            "pricingUnknown": "不明",
             "providerOptionsJson": "プロバイダーオプション（JSON）",
             "exampleLabel": "例：",
             "disableReasoningExampleHint": "doubao-seed-1.8 などのモデルで推論を無効化",

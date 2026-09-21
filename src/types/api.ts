@@ -14,6 +14,15 @@ export interface ModelCapabilities {
     embedding?: boolean;
     contextWindow?: number;
     maxOutputTokens?: number;
+    /** Unit prices in USD per million tokens. */
+    pricing?: ModelPricing;
+}
+
+export interface ModelPricing {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
 }
 
 export interface ModelWithProvider {

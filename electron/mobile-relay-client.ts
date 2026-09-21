@@ -58,6 +58,10 @@ export interface MobileRelayStatus {
     state: MobileRelayState;
     lastError: string | null;
     connectedAt: number | null;
+    /** Open tunnels from phones right now (E2E responders + plaintext sockets). */
+    activeTunnels: number;
+    /** Wall-clock ms of the last frame a phone sent through the relay, if any. */
+    lastPhoneActivityAt: number | null;
 }
 
 const RECONNECT_MIN_MS = 1_000;
@@ -74,6 +78,7 @@ export class MobileRelayClient {
     private state: MobileRelayState = 'stopped';
     private lastError: string | null = null;
     private connectedAt: number | null = null;
+    private lastPhoneActivityAt: number | null = null;
     private stopped = true;
     private reconnectTimer: NodeJS.Timeout | null = null;
     private reconnectDelay = RECONNECT_MIN_MS;
@@ -86,7 +91,13 @@ export class MobileRelayClient {
     }
 
     getStatus(): MobileRelayStatus {
-        return { state: this.state, lastError: this.lastError, connectedAt: this.connectedAt };
+        return {
+            state: this.state,
+            lastError: this.lastError,
+            connectedAt: this.connectedAt,
+            activeTunnels: this.e2eResponders.size + this.localSockets.size,
+            lastPhoneActivityAt: this.lastPhoneActivityAt,
+        };
     }
 
     private setState(state: MobileRelayState): void {
@@ -311,6 +322,7 @@ export class MobileRelayClient {
                 console.error('[MobileRelay] Relay rejected connection:', this.lastError);
                 break;
             case 'hreq':
+                this.lastPhoneActivityAt = Date.now();
                 void this.handleHttpRequest(frame as unknown as { id: string; method: string; path: string; headers: Record<string, string>; b?: string });
                 break;
             case 'pushed':
@@ -325,6 +337,7 @@ export class MobileRelayClient {
                 break;
             }
             case 'wopen': {
+                this.lastPhoneActivityAt = Date.now();
                 const id = String(frame.id);
                 const path = String(frame.path || '/');
                 if (path === E2E_TUNNEL_PATH || path.startsWith(`${E2E_TUNNEL_PATH}?`)) {
@@ -335,6 +348,7 @@ export class MobileRelayClient {
                 break;
             }
             case 'wmsg': {
+                this.lastPhoneActivityAt = Date.now();
                 const id = String(frame.id);
                 const responder = this.e2eResponders.get(id);
                 if (responder) {

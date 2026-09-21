@@ -41,6 +41,7 @@ export {
     type UsageStatsResponse,
     type UsageStatsParams,
     type UsageMigrationStatus,
+    type UsagePricingStatus,
 } from './usageApiClient';
 export {
     customThemesApiClient,

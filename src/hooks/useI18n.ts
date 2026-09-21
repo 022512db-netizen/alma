@@ -20,9 +20,11 @@ export const useI18n = () => {
     const { t, i18n } = useTranslation();
 
     const cachedT = useMemo(() => {
-        const wrapped = (key: unknown, options?: unknown) => {
-            if (options !== undefined || typeof key !== 'string') {
-                return (t as (k: unknown, o?: unknown) => unknown)(key, options);
+        const wrapped = (key: unknown, ...rest: unknown[]) => {
+            // `t(key, defaultValue, options)` is a legal i18next call; forward
+            // every argument or the interpolation options get dropped.
+            if (rest.length > 0 || typeof key !== 'string') {
+                return (t as unknown as (k: unknown, ...r: unknown[]) => unknown)(key, ...rest);
             }
             const cacheKey = `${i18n.language}\u0000${key}`;
             const hit = translationCache.get(cacheKey);
@@ -31,7 +33,7 @@ export const useI18n = () => {
             if (typeof value === 'string') translationCache.set(cacheKey, value);
             return value;
         };
-        return wrapped as typeof t;
+        return wrapped as unknown as typeof t;
     }, [t, i18n]);
 
     const changeLanguage = (lng: string) => {

@@ -64,7 +64,7 @@ describe('MobileRelayClient replaced by another desktop', () => {
         const states: string[] = [];
         const { client, ws } = await connectedClient(s => states.push(s.state));
         ws.emit('close', RELAY_CLOSE_REPLACED, Buffer.from('Replaced by a newer connection'));
-        expect(client.getStatus()).toEqual({ state: 'replaced', lastError: REPLACED_MESSAGE, connectedAt: null });
+        expect(client.getStatus()).toMatchObject({ state: 'replaced', lastError: REPLACED_MESSAGE, connectedAt: null });
         expect(states).toEqual(['connecting', 'connected', 'replaced']);
 
         // No backoff timer ever fires a new dial.

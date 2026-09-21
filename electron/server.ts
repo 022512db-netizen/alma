@@ -63,6 +63,7 @@ import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
+import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MobilePushService } from './mobile-push';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
@@ -2946,6 +2947,7 @@ export class APIServer {
     };
 
     private mobileRelay: MobileRelayClient | null = null;
+    private mobilePresence: MobileClientPresence;
     /** Second tunnel: relay → team host port, so members outside the LAN can join. */
     private teamRelay: MobileRelayClient | null = null;
     private teamRelayAppliedConfig: string | null = null;
@@ -2965,6 +2967,7 @@ export class APIServer {
         const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
         this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
         this.whisperModelsDir = path.join(userDataPath, 'whisper_models');
+        this.mobilePresence = new MobileClientPresence(path.join(userDataPath, 'mobile-clients.json'));
         // Ensure whisper models directory exists
         if (!fs.existsSync(this.whisperModelsDir)) {
             fs.mkdirSync(this.whisperModelsDir, { recursive: true });
@@ -3694,6 +3697,11 @@ export class APIServer {
 
     private setupMiddleware() {
         this.app.use(cors());
+        // Remember when the phone last talked to us (Remote Access card).
+        this.app.use((req, _res, next) => {
+            if (isPhoneRequest(req.headers)) this.mobilePresence.touch();
+            next();
+        });
         // Privacy-safe latency breadcrumbs for freeze reports. Only the static
         // API family/action and byte counts are retained — never ids, query
         // strings, URLs, request bodies, response bodies, or file names.
@@ -9633,6 +9641,8 @@ export class APIServer {
     }
 
     private async updateProviderModels(req: express.Request, res: express.Response) {
+        // A model's unit price may have changed; the next usage query must recost.
+        this.usageStatsCache = null;
         try {
             const providerId = req.params.id;
             const { models, availableModels } = req.body;
@@ -14962,6 +14972,7 @@ export class APIServer {
                 // Thread sync WebSocket
                 this.threadSyncClients.add(ws);
                 console.log('Thread sync client connected');
+                if (isPhoneRequest(req.headers)) ws.once('close', this.mobilePresence.socketOpened());
 
                 // Push a generation-state snapshot so a client that just (re)connected
                 // (page reload, WS drop) can reconcile — any thread_generating events
@@ -30804,7 +30815,13 @@ ${result.logs}
 
     private getMobileRelayPublicStatus() {
         const { enabled, serverUrl, connectCode, e2eEncryption, registrationKey } = this.readMobileRelaySettings();
-        const status = this.mobileRelay?.getStatus() ?? { state: 'stopped' as const, lastError: null, connectedAt: null };
+        const status = this.mobileRelay?.getStatus() ?? {
+            state: 'stopped' as const,
+            lastError: null,
+            connectedAt: null,
+            activeTunnels: 0,
+            lastPhoneActivityAt: null,
+        };
         const paired = enabled && !!serverUrl && !!connectCode;
         // The QR / copy target. In E2E mode the connect code must NOT appear in
         // any URL that reaches the relay, so it rides out-of-band in the deep
@@ -30839,7 +30856,34 @@ ${result.logs}
             state: status.state,
             lastError: status.lastError,
             connectedAt: status.connectedAt,
+            phones: this.getPairedPhonesStatus(status),
         };
+    }
+
+    /**
+     * What the Remote Access card shows about the phone side. A phone is
+     * "connected" while it holds a socket (through the relay or on the LAN)
+     * or made a request moments ago; otherwise the card shows when one was
+     * last seen. Devices come from push registration, which only phones that
+     * granted notification permission perform — so a phone can be connected
+     * with an empty device list.
+     */
+    private getPairedPhonesStatus(relay: { activeTunnels: number; lastPhoneActivityAt: number | null }) {
+        const now = Date.now();
+        const presence = this.mobilePresence.snapshot();
+        const devices = (mobilePush?.listDevices() ?? []).map(d => ({
+            name: d.deviceName ?? null,
+            appVersion: d.appVersion ?? null,
+            platform: d.platform,
+            lastSeenAt: Date.parse(d.updatedAt) || null,
+        }));
+        const seen = [presence.lastSeenAt, relay.lastPhoneActivityAt, ...devices.map(d => d.lastSeenAt)].filter(
+            (t): t is number => typeof t === 'number' && t > 0
+        );
+        const lastSeenAt = seen.length > 0 ? Math.max(...seen) : null;
+        const connectedNow =
+            relay.activeTunnels > 0 || presence.liveSockets > 0 || (lastSeenAt !== null && now - lastSeenAt < MOBILE_PRESENCE_RECENT_WINDOW_MS);
+        return { connectedNow, lastSeenAt, devices };
     }
 
     private mobileRelayAppliedConfig: string | null = null;
@@ -32864,10 +32908,30 @@ Return a JSON array of 4-5 suggestion strings.`;
                         }
                         // If provider not found, providerTypeForPricing stays empty and we'll try to match model ID directly
 
-                        pricingCache.set(row.model, getModelPricingSync(mId, providerTypeForPricing || undefined));
+                        // models.dev first (the provider-prefixed entry knows a coding
+                        // plan bills nothing per token), then whatever the provider's
+                        // own catalog reported at fetch time, then the user's unit
+                        // prices from Model Options on top — those were ignored here,
+                        // so a model without public pricing sat at $0 forever.
+                        const storedModel = provider ? ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === mId) : undefined;
+                        const autoPricing = getModelPricingSync(mId, providerTypeForPricing || undefined) ?? storedModel?.capabilities?.pricing;
+                        const userPricing = isPluginProv ? getPluginProviderCapabilityOverrides(pId)[mId]?.pricing : storedModel?.capabilityOverrides?.pricing;
+                        pricingCache.set(row.model, userPricing ? { ...autoPricing, ...userPricing } : autoPricing);
                     }
                 }
             }
+
+            // How a model's cost column should read: a real number, "included in
+            // the plan" (the catalog prices every token at 0 — Z.AI / Kimi Coding
+            // Plan, Claude subscription), or unknown (no pricing anywhere, so 0 is
+            // not a cost but a blank).
+            type PricingStatus = 'priced' | 'included' | 'unknown';
+            const pricingStatusOf = (pricing: ReturnType<typeof getModelPricingSync>): PricingStatus => {
+                if (!pricing) return 'unknown';
+                const values = [pricing.input, pricing.output, pricing.cacheRead, pricing.cacheWrite].filter((v): v is number => typeof v === 'number');
+                if (values.length === 0) return 'unknown';
+                return values.some(v => v > 0) ? 'priced' : 'included';
+            };
 
             // Initialize aggregations
             const summary = {
@@ -32879,6 +32943,9 @@ Return a JSON array of 4-5 suggestion strings.`;
                 totalTokens: 0,
                 totalCost: 0,
                 messageCount: 0,
+                // Models whose tokens are not in totalCost, and why.
+                includedModelCount: 0,
+                unknownPricingModelCount: 0,
             };
 
             const byProvider: Record<
@@ -32895,6 +32962,7 @@ Return a JSON array of 4-5 suggestion strings.`;
                     totalTokens: number;
                     cost: number;
                     messageCount: number;
+                    pricingStatus: PricingStatus;
                 }
             > = {};
 
@@ -32912,6 +32980,7 @@ Return a JSON array of 4-5 suggestion strings.`;
                     totalTokens: number;
                     cost: number;
                     messageCount: number;
+                    pricingStatus: PricingStatus;
                 }
             > = {};
 
@@ -32950,6 +33019,7 @@ Return a JSON array of 4-5 suggestion strings.`;
                 };
                 const costResult = calculateCost(tokenUsage, pricing);
                 const cost = costResult.totalCost;
+                const pricingStatus = pricingCacheReady ? pricingStatusOf(pricing) : 'unknown';
 
                 // Update summary
                 summary.totalInputTokens += row.inputTokens;
@@ -32991,7 +33061,12 @@ Return a JSON array of 4-5 suggestion strings.`;
                             totalTokens: 0,
                             cost: 0,
                             messageCount: 0,
+                            pricingStatus,
                         };
+                    } else if (byProvider[msgProviderId].pricingStatus !== pricingStatus) {
+                        // Mixed models: a number wins over a label, "included" over unknown.
+                        const rank: Record<PricingStatus, number> = { unknown: 0, included: 1, priced: 2 };
+                        if (rank[pricingStatus] > rank[byProvider[msgProviderId].pricingStatus]) byProvider[msgProviderId].pricingStatus = pricingStatus;
                     }
                     byProvider[msgProviderId].inputTokens += row.inputTokens;
                     byProvider[msgProviderId].outputTokens += row.outputTokens;
@@ -33018,7 +33093,10 @@ Return a JSON array of 4-5 suggestion strings.`;
                         totalTokens: 0,
                         cost: 0,
                         messageCount: 0,
+                        pricingStatus,
                     };
+                    if (pricingStatus === 'included') summary.includedModelCount += 1;
+                    else if (pricingStatus === 'unknown') summary.unknownPricingModelCount += 1;
                 }
                 byModel[modelKey].inputTokens += row.inputTokens;
                 byModel[modelKey].outputTokens += row.outputTokens;
@@ -33076,8 +33154,9 @@ Return a JSON array of 4-5 suggestion strings.`;
             }
 
             // Convert objects to sorted arrays
-            const byProviderArray = Object.values(byProvider).sort((a, b) => b.cost - a.cost);
-            const byModelArray = Object.values(byModel).sort((a, b) => b.cost - a.cost);
+            // Cost first; plan-included and unpriced rows (all $0) then rank by volume.
+            const byProviderArray = Object.values(byProvider).sort((a, b) => b.cost - a.cost || b.totalTokens - a.totalTokens);
+            const byModelArray = Object.values(byModel).sort((a, b) => b.cost - a.cost || b.totalTokens - a.totalTokens);
             const byDateArray = Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
 
             const result = {
@@ -33086,14 +33165,20 @@ Return a JSON array of 4-5 suggestion strings.`;
                 byModel: byModelArray,
                 byDate: byDateArray,
                 activityData,
+                // false = costs are all $0 only because the price list was still
+                // loading; the client re-asks instead of showing them as final.
+                pricingReady: pricingCacheReady,
             };
 
-            // Save to cache
-            this.usageStatsCache = {
-                data: result,
-                timestamp: Date.now(),
-                key: cacheKey,
-            };
+            // Save to cache — but never a costless first answer, or the next 60s
+            // of requests would replay $0 after the prices have arrived.
+            if (pricingCacheReady) {
+                this.usageStatsCache = {
+                    data: result,
+                    timestamp: Date.now(),
+                    key: cacheKey,
+                };
+            }
 
             res.json(result);
         } catch (error) {
