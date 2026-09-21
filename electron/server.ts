@@ -107,6 +107,7 @@ import {
     getSkillAllowList,
     getProjectRunDefaults,
 } from './projectCard';
+import { registerProjectCardConsultRoutes } from './projectCardConsult';
 import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
@@ -6549,6 +6550,8 @@ export class APIServer {
 
         // References (双链) — alma:// objects: search/resolve/backlinks (driven by the picker and `alma ref` CLI)
         registerProjectCardRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
+        // The card-scoped consultant (explains/suggests only; no write path to the card)
+        registerProjectCardConsultRoutes(this.app);
         // Draft a project card from a one-line hint (new-project flow): the
         // tool model writes brief/focus and suggests a resume pointer; the
         // result is stored as a PROPOSAL — the same confirm UI applies, so

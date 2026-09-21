@@ -65,6 +65,44 @@ export interface ProjectCard {
     proposal?: ProjectCardProposal;
 }
 
+/** One turn of the card-scoped consultation (see electron/projectCardConsult.ts). */
+export interface ProjectConsultMessage {
+    id: string;
+    role: 'user' | 'assistant';
+    content: string;
+    at: string;
+    model?: string;
+}
+
+export interface ProjectConsultTranscript {
+    version: 1;
+    messages: ProjectConsultMessage[];
+    summary?: { text: string; throughId: string; count: number; at: string };
+}
+
+export interface ProjectConsultOption {
+    value: string;
+    label?: string;
+    hint?: string;
+}
+
+export interface ProjectConsultAsk {
+    question: string;
+    model?: string;
+    draft: {
+        card?: { brief: string; focus: string; resume: ProjectResumePointer[] };
+        cardDirty?: boolean;
+        config?: Partial<ProjectConfig> | null;
+    };
+    options: {
+        models?: ProjectConsultOption[];
+        agents?: ProjectConsultOption[];
+        skills?: ProjectConsultOption[];
+        tools?: ProjectConsultOption[];
+        mcpServers?: ProjectConsultOption[];
+    };
+}
+
 export interface ProjectConfig {
     preferredAgents?: string[];
     preferredSkills?: string[];
@@ -405,6 +443,19 @@ class WorkspaceAPIClient {
 
     async saveProjectConfig(workspaceId: string, config: ProjectConfig): Promise<{ config: ProjectConfig }> {
         return this.request(`/api/workspaces/${workspaceId}/project-config`, { method: 'PUT', body: JSON.stringify(config) });
+    }
+
+    async getProjectConsult(workspaceId: string): Promise<{ transcript: ProjectConsultTranscript; file: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/project-card/consult`);
+    }
+
+    /** Ask the card consultant; the answer may take a while on a slow model. */
+    async askProjectConsult(workspaceId: string, ask: ProjectConsultAsk): Promise<{ answer: ProjectConsultMessage; transcript: ProjectConsultTranscript }> {
+        return this.request(`/api/workspaces/${workspaceId}/project-card/consult`, { method: 'POST', body: JSON.stringify(ask) }, 150_000);
+    }
+
+    async clearProjectConsult(workspaceId: string): Promise<{ transcript: ProjectConsultTranscript }> {
+        return this.request(`/api/workspaces/${workspaceId}/project-card/consult`, { method: 'DELETE' });
     }
 
     async getExternalFileContent(absolutePath: string, options?: { maxBytes?: number }): Promise<FileContentResponse> {

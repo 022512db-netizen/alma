@@ -3259,6 +3259,29 @@
             "pickAgents": "选择常驻协作者…",
             "pickSkills": "选择常用 Skill…",
             "unrestricted": "不限制"
+        },
+        "consult": {
+            "title": "咨询",
+            "paneTitle": "咨询助手",
+            "paneSubtitle": "只解释和建议，不会替你填写或保存任何内容。",
+            "emptyIntro": "问它某一项该怎么填、边界是什么意思，或者要一段可以直接粘贴的措辞。助手能看到已保存的卡片、你尚未保存的草稿，以及这里所有可选项。",
+            "starter1": "「这个项目是什么」和「当前焦点」该怎么写？",
+            "starter2": "这个项目应该限制哪些工具和模型？",
+            "starter3": "我的草稿和已保存的卡片有什么不同？",
+            "placeholder": "问问卡片怎么填…（Enter 发送，Shift+Enter 换行）",
+            "send": "发送",
+            "thinking": "思考中…",
+            "seesDraft": "看得到你未保存的草稿",
+            "seesSaved": "看到的是已保存的卡片",
+            "compacted": "较早的 {{count}} 条对话已压缩为摘要",
+            "showSummary": "查看摘要",
+            "hideSummary": "收起摘要",
+            "clear": "清空对话",
+            "clearConfirmTitle": "清空这次咨询？",
+            "clearConfirmBody": "会删除这个项目与咨询助手的全部对话及其摘要，卡片本身不受影响。",
+            "cleared": "咨询已清空",
+            "close": "关闭咨询助手",
+            "savedIn": "记录保存在项目文件夹里"
         }
     },
     "workspace": {

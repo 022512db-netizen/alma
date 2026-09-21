@@ -28,6 +28,10 @@ export {
     type RemoteDirEntry,
     type ProjectCard,
     type ProjectConfig,
+    type ProjectConsultMessage,
+    type ProjectConsultTranscript,
+    type ProjectConsultOption,
+    type ProjectConsultAsk,
     type ProjectResumePointer,
     type RemoteBrowseResult,
 } from './workspaceApiClient';

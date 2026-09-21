@@ -3261,6 +3261,29 @@
             "pickAgents": "Pick collaborators…",
             "pickSkills": "Pick skills…",
             "unrestricted": "unrestricted"
+        },
+        "consult": {
+            "title": "Consult",
+            "paneTitle": "Consultant",
+            "paneSubtitle": "Explains and suggests only — never fills in or saves anything for you.",
+            "emptyIntro": "Ask how a field should be filled, what a boundary means, or for wording you can paste in. The consultant sees the saved card, your unsaved draft, and every option available here.",
+            "starter1": "How should I write the brief and the focus?",
+            "starter2": "Which tools and models should this project restrict?",
+            "starter3": "What differs between my draft and the saved card?",
+            "placeholder": "Ask about the card… (Enter to send, Shift+Enter for a new line)",
+            "send": "Send",
+            "thinking": "Thinking…",
+            "seesDraft": "Sees your unsaved draft",
+            "seesSaved": "Sees the saved card",
+            "compacted": "{{count}} earlier turns folded into a summary",
+            "showSummary": "Show summary",
+            "hideSummary": "Hide summary",
+            "clear": "Clear conversation",
+            "clearConfirmTitle": "Clear this consultation?",
+            "clearConfirmBody": "The whole conversation with the consultant for this project is deleted, including its summary. The card itself is not touched.",
+            "cleared": "Consultation cleared",
+            "close": "Close consultant",
+            "savedIn": "Saved in the project folder"
         }
     },
     "workspace": {

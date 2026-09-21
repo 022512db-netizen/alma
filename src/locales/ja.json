@@ -3156,6 +3156,29 @@
             "pickAgents": "協力者を選択…",
             "pickSkills": "スキルを選択…",
             "unrestricted": "無制限"
+        },
+        "consult": {
+            "title": "相談",
+            "paneTitle": "相談アシスタント",
+            "paneSubtitle": "説明と提案のみ。代わりに入力や保存は行いません。",
+            "emptyIntro": "各項目の書き方、境界の意味、そのまま貼れる文言などを尋ねられます。保存済みのカード、未保存の下書き、ここで選べる選択肢をすべて把握しています。",
+            "starter1": "「このプロジェクトとは」と「現在の焦点」はどう書けばいい？",
+            "starter2": "このプロジェクトで制限すべきツールやモデルは？",
+            "starter3": "下書きと保存済みのカードの違いは？",
+            "placeholder": "カードについて質問…（Enter で送信、Shift+Enter で改行）",
+            "send": "送信",
+            "thinking": "考えています…",
+            "seesDraft": "未保存の下書きを参照中",
+            "seesSaved": "保存済みのカードを参照中",
+            "compacted": "以前の {{count}} 件のやり取りを要約に畳みました",
+            "showSummary": "要約を表示",
+            "hideSummary": "要約を隠す",
+            "clear": "会話を消去",
+            "clearConfirmTitle": "この相談を消去しますか？",
+            "clearConfirmBody": "このプロジェクトの相談アシスタントとの会話と要約をすべて削除します。カード自体には影響しません。",
+            "cleared": "相談を消去しました",
+            "close": "相談アシスタントを閉じる",
+            "savedIn": "記録はプロジェクトフォルダに保存されます"
         }
     },
     "workspace": {
