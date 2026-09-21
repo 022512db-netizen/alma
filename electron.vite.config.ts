@@ -120,6 +120,7 @@ export default defineConfig({
             rollupOptions: {
                 input: {
                     index: path.resolve(__dirname, 'electron/preload.ts'),
+                    webview: path.resolve(__dirname, 'electron/webview-preload.ts'),
                 },
                 output: {
                     format: 'cjs',

@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useContext, useRef, useEffect } from 'react';
+import { memo, useState, useCallback, useContext, useRef, useEffect, useMemo, useLayoutEffect } from 'react';
 import i18n from '@/lib/i18n';
 import {
     Play,
@@ -27,6 +27,7 @@ import {
     Image as ImageIcon,
     Film,
     Languages,
+    MessageSquareQuote,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
@@ -47,7 +48,7 @@ import {
     type WorkspaceBrowserState,
 } from '@/atoms/browserTabs';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
-import { BrowserTabView, type BrowserTabHandle, type WebviewContextMenuParams } from './BrowserTabView';
+import { BrowserTabView, type BrowserTabHandle, type GuestSelection, type WebviewContextMenuParams } from './BrowserTabView';
 import { useAddScratchReference } from '@/components/references/scratchReferences';
 import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
@@ -58,6 +59,9 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { loadPinnedBrowserTabs, persistPinnedBrowserTabs, setTabPinned, withPinnedTabs } from '@/lib/browserTabPins';
 import { guestTranslatorScript, shouldOfferTranslation, targetLanguageName, type InlineTranslationPrepared } from '@/lib/inlineTranslation';
 import { referencesApiClient } from '@/services';
+import { useSettings } from '@/hooks';
+import { makeComposerSend, pendingComposerSendAtom } from '@/atoms/references';
+import { normalizeSelectionActions, quickAskMessage } from '@/lib/references/selectionActions';
 
 // Keys that should be prevented from scrolling when preview is running (for games etc.)
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
@@ -87,6 +91,9 @@ function getIabBridge(): AlmaIabBridge | undefined {
 // cookies land here so logins persist and are reused. Must match
 // PREVIEW_BROWSER_PARTITION in electron/tools/chromeProfileImporter.ts.
 const GUEST_MENU_ITEM = 'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-muted';
+// One button of the selection strip — the same segment the chat and the file
+// preview draw over a selection (SelectionReferenceToolbar / QuotePopup).
+const STRIP_BUTTON = 'flex items-center gap-1.5 px-2 py-1 transition-colors first:rounded-l-md last:rounded-r-md hover:bg-muted disabled:opacity-60';
 const PREVIEW_BROWSER_PARTITION = 'persist:alma-browser';
 
 // Chromium-family profile importer bridge exposed by preload (electron/preload.ts).
@@ -113,6 +120,77 @@ interface AlmaBrowserProfileBridge {
 }
 function getBrowserProfileBridge(): AlmaBrowserProfileBridge | undefined {
     return (window as unknown as { almaBrowserProfile?: AlmaBrowserProfileBridge }).almaBrowserProfile;
+}
+
+/**
+ * The segmented strip over a selection in a guest page — the same one a
+ * selection in a message or a document gets, minus 引用 (the page is not a
+ * message to quote back into). Sits above the first selected line, centred on
+ * it, and steps below when the line is at the top of the viewport; kept inside
+ * the browser pane so a selection at an edge does not push it out of view.
+ */
+function GuestSelectionStrip({
+    selection,
+    container,
+    onScratch,
+    onTranslate,
+    actions,
+    onAction,
+}: {
+    selection: GuestSelection;
+    container: HTMLDivElement | null;
+    onScratch: () => void;
+    onTranslate?: () => void;
+    actions: { label: string; prompt: string }[];
+    onAction: (prompt: string) => void;
+}) {
+    const ref = useRef<HTMLDivElement>(null);
+    const [size, setSize] = useState({ width: 0, height: 28 });
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (el) setSize({ width: el.offsetWidth, height: el.offsetHeight });
+    }, [selection, actions.length, onTranslate]);
+    const paneWidth = container?.clientWidth ?? selection.viewport.width;
+    const paneHeight = container?.clientHeight ?? selection.viewport.height;
+    const { rect } = selection;
+    const GAP = 8;
+    const above = rect.y - GAP - size.height;
+    const below = rect.y + Math.min(rect.height, 24) + GAP;
+    const top = above >= 4 ? above : Math.min(below, Math.max(4, paneHeight - size.height - 4));
+    const left = Math.min(Math.max(8, rect.x + rect.width / 2 - size.width / 2), Math.max(8, paneWidth - size.width - 8));
+    return (
+        <div
+            ref={ref}
+            role="toolbar"
+            data-testid="guest-selection-strip"
+            className={cn(
+                'absolute z-30 animate-in fade-in zoom-in-95 duration-150',
+                'flex items-stretch divide-x divide-border rounded-md [&>*]:whitespace-nowrap',
+                'border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md'
+            )}
+            style={{ left, top, width: 'max-content', visibility: size.width ? 'visible' : 'hidden' }}
+            // The guest keeps its selection while the strip is clicked: nothing
+            // here takes focus away from it before the action reads it.
+            onMouseDown={e => e.preventDefault()}
+        >
+            <button type="button" onClick={onScratch} className={STRIP_BUTTON} aria-label={i18n.t('references.scratch.add')}>
+                <Paperclip size={12} />
+                <span>{i18n.t('references.scratch.add')}</span>
+            </button>
+            {onTranslate && (
+                <button type="button" onClick={onTranslate} className={STRIP_BUTTON} aria-label={i18n.t('translate.action')}>
+                    <Languages size={12} />
+                    <span>{i18n.t('translate.action')}</span>
+                </button>
+            )}
+            {actions.map(action => (
+                <button key={action.label} type="button" onClick={() => onAction(action.prompt)} className={STRIP_BUTTON}>
+                    <MessageSquareQuote size={12} />
+                    <span>{action.label}</span>
+                </button>
+            ))}
+        </div>
+    );
 }
 
 export const PreviewContainer = memo(function PreviewContainer({ isVisible = true }: { isVisible?: boolean }) {
@@ -297,29 +375,75 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     // same translator as the chat (src/lib/inlineTranslation/core.ts,
     // serialised into it); the tool model call happens here, in the host.
     const [guestTranslating, setGuestTranslating] = useState<{ x: number; y: number } | null>(null);
-    const translateFromMenu = useCallback(async () => {
+    const translateGuestSelection = useCallback(
+        async (at: { x: number; y: number }) => {
+            const handle = tabRefs.current.get(activeTabId);
+            if (!handle) return;
+            const translator = guestTranslatorScript();
+            const prepared = await handle.executeJavaScript<InlineTranslationPrepared | null>(
+                `(() => { const t = ${translator}; const s = document.getSelection(); if (!s || s.rangeCount === 0 || s.isCollapsed) return null; return t.prepare(s.getRangeAt(0)); })()`
+            );
+            if (!prepared) return;
+            setGuestTranslating(at);
+            try {
+                const translations = await referencesApiClient.translateSegments(prepared.segments, targetLanguageName(i18n.language));
+                await handle.executeJavaScript<boolean>(
+                    `(() => { const t = ${translator}; const id = ${JSON.stringify(prepared.jobId)}; const ok = t.apply(id, ${JSON.stringify(translations)}); if (!ok) t.cancel(id); const s = document.getSelection(); if (s) s.removeAllRanges(); return ok; })()`
+                );
+            } catch (err) {
+                await handle.executeJavaScript(`(() => { const t = ${translator}; t.cancel(${JSON.stringify(prepared.jobId)}); })()`);
+                toast.error(err instanceof Error && err.message ? err.message : i18n.t('translate.failed'));
+            } finally {
+                setGuestTranslating(null);
+            }
+        },
+        [activeTabId]
+    );
+    const translateFromMenu = useCallback(() => {
         const params = guestMenu;
         setGuestMenu(null);
-        const handle = tabRefs.current.get(activeTabId);
-        if (!params || !handle) return;
-        const translator = guestTranslatorScript();
-        const prepared = await handle.executeJavaScript<InlineTranslationPrepared | null>(
-            `(() => { const t = ${translator}; const s = document.getSelection(); if (!s || s.rangeCount === 0 || s.isCollapsed) return null; return t.prepare(s.getRangeAt(0)); })()`
-        );
-        if (!prepared) return;
-        setGuestTranslating({ x: params.x, y: params.y });
-        try {
-            const translations = await referencesApiClient.translateSegments(prepared.segments, targetLanguageName(i18n.language));
-            await handle.executeJavaScript<boolean>(
-                `(() => { const t = ${translator}; const id = ${JSON.stringify(prepared.jobId)}; const ok = t.apply(id, ${JSON.stringify(translations)}); if (!ok) t.cancel(id); const s = document.getSelection(); if (s) s.removeAllRanges(); return ok; })()`
-            );
-        } catch (err) {
-            await handle.executeJavaScript(`(() => { const t = ${translator}; t.cancel(${JSON.stringify(prepared.jobId)}); })()`);
-            toast.error(err instanceof Error && err.message ? err.message : i18n.t('translate.failed'));
-        } finally {
-            setGuestTranslating(null);
-        }
-    }, [guestMenu, activeTabId]);
+        if (!params) return;
+        return translateGuestSelection({ x: params.x, y: params.y });
+    }, [guestMenu, translateGuestSelection]);
+    // Selecting text in the page brings up the strip a selection in a message
+    // gets (Been: 右键才能唤出加入参考, 不够直觉): 加入参考 / 翻译 / the quick-ask
+    // actions from Settings › Chat. The guest preload reports the selection and
+    // its rect; the strip is the host's, drawn over the <webview>.
+    const [guestSelection, setGuestSelection] = useState<GuestSelection | null>(null);
+    const { settings } = useSettings();
+    const selectionActions = useMemo(() => normalizeSelectionActions(settings?.chat?.selectionActions), [settings?.chat?.selectionActions]);
+    const setPendingSend = useSetAtom(pendingComposerSendAtom);
+    const selectionSource = useCallback(() => {
+        const title = activeTab?.title?.trim();
+        return currentUrl ? (title ? `${title} — ${currentUrl}` : currentUrl) : null;
+    }, [activeTab?.title, currentUrl]);
+    const scratchSelection = useCallback(() => {
+        const sel = guestSelection;
+        setGuestSelection(null);
+        if (!sel) return;
+        void addScratch({ kind: 'text', payload: { text: sel.text, url: currentUrl || undefined, title: activeTab?.title || undefined }, workspaceId });
+    }, [guestSelection, currentUrl, activeTab?.title, addScratch, workspaceId]);
+    const translateSelection = useCallback(() => {
+        const sel = guestSelection;
+        setGuestSelection(null);
+        if (!sel) return;
+        void translateGuestSelection({ x: sel.rect.x, y: sel.rect.y });
+    }, [guestSelection, translateGuestSelection]);
+    const quickAskSelection = useCallback(
+        (prompt: string) => {
+            const sel = guestSelection;
+            setGuestSelection(null);
+            if (!sel) return;
+            const source = selectionSource();
+            setPendingSend(makeComposerSend(source ? `${quickAskMessage(prompt, sel.text)}\n\n— ${source}` : quickAskMessage(prompt, sel.text)));
+        },
+        [guestSelection, selectionSource, setPendingSend]
+    );
+    // The strip belongs to the active tab's page: leaving the tab, the page or
+    // the browser takes it away.
+    useEffect(() => {
+        setGuestSelection(null);
+    }, [activeTabId, isVisible]);
     useEffect(() => {
         if (!guestMenu) return;
         const onKey = (e: KeyboardEvent) => {
@@ -1141,12 +1265,28 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             // A full navigation replaces the document, killing the inspect overlay.
                             if (tab.id === activeTabId && isInspectingRef.current) setIsInspecting(false);
                             setGuestMenu(null);
+                            setGuestSelection(null);
                         }}
                         onContextMenu={params => {
-                            if (tab.id === activeTabId) setGuestMenu(params);
+                            if (tab.id !== activeTabId) return;
+                            setGuestMenu(params);
+                            setGuestSelection(null);
+                        }}
+                        onSelection={selection => {
+                            if (tab.id === activeTabId && !isInspectingRef.current) setGuestSelection(selection);
                         }}
                     />
                 ))}
+                {guestSelection && !guestMenu && !guestTranslating && (
+                    <GuestSelectionStrip
+                        selection={guestSelection}
+                        container={containerRef.current}
+                        onScratch={scratchSelection}
+                        onTranslate={shouldOfferTranslation(guestSelection.text, i18n.language) ? translateSelection : undefined}
+                        actions={selectionActions}
+                        onAction={quickAskSelection}
+                    />
+                )}
                 {guestMenu && (
                     <>
                         {/* The guest swallows clicks, so the menu's own backdrop

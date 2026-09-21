@@ -74,6 +74,24 @@ interface BrowserTabViewProps {
     onDidNavigate?: () => void;
     /** The guest page was right-clicked: the parent draws Alma's own menu over it. */
     onContextMenu?: (params: WebviewContextMenuParams) => void;
+    /**
+     * Text was selected (or the selection collapsed → null) in the guest page,
+     * reported by the guest preload (electron/webview-preload.ts). The rect is
+     * in the guest's viewport coordinates, which are the <webview>'s own.
+     */
+    onSelection?: (selection: GuestSelection | null) => void;
+}
+
+export interface GuestSelection {
+    text: string;
+    rect: { x: number; y: number; width: number; height: number };
+    viewport: { width: number; height: number };
+}
+
+function isGuestSelection(value: unknown): value is GuestSelection {
+    if (!value || typeof value !== 'object') return false;
+    const v = value as Partial<GuestSelection>;
+    return typeof v.text === 'string' && !!v.rect && typeof v.rect.x === 'number' && typeof v.rect.y === 'number' && !!v.viewport;
 }
 
 /**
@@ -86,7 +104,7 @@ interface BrowserTabViewProps {
  * at a time.
  */
 export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(function BrowserTabView(
-    { tab, active, keepPainting = false, interactive = true, partition, onNavState, onReady, onDidNavigate, onContextMenu },
+    { tab, active, keepPainting = false, interactive = true, partition, onNavState, onReady, onDidNavigate, onContextMenu, onSelection },
     ref
 ) {
     const webviewRef = useRef<WebviewElement | null>(null);
@@ -101,8 +119,8 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
 
     // Latest callbacks in a ref so the listeners (attached once, when the element
     // mounts) always call the current props without needing to re-attach.
-    const cbRef = useRef({ onNavState, onReady, onDidNavigate, onContextMenu });
-    cbRef.current = { onNavState, onReady, onDidNavigate, onContextMenu };
+    const cbRef = useRef({ onNavState, onReady, onDidNavigate, onContextMenu, onSelection });
+    cbRef.current = { onNavState, onReady, onDidNavigate, onContextMenu, onSelection };
 
     useImperativeHandle(
         ref,
@@ -185,6 +203,11 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
         const handleContextMenu = (e: Event & { params?: WebviewContextMenuParams }) => {
             if (e.params) cbRef.current.onContextMenu?.(e.params);
         };
+        const handleIpcMessage = (e: Event & { channel?: string; args?: unknown[] }) => {
+            if (e.channel !== 'alma:selection') return;
+            const payload = e.args?.[0];
+            cbRef.current.onSelection?.(isGuestSelection(payload) ? payload : null);
+        };
 
         webview.addEventListener('did-navigate', handleDidNavigate);
         webview.addEventListener('did-navigate-in-page', handleDidNavigateInPage);
@@ -195,6 +218,7 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
         webview.addEventListener('page-title-updated', handleTitle);
         webview.addEventListener('dom-ready', handleDomReady);
         webview.addEventListener('context-menu', handleContextMenu);
+        webview.addEventListener('ipc-message', handleIpcMessage);
         detachRef.current = () => {
             loadingWatchdog.clear();
             webview.removeEventListener('did-navigate', handleDidNavigate);
@@ -206,6 +230,7 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
             webview.removeEventListener('page-title-updated', handleTitle);
             webview.removeEventListener('dom-ready', handleDomReady);
             webview.removeEventListener('context-menu', handleContextMenu);
+            webview.removeEventListener('ipc-message', handleIpcMessage);
         };
     }, []);
 

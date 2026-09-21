@@ -1852,12 +1852,20 @@ ipcMain.handle('api-server-info', () => {
 // In-app browser (artifact preview <webview>) binding. The renderer reports the
 // guest webContents id once the preview <webview> is ready; we attach a CDP
 // debugger so the agent can drive it via `alma iab` / the browser skill.
+const WEBVIEW_GUEST_PRELOAD = path.join(__dirname, '../preload/webview.js');
 // Popups from a preview <webview> guest (target="_blank", window.open) used
 // to become detached native BrowserWindows — a bare popup with no address bar
 // next to a tabbed browser (Been). Route them back to the embedder as a
 // "guest wants a new tab" push; the renderer opens the URL as a tab beside the
 // opener. Registered app-wide so every host window's guests are covered.
 app.on('web-contents-created', (_event, contents) => {
+    // Every preview <webview> guest gets Alma's guest preload
+    // (electron/webview-preload.ts): it reports the page's text selection so
+    // the host can draw the selection strip over it. Set here rather than as
+    // a `preload` attribute — the renderer has no path to the bundle.
+    contents.on('will-attach-webview', (_e, webPreferences) => {
+        webPreferences.preload = WEBVIEW_GUEST_PRELOAD;
+    });
     if (contents.getType() !== 'webview') return;
     contents.setWindowOpenHandler(({ url, disposition }) => {
         const host = contents.hostWebContents;
