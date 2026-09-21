@@ -75,10 +75,14 @@ struct MarkdownText: View {
                             FontSize(.em(0.9))
                             BackgroundColor(Theme.Surface.code)
                         }
+                        // Per block, not on the stack: selection turns its
+                        // host into one backing layer, and a long reply is
+                        // taller than a layer can be (16384 px, ~5400 pt at
+                        // 3x), so everything past that drew as blank.
+                        .textSelection(.enabled)
                 }
             }
         }
-        .textSelection(.enabled)
     }
 }
 

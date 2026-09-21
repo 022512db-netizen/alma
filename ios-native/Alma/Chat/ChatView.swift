@@ -8,7 +8,20 @@ import UIKit
 struct ChatView: View {
     @Bindable var model: ThreadModel
     @Environment(AppModel.self) private var app
+    /// Within `bottomSlack` of the end of the conversation.
     @State private var atBottom = true
+    /// Whether streaming keeps the reader pinned to the bottom. Off the
+    /// moment a finger pulls toward older content — before the offset even
+    /// moves — and on again once the reader is back at the bottom (or sends,
+    /// or taps the arrow). The old rule "follow while the bottom sentinel is
+    /// on screen" lost that fight: the sentinel is a lazy child, so it stayed
+    /// "appeared" for a screen's worth of scrolling, and every stream tick
+    /// dragged the reader back down (Been: can't scroll up while Alma types).
+    @State private var follow = true
+    @State private var dragging = false
+    /// Last seen top edge of the conversation; a reference so per-frame
+    /// bookkeeping does not re-render the view.
+    @State private var scrollMemo = ScrollMemo()
     @State private var showModelPicker = false
     @State private var showWorkspace = false
     @State private var lightbox = Lightbox()
@@ -21,6 +34,9 @@ struct ChatView: View {
     @State private var holdTail = false
     @State private var viewport: CGFloat = 0
     @State private var tailHeight: CGFloat = 0
+
+    /// How close to the end still counts as "at the bottom" (points).
+    private static let bottomSlack: CGFloat = 48
 
     private var workspaceId: String? { model.thread?.artifactWorkspace }
     private var showsWorkspaceButton: Bool { workspaceId != nil || model.workspace.hasChanges }
@@ -59,8 +75,32 @@ struct ChatView: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tailHeight = $0 }
                         .padding(.bottom, holdHeight)
                         Color.clear.frame(height: 1).id("bottom")
-                            .onAppear { withAnimation(Motion.snappy) { atBottom = true } }
-                            .onDisappear { withAnimation(Motion.snappy) { atBottom = false } }
+                    }
+                    // Where the conversation sits in the reading area — exact,
+                    // on every scroll and every growth.
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("chatScroll")) } action: { frame in
+                        let near = frame.maxY - viewport <= Self.bottomSlack
+                        // The top edge moving DOWN while the end is out of
+                        // reach can only be the reader pulling toward older
+                        // content: growth extends the bottom, a pin to the
+                        // bottom moves the top up, and a shrink that keeps
+                        // the bottom anchored keeps `near`. This catches a
+                        // scroll the drag gesture below did not see.
+                        let pulledUp = frame.minY > scrollMemo.minY + 1
+                        // A flick that lands on the end overshoots and bounces
+                        // back: the top edge rises while ticks grow the tail
+                        // past the slack before the pin catches up. That is
+                        // the scroll view settling, not a reader leaving, so
+                        // a frame that was at (or past) the end a moment ago
+                        // never disengages; only a top edge that keeps rising
+                        // while the end is already out of reach does.
+                        let settling = scrollMemo.near || scrollMemo.overscrolled
+                        scrollMemo.minY = frame.minY
+                        scrollMemo.near = near
+                        scrollMemo.overscrolled = frame.maxY < viewport - 0.5
+                        if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
+                        if !near, pulledUp, !settling, follow { withAnimation(Motion.snappy) { follow = false } }
+                        if near, !dragging, !follow { withAnimation(Motion.snappy) { follow = true } }
                     }
                     // A conversation shorter than the reading area starts at
                     // the top like any page, instead of being pushed down
@@ -86,34 +126,53 @@ struct ChatView: View {
                         }
                     }
                 }
+                .coordinateSpace(.named("chatScroll"))
                 .scrollDismissesKeyboard(.interactively)
                 // A tap anywhere in the conversation puts the keyboard away.
                 .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
+                // Runs alongside the scroll view's own pan: a pull toward
+                // older content releases the stream's grip at once; lifting
+                // the finger at the bottom hands it back.
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            dragging = true
+                            if value.translation.height > 0, follow { withAnimation(Motion.snappy) { follow = false } }
+                        }
+                        .onEnded { _ in
+                            dragging = false
+                            if atBottom, !follow { withAnimation(Motion.snappy) { follow = true } }
+                        }
+                )
                 .defaultScrollAnchor(.bottom)
                 // The scroll view's own size is already the safe region
                 // (the composer and keyboard insets are outside it).
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
                 .onChange(of: model.streamTick) { _, _ in
-                    if atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+                    if follow { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: model.messages.count) { _, _ in
+                    // A new row mid-turn (the reply after a tool call) must
+                    // not yank a reader who has scrolled up to re-read.
+                    guard follow else { return }
                     withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: model.sendTick) { _, _ in
                     holdTail = true
+                    follow = true
                     withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: holdHeight) { _, _ in
                     // The hold is sized after the new message lays out;
                     // keep the bottom pinned so the message lands at the top.
-                    if holdTail, atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+                    if holdTail, follow { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: model.turnEndTick) { _, _ in
                     // The finished reply is laid out differently from the
                     // streamed one (highlighting, pagers, the server's final
                     // snapshot). If the reader was at the bottom, keep them
                     // there once that final layout has landed.
-                    guard atBottom else { return }
+                    guard follow else { return }
                     Task { @MainActor in
                         for delay in [0, 250] {
                             try? await Task.sleep(for: .milliseconds(delay))
@@ -122,8 +181,9 @@ struct ChatView: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if !atBottom {
+                    if !follow {
                         Button {
+                            withAnimation(Motion.snappy) { follow = true }
                             withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                         } label: {
                             Image(systemName: "arrow.down")
@@ -276,4 +336,13 @@ struct ErrorRow: View {
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.horizontal, Theme.Spacing.gutter)
     }
+}
+
+/// Mutable scroll bookkeeping that must not invalidate the view.
+final class ScrollMemo {
+    var minY: CGFloat = 0
+    /// Last frame ended within `bottomSlack` of the end.
+    var near = true
+    /// Last frame had the end above the viewport's bottom (bounce).
+    var overscrolled = false
 }
