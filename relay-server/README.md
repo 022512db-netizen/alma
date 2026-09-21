@@ -76,6 +76,14 @@ relay.example.com {
 | `HOST`                   | `0.0.0.0` | Bind address                                                    |
 | `RELAY_REGISTRATION_KEY` | _(none)_  | If set, desktops must present this shared key to register       |
 | `RELAY_TOKEN_SECRET`     | _(none)_  | If set (Cloudflare edition), desktops must present a per-user relay token signed by the community API with this same secret. Gates the public relay by Alma account and enables per-user metering. Takes precedence over `RELAY_REGISTRATION_KEY`. Set via `wrangler secret put RELAY_TOKEN_SECRET` on both the relay and `community-api`. |
+| `APNS_KEY_FILE` / `APNS_KEY` | _(none)_ | APNs auth key (`.p8`, PEM) — turns on phone notifications (see below). Cloudflare: `wrangler secret put APNS_KEY < AuthKey.p8`. |
+| `APNS_KEY_ID`            | _(none)_  | The APNs key's id (10 characters)                              |
+| `APNS_TEAM_ID`           | _(none)_  | Apple developer team id                                        |
+| `APNS_TOPIC`             | `me.yetone.alma` | Bundle id the notifications are addressed to             |
+
+### Phone notifications (APNs)
+
+The iOS app's WebSocket dies the moment the phone locks, so "a reply finished" or "Alma has a question" can only reach a pocketed phone through Apple Push. The desktop never holds the APNs key: it sends the relay a `push` frame (one entry per registered device token, with the ready-made APNs payload), the relay signs a provider token with the `.p8` key and forwards each entry to `api.push.apple.com` (or the sandbox host for `environment: "development"` tokens), and answers `pushed` with per-token results so the desktop can forget tokens Apple reports as dead (`410`, `BadDeviceToken`, `Unregistered`). Without an APNs key the relay answers `unsupported` and the desktop stays quiet. The phone registers its token with the desktop over the normal tunnel (`POST /api/mobile/push-devices`), so a self-hosted relay with its own key works exactly like the public one.
 
 ### Community-account gate (public relay)
 

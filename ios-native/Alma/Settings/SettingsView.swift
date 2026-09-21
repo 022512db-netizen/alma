@@ -8,6 +8,22 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = "system"
     @State private var confirmUnpair = false
 
+    /// One sentence that says when the phone will hear from the Mac, and
+    /// the one thing standing in the way when something does.
+    private var notificationsFooter: String {
+        switch app.notificationStatus {
+        case .denied:
+            "Alma can't tell you when a reply finishes or it has a question while you're away from your Mac."
+        case .authorized, .provisional, .ephemeral:
+            // A `where` clause would bind to the last pattern only, so branch inside.
+            app.pushCapable == false
+                ? "Notifications travel through Remote Access. Turn it on in Alma on your Mac (Settings → Remote Access) and pair again."
+                : "Alma tells you when a reply finishes or it has a question, while you're away from your Mac."
+        default:
+            "Alma tells you when a reply finishes or it has a question, while you're away from your Mac."
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -26,6 +42,26 @@ struct SettingsView: View {
                         LabeledContent("Paired", value: p.pairedAt.formatted(date: .abbreviated, time: .shortened))
                     }
                     Button("Forget this Mac", role: .destructive) { confirmUnpair = true }
+                }
+                Section {
+                    switch app.notificationStatus {
+                    case .authorized, .provisional, .ephemeral:
+                        LabeledContent("Notifications", value: "On")
+                        if app.pushCapable == false {
+                            LabeledContent("Delivery") {
+                                Text("Needs Remote Access").foregroundStyle(.orange)
+                            }
+                        }
+                    case .denied:
+                        LabeledContent("Notifications", value: "Off")
+                        Button("Turn on in iOS Settings") { PushCenter.shared.openSystemSettings() }
+                    default:
+                        Button("Enable notifications") { Task { await app.requestNotifications() } }
+                    }
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text(notificationsFooter)
                 }
                 Section("Appearance") {
                     Picker("Theme", selection: $appearance) {
@@ -56,6 +92,7 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.large])
+        .task { await app.refreshNotificationStatus() }
         // The sheet is its own presentation: it has to state the scheme
         // itself to follow the switch it hosts.
         .preferredColorScheme(Appearance.scheme(appearance))

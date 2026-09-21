@@ -15,6 +15,7 @@ import { conversationChronology, isUserParticipation } from '../src/lib/conversa
 import { TEMPORAL_INDEX_MIGRATION } from './references/temporalIndex';
 import { indexMessageTimeClues, TIME_CLUES_MIGRATION } from './references/timeClues';
 import { TEAM_TIME_CLUES_MIGRATION } from './references/teamTimeClues';
+import type { MobilePushDevice } from './mobile-push';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -1456,6 +1457,21 @@ export class DatabaseService {
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_project_suggestions_status ON project_suggestions (status, updated_at)');
         } catch {}
+
+        // Phones that asked to be notified (APNs device tokens). Keyed by
+        // token: the phone re-registers on every launch and the row simply
+        // refreshes. `environment` says which APNs host the relay must use.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS mobile_push_devices (
+                token TEXT PRIMARY KEY,
+                platform TEXT NOT NULL DEFAULT 'ios',
+                environment TEXT NOT NULL DEFAULT 'production',
+                device_name TEXT,
+                app_version TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
 
         // Computer Use: per-app approval gate. Matches Codex's
         // computer_use_mcp_app_approval_requested flow — the first time
@@ -3266,6 +3282,55 @@ export class DatabaseService {
 
         const result = this.db.select().from(chatThreads).where(eq(chatThreads.id, id)).get();
         return result;
+    }
+
+    // ---- Mobile push devices (see electron/mobile-push.ts) ----
+
+    listMobilePushDevices(): MobilePushDevice[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const rows = this.sqlite
+            .prepare('SELECT token, platform, environment, device_name, app_version, created_at, updated_at FROM mobile_push_devices ORDER BY created_at')
+            .all() as Array<{
+            token: string;
+            platform: string;
+            environment: string;
+            device_name: string | null;
+            app_version: string | null;
+            created_at: string;
+            updated_at: string;
+        }>;
+        return rows.map(r => ({
+            token: r.token,
+            platform: 'ios',
+            environment: r.environment === 'development' ? 'development' : 'production',
+            deviceName: r.device_name,
+            appVersion: r.app_version,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+        }));
+    }
+
+    upsertMobilePushDevice(device: MobilePushDevice): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.sqlite
+            .prepare(
+                `INSERT INTO mobile_push_devices (token, platform, environment, device_name, app_version, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(token) DO UPDATE SET platform = excluded.platform, environment = excluded.environment,
+                   device_name = excluded.device_name, app_version = excluded.app_version, updated_at = excluded.updated_at`
+            )
+            .run(device.token, device.platform, device.environment, device.deviceName, device.appVersion, device.createdAt, device.updatedAt);
+    }
+
+    deleteMobilePushDevice(token: string): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.sqlite.prepare('DELETE FROM mobile_push_devices WHERE token = ?').run(token);
     }
 
     setThreadSidebarPin(id: string, slot: number | null): { thread: ChatThread; replacedThreadId: string | null } | undefined {

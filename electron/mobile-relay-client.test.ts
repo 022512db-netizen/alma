@@ -106,4 +106,28 @@ describe('MobileRelayClient replaced by another desktop', () => {
         await vi.advanceTimersByTimeAsync(60_000);
         expect(sockets).toHaveLength(1);
     });
+
+    it('push() sends the frame only while registered and routes the answer to onPushResult', async () => {
+        const results: unknown[] = [];
+        const client = new MobileRelayClient({
+            serverUrl: 'https://relay.test',
+            connectCode: 'code',
+            localPort: 1,
+            e2eEncryption: false,
+            onPushResult: frame => results.push(frame),
+        });
+        const frame = { t: 'push' as const, id: 'p1', notifications: [] };
+        expect(client.push(frame)).toBe(false);
+        client.start();
+        await flush();
+        const ws = sockets[sockets.length - 1];
+        ws.emit('open');
+        expect(client.push(frame)).toBe(false);
+        ws.emit('message', JSON.stringify({ t: 'registered' }));
+        expect(client.push(frame)).toBe(true);
+        expect(JSON.parse(ws.sent[ws.sent.length - 1])).toEqual(frame);
+        ws.emit('message', JSON.stringify({ t: 'pushed', id: 'p1', results: [{ token: 'a'.repeat(64), status: 200 }] }));
+        expect(results).toEqual([{ t: 'pushed', id: 'p1', results: [{ token: 'a'.repeat(64), status: 200 }] }]);
+        client.stop();
+    });
 });

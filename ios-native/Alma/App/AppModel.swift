@@ -4,6 +4,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UserNotifications
 
 enum ConnectionStatus: Sendable, Equatable {
     case unpaired
@@ -39,6 +40,23 @@ final class AppModel {
 
     /// A pairing link that arrived from outside the app, awaiting confirmation.
     var pendingPairingLink: PairingLink?
+
+    // Notifications (see PushNotifications.swift)
+
+    /// APNs device token, hex. Arrives once per launch on an authorized phone.
+    private(set) var pushToken: String?
+    private(set) var notificationStatus: UNAuthorizationStatus = .notDetermined
+    /// Whether the Mac can actually deliver a push: it needs a live relay
+    /// tunnel, a LAN pairing has no road to a locked phone. Nil until the
+    /// Mac has been asked.
+    private(set) var pushCapable: Bool?
+    /// The conversation on screen right now; its own notifications stay
+    /// silent while the reader is looking at it. Compared by `threadId`,
+    /// which follows a draft into its adopted server id.
+    weak var visibleThread: ThreadModel?
+    /// A thread a tapped notification wants opened; the list consumes it.
+    var requestedThreadId: String?
+    private var pushRegistrationTask: Task<Void, Never>?
 
     /// Model the composer uses for new threads (persisted per phone).
     var selectedModel: String? {
@@ -77,6 +95,12 @@ final class AppModel {
     }
 
     func unpair() {
+        // Say goodbye first: that Mac must stop pushing to a phone that no
+        // longer shows its conversations.
+        if let api, let token = pushToken {
+            Task { _ = try? await api.backend.delete("/api/mobile/push-devices/\(token)") }
+        }
+        pushCapable = nil
         disconnect()
         Pairing.clear()
         pairing = nil
@@ -189,6 +213,11 @@ final class AppModel {
                 selectedModel = settings.defaultModel ?? models.first?.id
             }
             status = .online
+            // This Mac is reachable: tell it where to push, and ask the
+            // reader once, now that there is something worth hearing about.
+            await refreshNotificationStatus()
+            registerPushDevice()
+            askForNotificationsOnce()
         } catch {
             Log.app.error("bootstrap failed: \(error.localizedDescription)")
             status = .offline(error.localizedDescription)
@@ -272,6 +301,79 @@ final class AppModel {
     private func upsert(_ t: ChatThread) {
         if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
         threads.sort { $0.updatedAt > $1.updatedAt }
+    }
+
+    // MARK: Notifications
+
+    func didReceivePushToken(_ hex: String) {
+        guard pushToken != hex else { return }
+        pushToken = hex
+        registerPushDevice()
+    }
+
+    func refreshNotificationStatus() async {
+        await PushCenter.shared.refresh()
+        notificationStatus = PushCenter.shared.status
+    }
+
+    /// The system prompt, from the Settings button.
+    func requestNotifications() async {
+        _ = await PushCenter.shared.request()
+        notificationStatus = PushCenter.shared.status
+        UserDefaults.standard.set(true, forKey: "notifications.asked")
+    }
+
+    /// First successful connection on this phone: one system prompt, a
+    /// beat after the list has drawn. A decline is final until the reader
+    /// visits Settings; the app never nags on later launches.
+    private func askForNotificationsOnce() {
+        guard notificationStatus == .notDetermined, !UserDefaults.standard.bool(forKey: "notifications.asked") else { return }
+        UserDefaults.standard.set(true, forKey: "notifications.asked")
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            guard status.isOnline else { return }
+            _ = await PushCenter.shared.request()
+            notificationStatus = PushCenter.shared.status
+        }
+    }
+
+    /// Hand the Mac our token. Idempotent on the Mac's side, so it runs on
+    /// every connection and every token change; the answer says whether a
+    /// push can travel at all (relay tunnel, not LAN).
+    private func registerPushDevice() {
+        guard let api, let token = pushToken else { return }
+        pushRegistrationTask?.cancel()
+        pushRegistrationTask = Task { [weak self] in
+            #if DEBUG
+            let environment = "development"
+            #else
+            let environment = "production"
+            #endif
+            let body: JSONValue = .object([
+                "token": .string(token),
+                "platform": .string("ios"),
+                "environment": .string(environment),
+                "deviceName": .string(UIDevice.current.name),
+                "appVersion": .string(Bundle.main.versionString),
+            ])
+            do {
+                let r = try await api.backend.post("/api/mobile/push-devices", json: body)
+                guard let self, !Task.isCancelled else { return }
+                if r.isOK {
+                    self.pushCapable = r.json?["pushCapable"]?.bool ?? false
+                    Log.app.info("push device registered (\(environment), capable=\(self.pushCapable == true))")
+                } else {
+                    Log.app.error("push device registration rejected: HTTP \(r.status)")
+                }
+            } catch {
+                Log.app.error("push device registration failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// A tapped notification: the list shows this conversation next.
+    func open(threadId: String) {
+        requestedThreadId = threadId
     }
 
     // MARK: Questions

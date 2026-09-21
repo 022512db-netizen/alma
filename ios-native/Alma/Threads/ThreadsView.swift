@@ -13,6 +13,15 @@ struct ThreadsView: View {
     @State private var path: [String] = []
     @State private var query = ""
     @State private var showSettings = false
+
+    /// A tapped notification lands on its conversation, whatever was open:
+    /// the stack becomes that one page, a sheet over it goes away.
+    private func openRequestedThread() {
+        guard let id = app.requestedThreadId else { return }
+        app.requestedThreadId = nil
+        showSettings = false
+        if path.last != id { path = [id] }
+    }
     @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
@@ -167,7 +176,10 @@ struct ThreadsView: View {
                 if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { path.append(id) }
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" { showSettings = true }
                 #endif
+                // A notification tapped before this list existed (cold launch).
+                openRequestedThread()
             }
+            .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
             .navigationTitle("Alma")
             .navigationBarTitleDisplayMode(.inline)

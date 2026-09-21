@@ -15,6 +15,7 @@
 // secret (wrangler secret put RELAY_REGISTRATION_KEY).
 
 import { DurableObject } from 'cloudflare:workers';
+import { apnsSignerFromEnv, apnsTopic, sendWithFetch } from '../../apns.mjs';
 
 const HEAD_TIMEOUT_MS = 120_000;
 const MAX_BODY = 24 * 1024 * 1024; // keep hreq frames well under the 32 MiB WS message cap
@@ -112,6 +113,41 @@ export class TunnelDO extends DurableObject {
         this.pending = new Map(); // id -> {enqueue, close, fail, headResolve, timer, headersSent}
         this.preOpenQueues = new Map(); // client ws id -> frames queued until agent sends wopened
         this.counter = 0;
+        // APNs signer (see ../../apns.mjs); null when the deployment has no
+        // APNS_KEY secret — the agent is then told `unsupported` and the
+        // desktop stops trying. The provider token is cached on the instance.
+        this.apns = undefined;
+    }
+
+    apnsSigner() {
+        if (this.apns === undefined) {
+            try {
+                this.apns = apnsSignerFromEnv(this.env);
+            } catch (err) {
+                console.error('[relay] APNs key misconfigured:', err instanceof Error ? err.message : err);
+                this.apns = null;
+            }
+        }
+        return this.apns;
+    }
+
+    // Agent asked us to notify its phone(s). The desktop never sees the APNs
+    // key; it only learns per-token outcomes so it can forget dead tokens.
+    async handlePush(frame) {
+        const id = String(frame.id || '');
+        const signer = this.apnsSigner();
+        if (!signer) {
+            this.sendToAgent({ t: 'pushed', id, unsupported: true });
+            return;
+        }
+        const results = await sendWithFetch(signer, apnsTopic(this.env), frame.notifications);
+        const failed = results.filter(r => r.status !== 200).length;
+        if (failed)
+            console.warn(
+                `[relay] push: ${failed}/${results.length} rejected`,
+                results.filter(r => r.status !== 200).map(r => r.reason || r.status)
+            );
+        this.sendToAgent({ t: 'pushed', id, results });
     }
 
     nextId(prefix) {
@@ -359,6 +395,9 @@ export class TunnelDO extends DurableObject {
         if (!attachment.registered) return;
 
         switch (frame.t) {
+            case 'push':
+                await this.handlePush(frame);
+                return;
             case 'hres': {
                 const entry = this.pending.get(frame.id);
                 if (!entry) {

@@ -24,21 +24,96 @@
 //   agent -> relay : {t:'wopened', id} | {t:'werr', id, message}
 //   both  ->       : {t:'wmsg', id, s?}|{t:'wmsg', id, b?}          text / binary message
 //   both  ->       : {t:'wclose', id, code?, reason?}
+//   agent -> relay : {t:'push', id, notifications:[{token, environment, collapseId?, payload}]}
+//                                                                   phone notifications via APNs (apns.mjs)
+//   relay -> agent : {t:'pushed', id, results:[{token, status, reason?}]} | {t:'pushed', id, unsupported:true}
 //
 // Env:
 //   PORT                   listen port (default 8787)
 //   HOST                   bind address (default 0.0.0.0)
 //   RELAY_REGISTRATION_KEY optional shared secret agents must present to register
+//   APNS_KEY_FILE          path to the APNs auth key (.p8) — enables phone notifications
+//   APNS_KEY               the same key inline (PEM), if you'd rather not mount a file
+//   APNS_KEY_ID            the key's id (10 chars)
+//   APNS_TEAM_ID           Apple developer team id
+//   APNS_TOPIC             bundle id the pushes are addressed to (default me.yetone.alma)
 //
 // Run behind a TLS-terminating proxy (Caddy / nginx / Cloudflare) in production.
 
 import { createServer } from 'node:http';
+import { connect as http2Connect, constants as http2Constants } from 'node:http2';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
+import { apnsSignerFromEnv, apnsTopic, apnsHost, apnsRequestHeaders, clampBatch, validateNotification, resultFromResponse } from './apns.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
 const REGISTRATION_KEY = process.env.RELAY_REGISTRATION_KEY || '';
+
+// APNs: optional. With no key the relay answers `unsupported` and the
+// desktop stops asking. The key is read once at startup and never logged.
+const apnsEnv = {
+    ...process.env,
+    APNS_KEY: process.env.APNS_KEY || (process.env.APNS_KEY_FILE ? readFileSync(process.env.APNS_KEY_FILE, 'utf8') : ''),
+};
+let apnsSigner = null;
+try {
+    apnsSigner = apnsSignerFromEnv(apnsEnv);
+} catch (err) {
+    console.error('[relay] APNs key misconfigured:', err instanceof Error ? err.message : err);
+}
+const APNS_TOPIC = apnsTopic(apnsEnv);
+
+/** One notification over a fresh HTTP/2 session (Node's fetch is HTTP/1.1 only). */
+function apnsPostHttp2(host, path, headers, body) {
+    return new Promise((resolve, reject) => {
+        const session = http2Connect(`https://${host}`);
+        const finish = fn => value => {
+            session.close();
+            fn(value);
+        };
+        session.on('error', finish(reject));
+        const req = session.request({ ...headers, [http2Constants.HTTP2_HEADER_METHOD]: 'POST', [http2Constants.HTTP2_HEADER_PATH]: path });
+        let status = 0;
+        const chunks = [];
+        req.on('response', h => {
+            status = Number(h[http2Constants.HTTP2_HEADER_STATUS] || 0);
+        });
+        req.on('data', c => chunks.push(c));
+        req.on(
+            'end',
+            finish(() => resolve({ status, body: Buffer.concat(chunks).toString('utf8') }))
+        );
+        req.on('error', finish(reject));
+        req.setTimeout(15_000, () => req.close(http2Constants.NGHTTP2_CANCEL));
+        req.end(body);
+    });
+}
+
+async function sendPushBatch(notifications) {
+    const results = [];
+    for (const n of clampBatch(notifications)) {
+        const invalid = validateNotification(n);
+        if (invalid) {
+            results.push({ token: typeof n?.token === 'string' ? n.token : '', status: 400, reason: invalid });
+            continue;
+        }
+        try {
+            const auth = await apnsSigner.token();
+            const { status, body } = await apnsPostHttp2(
+                apnsHost(n.environment),
+                `/3/device/${n.token}`,
+                apnsRequestHeaders(auth, APNS_TOPIC, n),
+                JSON.stringify(n.payload)
+            );
+            results.push({ token: n.token, ...resultFromResponse(status, body) });
+        } catch (err) {
+            results.push({ token: n.token, status: 0, reason: err instanceof Error ? err.message : String(err) });
+        }
+    }
+    return results;
+}
 const MAX_BODY = 128 * 1024 * 1024; // 128 MB request body cap
 const HEAD_TIMEOUT_MS = 120_000; // waiting for the agent to answer
 const PING_INTERVAL_MS = 30_000;
@@ -257,6 +332,24 @@ function handleAgent(ws) {
         if (!agent) return;
 
         switch (frame.t) {
+            case 'push': {
+                const id = String(frame.id || '');
+                if (!apnsSigner) {
+                    agent.send({ t: 'pushed', id, unsupported: true });
+                    return;
+                }
+                sendPushBatch(frame.notifications).then(results => {
+                    const failed = results.filter(r => r.status !== 200);
+                    if (failed.length)
+                        console.warn(
+                            `[relay] push: ${failed.length}/${results.length} rejected`,
+                            failed.map(r => r.reason || r.status)
+                        );
+                    else console.log(`[relay] push: ${results.length} delivered`);
+                    agent.send({ t: 'pushed', id, results });
+                });
+                return;
+            }
             case 'hres': {
                 const entry = agent.http.get(frame.id);
                 if (!entry) {

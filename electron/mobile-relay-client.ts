@@ -13,6 +13,7 @@ import WebSocket from 'ws';
 import { getProxyNodeAgent } from './network';
 import { deriveRoutingToken } from '../src/lib/relayE2E/crypto';
 import { RelayE2EResponder } from './relay-e2e-responder';
+import type { MobilePushFrame, MobilePushResultFrame } from './mobile-push';
 
 /** Path of the single bridged socket the phone uses for the E2E tunnel. */
 const E2E_TUNNEL_PATH = '/__alma_e2e__';
@@ -36,6 +37,11 @@ export interface MobileRelayConfig {
     e2eEncryption?: boolean;
     /** Fired whenever `getStatus().state` changes — the UI is told, not polled. */
     onStateChange?: (status: MobileRelayStatus) => void;
+    /**
+     * The relay's answer to a `push()` (APNs results per token, or
+     * `unsupported` when the relay holds no APNs key). See mobile-push.ts.
+     */
+    onPushResult?: (frame: MobilePushResultFrame) => void;
 }
 
 /**
@@ -271,6 +277,19 @@ export class MobileRelayClient {
         }
     }
 
+    /**
+     * Ask the relay to deliver APNs notifications to the phone(s) paired
+     * with this desktop. The relay, not the desktop, talks to Apple: the
+     * signing key lives there. Returns false when the tunnel is down —
+     * the caller must not queue; a stale "reply finished" push delivered an
+     * hour later is worse than none.
+     */
+    push(frame: MobilePushFrame): boolean {
+        if (this.state !== 'connected' || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+        this.ws.send(JSON.stringify(frame));
+        return true;
+    }
+
     private async waitForDrain(): Promise<void> {
         while (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount > BACKPRESSURE_LIMIT) {
             await new Promise(resolve => setTimeout(resolve, 50));
@@ -293,6 +312,9 @@ export class MobileRelayClient {
                 break;
             case 'hreq':
                 void this.handleHttpRequest(frame as unknown as { id: string; method: string; path: string; headers: Record<string, string>; b?: string });
+                break;
+            case 'pushed':
+                this.config.onPushResult?.(frame as unknown as MobilePushResultFrame);
                 break;
             case 'hcancel': {
                 const controller = this.httpAborts.get(String(frame.id));

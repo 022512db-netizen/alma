@@ -374,6 +374,7 @@ struct ChatView: View {
         .onAppear {
             Log.chat.info("chat view appear \(model.threadId) messages=\(model.messages.count) loaded=\(model.loaded)")
             app.attach(model)
+            app.visibleThread = model
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(400))
                 logLayout("settled")
@@ -389,6 +390,7 @@ struct ChatView: View {
         }
         .onDisappear {
             Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
+            if app.visibleThread === model { app.visibleThread = nil }
             app.releaseThreadModel(model)
         }
         .task {

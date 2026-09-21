@@ -8,5 +8,11 @@
     },
     "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TunnelDO"] }],
     "routes": [{ "pattern": "relay.alma.now", "custom_domain": true }],
+    // APNs (phone notifications): the bundle id the push is addressed to.
+    // The signing key, its id and the team id are secrets:
+    //   wrangler secret put APNS_KEY < AuthKey_XXXX.p8
+    //   wrangler secret put APNS_KEY_ID   (e.g. XXXXXXXXXX)
+    //   wrangler secret put APNS_TEAM_ID  (e.g. YYYYYYYYYY)
+    "vars": { "APNS_TOPIC": "me.yetone.alma" },
     "observability": { "enabled": true }
 }

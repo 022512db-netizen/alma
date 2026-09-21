@@ -3,9 +3,17 @@ import UIKit
 
 @main
 struct AlmaApp: App {
-    @State private var app = AppModel()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = "system"
+
+    init() {
+        let model = AppModel()
+        _app = State(initialValue: model)
+        // The delegate exists before any view does; push callbacks route here.
+        AppDelegate.app = model
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -13,7 +13,7 @@ import path from 'path';
 import crypto from 'crypto';
 import imageSize from 'image-size';
 import JSZip from 'jszip';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, powerMonitor } from 'electron';
 import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
 import { focusMainWindowAndNavigateToThread } from './main-window-ref';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
@@ -63,6 +63,7 @@ import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
+import { MobilePushService } from './mobile-push';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
@@ -875,11 +876,52 @@ export function stripAlmaNotificationFromParts<T extends { type?: string; text?:
  * better preview than the reply's opening line, so we prefer it and fall back
  * to the first paragraph only when the model didn't emit one.
  */
+// The phone side of reply notifications. Set by AlmaServer once the relay
+// client exists; null while no relay is configured (a phone that is asleep
+// can only be reached through APNs, and only the relay holds that key).
+let mobilePush: MobilePushService | null = null;
+
+/** How long the Mac may sit untouched before "they're at the desk" stops holding. */
+const AT_DESK_IDLE_SECONDS = 60;
+
+/**
+ * True when someone is actively using this Mac: the desktop toast (or the
+ * open conversation itself) reaches them, so the phone stays quiet. Idle
+ * time keeps growing through sleep and a locked screen, which is exactly
+ * when the phone is the only screen that matters.
+ */
+function userIsAtDesk(): boolean {
+    // Dev/test hook: deliver to the phone even while someone is typing here.
+    if (process.env.ALMA_MOBILE_PUSH_IGNORE_IDLE === '1') return false;
+    try {
+        return powerMonitor.getSystemIdleTime() < AT_DESK_IDLE_SECONDS;
+    } catch {
+        return false;
+    }
+}
+
+function firePhoneReplyNotification(threadId: string, title: string, body: string): void {
+    if (!mobilePush || !mobilePush.hasDevices) return;
+    if (userIsAtDesk()) return;
+    const frame = mobilePush.notify({ threadId, title, body, kind: 'reply' });
+    if (frame) console.info('[ReplyNotification] phone push queued', { threadId, devices: frame.notifications.length });
+}
+
+function firePhoneQuestionNotification(threadId: string, requestId: string, header: string, question: string): void {
+    if (!mobilePush || !mobilePush.hasDevices) return;
+    if (userIsAtDesk()) return;
+    const thread = databaseService.getThreadById(threadId);
+    const title = thread?.title?.trim() || 'Alma';
+    const body = [header.trim(), question.trim()].filter(Boolean).join(' — ') || 'Alma has a question for you';
+    const frame = mobilePush.notify({ threadId, title, body, kind: 'question', data: { requestId } });
+    if (frame) console.info('[QuestionNotification] phone push queued', { threadId, requestId });
+}
+
 function fireBackgroundReplyNotification(threadId: string, messageStorageId: string, overview?: string): void {
     try {
         // A different conversation or Settings window cannot see this reply.
         const focused = BrowserWindow.getFocusedWindow();
-        if (focusedWindowShowsThread(focused?.webContents.getURL(), threadId)) return;
+        const focusedOnThread = focusedWindowShowsThread(focused?.webContents.getURL(), threadId);
 
         // Channel-driven threads (Telegram/Discord/Feishu/Lark/WeChat) deliver
         // the reply inside that app — the user is chatting there, so a desktop
@@ -917,11 +959,19 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
             preview = clamp(firstParagraph);
         }
         if (!preview) return;
+        const thread = databaseService.getThreadById(threadId);
+        const title = thread?.title?.trim() || 'Alma';
+
+        // The phone: a reply that finished while nobody was at this Mac. The
+        // same text as the desktop toast, delivered through the relay + APNs.
+        // Not gated on the focused window — a window left open on the thread
+        // while the user walked away is the case the phone exists for.
+        firePhoneReplyNotification(threadId, title, preview);
+
+        if (focusedOnThread) return;
         // Headless has no renderer, so no notifications manager -- and that is a
         // supported way to run, not a fault. Leave quietly instead of throwing.
         if (!hasNotificationsManager()) return;
-        const thread = databaseService.getThreadById(threadId);
-        const title = thread?.title?.trim() || 'Alma';
 
         const notificationId = getNotificationsManager().notify({
             title,
@@ -3911,6 +3961,37 @@ export class APIServer {
         this.app.get('/api/mobile-relay/status', (_req, res) => {
             res.json(this.getMobileRelayPublicStatus());
         });
+
+        // Phone push registration (electron/mobile-push.ts). The iOS app posts
+        // its APNs token on every launch; the desktop keeps one row per token
+        // and pushes through the relay when a reply lands while nobody is at
+        // the Mac. `pushCapable` tells the phone whether a push can actually
+        // travel: it needs a live relay tunnel, not a direct LAN connection.
+        this.app.get('/api/mobile/push-devices', (_req, res) => {
+            res.json({
+                devices: (mobilePush?.listDevices() ?? []).map(d => ({ ...d, token: d.token.slice(0, 8) })),
+                pushCapable: this.mobileRelay?.getStatus().state === 'connected',
+            });
+        });
+        this.app.post('/api/mobile/push-devices', (req, res) => {
+            try {
+                if (!mobilePush) return res.status(503).json({ error: 'Push service not ready' });
+                const device = mobilePush.registerDevice({
+                    token: req.body?.token,
+                    platform: req.body?.platform,
+                    environment: req.body?.environment,
+                    deviceName: req.body?.deviceName,
+                    appVersion: req.body?.appVersion,
+                });
+                console.info('[MobilePush] Device registered', { environment: device.environment, appVersion: device.appVersion });
+                res.json({ ok: true, environment: device.environment, pushCapable: this.mobileRelay?.getStatus().state === 'connected' });
+            } catch (error) {
+                res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        this.app.delete('/api/mobile/push-devices/:token', (req, res) => {
+            res.json({ ok: true, removed: mobilePush?.unregisterDevice(req.params.token) ?? false });
+        });
         this.app.post('/api/mobile-relay/enable', async (req, res) => {
             try {
                 const serverUrl = typeof req.body?.serverUrl === 'string' ? req.body.serverUrl.trim().replace(/\/+$/, '') : '';
@@ -6570,6 +6651,24 @@ export class APIServer {
         // member listener is a separate socket (0.0.0.0:<team.port>) that only
         // ever sees threads registered as team channels.
         this.initializeTeam();
+
+        // Phone notifications: APNs device tokens the iOS app registers, and
+        // the "push" frames the relay forwards to Apple. The transport is
+        // whatever relay client is live at send time (the client is rebuilt
+        // whenever the relay settings change).
+        mobilePush = new MobilePushService(databaseService, {
+            send: frame => this.mobileRelay?.push(frame) ?? false,
+        });
+        subscribeUserQuestions(event => {
+            if (event.type !== 'show' || !event.request.threadId) return;
+            const first = event.request.questions[0];
+            if (!first) return;
+            try {
+                firePhoneQuestionNotification(event.request.threadId, event.request.requestId, first.header ?? '', first.question ?? '');
+            } catch (err) {
+                console.warn('[QuestionNotification] phone push failed', err);
+            }
+        });
 
         // 线索摘要 → 待办 / 项目草稿: the bridge from "I have chatted about a
         // lot here" to "these discussions are a project". Reuses the same
@@ -30766,6 +30865,7 @@ ${result.logs}
                 localPort: this.port,
                 deviceName: os.hostname(),
                 e2eEncryption: cfg.e2eEncryption,
+                onPushResult: frame => mobilePush?.handleResult(frame),
             });
             this.mobileRelay.start();
             console.log('[MobileRelay] Client started for', cfg.serverUrl);
