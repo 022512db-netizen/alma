@@ -252,6 +252,7 @@ import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { withUsageTracking } from './usage-tracking';
+import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
 import { withUniversalMultimodalInput } from './multimodal-input';
@@ -7953,6 +7954,11 @@ export class APIServer {
                             // levels; list those so the composer offers Max (and does not
                             // offer medium/xhigh, which DeepSeek treats as high).
                             ...(provider.type === 'deepseek' && mergedCapabilities.reasoning ? { reasoningLevels: [...DEEPSEEK_REASONING_LEVELS] } : {}),
+                            // gpt-5.6-* / gpt-6-* accept Max on any OpenAI-style endpoint
+                            // (API, relay, custom); without this the composer capped at xhigh.
+                            ...(provider.type !== 'deepseek' && mergedCapabilities.reasoning && !mergedCapabilities.reasoningLevels
+                                ? withInferredReasoningLevels(modelId)
+                                : {}),
                         },
                     };
                 });
@@ -8119,6 +8125,9 @@ export class APIServer {
                         // Same DeepSeek fold as GET /api/models, so the settings
                         // pickers offer the real low/high/max scale too.
                         ...(provider.type === 'deepseek' && mergedCapabilities.reasoning ? { reasoningLevels: [...DEEPSEEK_REASONING_LEVELS] } : {}),
+                        ...(provider.type !== 'deepseek' && mergedCapabilities.reasoning && !mergedCapabilities.reasoningLevels
+                            ? withInferredReasoningLevels(m.id)
+                            : {}),
                     },
                     autoDetectedCapabilities,
                     isManual: m.isManual,
