@@ -8,9 +8,11 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n, useMCPServers, useModels, useSettings, useSkills } from '@/hooks';
+import { useFavoriteModels } from '@/hooks/useFavoriteModels';
 import { chatApiClient, workspaceApiClient, type ProjectCard, type ProjectConfig, type ProjectResumePointer, type Workspace } from '@/services';
 import { normalizeManagedAgentsSettings } from '@/lib/managedAgents';
 import { mcpServerToolPrefix } from '@/lib/mcpToolNaming';
+import { pickFavoriteModels } from '@/lib/modelUtils';
 import { ConfigListPicker, type ConfigListOption } from './ConfigListPicker';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import type { ReferenceCandidate } from '@/lib/references/core';
@@ -70,6 +72,7 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
     const [cfgRSkills, setCfgRSkills] = useState<string[]>([]);
     const [cfgTemplates, setCfgTemplates] = useState<Array<{ name: string; condition: string }>>([]);
     const { models } = useModels();
+    const { favorites } = useFavoriteModels();
 
     // Candidates for the run-config pickers. Each list stores exactly what
     // electron/projectCard.ts matches against, so the user picks a name and
@@ -105,7 +108,41 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
         [toolCatalog]
     );
     const mcpOptions = useMemo<ConfigListOption[]>(() => mcpServers.map(sv => ({ value: mcpServerToolPrefix(sv.id), label: sv.name })), [mcpServers]);
-    const modelOptions = useMemo<ConfigListOption[]>(() => (models ?? []).map(m => ({ value: `${m.providerId}:${m.id}` })), [models]);
+    // Models in the order the composer's picker shows them: the starred ones
+    // first (in the order they were starred), then each provider's models —
+    // the same shelf the user arranged, not the raw catalog order (Discord
+    // report: stars had no effect here).
+    const modelGroups = useMemo(() => {
+        const all = (models ?? []).map(m => ({
+            value: `${m.providerId}:${m.id}`,
+            label: m.name && m.name !== m.id ? m.name : m.id,
+            providerName: m.providerName || m.providerId,
+        }));
+        const groups: Array<{ key: string; label: string; favorites?: boolean; models: typeof all }> = [];
+        const starred = pickFavoriteModels(all, favorites);
+        if (starred.length) groups.push({ key: '__favorites', label: t('chat.modelPicker.favorites'), favorites: true, models: starred });
+        const byProvider = new Map<string, typeof all>();
+        for (const m of all) {
+            const list = byProvider.get(m.providerName) ?? [];
+            list.push(m);
+            byProvider.set(m.providerName, list);
+        }
+        for (const [providerName, list] of byProvider) groups.push({ key: providerName, label: providerName, models: list });
+        return groups;
+    }, [models, favorites, t]);
+    const modelOptions = useMemo<ConfigListOption[]>(() => {
+        const seen = new Set<string>();
+        const out: ConfigListOption[] = [];
+        for (const g of modelGroups) {
+            for (const m of g.models) {
+                if (seen.has(m.value)) continue;
+                seen.add(m.value);
+                out.push({ value: m.value, label: m.label, hint: m.providerName });
+            }
+        }
+        return out;
+    }, [modelGroups]);
+    const modelLabel = useCallback((value: string) => modelOptions.find(o => o.value === value)?.label ?? value, [modelOptions]);
 
     useEffect(() => {
         if (!open) return;
@@ -463,7 +500,7 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                 ) : null}
                                 {config?.defaultModel && (
                                     <div className="text-left">
-                                        {t('projectCard.defaults')}: {config.defaultModel}
+                                        {t('projectCard.defaults')}: {modelLabel(config.defaultModel)}
                                         {config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}
                                     </div>
                                 )}
@@ -493,10 +530,14 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                             onChange={e => setCfgModel(e.target.value)}
                                         >
                                             <option value="">{t('projectCard.noDefault')}</option>
-                                            {models?.map(m => (
-                                                <option key={`${m.providerId}:${m.id}`} value={`${m.providerId}:${m.id}`}>
-                                                    {m.providerId}:{m.id}
-                                                </option>
+                                            {modelGroups.map(g => (
+                                                <optgroup key={g.key} label={g.favorites ? `★ ${g.label}` : g.label}>
+                                                    {g.models.map(m => (
+                                                        <option key={m.value} value={m.value}>
+                                                            {m.label}
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
                                             ))}
                                         </select>
                                     </label>
