@@ -25,6 +25,10 @@ final class AppModel {
     /// Questions the Mac is blocked on right now, newest last.
     private(set) var pendingQuestions: [PendingQuestion] = []
     private(set) var status: ConnectionStatus = .unpaired
+    /// Bumped each time a backend is stood up. A chat page on screen
+    /// re-attaches and reloads on the change, so a page opened across a
+    /// re-pair never keeps a spinner or an empty list from the old link.
+    private(set) var connectionGeneration = 0
 
     private(set) var settings = AppSettings(nil)
     private(set) var models: [ModelInfo] = []
@@ -96,6 +100,7 @@ final class AppModel {
         let socket = ThreadSocket(backend: b)
         self.socket = socket
         status = .connecting
+        connectionGeneration &+= 1
         eventTask = Task { [weak self] in
             let events = await socket.events()
             await socket.start()
@@ -153,7 +158,16 @@ final class AppModel {
                 await questionSocket?.kick()
             }
             await bootstrap()
+            // The pages on the stack were built on the old link: any that
+            // never loaded, or whose fetch failed, is loaded again now.
+            for m in openThreadModels() where m.needsLoad { m.load() }
         }
+    }
+
+    /// Every distinct open model (a draft keeps two slots for one model).
+    private func openThreadModels() -> [ThreadModel] {
+        var seen = Set<ObjectIdentifier>()
+        return threadModels.values.filter { seen.insert(ObjectIdentifier($0)).inserted }
     }
 
     private func bootstrap() async {
@@ -329,9 +343,7 @@ final class AppModel {
         }
         if let tid = e.threadId, let m = threadModels[tid] { m.handle(e) }
         if e.type == "sync_connected" {
-            // A draft keeps two slots (draft id and server id) for one model.
-            var seen = Set<ObjectIdentifier>()
-            for m in threadModels.values where seen.insert(ObjectIdentifier(m)).inserted { m.resync() }
+            for m in openThreadModels() { m.resync() }
         }
     }
 }

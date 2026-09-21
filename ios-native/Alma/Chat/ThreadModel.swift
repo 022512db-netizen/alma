@@ -106,6 +106,10 @@ final class ThreadModel {
 
     func resync() { load() }
 
+    /// A page that never got its history, or got an error instead: the
+    /// next connection change loads it again without the reader's help.
+    var needsLoad: Bool { draftId == nil && (!loaded || loadError != nil) }
+
     private func fetch() async {
         guard let api = app.api else {
             Log.chat.error("fetch \(self.threadId) skipped: no api")

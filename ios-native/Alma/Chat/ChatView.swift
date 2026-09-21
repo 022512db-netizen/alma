@@ -117,9 +117,16 @@ struct ChatView: View {
                     if model.messages.isEmpty {
                         if !model.loaded {
                             if let err = model.loadError {
-                                ContentUnavailableView("Couldn't load", systemImage: "exclamationmark.triangle", description: Text(err))
+                                ContentUnavailableView {
+                                    Label("Couldn't load", systemImage: "exclamationmark.triangle")
+                                } description: {
+                                    Text(err)
+                                } actions: {
+                                    Button("Try Again") { app.resume(); model.load() }
+                                        .buttonStyle(.bordered)
+                                }
                             } else {
-                                ProgressView()
+                                LoadingHint(status: app.status)
                             }
                         } else {
                             EmptyThreadHint()
@@ -275,6 +282,12 @@ struct ChatView: View {
             Log.chat.info("chat view appear \(model.threadId)")
             app.attach(model)
         }
+        .onChange(of: app.connectionGeneration) { _, _ in
+            // A new link while this page is up: own the registry slot again
+            // so events reach it, and fetch what the old link never delivered.
+            app.attach(model)
+            if model.needsLoad { model.load() }
+        }
         .onDisappear {
             Log.chat.info("chat view disappear \(model.threadId)")
             app.releaseThreadModel(model)
@@ -291,6 +304,26 @@ struct ChatView: View {
 @MainActor
 func hideKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
+/// The spinner says why it is spinning once the link is the reason: a
+/// page that waits on a tunnel still being dialled must not look hung.
+private struct LoadingHint: View {
+    let status: ConnectionStatus
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            switch status {
+            case .connecting:
+                Text("Connecting to your Mac…").font(.footnote).foregroundStyle(.secondary)
+            case .offline(let msg):
+                Text(msg).font(.footnote).foregroundStyle(.secondary)
+            case .online, .unpaired:
+                EmptyView()
+            }
+        }
+    }
 }
 
 private struct EmptyThreadHint: View {
