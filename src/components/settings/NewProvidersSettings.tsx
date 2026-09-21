@@ -3975,8 +3975,8 @@ export function NewProvidersSettings() {
                             >
                                 {isActive && (
                                     <Card className={cn('flex h-full w-full flex-col overflow-hidden', isIOS ? 'border-0 p-1 shadow-none' : 'p-6')}>
-                                        {/* Narrow panels: the action drops to its own line before the name has to truncate; badges never wrap. */}
-                                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                                        {/* One line always (Been): the name truncates (full name in the tooltip); badges and the action never wrap. */}
+                                        <div className="flex items-center justify-between gap-4">
                                             <div className="flex min-w-0 grow items-center gap-2">
                                                 <h3 className="min-w-0 truncate text-lg font-medium" title={provider.name}>
                                                     {provider.name}
