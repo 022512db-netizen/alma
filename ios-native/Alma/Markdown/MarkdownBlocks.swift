@@ -212,12 +212,41 @@ final class Highlighter: @unchecked Sendable {
         if let c = cache[key] { return c }
         let hl = isDark ? dark : light
         let lang = language.isEmpty ? nil : language
-        let ns = hl.highlight(code, as: lang) ?? NSAttributedString(string: code)
+        var ns = hl.highlight(code, as: lang) ?? NSAttributedString(string: code)
+        if Self.isMarkdown(lang) { ns = Self.liftQuotes(ns, in: hl) }
         var result = AttributedString(ns)
         result.font = .code
         if cache.count > 200 { cache.removeAll() }
         cache[key] = result
         return result
+    }
+
+    private static func isMarkdown(_ lang: String?) -> Bool {
+        guard let l = lang?.lowercased() else { return false }
+        return l == "markdown" || l == "md" || l == "mdx"
+    }
+
+    /// Both bundled hljs themes paint `.hljs-quote` in their comment colour
+    /// (atom-one-dark: #5c6370 italic on #282c34, ~2.3:1), so a ```markdown
+    /// sample made of `> ` lines reads as a faded smudge (Discord report). A
+    /// quote in a markdown sample is body text, not a comment: repaint the
+    /// theme's quote colour with its base foreground. The colours are probed
+    /// from the theme itself so a theme swap keeps working.
+    private static func liftQuotes(_ ns: NSAttributedString, in hl: Highlightr) -> NSAttributedString {
+        func color(of sample: String, as lang: String?) -> UIColor? {
+            guard let probe = hl.highlight(sample, as: lang), probe.length > 0 else { return nil }
+            return probe.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor
+        }
+        guard let quote = color(of: "> q", as: "markdown"),
+              let body = color(of: "x", as: "markdown"),
+              quote != body else { return ns }
+        let out = NSMutableAttributedString(attributedString: ns)
+        out.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: out.length)) { value, range, _ in
+            if let c = value as? UIColor, c == quote {
+                out.addAttribute(.foregroundColor, value: body, range: range)
+            }
+        }
+        return out
     }
 }
 

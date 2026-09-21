@@ -2,11 +2,28 @@
  * Shiki highlighter utility for syntax highlighting
  * With virtualized rendering, code blocks are highlighted directly without queuing
  */
-import { createHighlighter, type BundledLanguage, type BundledTheme, type Highlighter, type ThemeRegistration } from 'shiki';
+import { createHighlighter, type BundledLanguage, type BundledTheme, type Highlighter, type ThemeInput, type ThemeRegistration } from 'shiki';
+import { bundledThemes } from 'shiki/themes';
 
 // Common languages to preload
 const PRELOAD_LANGUAGES: BundledLanguage[] = ['html', 'css', 'javascript', 'typescript', 'json', 'go', 'python', 'markdown', 'tsx', 'jsx', 'bash'];
-const PRELOAD_THEMES: BundledTheme[] = ['one-dark-pro', 'one-light'];
+
+/**
+ * The bundled One themes paint a markdown blockquote (`markup.quote.markdown`)
+ * in their comment grey — #5c6370 on #282c34, #A0A1A7 italic on #FAFAFA —
+ * about 2.3:1, and a ```markdown block that is all quote lines reads as a
+ * faded smudge (Discord report, dark mode). In a code sample a quote is body
+ * text, not a comment: give it the theme's editor foreground.
+ */
+function withReadableQuotes(theme: ThemeRegistration): ThemeRegistration {
+    const foreground = theme.colors?.['editor.foreground'] ?? theme.fg;
+    const tokenColors = (theme.tokenColors ?? []).map(rule => {
+        const scopes = Array.isArray(rule.scope) ? rule.scope : rule.scope ? [rule.scope] : [];
+        return scopes.some(sc => sc.startsWith('markup.quote')) ? { ...rule, settings: { foreground } } : rule;
+    });
+    return { ...theme, tokenColors };
+}
+const PRELOAD_THEMES: ThemeInput[] = (['one-dark-pro', 'one-light'] as const).map(name => () => bundledThemes[name]().then(m => withReadableQuotes(m.default)));
 
 // Cached highlighter instance
 let highlighterPromise: Promise<Highlighter> | null = null;
