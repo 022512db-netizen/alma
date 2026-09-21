@@ -336,22 +336,20 @@ private struct EmptyThreadHint: View {
     }
 }
 
+/// While a reply has no parts yet: the desktop's thinking orb beside a
+/// shimmering "Thinking…", in place of three blinking dots.
 struct ThinkingIndicator: View {
-    @State private var phase = 0
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3, id: \.self) { i in
-                Circle().fill(Color.secondary).frame(width: 6, height: 6)
-                    .opacity(phase == i ? 1 : 0.3)
-            }
+        HStack(spacing: 8) {
+            ThinkingOrb(size: 16)
+            Text("Thinking…")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .shimmer(active: true)
         }
-        .padding(.vertical, 6)
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(320))
-                phase = (phase + 1) % 3
-            }
-        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Thinking")
     }
 }
 
