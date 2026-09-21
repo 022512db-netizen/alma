@@ -34,6 +34,7 @@ struct ChatView: View {
     @State private var holdTail = false
     @State private var viewport: CGFloat = 0
     @State private var tailHeight: CGFloat = 0
+    @State private var rescueProxy: ScrollViewProxy?
 
     /// How close to the end still counts as "at the bottom" (points).
     private static let bottomSlack: CGFloat = 48
@@ -45,6 +46,9 @@ struct ChatView: View {
     private var tailStart: Int { model.messages.lastIndex(where: { $0.role == .user }) ?? 0 }
     private var head: ArraySlice<ChatMessage> { model.messages.prefix(tailStart) }
     private var tail: ArraySlice<ChatMessage> { model.messages.suffix(from: min(tailStart, model.messages.count)) }
+    /// The measured counterpart of the hold below (for the pin and the log
+    /// only — it never sizes anything): how much of the reading area the
+    /// newest exchange leaves empty under itself.
     private var holdHeight: CGFloat {
         guard holdTail, viewport > 0 else { return 0 }
         // Top padding, the gap to the sentinel, the sentinel, bottom padding.
@@ -75,62 +79,111 @@ struct ChatView: View {
         Log.view.info("\(why) \(model.threadId.suffix(8)) messages=\(model.messages.count) loaded=\(model.loaded) generating=\(model.isGenerating) viewport=\(Int(viewport)) insets=\(Int(scrollMemo.insetTop))/\(Int(scrollMemo.insetBottom)) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) tail=\(Int(tailHeight)) hold=\(Int(holdHeight)) holdTail=\(holdTail) follow=\(follow) atBottom=\(atBottom)")
     }
 
+    /// Messages in the model but no row on screen is the one state this
+    /// page must never rest in. Should the conversation ever sit above the
+    /// reading area again (a pin that overshot, a layout pass that did not
+    /// run), say so in the log and scroll to the end marker, which lives
+    /// outside any lazy stack and so always resolves.
+    private func rescueBlankRows(_ proxy: ScrollViewProxy?) {
+        guard !model.messages.isEmpty else { return }
+        let height = scrollMemo.maxY - scrollMemo.minY
+        guard height < 40 || scrollMemo.maxY < 0 else { return }
+        Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
+        rescueProxy = proxy ?? rescueProxy
+        rescueProxy?.scrollTo("bottom", anchor: .bottom)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            logLayout("after nudge")
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                        ForEach(head) { m in
-                            MessageRow(message: m, isLast: false, generating: model.isGenerating)
-                                .id(m.id)
-                        }
+                    // PM-269 (iOS 27 blank threads): nothing in here may size
+                    // itself from a measurement of this scroll view. The old
+                    // floor (`minHeight: viewport - 16`) and hold
+                    // (`padding(.bottom, viewport - tail - …)`) both fed a
+                    // @State measured by onGeometryChange back into layout;
+                    // on iOS 27 that second pass never ran, the floor stayed
+                    // at the first (pre-bars, ~150pt taller) measurement,
+                    // the bottom anchor pushed the whole short conversation
+                    // above the top edge, and a lazy stack that is off screen
+                    // realizes no row at all — a blank page that only a
+                    // fresh view could cure. Both are container-relative
+                    // frames now (the scroll view's own length, resolved in
+                    // the same layout pass), and the newest exchange is a
+                    // plain stack that lays out whether or not it is visible.
+                    ZStack(alignment: .top) {
+                        // A conversation shorter than the reading area starts
+                        // at the top like any page, instead of being pushed
+                        // down against the composer by the bottom anchor.
+                        Color.clear.containerRelativeFrame(.vertical) { length, _ in max(0, length - 16) }
                         VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                            ForEach(tail) { m in
-                                MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
-                                    .id(m.id)
+                            if !head.isEmpty {
+                                LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
+                                    ForEach(head) { m in
+                                        MessageRow(message: m, isLast: false, generating: model.isGenerating)
+                                            .id(m.id)
+                                    }
+                                }
                             }
-                            if model.isGenerating, model.messages.last?.role != .assistant {
-                                ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                            ZStack(alignment: .top) {
+                                // The hold: while the newest exchange is
+                                // pinned to the top, it is at least the
+                                // reading area tall (top padding, the gap to
+                                // the sentinel, the sentinel, bottom padding).
+                                Color.clear.containerRelativeFrame(.vertical) { length, _ in
+                                    holdTail ? max(0, length - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
+                                }
+                                VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
+                                    ForEach(tail) { m in
+                                        MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
+                                            .id(m.id)
+                                    }
+                                    if model.isGenerating, model.messages.last?.role != .assistant {
+                                        ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                                    }
+                                    if let err = model.lastError {
+                                        ErrorRow(text: err) { Task { await model.retryLast() } }
+                                    }
+                                }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tailHeight = $0 }
                             }
-                            if let err = model.lastError {
-                                ErrorRow(text: err) { Task { await model.retryLast() } }
-                            }
+                            // The end marker lives outside the lazy stack, so
+                            // a pin to it resolves even when the stack has
+                            // realized no row.
+                            Color.clear.frame(height: 1).id("bottom")
                         }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tailHeight = $0 }
-                        .padding(.bottom, holdHeight)
-                        Color.clear.frame(height: 1).id("bottom")
+                        // Where the conversation sits in the reading area —
+                        // exact, on every scroll and every growth.
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("chatScroll")) } action: { frame in
+                            let near = frame.maxY - viewport <= Self.bottomSlack
+                            // The top edge moving DOWN while the end is out of
+                            // reach can only be the reader pulling toward older
+                            // content: growth extends the bottom, a pin to the
+                            // bottom moves the top up, and a shrink that keeps
+                            // the bottom anchored keeps `near`. This catches a
+                            // scroll the drag gesture below did not see.
+                            let pulledUp = frame.minY > scrollMemo.minY + 1
+                            // A flick that lands on the end overshoots and bounces
+                            // back: the top edge rises while ticks grow the tail
+                            // past the slack before the pin catches up. That is
+                            // the scroll view settling, not a reader leaving, so
+                            // a frame that was at (or past) the end a moment ago
+                            // never disengages; only a top edge that keeps rising
+                            // while the end is already out of reach does.
+                            let settling = scrollMemo.near || scrollMemo.overscrolled
+                            scrollMemo.minY = frame.minY
+                            scrollMemo.maxY = frame.maxY
+                            scrollMemo.near = near
+                            scrollMemo.overscrolled = frame.maxY < viewport - 0.5
+                            if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
+                            if !near, pulledUp, !settling, follow { withAnimation(Motion.snappy) { follow = false } }
+                            if near, !dragging, !follow { withAnimation(Motion.snappy) { follow = true } }
+                        }
                     }
-                    // Where the conversation sits in the reading area — exact,
-                    // on every scroll and every growth.
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("chatScroll")) } action: { frame in
-                        let near = frame.maxY - viewport <= Self.bottomSlack
-                        // The top edge moving DOWN while the end is out of
-                        // reach can only be the reader pulling toward older
-                        // content: growth extends the bottom, a pin to the
-                        // bottom moves the top up, and a shrink that keeps
-                        // the bottom anchored keeps `near`. This catches a
-                        // scroll the drag gesture below did not see.
-                        let pulledUp = frame.minY > scrollMemo.minY + 1
-                        // A flick that lands on the end overshoots and bounces
-                        // back: the top edge rises while ticks grow the tail
-                        // past the slack before the pin catches up. That is
-                        // the scroll view settling, not a reader leaving, so
-                        // a frame that was at (or past) the end a moment ago
-                        // never disengages; only a top edge that keeps rising
-                        // while the end is already out of reach does.
-                        let settling = scrollMemo.near || scrollMemo.overscrolled
-                        scrollMemo.minY = frame.minY
-                        scrollMemo.maxY = frame.maxY
-                        scrollMemo.near = near
-                        scrollMemo.overscrolled = frame.maxY < viewport - 0.5
-                        if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
-                        if !near, pulledUp, !settling, follow { withAnimation(Motion.snappy) { follow = false } }
-                        if near, !dragging, !follow { withAnimation(Motion.snappy) { follow = true } }
-                    }
-                    // A conversation shorter than the reading area starts at
-                    // the top like any page, instead of being pushed down
-                    // against the composer by the bottom anchor.
-                    .frame(minHeight: max(0, viewport - 16), alignment: .top)
                     .padding(.top, 8)
                     .padding(.bottom, 8)
                 }
@@ -190,6 +243,7 @@ struct ChatView: View {
                 .onChange(of: model.streamTick) { _, _ in
                     if follow { pin(proxy) }
                 }
+                .onAppear { rescueProxy = proxy }
                 .onChange(of: model.messages.count) { old, new in
                     // A new row mid-turn (the reply after a tool call) must
                     // not yank a reader who has scrolled up to re-read.
@@ -197,6 +251,8 @@ struct ChatView: View {
                         // After the row has laid out, so the numbers are real.
                         try? await Task.sleep(for: .milliseconds(120))
                         logLayout("messages \(old)→\(new)")
+                        try? await Task.sleep(for: .milliseconds(400))
+                        rescueBlankRows(proxy)
                     }
                     guard follow else { return }
                     withAnimation(Motion.settle) { pin(proxy) }
@@ -321,6 +377,8 @@ struct ChatView: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(400))
                 logLayout("settled")
+                try? await Task.sleep(for: .milliseconds(400))
+                rescueBlankRows(nil)
             }
         }
         .onChange(of: app.connectionGeneration) { _, _ in
@@ -421,3 +479,4 @@ final class ScrollMemo {
     /// Last frame had the end above the viewport's bottom (bounce).
     var overscrolled = false
 }
+
