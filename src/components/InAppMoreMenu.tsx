@@ -92,7 +92,12 @@ export function InAppMoreMenuHost() {
     const arrowLeft = Math.max(EDGE_PAD, Math.min(triggerCenterX - left - ARROW_WIDTH / 2, width - ARROW_WIDTH - EDGE_PAD));
 
     return createPortal(
+        // data-capture-hide: Window Capture is launched from this very menu.
+        // Its close is an IPC round trip plus a 150ms fade, while the capture
+        // waits two frames — on Windows/Linux the still-opaque menu ended up in
+        // the shot (Discord report). The capturing class hides it outright.
         <div
+            data-capture-hide=""
             className={cn(
                 'fixed select-none transition-all duration-150 ease-out',
                 visible ? 'opacity-100 translate-y-0' : 'pointer-events-none opacity-0 -translate-y-1'
