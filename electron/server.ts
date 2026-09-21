@@ -7993,7 +7993,12 @@ export class APIServer {
                 return {
                     id: m.id,
                     name: m.name,
-                    capabilities: mergedCapabilities,
+                    capabilities: {
+                        ...mergedCapabilities,
+                        // Same DeepSeek fold as GET /api/models, so the settings
+                        // pickers offer the real low/high/max scale too.
+                        ...(provider.type === 'deepseek' && mergedCapabilities.reasoning ? { reasoningLevels: [...DEEPSEEK_REASONING_LEVELS] } : {}),
+                    },
                     autoDetectedCapabilities,
                     isManual: m.isManual,
                     apiFormat: m.apiFormat,

@@ -51,15 +51,21 @@ export interface ResolveCapabilitiesOptions {
  * the plugin describes the endpoint it actually talks to (the Codex plugin's
  * gpt-5.6 is 272K, not the 1.05M models.dev lists for the OpenAI API).
  */
-function applyPluginCatalogOverrides(
-    base: ModelCapabilities,
-    pluginModel: { contextWindow?: number; maxOutputTokens?: number } | undefined
-): ModelCapabilities {
+/** The slice of a plugin catalog entry that feeds capabilities. */
+type PluginCatalogModel = { contextWindow?: number; maxOutputTokens?: number; capabilities?: { reasoningLevels?: string[] } };
+
+function applyPluginCatalogOverrides(base: ModelCapabilities, pluginModel: PluginCatalogModel | undefined): ModelCapabilities {
     if (!pluginModel) return base;
+    // The catalog's thinking levels ride along too: GET /api/models already
+    // forwards them, and the settings pickers (subagent model + effort) read
+    // GET /api/providers/:id/models, which came through here without them —
+    // so a gpt-5.6 subagent topped out at xhigh while the composer offered max.
+    const reasoningLevels = pluginModel.capabilities?.reasoningLevels;
     return {
         ...base,
         ...(pluginModel.contextWindow != null ? { contextWindow: pluginModel.contextWindow } : {}),
         ...(pluginModel.maxOutputTokens != null ? { maxOutputTokens: pluginModel.maxOutputTokens } : {}),
+        ...(Array.isArray(reasoningLevels) && reasoningLevels.length > 0 ? { reasoningLevels: [...reasoningLevels] } : {}),
     };
 }
 
@@ -83,7 +89,7 @@ export function composePluginModelCapabilities(
     providerId: string,
     modelId: string,
     base: ModelCapabilities,
-    pluginModel: { contextWindow?: number; maxOutputTokens?: number } | undefined,
+    pluginModel: PluginCatalogModel | undefined,
     options?: ResolveCapabilitiesOptions
 ): PluginModelCapabilityViews {
     const forApiResponse = options?.forApiResponse ?? false;
@@ -112,7 +118,7 @@ export async function resolveModelCapabilities(providerId: string, modelId: stri
     // settings-stored overrides sit on top (no DB row to hang them on).
     if (providerRegistry.isPluginProvider(providerId)) {
         const base = forApiResponse ? await getModelCapabilitiesForApi(modelId, 'plugin') : await getModelCapabilities(modelId, 'plugin');
-        let pluginModel: { contextWindow?: number; maxOutputTokens?: number } | undefined;
+        let pluginModel: PluginCatalogModel | undefined;
         try {
             const pluginModels = await providerRegistry.getModels(providerId);
             pluginModel = pluginModels.find(m => m.id === modelId);

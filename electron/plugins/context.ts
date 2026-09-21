@@ -475,6 +475,8 @@ export interface ProviderModelInfo {
         streaming?: boolean;
         reasoning?: boolean;
         imageOutput?: boolean;
+        /** Thinking levels the model offers (e.g. ['low','medium','high','xhigh','max','ultra']) */
+        reasoningLevels?: string[];
     };
     /** Provider-specific options (e.g., reasoning effort level) */
     providerOptions?: Record<string, unknown>;

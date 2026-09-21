@@ -40,6 +40,11 @@ export interface ModelCapabilities {
     streaming?: boolean;
     /** Model supports extended thinking / reasoning */
     reasoning?: boolean;
+    /**
+     * Thinking levels this model actually offers (e.g. gpt-5.6-* add max/ultra,
+     * DeepSeek folds to low/high/max). Absent = the standard low…xhigh scale.
+     */
+    reasoningLevels?: string[];
     /** Context window size in tokens */
     contextWindow?: number;
     /** Maximum output tokens */

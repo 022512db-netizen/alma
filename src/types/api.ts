@@ -8,6 +8,8 @@ export interface ModelCapabilities {
     jsonMode?: boolean;
     streaming?: boolean;
     reasoning?: boolean;
+    /** Thinking levels the model offers; absent = the standard low…xhigh scale */
+    reasoningLevels?: string[];
     /** Model is an embedding model (for generating vector embeddings) */
     embedding?: boolean;
     contextWindow?: number;
