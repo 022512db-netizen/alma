@@ -1,5 +1,5 @@
 import { app, BrowserWindow, Notification } from 'electron';
-import { existsSync, statSync, createReadStream, mkdirSync, unlinkSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, statSync, createReadStream, mkdirSync, unlinkSync, renameSync, writeFileSync, appendFileSync } from 'fs';
 import { join, dirname, basename } from 'path';
 import { homedir } from 'os';
 import { fileURLToPath } from 'url';
@@ -7,10 +7,11 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import { applyRpmUpdaterPatch } from './rpm-updater-patch';
-import { pickRescueArtifact, updaterCacheBaseDir } from './update-artifact';
+import { pickRescueArtifact, updaterCacheBaseDir, type UpdateBaseSidecar } from './update-artifact';
+import { DifferentialBaseKeeper } from './update-differential-base';
 import { resumableDownload } from './resumable-download';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
-import { applyProxyToSession, getNetworkSettings, getProxyNodeAgent, onNetworkSettingsChanged } from './network';
+import { applyProxyToSession, getNetworkSettings, getProxyNodeAgent, networkFetch, onNetworkSettingsChanged } from './network';
 
 // ESM compatibility shim for __dirname and require
 const __filename = fileURLToPath(import.meta.url);
@@ -21,12 +22,56 @@ const require = createRequire(import.meta.url);
 // __dirname in dev mode points to out/main, so we need to go up two levels
 const DEV_UPDATE_CONFIG_PATH = join(__dirname, '..', '..', 'dev-app-update.yml');
 
+// The packaged app keeps no console, so until now a user reporting "it keeps
+// downloading the whole thing" could only send a screenshot — electron-
+// updater's "Cannot download differentially, fallback to full download" and
+// its reason were gone with the process. Mirror every line into
+// `{userData}/auto-update.log` (~2MB, one rotation) so the next report can
+// come with the actual decision trail.
+const AUTO_UPDATE_LOG_MAX_BYTES = 2 * 1024 * 1024;
+let autoUpdateLogPath: string | null | undefined;
+
+function appendAutoUpdateLog(level: string, message: string) {
+    try {
+        if (autoUpdateLogPath === undefined) {
+            autoUpdateLogPath = join(app.getPath('userData'), 'auto-update.log');
+        }
+        if (!autoUpdateLogPath) return;
+        try {
+            if (statSync(autoUpdateLogPath).size > AUTO_UPDATE_LOG_MAX_BYTES) {
+                renameSync(autoUpdateLogPath, `${autoUpdateLogPath}.1`);
+            }
+        } catch {
+            /* no file yet */
+        }
+        appendFileSync(autoUpdateLogPath, `${new Date().toISOString()} ${level} ${message}\n`);
+    } catch {
+        autoUpdateLogPath = null; // unwritable userData: stay console-only, don't retry per line
+    }
+}
+
 const AUTO_UPDATE_LOGGER = {
-    log: (message: string) => console.log('[auto-update]', message),
-    info: (message: string) => console.info('[auto-update]', message),
-    warn: (message: string) => console.warn('[auto-update]', message),
-    error: (message: string) => console.error('[auto-update]', message),
+    log: (message: string) => {
+        console.log('[auto-update]', message);
+        appendAutoUpdateLog('D', message);
+    },
+    info: (message: string) => {
+        console.info('[auto-update]', message);
+        appendAutoUpdateLog('I', message);
+    },
+    warn: (message: string) => {
+        console.warn('[auto-update]', message);
+        appendAutoUpdateLog('W', message);
+    },
+    error: (message: string) => {
+        console.error('[auto-update]', message);
+        appendAutoUpdateLog('E', message);
+    },
 };
+
+export function getAutoUpdateLogPath(): string {
+    return join(app.getPath('userData'), 'auto-update.log');
+}
 
 const SUPPORTED_PLATFORMS = new Set(['darwin', 'win32', 'linux']);
 const UNSUPPORTED_MESSAGE = 'Auto-update is only available for distribution builds.';
@@ -80,6 +125,9 @@ let cachedIncremental = false;
 // above this is treated as a full download (or a near-rewrite where the diff
 // wouldn't save much anyway).
 const INCREMENTAL_RATIO_THRESHOLD = 0.9;
+// True while our downloadUpdate() runs; the pre-warm must not race it for
+// `update.zip`.
+let downloadInFlight = false;
 
 function getInitialStatus(): AutoUpdateStatusPayload {
     if (lastStatus === null) {
@@ -172,6 +220,9 @@ function registerAutoUpdaterListeners() {
     updater.on('update-downloaded', info => {
         AUTO_UPDATE_LOGGER.info(`Update downloaded: ${info.version}`);
         lastUpdateInfo = info;
+        // MacUpdater has just copied the new zip over `update.zip`; label it,
+        // or the next download diffs it against the wrong blockmap.
+        recordDownloadedBase(info);
         broadcastStatus({
             status: 'update-downloaded',
             version: info.version,
@@ -353,6 +404,10 @@ async function prewarmUpdateCache(): Promise<void> {
     if (!app.isPackaged) return;
     if (!isAutoUpdateSupported()) return;
 
+    if (downloadInFlight) {
+        AUTO_UPDATE_LOGGER.info('Update download in progress; skipping pre-warm');
+        return;
+    }
     const cachePath = getMacUpdateZipCachePath();
     if (existsSync(cachePath)) {
         try {
@@ -372,7 +427,7 @@ async function prewarmUpdateCache(): Promise<void> {
         return;
     }
     const version = app.getVersion();
-    const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+    const arch = currentArch();
     const zipName = `${app.getName().toLowerCase()}-${version}-mac-${arch}.zip`;
     const url = new URL(zipName, baseUrl).toString();
 
@@ -380,14 +435,65 @@ async function prewarmUpdateCache(): Promise<void> {
     try {
         mkdirSync(dirname(cachePath), { recursive: true });
         // Resumable: interrupted pre-warms (proxy drops, app quits) leave a
-        // .part file and continue from where they stopped next time.
-        await resumableDownload(url, cachePath, { agent: getProxyNodeAgent, onWarn: message => AUTO_UPDATE_LOGGER.warn(message) });
-        const finalSize = statSync(cachePath).size;
-        AUTO_UPDATE_LOGGER.info(`Update cache pre-warmed (${finalSize} bytes) — next update will be differential`);
+        // .part file and continue from where they stopped next time. Land in
+        // a staging file first: a pre-warm that started before an update
+        // download finished must not overwrite the newer base that download
+        // just installed (the old rename-over-cachePath did exactly that).
+        const stagingPath = `${cachePath}.prewarm`;
+        await resumableDownload(url, stagingPath, { agent: getProxyNodeAgent, onWarn: message => AUTO_UPDATE_LOGGER.warn(message) });
+        const finalSize = statSync(stagingPath).size;
+        if (downloadInFlight || (existsSync(cachePath) && statSync(cachePath).size > 0)) {
+            AUTO_UPDATE_LOGGER.info('A newer base landed while pre-warming; discarding the pre-warm download');
+            unlinkSync(stagingPath);
+            return;
+        }
+        renameSync(stagingPath, cachePath);
+        writeBaseSidecar({ version, arch, size: finalSize });
+        AUTO_UPDATE_LOGGER.info(`Update cache pre-warmed (${finalSize} bytes, v${version}) — next update will be differential`);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         AUTO_UPDATE_LOGGER.warn(`Update cache pre-warm aborted: ${message}`);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Which version is update.zip, really? (see update-differential-base.ts)
+// ---------------------------------------------------------------------------
+
+function currentArch(): 'arm64' | 'x64' {
+    return process.arch === 'arm64' ? 'arm64' : 'x64';
+}
+
+let differentialBaseKeeper: DifferentialBaseKeeper | null = null;
+
+function getDifferentialBaseKeeper(): DifferentialBaseKeeper | null {
+    if (process.platform !== 'darwin' || !app.isPackaged) return null;
+    if (!differentialBaseKeeper) {
+        differentialBaseKeeper = new DifferentialBaseKeeper({
+            cacheDir: getUpdaterCacheDir(),
+            artifactName: app.getName().toLowerCase(),
+            appVersion: app.getVersion(),
+            arch: currentArch(),
+            baseUrl: getUpdatesBaseUrl(),
+            fetch: networkFetch,
+            log: AUTO_UPDATE_LOGGER,
+        });
+    }
+    return differentialBaseKeeper;
+}
+
+function recordDownloadedBase(info: UpdateInfo) {
+    getDifferentialBaseKeeper()?.recordDownloadedBase(info);
+}
+
+function writeBaseSidecar(sidecar: UpdateBaseSidecar) {
+    getDifferentialBaseKeeper()?.writeSidecar(sidecar);
+}
+
+async function withDifferentialBase<T>(updater: AppUpdater, download: () => Promise<T>): Promise<T> {
+    const keeper = getDifferentialBaseKeeper();
+    if (!keeper || !lastUpdateInfo) return download();
+    return keeper.withDifferentialBase(updater, lastUpdateInfo, download);
 }
 
 export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
@@ -628,9 +734,21 @@ export async function downloadUpdate(): Promise<{ success: boolean; error?: stri
         return { success: false, error: 'Auto updater is not initialized yet.' };
     }
 
+    if (downloadInFlight) {
+        return { success: false, error: 'Update download is already running.' };
+    }
+    downloadInFlight = true;
+    try {
+        return await downloadUpdateInner();
+    } finally {
+        downloadInFlight = false;
+    }
+}
+
+async function downloadUpdateInner(): Promise<{ success: boolean; error?: string }> {
     try {
         const updater = getAutoUpdater();
-        await updater.downloadUpdate();
+        await withDifferentialBase(updater, () => updater.downloadUpdate());
         return { success: true };
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
@@ -649,7 +767,7 @@ export async function downloadUpdate(): Promise<{ success: boolean; error?: stri
                 AUTO_UPDATE_LOGGER.info('Cleared update cache, retrying download...');
                 const updater2 = getAutoUpdater();
                 await updater2.checkForUpdates();
-                await updater2.downloadUpdate();
+                await withDifferentialBase(updater2, () => updater2.downloadUpdate());
                 return { success: true };
             } catch (retryError) {
                 const retryMessage = retryError instanceof Error ? retryError.message : 'Unknown retry error';
