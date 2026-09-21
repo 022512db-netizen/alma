@@ -55,15 +55,12 @@ function formatEta(remainingBytes: number | undefined, bytesPerSecond: number | 
     return `${hrs}h ${(mins % 60).toString().padStart(2, '0')}m`;
 }
 
-const TIMESTAMP_STATUSES: AutoUpdateStatus[] = ['update-available', 'update-not-available', 'update-downloaded', 'error'];
-
 export function AboutSettings(props: AboutSettingsProps) {
     const [supportOpen, setSupportOpen] = useState(false);
     void props;
     const { t } = useI18n();
     const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
     const [status, setStatus] = useState<AutoUpdateStatusPayload>({ status: 'idle' });
-    const [lastChecked, setLastChecked] = useState<Date | null>(null);
     const [isChecking, setIsChecking] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -74,9 +71,6 @@ export function AboutSettings(props: AboutSettingsProps) {
 
         const handleStatusUpdate = (payload: AutoUpdateStatusPayload) => {
             setStatus(payload);
-            if (TIMESTAMP_STATUSES.includes(payload.status)) {
-                setLastChecked(new Date());
-            }
             // Handle download states
             if (payload.status === 'downloading') {
                 setIsDownloading(true);
@@ -125,6 +119,9 @@ export function AboutSettings(props: AboutSettingsProps) {
     }, [t]);
 
     const supportsAutoUpdate = appInfo?.autoUpdateSupported ?? false;
+    // Derived from the main-process snapshot, so it survives the page being
+    // closed and reopened between checks.
+    const lastChecked = status.checkedAt ? new Date(status.checkedAt) : null;
 
     const statusMessage = useMemo(() => {
         const map: Record<AutoUpdateStatus, string> = {
@@ -154,16 +151,13 @@ export function AboutSettings(props: AboutSettingsProps) {
         try {
             const result = await window.almaApp.checkForUpdates();
             if (result.status === 'unsupported') {
-                setStatus({ status: 'unsupported', detail: result.message, triggeredByUser: true });
-                setLastChecked(new Date());
+                setStatus({ status: 'unsupported', detail: result.message, triggeredByUser: true, checkedAt: Date.now() });
             } else if (result.status === 'error') {
-                setStatus({ status: 'error', detail: result.message, triggeredByUser: true });
-                setLastChecked(new Date());
+                setStatus({ status: 'error', detail: result.message, triggeredByUser: true, checkedAt: Date.now() });
             }
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            setStatus({ status: 'error', detail: message, triggeredByUser: true });
-            setLastChecked(new Date());
+            setStatus({ status: 'error', detail: message, triggeredByUser: true, checkedAt: Date.now() });
         } finally {
             setIsChecking(false);
         }

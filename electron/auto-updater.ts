@@ -63,6 +63,11 @@ function getAutoUpdater(): AppUpdater {
 let autoUpdaterInitialized = false;
 let manualCheckInProgress = false;
 let lastStatus: AutoUpdateStatusPayload | null = null;
+// When the last check reached a result. Lives here, not in the About page,
+// because that page is mounted only while open — a check that finished at
+// startup would otherwise read as "Never" next to "up to date".
+let lastCheckedAt: number | undefined;
+const CHECK_RESULT_STATUSES = new Set<AutoUpdateStatusPayload['status']>(['update-available', 'update-not-available', 'update-downloaded', 'error']);
 let lastUpdateInfo: UpdateInfo | null = null;
 // Captured from UpdateInfo.files[0].size on `update-available`. The full
 // package size — what we'd transfer in a fresh download.
@@ -84,10 +89,14 @@ function getInitialStatus(): AutoUpdateStatusPayload {
 }
 
 function broadcastStatus(payload: AutoUpdateStatusPayload) {
-    lastStatus = payload;
+    if (CHECK_RESULT_STATUSES.has(payload.status)) {
+        lastCheckedAt = Date.now();
+    }
+    const stamped: AutoUpdateStatusPayload = lastCheckedAt ? { ...payload, checkedAt: lastCheckedAt } : payload;
+    lastStatus = stamped;
     BrowserWindow.getAllWindows().forEach(window => {
         if (!window.isDestroyed()) {
-            window.webContents.send('auto-update-status', payload);
+            window.webContents.send('auto-update-status', stamped);
         }
     });
 }

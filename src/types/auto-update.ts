@@ -29,6 +29,11 @@ export interface AutoUpdateStatusPayload {
     // than the full package size — i.e., electron-updater is doing a
     // differential download and only the changed blocks will transfer.
     incremental?: boolean;
+    // Epoch ms of the most recent check that reached a result
+    // (available / not-available / downloaded / error). Stamped by the main
+    // process so a freshly opened About page shows when the last check ran
+    // instead of "Never" while the status beside it says "up to date".
+    checkedAt?: number;
 }
 
 export type ManualUpdateResult =
