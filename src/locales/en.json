@@ -673,6 +673,10 @@
             "closeToTray": "Close to system tray",
             "hideDockIcon": "Hide Dock icon (menu bar only mode)",
             "hideDockIconDesc": "When enabled, the app icon will be hidden from the Dock and only appear in the menu bar (macOS only)",
+            "hideMenuBarIcon": "Hide menu bar icon",
+            "hideMenuBarIconDesc": "Removes Alma from the menu bar. The Dock icon and the Quick Chat shortcut still open the app, so this cannot be combined with hiding the Dock icon",
+            "hideTrayIcon": "Hide system tray icon",
+            "hideTrayIconDesc": "Removes Alma from the system tray; the taskbar and the Quick Chat shortcut still open the app",
             "trayDescription": "When enabled, clicking the close button will hide the app to system tray instead of exiting"
         },
         "quickChat": {

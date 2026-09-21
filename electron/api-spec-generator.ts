@@ -306,6 +306,8 @@ interface AppSettings {
     minimizeToTray: boolean;
     closeToTray: boolean;
     startMinimized: boolean;
+    hideDockIcon: boolean;
+    hideTrayIcon?: boolean;
     quickChatHideOnBlur: boolean;
     defaultWorkspaceId?: string;
   };

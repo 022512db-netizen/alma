@@ -246,6 +246,7 @@ interface Window {
         setAutoStart: (enabled: boolean) => Promise<boolean>;
         getAutoStart: () => Promise<boolean>;
         setDockVisibility: (visible: boolean) => Promise<boolean>;
+        setTrayVisibility: (visible: boolean) => Promise<boolean>;
         setAppIcon: (iconKey: string) => Promise<boolean>;
     };
     playwright: {

@@ -11,6 +11,8 @@ export interface AppSettings {
         closeToTray: boolean;
         startMinimized: boolean;
         hideDockIcon: boolean;
+        // Remove the menu bar (macOS) / system tray icon entirely.
+        hideTrayIcon?: boolean;
         // Quick chat behavior
         quickChatHideOnBlur: boolean;
         // Inject a fresh "right now on screen" snippet (frontmost app, browser

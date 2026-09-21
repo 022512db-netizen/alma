@@ -555,6 +555,7 @@ contextBridge.exposeInMainWorld('almaApp', {
     setAutoStart: (enabled: boolean) => ipcRenderer.invoke('set-auto-start', enabled) as Promise<boolean>,
     getAutoStart: () => ipcRenderer.invoke('get-auto-start') as Promise<boolean>,
     setDockVisibility: (visible: boolean) => ipcRenderer.invoke('set-dock-visibility', visible) as Promise<boolean>,
+    setTrayVisibility: (visible: boolean) => ipcRenderer.invoke('set-tray-visibility', visible) as Promise<boolean>,
     setAppIcon: (iconKey: string) => ipcRenderer.invoke('set-app-icon', iconKey) as Promise<boolean>,
 });
 

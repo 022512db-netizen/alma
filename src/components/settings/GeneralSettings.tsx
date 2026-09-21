@@ -26,6 +26,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
     const acpProviders = providers.filter(provider => provider.type === 'acp');
 
     const { isWindows } = usePlatformContext();
+    const hideTrayIcon = settings.general.hideTrayIcon === true;
     const handleGeneralUpdate = async (field: keyof AppSettings['general'], value: string | boolean | number) => {
         // Handle auto-start setting via Electron API
         if (field === 'autoStart' && typeof value === 'boolean') {
@@ -42,6 +43,15 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 await window.almaApp.setDockVisibility(!value);
             } catch (error) {
                 console.error('Failed to set dock visibility:', error);
+            }
+        }
+
+        // Handle tray / menu bar icon visibility via Electron API
+        if (field === 'hideTrayIcon' && typeof value === 'boolean') {
+            try {
+                await window.almaApp.setTrayVisibility(!value);
+            } catch (error) {
+                console.error('Failed to set tray visibility:', error);
             }
         }
 
@@ -311,13 +321,31 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
 
                     {isMac && (
                         <div>
-                            <label className="flex items-center gap-3">
-                                <Checkbox checked={settings.general.hideDockIcon} onCheckedChange={checked => handleGeneralUpdate('hideDockIcon', checked)} />
+                            <label className={cn('flex items-center gap-3', hideTrayIcon && 'opacity-50')}>
+                                <Checkbox
+                                    checked={settings.general.hideDockIcon}
+                                    disabled={hideTrayIcon}
+                                    onCheckedChange={checked => handleGeneralUpdate('hideDockIcon', checked)}
+                                />
                                 <span className="text-sm font-medium">{t('settings.window.hideDockIcon')}</span>
                             </label>
                             <p className="text-xs text-muted-foreground ml-7 mt-1">{t('settings.window.hideDockIconDesc')}</p>
                         </div>
                     )}
+
+                    <div>
+                        <label className={cn('flex items-center gap-3', isMac && settings.general.hideDockIcon && 'opacity-50')}>
+                            <Checkbox
+                                checked={hideTrayIcon}
+                                disabled={isMac && settings.general.hideDockIcon}
+                                onCheckedChange={checked => handleGeneralUpdate('hideTrayIcon', checked)}
+                            />
+                            <span className="text-sm font-medium">{t(isMac ? 'settings.window.hideMenuBarIcon' : 'settings.window.hideTrayIcon')}</span>
+                        </label>
+                        <p className="text-xs text-muted-foreground ml-7 mt-1">
+                            {t(isMac ? 'settings.window.hideMenuBarIconDesc' : 'settings.window.hideTrayIconDesc')}
+                        </p>
+                    </div>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">{t('settings.window.trayDescription')}</p>
             </Card>

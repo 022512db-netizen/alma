@@ -576,6 +576,38 @@ let permissionOverlayLaunchAnim: { stop: () => void } | null = null;
 let permissionOverlayLaunchActive = false;
 let pendingShareData: { messages: unknown[]; title?: string; threadId?: string } | null = null;
 let tray: Tray | null = null;
+// The 10s label-refresh timer started by createTray(); cleared when the icon
+// is removed so re-enabling the icon does not stack a second timer.
+let trayRefreshTimer: NodeJS.Timeout | null = null;
+
+function destroyTray() {
+    if (trayRefreshTimer) {
+        clearInterval(trayRefreshTimer);
+        trayRefreshTimer = null;
+    }
+    if (tray) {
+        if (!tray.isDestroyed()) tray.destroy();
+        tray = null;
+    }
+}
+
+// `general.hideTrayIcon` as persisted in the settings row — read before the
+// renderer is up so startup can skip the icon entirely. On macOS a hidden
+// menu bar icon plus a hidden Dock icon would leave no way back to the
+// window, so the pair is refused here as well as in the settings UI.
+function readTrayIconHiddenSetting(): boolean {
+    try {
+        const savedSettings = databaseService.getSettings();
+        if (!savedSettings?.settingsData) return false;
+        const general = JSON.parse(savedSettings.settingsData)?.general;
+        if (!general?.hideTrayIcon) return false;
+        if (process.platform === 'darwin' && general.hideDockIcon) return false;
+        return true;
+    } catch (error) {
+        console.error('Failed to read hideTrayIcon setting:', error);
+        return false;
+    }
+}
 const promptAppRunnerWindows: Map<string, BrowserWindow> = new Map();
 const pendingPromptApps: Map<number, unknown> = new Map(); // webContentsId -> promptApp
 let apiServer: APIServer;
@@ -943,6 +975,7 @@ function setupContextMenu(targetWindow: BrowserWindow) {
 }
 
 function createTray() {
+    if (tray && !tray.isDestroyed()) return;
     const trayIcon = loadTrayIcon();
 
     if (trayIcon.isEmpty()) {
@@ -1050,7 +1083,8 @@ function createTray() {
     tray.setContextMenu(buildMenu());
 
     // Refresh menu every 10s so labels & recording indicator stay in sync
-    setInterval(() => {
+    if (trayRefreshTimer) clearInterval(trayRefreshTimer);
+    trayRefreshTimer = setInterval(() => {
         if (tray && !tray.isDestroyed()) {
             try {
                 const recorder = apiServer?.getActivityRecorderService?.() ?? null;
@@ -4291,6 +4325,27 @@ ipcMain.handle('set-dock-visibility', (_, visible: boolean) => {
     }
 });
 
+// IPC handler for showing/hiding the tray (menu bar) icon. The renderer
+// already refuses to hide both the Dock and the menu bar icon on macOS; this
+// mirrors that so a stale settings row can never strand the window.
+ipcMain.handle('set-tray-visibility', (_, visible: boolean) => {
+    try {
+        if (visible) {
+            createTray();
+        } else if (process.platform === 'darwin' && app.dock && !app.dock.isVisible()) {
+            console.warn('[Tray] refusing to hide the menu bar icon while the Dock icon is hidden');
+            return false;
+        } else {
+            destroyTray();
+        }
+        console.log(`Tray icon ${visible ? 'shown' : 'hidden'}`);
+        return true;
+    } catch (error) {
+        console.error('Failed to set tray visibility:', error);
+        return false;
+    }
+});
+
 // IPC handler for changing app icon at runtime
 ipcMain.handle('set-app-icon', (_, iconKey: string) => {
     try {
@@ -5531,9 +5586,13 @@ app.whenReady().then(async () => {
     createWindow();
     logStartup('Window created');
 
-    // Create system tray
-    createTray();
-    logStartup('Tray created');
+    // Create system tray (unless the user hid the icon in Settings)
+    if (readTrayIconHiddenSetting()) {
+        logStartup('Tray icon hidden by setting');
+    } else {
+        createTray();
+        logStartup('Tray created');
+    }
 
     // Register default quick chat shortcut
     const defaultShortcut = getDefaultQuickChatShortcut();
@@ -5825,10 +5884,7 @@ app.on('before-quit', event => {
     }
 
     // Destroy tray
-    if (tray) {
-        tray.destroy();
-        tray = null;
-    }
+    destroyTray();
 
     // Stop periodic OAuth token refresh
     mcpOAuthManager.stopPeriodicRefresh();

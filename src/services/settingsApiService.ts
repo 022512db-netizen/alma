@@ -39,6 +39,7 @@ const defaultSettings: AppSettings = {
         closeToTray: false,
         startMinimized: false,
         hideDockIcon: false,
+        hideTrayIcon: false,
         quickChatHideOnBlur: false,
         quickChatInjectScreenContext: true,
         quickChatClickThroughDefault: false,
