@@ -122,7 +122,9 @@ export function ConfigListPicker({ value, onChange, options, placeholder, search
                         className="h-8 text-xs"
                     />
                     <CommandList className="max-h-56">
-                        {filtered.length === 0 && !customCandidate && <CommandEmpty className="py-3 text-xs">{t('projectCard.picker.empty')}</CommandEmpty>}
+                        {filtered.length === 0 && !customCandidate && (
+                            <CommandEmpty className="py-3 text-xs text-muted-foreground">{t('projectCard.picker.empty')}</CommandEmpty>
+                        )}
                         <CommandGroup>
                             {filtered.map(o => {
                                 const on = selected.has(o.value);

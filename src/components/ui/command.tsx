@@ -34,8 +34,9 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Comman
     return <CommandPrimitive.List data-slot="command-list" className={cn('max-h-[300px] overflow-y-auto overflow-x-hidden', className)} {...props} />;
 }
 
-function CommandEmpty({ ...props }: React.ComponentProps<typeof CommandPrimitive.Empty>) {
-    return <CommandPrimitive.Empty data-slot="command-empty" className="py-6 text-center text-sm" {...props} />;
+function CommandEmpty({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Empty>) {
+    // Merged, not replaced: a caller shrinking the padding must not lose the centering.
+    return <CommandPrimitive.Empty data-slot="command-empty" className={cn('px-3 py-6 text-center text-sm', className)} {...props} />;
 }
 
 function CommandGroup({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Group>) {
