@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatSplitAtom } from '@/atoms/chatSplit';
 import { clampSplitRatio, type ChatSplit, type ChatSplitSide } from '@/lib/chatSplit';
+import { getChatSplitPairStore, pairThreads, setPairRatio, unpairThread } from '@/lib/chatSplitPairs';
+import { useChatSplitPairs } from '@/hooks/useChatSplitPairs';
 import { ThreadPaneContext, type ThreadPaneContextValue } from '@/contexts/threadPaneContextDef';
 import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
@@ -38,25 +40,67 @@ interface ChatSplitHostProps {
 export const ChatSplitHost = React.memo(function ChatSplitHost({ children, secondary: secondaryTree }: ChatSplitHostProps) {
     const [split, setSplit] = useAtom(chatSplitAtom);
     const { threadId: routeThreadId } = useParams<{ threadId: string }>();
+    const pairs = useChatSplitPairs();
+    const { threads, isLoading: threadsLoading } = useThreads(true);
 
-    // Navigating the routed pane onto the split's thread folds the two back
-    // into one; a deleted thread leaves nothing to show.
+    // The split is the routed thread's remembered pairing: opening a thread
+    // brings its partner back on the side it was dropped on, opening the
+    // partner brings this one back mirrored, and a thread without a partner
+    // shows alone. That is also how navigating onto the split's own thread
+    // resolves — the two swap roles instead of folding.
     useEffect(() => {
-        if (split && split.threadId === routeThreadId) setSplit(null);
-    }, [split, routeThreadId, setSplit]);
+        const pair = routeThreadId ? pairs[routeThreadId] : undefined;
+        const next: ChatSplit | null = pair ? { threadId: pair.partnerId, side: pair.side } : null;
+        setSplit(prev => (sameSplit(prev, next) ? prev : next));
+    }, [pairs, routeThreadId, setSplit]);
+
+    // Changing the split from a pane (drop, swap, close) rewrites the pairing
+    // on both ends; the effect above then settles the panes from it.
+    const applySplit = useCallback(
+        (next: ChatSplit | null) => {
+            const store = getChatSplitPairStore();
+            if (routeThreadId) {
+                store.set(next ? pairThreads(store.get(), routeThreadId, next.threadId, next.side) : unpairThread(store.get(), routeThreadId));
+            }
+            setSplit(prev => (sameSplit(prev, next) ? prev : next));
+        },
+        [routeThreadId, setSplit]
+    );
+
+    // A deleted thread leaves nothing to show — and nothing to remember.
     useEffect(() => {
-        if (!split) return;
         return chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type !== 'thread_deleted') return;
             const data = message.data as { id?: string };
-            if (data?.id === split.threadId) setSplit(null);
+            if (!data?.id) return;
+            const store = getChatSplitPairStore();
+            store.set(unpairThread(store.get(), data.id));
         });
-    }, [split, setSplit]);
+    }, []);
+    // A partner deleted while this window was elsewhere: drop the pairing once
+    // the full thread list is in and does not know it.
+    useEffect(() => {
+        if (!split || threadsLoading || threads.length === 0) return;
+        if (threads.some(thread => thread.id === split.threadId)) return;
+        const store = getChatSplitPairStore();
+        store.set(unpairThread(store.get(), split.threadId));
+        setSplit(null);
+    }, [split, threads, threadsLoading, setSplit]);
 
-    const primaryPane = useMemo<ThreadPaneContextValue>(() => ({ threadId: undefined, secondary: false, split, setSplit }), [split, setSplit]);
+    const rememberRatio = useCallback(
+        (ratio: number) => {
+            if (!routeThreadId) return;
+            const store = getChatSplitPairStore();
+            store.set(setPairRatio(store.get(), routeThreadId, ratio));
+        },
+        [routeThreadId]
+    );
+    const initialRatio = (routeThreadId && pairs[routeThreadId]?.ratio) || 0.5;
+
+    const primaryPane = useMemo<ThreadPaneContextValue>(() => ({ threadId: undefined, secondary: false, split, setSplit: applySplit }), [split, applySplit]);
     const secondaryPane = useMemo<ThreadPaneContextValue | null>(
-        () => (split ? { threadId: split.threadId, secondary: true, split, setSplit } : null),
-        [split, setSplit]
+        () => (split ? { threadId: split.threadId, secondary: true, split, setSplit: applySplit } : null),
+        [split, applySplit]
     );
 
     if (!split || !secondaryPane) {
@@ -64,12 +108,12 @@ export const ChatSplitHost = React.memo(function ChatSplitHost({ children, secon
     }
 
     return (
-        <SplitFrame split={split}>
+        <SplitFrame key={`${routeThreadId ?? ''}:${split.threadId}`} split={split} initialRatio={initialRatio} onRatioSettled={rememberRatio}>
             <ThreadPaneContext.Provider value={primaryPane}>{children}</ThreadPaneContext.Provider>
             <ThreadPaneContext.Provider value={secondaryPane}>
                 <JotaiProvider>
                     <DetachedArtifactContexts>
-                        <SecondaryPaneFrame threadId={split.threadId} side={split.side} onClose={() => setSplit(null)}>
+                        <SecondaryPaneFrame threadId={split.threadId} side={split.side} onClose={() => applySplit(null)}>
                             {secondaryTree}
                         </SecondaryPaneFrame>
                     </DetachedArtifactContexts>
@@ -79,13 +123,31 @@ export const ChatSplitHost = React.memo(function ChatSplitHost({ children, secon
     );
 });
 
+function sameSplit(a: ChatSplit | null, b: ChatSplit | null): boolean {
+    return a === b || (!!a && !!b && a.threadId === b.threadId && a.side === b.side);
+}
+
 /** Two panes and the divider between them; `children` = [primary, secondary]. */
-function SplitFrame({ split, children }: { split: ChatSplit; children: [ReactNode, ReactNode] }) {
+function SplitFrame({
+    split,
+    initialRatio,
+    onRatioSettled,
+    children,
+}: {
+    split: ChatSplit;
+    initialRatio: number;
+    onRatioSettled: (ratio: number) => void;
+    children: [ReactNode, ReactNode];
+}) {
     const [primary, secondary] = children;
-    const horizontal = split.side !== 'bottom';
+    const horizontal = split.side === 'left' || split.side === 'right';
+    // The split pane comes first on the left and on top.
+    const secondaryFirst = split.side === 'left' || split.side === 'top';
     const containerRef = useRef<HTMLDivElement | null>(null);
     // Fraction of the axis the PRIMARY pane takes.
-    const [ratio, setRatio] = useState(0.5);
+    const [ratio, setRatio] = useState(() => (initialRatio > 0 && initialRatio < 1 ? initialRatio : 0.5));
+    // The latest ratio, readable from the pointer handlers without waiting for a render.
+    const ratioRef = useRef(ratio);
     const [resizing, setResizing] = useState(false);
 
     const onDividerPointerDown = useCallback(
@@ -98,14 +160,16 @@ function SplitFrame({ split, children }: { split: ChatSplit; children: [ReactNod
             setResizing(true);
             const rect = container.getBoundingClientRect();
             const total = horizontal ? rect.width : rect.height;
-            const primaryFirst = split.side !== 'left';
             const move = (ev: PointerEvent) => {
                 const along = horizontal ? ev.clientX - rect.left : ev.clientY - rect.top;
                 const firstFraction = along / total;
-                setRatio(clampSplitRatio(primaryFirst ? firstFraction : 1 - firstFraction, total, MIN_PANE_PX));
+                const next = clampSplitRatio(secondaryFirst ? 1 - firstFraction : firstFraction, total, MIN_PANE_PX);
+                ratioRef.current = next;
+                setRatio(next);
             };
             const up = () => {
                 setResizing(false);
+                onRatioSettled(ratioRef.current);
                 window.removeEventListener('pointermove', move);
                 window.removeEventListener('pointerup', up);
                 window.removeEventListener('pointercancel', up);
@@ -114,7 +178,7 @@ function SplitFrame({ split, children }: { split: ChatSplit; children: [ReactNod
             window.addEventListener('pointerup', up);
             window.addEventListener('pointercancel', up);
         },
-        [horizontal, split.side]
+        [horizontal, secondaryFirst, onRatioSettled]
     );
 
     const primaryStyle = { flexBasis: `${ratio * 100}%` };
@@ -138,7 +202,7 @@ function SplitFrame({ split, children }: { split: ChatSplit; children: [ReactNod
 
     return (
         <div ref={containerRef} className={cn('flex h-full min-h-0 min-w-0', horizontal ? 'flex-row' : 'flex-col', resizing && 'select-none')}>
-            {split.side === 'left' ? (
+            {secondaryFirst ? (
                 <>
                     <div className={paneClass} style={secondaryStyle}>
                         {secondary}
@@ -172,9 +236,9 @@ function SecondaryPaneFrame({ threadId, side, onClose, children }: { threadId: s
     const title = threads.find(thread => thread.id === threadId)?.title ?? '';
     return (
         <div className="flex h-full min-h-0 flex-col" data-chat-split-pane={threadId}>
-            {/* A right-hand pane sits under the floating artifact rail (fixed, top-14, ~44px from the
+            {/* A right-hand or top pane sits under the floating artifact rail (fixed, top-14, ~44px from the
                 window edge), so its close control steps left of that strip instead of hiding beneath it. */}
-            <div className={cn('flex h-9 flex-none items-center gap-2 pl-3', side === 'right' ? 'pr-12' : 'pr-2')}>
+            <div className={cn('flex h-9 flex-none items-center gap-2 pl-3', side === 'right' || side === 'top' ? 'pr-12' : 'pr-2')}>
                 <span className="min-w-0 flex-1 truncate text-left text-sm text-muted-foreground">{title}</span>
                 <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label={t('chat.splitPane.close')} title={t('chat.splitPane.close')}>
                     <X className="size-3.5" />

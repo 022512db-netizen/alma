@@ -178,7 +178,8 @@
             "close": "分割を閉じる",
             "openLeft": "左に開く",
             "openRight": "右に開く",
-            "openBottom": "下に開く"
+            "openBottom": "下に開く",
+            "pairedWith": "「{{title}}」と分割表示で開く"
         },
         "sendMessage": "メッセージを送信",
         "typing": "メッセージを入力...",

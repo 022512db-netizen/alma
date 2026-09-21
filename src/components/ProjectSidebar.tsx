@@ -5,6 +5,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { threadDragProps } from '@/lib/references/dragDrop';
+import { ThreadSplitPartnerLine } from '@/components/ThreadSplitPartnerLine';
 import { CheckSquare, ChevronRight, Copy, FolderPlus, IdCard, MoreHorizontal, Pencil, Pin, Plus, Server, Star, Trash2, ArrowUpCircle, X } from 'lucide-react';
 import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
@@ -1609,6 +1610,7 @@ export function ProjectSidebar({
                                                                     <div data-capture-redact="" className="mt-px truncate text-[10px] text-muted-foreground/60">
                                                                         {getWorkspaceDisplayName(workspace)}
                                                                     </div>
+                                                                    <ThreadSplitPartnerLine threadId={thread.id} />
                                                                 </div>
                                                             </Button>
                                                             {thread.isGenerating && <WorkingIndicator className="absolute right-2 top-1/2 -translate-y-1/2" />}
@@ -1871,6 +1873,7 @@ export function ProjectSidebar({
                                                                                 </span>
                                                                                 {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
                                                                             </div>
+                                                                            <ThreadSplitPartnerLine threadId={thread.id} />
                                                                             {pendingApprovalCount > 0 && (
                                                                                 <div
                                                                                     data-capture-redact=""
@@ -1998,6 +2001,7 @@ export function ProjectSidebar({
                                                                                         </span>
                                                                                         <DiffStatsBadge threadId={thread.id} />
                                                                                     </div>
+                                                                                    <ThreadSplitPartnerLine threadId={thread.id} />
                                                                                     {pendingApprovalCount > 0 && (
                                                                                         <div
                                                                                             data-capture-redact=""

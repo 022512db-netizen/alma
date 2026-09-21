@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { threadDragProps } from '@/lib/references/dragDrop';
+import { ThreadSplitPartnerLine } from '@/components/ThreadSplitPartnerLine';
 import { Copy, GitBranch, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X, Settings as SettingsIcon, Users } from 'lucide-react';
 import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
@@ -937,6 +938,7 @@ export function Sidebar({
                                                                                 />
                                                                             )}
                                                                         </div>
+                                                                        <ThreadSplitPartnerLine threadId={thread.id} />
                                                                         {pendingApprovalCount > 0 && (
                                                                             <div
                                                                                 data-capture-redact=""

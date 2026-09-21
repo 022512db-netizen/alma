@@ -7,7 +7,10 @@
  * pane offers nothing: the composer nested there takes the drop as an `@`
  * mention, and a drop over the messages themselves would have no clear home.
  */
-export type ChatSplitSide = 'left' | 'right' | 'bottom';
+export type ChatSplitSide = 'left' | 'right' | 'bottom' | 'top';
+
+/** The sides a drop can ask for; `top` only ever comes from mirroring a remembered pairing. */
+export type ChatSplitDropSide = Exclude<ChatSplitSide, 'top'>;
 
 export interface ChatSplit {
     threadId: string;
@@ -24,7 +27,7 @@ const BOTTOM_BAND = 0.4;
  * for, or null in the neutral middle. Sides win over the bottom so the lower
  * corners stay reachable as left / right.
  */
-export function splitZoneAt(x: number, y: number, width: number, height: number): ChatSplitSide | null {
+export function splitZoneAt(x: number, y: number, width: number, height: number): ChatSplitDropSide | null {
     if (width <= 0 || height <= 0) return null;
     if (x < 0 || y < 0 || x > width || y > height) return null;
     if (x < width * SIDE_BAND) return 'left';

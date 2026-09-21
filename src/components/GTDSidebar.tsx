@@ -5,6 +5,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { threadDragProps } from '@/lib/references/dragDrop';
+import { ThreadSplitPartnerLine } from '@/components/ThreadSplitPartnerLine';
 import {
     ChevronDown,
     ChevronRight,
@@ -228,7 +229,7 @@ const ThreadItem = React.memo(function ThreadItem({
                     <Button
                         variant="ghost"
                         className={cn(
-                            'w-full justify-start gap-2 h-8 px-2 font-normal relative',
+                            'w-full justify-start gap-2 h-auto min-h-8 py-1.5 px-2 font-normal relative',
                             isActive && !isSelectionMode && 'bg-muted',
                             isHighlighted && 'ring-2 ring-primary/50',
                             isSelectionMode && isSelected && 'bg-primary/20'
@@ -306,6 +307,7 @@ const ThreadItem = React.memo(function ThreadItem({
                                     onAnimationComplete={onTitleAnimationComplete}
                                 />
                             )}
+                            {!isEditing && <ThreadSplitPartnerLine threadId={thread.id} />}
                         </div>
                     </Button>
                     {thread.isGenerating ? (
