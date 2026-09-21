@@ -115,31 +115,39 @@ struct ThreadsView: View {
                     // plain list pads a header like a cell on both sides and
                     // pins it, which left every project floating in space.
                     if !pinned.isEmpty {
-                        Section {
-                            GroupHeader(title: "Pinned", symbol: "pin.fill", count: nil, collapsed: nil)
-                                .pullProbe(true) { pulled(to: $0) }
-                                .listRowInsets(Self.headerInsets)
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
-                            ForEach(pinned) { t in row(t, showProject: true) }
+                        GroupHeader(title: "Pinned", count: nil, collapsed: nil, first: true)
+                            .pullProbe(true) { pulled(to: $0) }
+                            .listRowInsets(Self.rowInsets)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                        ForEach(pinned) { t in
+                            row(t, showProject: true, last: t.id == pinned.last?.id)
                         }
                     }
                     ForEach(groups) { g in
                         let isCollapsed = collapsed.contains(g.id) && !searching
-                        Section {
-                            Button { setCollapsed(g.id, !isCollapsed) } label: {
-                                GroupHeader(title: g.title, symbol: g.isProject ? nil : "tray", count: g.threads.count, collapsed: isCollapsed,
-                                            onNew: g.isProject && app.status.isOnline ? { newChat(in: g.id) } : nil)
+                        Button { setCollapsed(g.id, !isCollapsed) } label: {
+                            GroupHeader(title: g.title, count: g.threads.count, collapsed: isCollapsed,
+                                        first: pinned.isEmpty && g.id == groups.first?.id, muted: !g.isProject)
+                        }
+                        .buttonStyle(.pressableRow)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+                        .contextMenu {
+                            if g.isProject && app.status.isOnline {
+                                Button { newChat(in: g.id) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
                             }
-                            .buttonStyle(.pressableRow)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-                            .pullProbe(pinned.isEmpty && g.id == groups.first?.id) { pulled(to: $0) }
-                            .listRowInsets(Self.headerInsets)
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            if !isCollapsed {
-                                ForEach(g.threads) { t in row(t, showProject: false) }
+                            Button { setCollapsed(g.id, !isCollapsed) } label: {
+                                Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
+                            }
+                        }
+                        .pullProbe(pinned.isEmpty && g.id == groups.first?.id) { pulled(to: $0) }
+                        .listRowInsets(Self.rowInsets)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        if !isCollapsed {
+                            ForEach(g.threads) { t in
+                                row(t, showProject: false, last: t.id == g.threads.last?.id)
                             }
                         }
                     }
@@ -219,16 +227,26 @@ struct ThreadsView: View {
 }
 
 extension ThreadsView {
-    /// Group titles sit on the rows' own side inset and set their vertical
-    /// rhythm themselves.
-    fileprivate static let headerInsets = EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+    /// Group titles share the rows' side inset, so a title and the titles
+    /// under it start on the same x.
+    fileprivate static let rowInsets = EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter)
+    /// Chat rows: a touch tighter than the system cell, so a title line
+    /// sits close over its first chat instead of floating between groups.
+    fileprivate static let chatInsets = EdgeInsets(top: 9, leading: Theme.Spacing.gutter, bottom: 9, trailing: Theme.Spacing.gutter)
 
+    /// `last`: the row closes its group, so no hairline trails it into the
+    /// gap before the next title; the group's own edges are its whitespace.
     @ViewBuilder
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, last: Bool = false) -> some View {
         NavigationLink(value: t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil)
                 .pullProbe(probe) { pulled(to: $0) }
         }
+        .listRowInsets(Self.chatInsets)
+        // The page's first row meets the chrome above it with whitespace,
+        // not a hairline; the group's last row leaves the same way.
+        .listRowSeparator(probe ? .hidden : .automatic, edges: .top)
+        .listRowSeparator(last ? .hidden : .automatic, edges: .bottom)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 Haptics.impact(.medium)
@@ -256,63 +274,42 @@ private extension View {
     }
 }
 
-/// Section header for a project: monogram, name, count, disclosure.
+/// A group's title line: the name, how many chats it holds, and a
+/// disclosure. Text only — a project is its name, and any badge in front
+/// of it competed with the chats underneath for attention.
 struct GroupHeader: View {
     let title: String
-    /// Symbol instead of a monogram, for the non-project sections.
-    let symbol: String?
     let count: Int?
     /// nil = not collapsible.
     let collapsed: Bool?
-    /// Starts a chat in this project, when it is one.
-    var onNew: (() -> Void)? = nil
+    /// The first title on the page sits closer to the chrome above it;
+    /// every later one carries the gap that ends the group before it.
+    var first = false
+    /// The catch-all group ("No project") is a fact about the chats, not a
+    /// place the reader named; it steps back a shade.
+    var muted = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(symbol == nil ? Theme.accent.opacity(0.14) : Theme.Surface.code)
-                if let symbol {
-                    Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                } else {
-                    Text(String(title.prefix(1)).uppercased())
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.accent)
-                }
-            }
-            .frame(width: 22, height: 22)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(muted ? Theme.Text.secondary : Theme.Text.primary)
                 .lineLimit(1)
+            Spacer(minLength: 12)
             if let count {
                 Text("\(count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            if let onNew {
-                Button(action: onNew) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.Text.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("New chat in \(title)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Theme.Text.secondary)
             }
             if let collapsed {
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.Text.tertiary)
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
+                    .frame(width: 14)
             }
         }
-        // Room above, where the previous group ends; the first row follows
-        // closely.
-        .padding(.top, 16)
-        .padding(.bottom, 4)
+        .padding(.top, first ? 8 : 24)
         .contentShape(Rectangle())
         .textCase(nil)
     }
