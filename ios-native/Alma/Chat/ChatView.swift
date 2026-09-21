@@ -33,6 +33,10 @@ struct ChatView: View {
     /// opens without a gap.
     @State private var holdTail = false
     @State private var viewport: CGFloat = 0
+    /// Width of the chat pane, fed to the principal toolbar item: the
+    /// navigation bar proposes an unbounded width to `.principal`, so a
+    /// long title otherwise runs under the back / folder buttons.
+    @State private var paneWidth: CGFloat = 0
     @State private var tailHeight: CGFloat = 0
     @State private var rescueProxy: ScrollViewProxy?
 
@@ -232,9 +236,10 @@ struct ChatView: View {
                 .defaultScrollAnchor(.bottom)
                 // The scroll view's own size is already the safe region
                 // (the composer and keyboard insets are outside it).
-                .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom] } action: { v in
+                .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom, $0.size.width] } action: { v in
                     scrollMemo.insetTop = v[1]
                     scrollMemo.insetBottom = v[2]
+                    if v[3] != paneWidth { paneWidth = v[3] }
                     if v[0] != viewport {
                         viewport = v[0]
                         logLayout("viewport")
@@ -336,6 +341,10 @@ struct ChatView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     }
+                    // Leave room for the back button and the trailing item
+                    // on both sides so the title stays centred and truncates
+                    // with an ellipsis instead of sliding under them.
+                    .frame(maxWidth: paneWidth > 0 ? max(120, paneWidth - 176) : nil)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressableRow)
