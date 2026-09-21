@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, Notification } from 'electron';
 import { existsSync, statSync, createReadStream, mkdirSync, unlinkSync, renameSync, writeFileSync } from 'fs';
 import { join, dirname, basename } from 'path';
 import { homedir } from 'os';
@@ -443,7 +443,44 @@ export function quitAndInstall() {
     // with /S: it upgrades in place (the previous InstallLocation is read from the
     // registry) and relaunches the app (isForceRunAfter). The same silent path is what
     // autoInstallOnAppQuit uses. macOS/Linux ignore the flag.
+    if (announceSilentInstall()) {
+        // Let the toast reach the notification center before the process goes away.
+        setTimeout(() => getAutoUpdater().quitAndInstall(true, true), 400);
+        return;
+    }
     getAutoUpdater().quitAndInstall(true, true);
+}
+
+/**
+ * The silent NSIS install has no window at all: Alma quits, the desktop shows
+ * nothing of her for several seconds, then she reappears (Been: "整个可见桌面
+ * 都没有了 alma 的相关信息", it feels like losing control). Leave a toast in the
+ * notification center saying what is happening, so the blank desktop reads as
+ * "installing", not "crashed". Windows only — the flag is ignored elsewhere.
+ * Returns whether a toast was shown (the caller then gives it a beat).
+ */
+function announceSilentInstall(): boolean {
+    if (process.platform !== 'win32') return false;
+    try {
+        if (!Notification.isSupported()) return false;
+        const version = lastUpdateInfo?.version;
+        const locale = app.getLocale().toLowerCase();
+        const copy = locale.startsWith('zh')
+            ? { title: version ? `Alma 正在更新到 v${version}` : 'Alma 正在更新', body: '正在后台安装，窗口会消失几秒钟，装好后自动重新打开。' }
+            : locale.startsWith('ja')
+              ? {
+                    title: version ? `Alma を v${version} に更新中` : 'Alma を更新中',
+                    body: 'バックグラウンドでインストールしています。数秒間ウィンドウが消え、完了後に自動で再起動します。',
+                }
+              : {
+                    title: version ? `Alma is updating to v${version}` : 'Alma is updating',
+                    body: 'Installing in the background — the window disappears for a few seconds and Alma reopens by itself.',
+                };
+        new Notification({ ...copy, silent: true }).show();
+        return true;
+    } catch {
+        return false; // the toast is garnish; the install must still run
+    }
 }
 
 export interface UpdateInfoPayload {

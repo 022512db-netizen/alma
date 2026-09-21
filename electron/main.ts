@@ -263,6 +263,10 @@ let lastMainLoopStallAt = 0;
 let powerSuspended = false;
 let lastPowerResumeAt = 0;
 void app.whenReady().then(() => {
+    // Windows toasts (update-installing, Rearview milestones) are dropped unless
+    // the process carries the same AppUserModelID the NSIS Start-menu shortcut
+    // was given — electron-builder's appId.
+    if (process.platform === 'win32') app.setAppUserModelId('com.yetone.alma');
     powerMonitor.on('suspend', () => {
         powerSuspended = true;
     });
