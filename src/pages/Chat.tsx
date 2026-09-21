@@ -3192,131 +3192,137 @@ export function Chat({
     const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed && !focusPulse.current);
 
     return (
-        <div ref={paneRef} className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative" {...paneDropZoneProps}>
-            {/* A thread held over the conversation: the half of the pane it would
-                open in lights up (left / right / under / above); over the neutral middle
-                only the frame shows, in the same primary the composer's own
-                drop cue uses, so the three destinations read as one system. */}
-            {paneDropActive && (
-                <div
-                    aria-hidden
-                    className={cn(
-                        'pointer-events-none absolute z-20 rounded-md border border-primary transition-[left,right,top,bottom,background-color] duration-150',
-                        paneDropZone ? 'bg-primary/8' : 'bg-transparent',
-                        paneDropZone === 'left' && 'bottom-3 left-3 right-1/2 top-0',
-                        paneDropZone === 'right' && 'bottom-3 left-1/2 right-0 top-0',
-                        paneDropZone === 'bottom' && 'bottom-3 left-3 right-0 top-1/2',
-                        paneDropZone === 'top' && 'bottom-1/2 left-3 right-0 top-0',
-                        !paneDropZone && 'bottom-3 left-3 right-0 top-0'
-                    )}
-                />
-            )}
-            {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
-                // Top breath above the first message (pt-3 + pb-2 = 20px). The Crew pill used to
-                // live here, but as a top-right badge it unavoidably either covered the (right-
-                // aligned) first user message or reserved a whole empty row for itself — so it now
-                // lives in the title bar, out of the message column entirely (see TitleBar.tsx).
-                // This stays as a pure spacer: its 20px is the value the submit animation in
-                // Main.tsx anchors the first user message to.
-                <div className="shrink-0 pb-2 pt-3" aria-hidden />
-            )}
+        <div ref={paneRef} className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
+            {/* The messages are where a dragged thread splits the pane; the
+                composer under them is where it becomes an `@` mention, so the
+                split's edge bands are measured against the messages alone —
+                against the whole pane, the composer sat on almost all of the
+                bottom band. The half the thread would open in lights up
+                (left / right / under / above); over the neutral middle only
+                the frame shows, in the same primary the composer's own drop
+                cue uses, so the destinations read as one system. */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...paneDropZoneProps}>
+                {paneDropActive && (
+                    <div
+                        aria-hidden
+                        className={cn(
+                            'pointer-events-none absolute z-20 rounded-md border border-primary transition-[left,right,top,bottom,background-color] duration-150',
+                            paneDropZone ? 'bg-primary/8' : 'bg-transparent',
+                            paneDropZone === 'left' && 'bottom-0 left-0 right-1/2 top-0',
+                            paneDropZone === 'right' && 'bottom-0 left-1/2 right-0 top-0',
+                            paneDropZone === 'bottom' && 'bottom-0 left-0 right-0 top-1/2',
+                            paneDropZone === 'top' && 'bottom-1/2 left-0 right-0 top-0',
+                            !paneDropZone && 'bottom-0 left-0 right-0 top-0'
+                        )}
+                    />
+                )}
+                {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
+                    // Top breath above the first message (pt-3 + pb-2 = 20px). The Crew pill used to
+                    // live here, but as a top-right badge it unavoidably either covered the (right-
+                    // aligned) first user message or reserved a whole empty row for itself — so it now
+                    // lives in the title bar, out of the message column entirely (see TitleBar.tsx).
+                    // This stays as a pure spacer: its 20px is the value the submit animation in
+                    // Main.tsx anchors the first user message to.
+                    <div className="shrink-0 pb-2 pt-3" aria-hidden />
+                )}
 
-            {/* Virtualized message list */}
-            <div
-                ref={messagesContainerRef}
-                className="flex-1 min-w-0 min-h-0"
-                style={{
-                    opacity: isThreadContentVisible ? 1 : 0,
-                    visibility: isThreadContentVisible ? 'visible' : 'hidden',
-                    // Collapsed sidebar: 51px clears the floating artifact bar (fixed
-                    // right-3, ~36px wide) — the overlay scrollbar pill lands 8px left
-                    // of the bar. Docked sidebar: the floating bar is hidden, so only
-                    // the rows' own gutter remains (pr-[39px] in VirtualizedMessageList,
-                    // mirroring the left edge's pl-3 + pl-6).
-                    // Exception: when the conversation timeline ruler is shown it docks
-                    // 12px left of the sidebar (w-8, so it needs ~44px of clearance), so
-                    // keep the 51px in that case to stop right-aligned bubbles sliding
-                    // under the ruler. padding-right animates with the same 300ms
-                    // ease-out as the sidebar width, so open/close tracks smoothly
-                    // instead of the instant rightward "jump" a static swap used to
-                    // cause on new-chat auto-open.
-                    paddingRight: artifactSidebarVisiblyOpen && !showTimeline ? '0px' : '51px',
-                    transition: isThreadContentVisible ? 'opacity 120ms cubic-bezier(0.25, 0.1, 0.25, 1), padding-right 300ms ease-out' : 'none',
-                }}
-            >
-                <VirtualizedMessageList
-                    ref={virtualizedListRef}
-                    messages={visibleMessages}
-                    threadId={currentThread.id}
-                    threadModel={currentThread.model}
-                    enableArtifacts={currentThread.enableArtifacts}
-                    isLoading={localIsLoading}
-                    selectedModel={selectedModel}
-                    selectedTools={selectedTools}
-                    selectedMCPServers={selectedMCPServers}
-                    reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
-                    toolAnalysisSelectedTools={toolAnalysisSelectedTools}
-                    skillAnalysisSelectedSkills={skillAnalysisSelectedSkills}
-                    retrievedMemories={retrievedMemories}
-                    skillExtractionByMessageId={skillExtractionByMessageId}
-                    onViewExtractedSkill={handleViewExtractedSkill}
-                    subagentMessages={subagentMessages}
-                    deletingMessageIds={deletingMessageIds}
-                    onEditRequest={handleEditRequest}
-                    onBranchRequest={handleBranchRequest}
-                    onRetryStart={handleRetryStart}
-                    onRollbackRequest={handleRollbackRequest}
-                    onScroll={handleVirtualizedScroll}
-                    onVisibleMessageChange={handleVisibleMessageChange}
-                    scrollKey={currentThread.id}
-                    initialMessageId={currentThread.id === threadId ? referenceMessageId : undefined}
-                    onInitialScrollComplete={handleInitialScrollComplete}
-                    footerContent={
-                        <>
-                            {/* Standalone approval cards for pending approvals without matching tool parts */}
-                            <PendingApprovalCards threadId={threadId} messages={visibleMessages} />
-                            {/* Interactive AskUserQuestion cards render pinned above the composer (see below),
+                {/* Virtualized message list */}
+                <div
+                    ref={messagesContainerRef}
+                    className="flex-1 min-w-0 min-h-0"
+                    style={{
+                        opacity: isThreadContentVisible ? 1 : 0,
+                        visibility: isThreadContentVisible ? 'visible' : 'hidden',
+                        // Collapsed sidebar: 51px clears the floating artifact bar (fixed
+                        // right-3, ~36px wide) — the overlay scrollbar pill lands 8px left
+                        // of the bar. Docked sidebar: the floating bar is hidden, so only
+                        // the rows' own gutter remains (pr-[39px] in VirtualizedMessageList,
+                        // mirroring the left edge's pl-3 + pl-6).
+                        // Exception: when the conversation timeline ruler is shown it docks
+                        // 12px left of the sidebar (w-8, so it needs ~44px of clearance), so
+                        // keep the 51px in that case to stop right-aligned bubbles sliding
+                        // under the ruler. padding-right animates with the same 300ms
+                        // ease-out as the sidebar width, so open/close tracks smoothly
+                        // instead of the instant rightward "jump" a static swap used to
+                        // cause on new-chat auto-open.
+                        paddingRight: artifactSidebarVisiblyOpen && !showTimeline ? '0px' : '51px',
+                        transition: isThreadContentVisible ? 'opacity 120ms cubic-bezier(0.25, 0.1, 0.25, 1), padding-right 300ms ease-out' : 'none',
+                    }}
+                >
+                    <VirtualizedMessageList
+                        ref={virtualizedListRef}
+                        messages={visibleMessages}
+                        threadId={currentThread.id}
+                        threadModel={currentThread.model}
+                        enableArtifacts={currentThread.enableArtifacts}
+                        isLoading={localIsLoading}
+                        selectedModel={selectedModel}
+                        selectedTools={selectedTools}
+                        selectedMCPServers={selectedMCPServers}
+                        reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
+                        toolAnalysisSelectedTools={toolAnalysisSelectedTools}
+                        skillAnalysisSelectedSkills={skillAnalysisSelectedSkills}
+                        retrievedMemories={retrievedMemories}
+                        skillExtractionByMessageId={skillExtractionByMessageId}
+                        onViewExtractedSkill={handleViewExtractedSkill}
+                        subagentMessages={subagentMessages}
+                        deletingMessageIds={deletingMessageIds}
+                        onEditRequest={handleEditRequest}
+                        onBranchRequest={handleBranchRequest}
+                        onRetryStart={handleRetryStart}
+                        onRollbackRequest={handleRollbackRequest}
+                        onScroll={handleVirtualizedScroll}
+                        onVisibleMessageChange={handleVisibleMessageChange}
+                        scrollKey={currentThread.id}
+                        initialMessageId={currentThread.id === threadId ? referenceMessageId : undefined}
+                        onInitialScrollComplete={handleInitialScrollComplete}
+                        footerContent={
+                            <>
+                                {/* Standalone approval cards for pending approvals without matching tool parts */}
+                                <PendingApprovalCards threadId={threadId} messages={visibleMessages} />
+                                {/* Interactive AskUserQuestion cards render pinned above the composer (see below),
                                 not in the scroll footer, so the form always stays tucked against the input. */}
-                            {/* Typing indicator */}
-                            {/* The last-role check is NOT short-circuited by retryingMessageId:
+                                {/* Typing indicator */}
+                                {/* The last-role check is NOT short-circuited by retryingMessageId:
                                 when the replacement message lands, retryingMessageId clears one
                                 effect tick later — during that tick the new assistant row and
                                 this indicator would both be on screen (the two-row flash).
                                 While the retry slice is active the last visible message is the
                                 user prompt anyway, so the plain role check covers retry too. */}
-                            {((localIsLoading || retryingMessageId) &&
-                                visibleMessages.length > 0 &&
-                                visibleMessages[visibleMessages.length - 1].message.role === 'user') ||
-                            isCompacting ||
-                            compactionInfo ? (
-                                <>
-                                    {isImageGenerating && (
-                                        <div className="flex items-start justify-start">
-                                            <div className="px-4 py-2">
-                                                <ImageGenerationPlaceholder className="w-[280px]" />
+                                {((localIsLoading || retryingMessageId) &&
+                                    visibleMessages.length > 0 &&
+                                    visibleMessages[visibleMessages.length - 1].message.role === 'user') ||
+                                isCompacting ||
+                                compactionInfo ? (
+                                    <>
+                                        {isImageGenerating && (
+                                            <div className="flex items-start justify-start">
+                                                <div className="px-4 py-2">
+                                                    <ImageGenerationPlaceholder className="w-[280px]" />
+                                                </div>
                                             </div>
-                                        </div>
-                                    )}
-                                    {!isImageGenerating && (
-                                        <TypingIndicator
-                                            toolAnalysisStage={toolAnalysisStage}
-                                            toolAnalysisMessage={toolAnalysisMessage}
-                                            selectedTools={toolAnalysisSelectedTools}
-                                            skillAnalysisStage={skillAnalysisStage}
-                                            skillAnalysisMessage={skillAnalysisMessage}
-                                            selectedSkills={skillAnalysisSelectedSkills}
-                                            memoryRetrievalStage={memoryRetrievalStage}
-                                            memoryRetrievalMessage={memoryRetrievalMessage}
-                                            retrievedMemories={retrievedMemories}
-                                            isCompacting={isCompacting}
-                                            compactionInfo={compactionInfo}
-                                        />
-                                    )}
-                                </>
-                            ) : null}
-                        </>
-                    }
-                />
+                                        )}
+                                        {!isImageGenerating && (
+                                            <TypingIndicator
+                                                toolAnalysisStage={toolAnalysisStage}
+                                                toolAnalysisMessage={toolAnalysisMessage}
+                                                selectedTools={toolAnalysisSelectedTools}
+                                                skillAnalysisStage={skillAnalysisStage}
+                                                skillAnalysisMessage={skillAnalysisMessage}
+                                                selectedSkills={skillAnalysisSelectedSkills}
+                                                memoryRetrievalStage={memoryRetrievalStage}
+                                                memoryRetrievalMessage={memoryRetrievalMessage}
+                                                retrievedMemories={retrievedMemories}
+                                                isCompacting={isCompacting}
+                                                compactionInfo={compactionInfo}
+                                            />
+                                        )}
+                                    </>
+                                ) : null}
+                            </>
+                        }
+                    />
+                </div>
             </div>
 
             {!followBottom && inputHeight > 0 && (
