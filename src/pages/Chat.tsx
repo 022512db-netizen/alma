@@ -108,6 +108,9 @@ import { formatGenerationErrorForDisplay, type GenerationErrorData } from '@/lib
 import { getPresentationToolProgress } from '@/lib/presentationToolProgress';
 import { isPhoneShell } from '@/lib/phoneShell';
 
+// Where the artifact rail's bottom edge sits when it has not published one yet.
+const FLOATING_ARTIFACT_BAR_BOTTOM_FALLBACK = 256;
+
 interface ChatProps {
     currentThread?: ChatThreadWithMessages | null;
     models?: Array<ModelWithProvider>;
@@ -603,21 +606,46 @@ export function Chat({
     // div and never measure — which is exactly what left a split's second
     // pane computing its rail from `paneTop = 0`.
     const [paneTop, setPaneTop] = useState(0);
+    const [paneHeight, setPaneHeight] = useState(0);
+    // The artifact rail publishes its bottom edge as a CSS var; the rail's
+    // `top` reads it in calc(), but capping the TRACK needs the number here.
+    const [artifactBarBottom, setArtifactBarBottom] = useState(FLOATING_ARTIFACT_BAR_BOTTOM_FALLBACK);
     const paneCleanupRef = useRef<(() => void) | null>(null);
     const paneRef = useCallback((el: HTMLDivElement | null) => {
         paneCleanupRef.current?.();
         paneCleanupRef.current = null;
         if (!el) return;
-        const update = () => setPaneTop(Math.round(el.getBoundingClientRect().top));
+        const update = () => {
+            const rect = el.getBoundingClientRect();
+            setPaneTop(Math.round(rect.top));
+            setPaneHeight(Math.round(rect.height));
+            const raw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--floating-artifact-bar-bottom'));
+            setArtifactBarBottom(Number.isFinite(raw) ? raw : FLOATING_ARTIFACT_BAR_BOTTOM_FALLBACK);
+        };
         update();
         const observer = new ResizeObserver(update);
         observer.observe(el);
         window.addEventListener('resize', update);
+        // The var lives on <html style>; watch that attribute so an artifact
+        // sidebar opening or growing re-caps the track without a resize.
+        const styleObserver = new MutationObserver(update);
+        styleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
         paneCleanupRef.current = () => {
             observer.disconnect();
+            styleObserver.disconnect();
             window.removeEventListener('resize', update);
         };
     }, []);
+    // The band the rail may occupy, pane-relative: below the artifact bar
+    // (translated by the pane's top, floored at zero for a pane that starts
+    // under it) and above the composer. In a stacked split the top pane can
+    // be shorter than the rail's default 320px track, and a track centered by
+    // a CSS calc alone ran straight through the composer (Been: "上下分栏…
+    // 快速浏览条会与输入框重叠"); the rail now sizes and places itself in the band.
+    const timelineZone = useMemo(
+        () => (paneHeight > 0 ? { start: Math.max(0, artifactBarBottom - paneTop) + 16, end: paneHeight - inputHeight - 12 } : undefined),
+        [paneHeight, artifactBarBottom, paneTop, inputHeight]
+    );
     useEffect(() => () => paneCleanupRef.current?.(), []);
 
     // True when this Chat mount is the destination of Main.tsx's new-chat
@@ -3846,10 +3874,11 @@ export function Chat({
                     onCreateSnippet={setSnippetDialogAnchors}
                     onCreateBundle={setBundleDialogAnchors}
                     selectionResetNonce={timelineResetNonce}
+                    zone={timelineZone}
                     className="absolute -translate-y-1/2 z-30"
                     style={{
                         right: '12px',
-                        top: `calc((max(0px, var(--floating-artifact-bar-bottom, 256px) - ${paneTop}px) + 16px + 100% - ${inputHeight}px - 12px) / 2)`,
+                        top: `calc((max(0px, var(--floating-artifact-bar-bottom, ${FLOATING_ARTIFACT_BAR_BOTTOM_FALLBACK}px) - ${paneTop}px) + 16px + 100% - ${inputHeight}px - 12px) / 2)`,
                     }}
                 />
             )}

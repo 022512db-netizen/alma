@@ -19,6 +19,14 @@ interface ConversationTimelineProps {
     onCreateBundle?: (anchorIds: string[]) => void;
     /** Bump to clear the selection from outside (after a successful creation). */
     selectionResetNonce?: number;
+    /**
+     * The vertical band (px from the pane's top) the rail may occupy: below
+     * the artifact bar, above the composer. The track is centered in it and
+     * never exceeds MAX_TIMELINE_HEIGHT; a shorter pane (stacked split) hands
+     * over a shorter band and the markers tighten to fit. When even 1px
+     * spacing cannot fit, the rail vanishes rather than cross the composer.
+     */
+    zone?: { start: number; end: number };
     className?: string;
     style?: React.CSSProperties;
 }
@@ -111,6 +119,7 @@ const MIN_MARKER_WIDTH = 10;
 const MAX_MARKER_WIDTH = 22;
 const MAX_TIMELINE_HEIGHT = 320; // Maximum track height in pixels
 const MIN_MARKER_SPACING = 7; // Minimum vertical spacing between markers
+const ZONE_MARGIN = 8; // Breathing room between the track and either edge of its band
 const MAX_CHIPS = 6; // File chips shown before collapsing into "+N"
 const CLOSE_DELAY = 140; // ms grace period so crossing the gap to the card doesn't close it
 
@@ -121,6 +130,7 @@ export function ConversationTimeline({
     onCreateSnippet,
     onCreateBundle,
     selectionResetNonce,
+    zone,
     className,
     style,
 }: ConversationTimelineProps) {
@@ -253,17 +263,23 @@ export function ConversationTimeline({
     const activeTurn = turns[activeIndex];
 
     // Distribute markers within the max track height, tightening spacing only when needed.
+    const zoneRoom = zone ? zone.end - zone.start : Infinity;
+    // The track is the markers plus 8px of its own padding; the cap leaves
+    // that and a margin at both ends inside the band.
+    const trackCap = Math.max(0, Math.min(MAX_TIMELINE_HEIGHT, zoneRoom - 2 * ZONE_MARGIN - 8));
     const { totalMarkersHeight, markerSpacing } = useMemo(() => {
         if (turns.length <= 1) {
             return { totalMarkersHeight: 0, markerSpacing: MIN_MARKER_SPACING };
         }
         const naturalHeight = (turns.length - 1) * MIN_MARKER_SPACING;
-        if (naturalHeight <= MAX_TIMELINE_HEIGHT) {
+        if (naturalHeight <= trackCap) {
             return { totalMarkersHeight: naturalHeight, markerSpacing: MIN_MARKER_SPACING };
         }
-        const spacing = MAX_TIMELINE_HEIGHT / (turns.length - 1);
-        return { totalMarkersHeight: MAX_TIMELINE_HEIGHT, markerSpacing: Math.max(spacing, 1) };
-    }, [turns.length]);
+        // Markers can't get closer than 1px, so a track squeezed below
+        // (turns - 1)px keeps that floor and simply gets taller than the cap.
+        const spacing = Math.max(trackCap / (turns.length - 1), 1);
+        return { totalMarkersHeight: spacing * (turns.length - 1), markerSpacing: spacing };
+    }, [turns.length, trackCap]);
 
     // Retargeting is dwell-based (v6). The v2–v5 stack of motion heuristics
     // (leftward-intent locks, dead zones, vertical budgets, spill grace) made
@@ -413,7 +429,13 @@ export function ConversationTimeline({
         };
     }, [isHovered, activeTurn]);
 
-    if (turns.length === 0 || !activeTurn || (dockOpen && dockFocusMode)) {
+    // Where the wrapper's center goes (the host applies translateY(-50%)):
+    // the band's middle. The host's own `top` wins when no band is known.
+    const trackHeight = totalMarkersHeight + 8;
+    const fitsBand = !zone || trackHeight + 2 * ZONE_MARGIN <= zoneRoom;
+    const placement: React.CSSProperties | undefined = zone ? { top: `${Math.round((zone.start + zone.end) / 2)}px` } : undefined;
+
+    if (turns.length === 0 || !activeTurn || (dockOpen && dockFocusMode) || !fitsBand) {
         return null;
     }
 
@@ -425,7 +447,6 @@ export function ConversationTimeline({
     // its bottom edge to the track bottom so it can never cover the selection
     // bar that lives just below the track (see cardHeight above). The card is
     // translateY(-50%) centered, so bottom = top + height/2.
-    const trackHeight = totalMarkersHeight + 8;
     const rawActiveY = activeIndex * markerSpacing + 4;
     // Before the first measurement (cardHeight 0), clamp with a conservative
     // estimate instead of letting the card dangle and then JUMP up a frame
@@ -434,7 +455,7 @@ export function ConversationTimeline({
     const activeY = Math.min(rawActiveY, trackHeight - clampHeight / 2);
 
     return (
-        <div className={cn('relative flex flex-col items-end', className)} style={style}>
+        <div className={cn('relative flex flex-col items-end', className)} style={{ ...style, ...placement }}>
             {/* Track — one continuous hover/click surface; markers are purely visual so the
                 nearest marker to the cursor is always selected (no overlapping hit targets).
                 The hover surface is the TRACK (and the card inside it), NOT the whole
