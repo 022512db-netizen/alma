@@ -3587,13 +3587,21 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                     )
                 )}
                 <div
+                    // Hidden = `visibility:hidden`, not just `opacity:0`: an
+                    // opacity-0 row is still painted into its layer, and on
+                    // Windows a stale strip of it (the bottom few px of the
+                    // send time) could survive the fade-out when the mouse left
+                    // for the composer (Discord report). visibility takes the
+                    // row out of painting altogether once the fade has run —
+                    // the 150ms delay applies only on the way out, so hover
+                    // still fades it in from the first frame.
                     className={cn(
-                        'flex items-center gap-1 text-muted-foreground transition-opacity duration-150',
+                        'flex items-center gap-1 text-muted-foreground',
                         !showHoverToolbar
-                            ? 'opacity-0 pointer-events-none'
+                            ? 'invisible opacity-0 pointer-events-none'
                             : menuOpen || memoryPopoverVisible
-                              ? 'opacity-100 pointer-events-auto'
-                              : 'opacity-0 pointer-events-none group-hover/message:opacity-100 group-hover/message:pointer-events-auto',
+                              ? 'visible opacity-100 pointer-events-auto [transition:opacity_150ms]'
+                              : 'invisible opacity-0 pointer-events-none [transition:opacity_150ms,visibility_0s_150ms] group-hover/message:visible group-hover/message:opacity-100 group-hover/message:pointer-events-auto group-hover/message:[transition:opacity_150ms]',
                         memoryPopoverVisible && 'memory-popover-open'
                     )}
                 >
