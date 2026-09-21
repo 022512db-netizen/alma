@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import './ws-proxy-patch';
+import { isStreamTerminationError } from './stream-termination';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { messageOriginMetadata } from '../src/lib/conversationTime';
@@ -1012,6 +1013,16 @@ function isRetryableError(error: unknown): boolean {
     if (msg.includes('ECONNRESET') || msg.includes('ETIMEDOUT') || msg.includes('fetch failed') || msg.includes('network')) return true;
     // Stream timeout (our own)
     if (msg === 'STREAM_INACTIVITY_TIMEOUT') return true;
+    // The response body was cut mid-stream. undici surfaces this as a bare
+    // `TypeError: terminated` (body reader) whose cause is the socket error
+    // (UND_ERR_SOCKET "other side closed" / "socket hang up"), which is how a
+    // proxy or provider dropping a long generation looks from here (a user
+    // generating a PPT on a gpt-5.6 relay saw the turn die with exactly this).
+    // Nothing in the message says ECONNRESET, so it fell through to fatal
+    // instead of the resume-from-partial retry. A user Stop also aborts the
+    // body, but the retry loop checks for the missing controller before it
+    // ever asks whether the error is retryable, so this cannot revive a stop.
+    if (isStreamTerminationError(error)) return true;
     // Provider-side generation faults that arrive mislabelled as a client error.
     // Fireworks answers HTTP 400 invalid_request_error with "Floating point NaN
     // (not-a-number) is detected in generation. It's likely a model issue leading
