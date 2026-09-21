@@ -39,6 +39,23 @@ import { redactPII } from './piiRedactor';
 import { computerUseManager } from '../tools/computerUseManager';
 import { encodeJpeg, shutdownJpegWorker } from '../workers/jpegEncoderClient';
 
+/**
+ * Frontmost-process probe for Windows. Shipped to PowerShell as
+ * `-EncodedCommand` (base64 UTF-16LE) so no quoting layer ever touches it:
+ * the previous inline version wrapped a second `powershell -Command "..."`
+ * inside the first and wrote `\"user32.dll\"` for C#, which — because
+ * execFile bypasses cmd.exe — reached Add-Type as a literal backslash-quote
+ * and failed to compile ("Unrecognized escape sequence") on every tick, so
+ * Windows never recorded a single app_focus (Discord #bug-report, 0.4.86).
+ */
+const WIN_FRONTMOST_SCRIPT = [
+    'Add-Type \'using System; using System.Runtime.InteropServices; public class W { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid); }\';',
+    '$p = 0;',
+    '[W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$p) | Out-Null;',
+    '(Get-Process -Id $p).ProcessName',
+].join(' ');
+const WIN_FRONTMOST_SCRIPT_B64 = Buffer.from(WIN_FRONTMOST_SCRIPT, 'utf16le').toString('base64');
+
 // ── Config ────────────────────────────────────────────────────────────────
 
 export interface ActivityRecorderConfig {
@@ -1304,20 +1321,37 @@ export class ActivityRecorderService {
         }
     }
 
+    /** Set once the Windows poller has logged a failure, so a broken
+     *  PowerShell never floods the log at 3s intervals. */
+    private focusPollWarned = false;
+
     private pollFrontmostWindow(): Promise<void> {
         if (process.platform === 'win32') {
             return new Promise(resolve => {
-                const psCmd =
-                    'powershell -NoProfile -Command "Add-Type \'using System; using System.Diagnostics; using System.Runtime.InteropServices; public class W { [DllImport(\\"user32.dll\\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\\"user32.dll\\")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid); }\'; $p=0; [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$p) | Out-Null; (Get-Process -Id $p).ProcessName"';
-                execFile('powershell.exe', ['-NoProfile', '-Command', psCmd], { timeout: 2500 }, (err, stdout) => {
-                    if (!err && stdout) {
-                        const name = stdout.trim();
-                        if (name && name !== this.frontmost.appName) {
-                            this.onFrontmostChanged({ appName: name, bundleId: name });
+                execFile(
+                    'powershell.exe',
+                    ['-NoProfile', '-NonInteractive', '-EncodedCommand', WIN_FRONTMOST_SCRIPT_B64],
+                    { timeout: 2500 },
+                    (err, stdout, stderr) => {
+                        if (err) {
+                            if (!this.focusPollWarned) {
+                                this.focusPollWarned = true;
+                                console.warn(
+                                    '[ActivityRecorder] Windows frontmost-window poll failed:',
+                                    String(stderr || err.message)
+                                        .trim()
+                                        .slice(0, 400)
+                                );
+                            }
+                        } else if (stdout) {
+                            const name = stdout.trim();
+                            if (name && name !== this.frontmost.appName) {
+                                this.onFrontmostChanged({ appName: name, bundleId: name });
+                            }
                         }
+                        resolve();
                     }
-                    resolve();
-                });
+                );
             });
         }
         if (process.platform === 'linux') {
