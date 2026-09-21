@@ -135,10 +135,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         const root = document.documentElement;
         const { fontFamily, fontSize = UI_FONT_SIZE_DEFAULT, density = UI_DENSITY_DEFAULT } = settings.ui;
 
-        // Apply global font family
+        // Apply global font family. The chosen face rarely carries Han glyphs;
+        // the per-language stack (index.css `:root:lang(...)`) follows it so
+        // CJK text still takes one face instead of the system's glyph-by-glyph
+        // fallback (Windows: mixed sizes).
         if (fontFamily) {
             root.style.setProperty('--ui-font-family', fontFamily);
-            root.style.fontFamily = fontFamily;
+            root.style.fontFamily = `${fontFamily}, var(--font-sans)`;
         } else {
             root.style.removeProperty('--ui-font-family');
             root.style.fontFamily = '';
