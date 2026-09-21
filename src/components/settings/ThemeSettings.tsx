@@ -439,8 +439,8 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
 
             {/* Dark Mode Themes */}
             <Card className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.themeConfig.darkModeTheme')}</h3>
-                <p className="text-sm text-muted-foreground mb-4">{t('settings.themeConfig.darkModeThemeDesc')}</p>
+                <h3 className="text-lg font-medium mb-2">{t('settings.themeConfig.darkModeTheme')}</h3>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.themeConfig.darkModeThemeDesc')}</p>
                 <ThemeSection
                     title={t('settings.themeConfig.darkThemes')}
                     icon={<Moon className="w-4 h-4" />}
@@ -462,8 +462,8 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
 
             {/* Light Mode Themes */}
             <Card className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.themeConfig.lightModeTheme')}</h3>
-                <p className="text-sm text-muted-foreground mb-4">{t('settings.themeConfig.lightModeThemeDesc')}</p>
+                <h3 className="text-lg font-medium mb-2">{t('settings.themeConfig.lightModeTheme')}</h3>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.themeConfig.lightModeThemeDesc')}</p>
                 <ThemeSection
                     title={t('settings.themeConfig.lightThemes')}
                     icon={<Sun className="w-4 h-4" />}

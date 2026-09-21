@@ -203,8 +203,8 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
             {/* Selection actions: user-defined "@ask" buttons on selected text */}
             <Card id="settings-chat-selection-actions" className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.chat.selectionActions.title')}</h3>
-                <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.selectionActions.description')}</p>
+                <h3 className="text-lg font-medium mb-2">{t('settings.chat.selectionActions.title')}</h3>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.chat.selectionActions.description')}</p>
                 <div className="space-y-3">
                     {selectionActions.map((action, index) => (
                         <div key={index} className="flex items-center gap-2">
@@ -251,8 +251,8 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
             {/* Default Tool Selection */}
             <Card id="settings-chat-tool-selection" className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.chat.defaultToolSelection.title')}</h3>
-                <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.defaultToolSelection.description')}</p>
+                <h3 className="text-lg font-medium mb-2">{t('settings.chat.defaultToolSelection.title')}</h3>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.chat.defaultToolSelection.description')}</p>
                 <RadioGroup
                     value={settings.chat.defaultToolSelection ?? 'auto'}
                     onValueChange={value => handleChatUpdate('defaultToolSelection', value as 'auto' | 'all' | 'none')}
@@ -284,8 +284,8 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
             {/* Default Skill Selection */}
             <Card id="settings-chat-skill-selection" className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.chat.defaultSkillSelection.title')}</h3>
-                <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.defaultSkillSelection.description')}</p>
+                <h3 className="text-lg font-medium mb-2">{t('settings.chat.defaultSkillSelection.title')}</h3>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.chat.defaultSkillSelection.description')}</p>
                 <RadioGroup
                     value={settings.chat.defaultSkillSelection ?? 'auto'}
                     onValueChange={value => handleChatUpdate('defaultSkillSelection', value as 'auto' | 'all' | 'none')}

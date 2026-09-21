@@ -148,11 +148,11 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
         <div className="space-y-6">
             {/* Header */}
             <Card className="p-5">
-                <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center gap-3 mb-2">
                     <Users size={20} className="text-muted-foreground" />
                     <h3 className="text-lg font-medium">{i18n.t('settings.people.title')}</h3>
                 </div>
-                <p className="text-sm text-muted-foreground mb-4">{i18n.t('settings.people.description')}</p>
+                <p className="text-xs text-muted-foreground mb-4">{i18n.t('settings.people.description')}</p>
 
                 <div className="flex gap-2">
                     <div className="relative flex-1">

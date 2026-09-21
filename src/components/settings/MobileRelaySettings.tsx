@@ -377,7 +377,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                         <QrCode size={20} className="text-muted-foreground" />
                         <h3 className="text-lg font-medium">{t('settings.mobileRelay.pairTitle', 'Pair your phone')}</h3>
                     </div>
-                    <p className="text-sm text-muted-foreground mb-4">
+                    <p className="text-xs text-muted-foreground mb-4">
                         {status.e2eEncryption
                             ? t(
                                   'settings.mobileRelay.pairDescriptionE2E',
