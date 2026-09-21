@@ -63,7 +63,7 @@ struct ConnectionLogView: View {
         case .offline(let m): status = "offline: \(m)"
         case .unpaired: status = "unpaired"
         }
-        return "Alma \(Bundle.main.versionString) · \(status) · \(Date().formatted(date: .abbreviated, time: .standard))"
+        return "\(Log.deviceLine) · \(status) · \(Date().formatted(date: .abbreviated, time: .standard))"
     }
 
     private struct Row: View {

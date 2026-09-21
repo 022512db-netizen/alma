@@ -51,6 +51,30 @@ struct ChatView: View {
         return max(0, viewport - tailHeight - 8 - Theme.Spacing.messageGap - 1 - 8)
     }
 
+    /// Where a follow lands. While the newest exchange is held at the top
+    /// and still fits under the hold, the pin is the last user message's
+    /// own top edge — never the bottom sentinel. A bottom pin under a hold
+    /// that is even slightly too tall (a viewport measured with an inset
+    /// the phone does not have, a tail measured before it laid out) scrolls
+    /// the whole exchange out of view above the reading area, and a blank
+    /// page after a send is the one thing this layout must never produce.
+    /// Once the reply outgrows the hold the two pins coincide, and the end
+    /// is the one that keeps following.
+    private func pin(_ proxy: ScrollViewProxy) {
+        if holdTail, holdHeight > 0, let id = model.messages.last(where: { $0.role == .user })?.id {
+            proxy.scrollTo(id, anchor: .top)
+        } else {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+
+    /// One line of layout truth for the connection log, so a "no
+    /// messages" report from a phone carries the numbers that decide
+    /// whether anything was on screen.
+    private func logLayout(_ why: String) {
+        Log.view.info("\(why) \(model.threadId.suffix(8)) messages=\(model.messages.count) loaded=\(model.loaded) generating=\(model.isGenerating) viewport=\(Int(viewport)) insets=\(Int(scrollMemo.insetTop))/\(Int(scrollMemo.insetBottom)) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) tail=\(Int(tailHeight)) hold=\(Int(holdHeight)) holdTail=\(holdTail) follow=\(follow) atBottom=\(atBottom)")
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
@@ -96,6 +120,7 @@ struct ChatView: View {
                         // while the end is already out of reach does.
                         let settling = scrollMemo.near || scrollMemo.overscrolled
                         scrollMemo.minY = frame.minY
+                        scrollMemo.maxY = frame.maxY
                         scrollMemo.near = near
                         scrollMemo.overscrolled = frame.maxY < viewport - 0.5
                         if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
@@ -154,25 +179,37 @@ struct ChatView: View {
                 .defaultScrollAnchor(.bottom)
                 // The scroll view's own size is already the safe region
                 // (the composer and keyboard insets are outside it).
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
-                .onChange(of: model.streamTick) { _, _ in
-                    if follow { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom] } action: { v in
+                    scrollMemo.insetTop = v[1]
+                    scrollMemo.insetBottom = v[2]
+                    if v[0] != viewport {
+                        viewport = v[0]
+                        logLayout("viewport")
+                    }
                 }
-                .onChange(of: model.messages.count) { _, _ in
+                .onChange(of: model.streamTick) { _, _ in
+                    if follow { pin(proxy) }
+                }
+                .onChange(of: model.messages.count) { old, new in
                     // A new row mid-turn (the reply after a tool call) must
                     // not yank a reader who has scrolled up to re-read.
+                    Task { @MainActor in
+                        // After the row has laid out, so the numbers are real.
+                        try? await Task.sleep(for: .milliseconds(120))
+                        logLayout("messages \(old)→\(new)")
+                    }
                     guard follow else { return }
-                    withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    withAnimation(Motion.settle) { pin(proxy) }
                 }
                 .onChange(of: model.sendTick) { _, _ in
                     holdTail = true
                     follow = true
-                    withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    withAnimation(Motion.settle) { pin(proxy) }
                 }
                 .onChange(of: holdHeight) { _, _ in
                     // The hold is sized after the new message lays out;
-                    // keep the bottom pinned so the message lands at the top.
-                    if holdTail, follow { proxy.scrollTo("bottom", anchor: .bottom) }
+                    // keep the pin so the message lands at the top.
+                    if holdTail, follow { pin(proxy) }
                 }
                 .onChange(of: model.turnEndTick) { _, _ in
                     // The finished reply is laid out differently from the
@@ -183,7 +220,7 @@ struct ChatView: View {
                     Task { @MainActor in
                         for delay in [0, 250] {
                             try? await Task.sleep(for: .milliseconds(delay))
-                            withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                            withAnimation(Motion.settle) { pin(proxy) }
                         }
                     }
                 }
@@ -279,8 +316,12 @@ struct ChatView: View {
             if !generating { Task { await model.workspace.loadChanges() } }
         }
         .onAppear {
-            Log.chat.info("chat view appear \(model.threadId)")
+            Log.chat.info("chat view appear \(model.threadId) messages=\(model.messages.count) loaded=\(model.loaded)")
             app.attach(model)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                logLayout("settled")
+            }
         }
         .onChange(of: app.connectionGeneration) { _, _ in
             // A new link while this page is up: own the registry slot again
@@ -289,7 +330,7 @@ struct ChatView: View {
             if model.needsLoad { model.load() }
         }
         .onDisappear {
-            Log.chat.info("chat view disappear \(model.threadId)")
+            Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
             app.releaseThreadModel(model)
         }
         .task {
@@ -372,6 +413,9 @@ struct ErrorRow: View {
 /// Mutable scroll bookkeeping that must not invalidate the view.
 final class ScrollMemo {
     var minY: CGFloat = 0
+    var maxY: CGFloat = 0
+    var insetTop: CGFloat = 0
+    var insetBottom: CGFloat = 0
     /// Last frame ended within `bottomSlack` of the end.
     var near = true
     /// Last frame had the end above the viewport's bottom (bounce).

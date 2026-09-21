@@ -55,6 +55,7 @@ final class AppModel {
     private var observerToken: UUID?
 
     init() {
+        Log.app.info("launch \(Log.deviceLine)")
         selectedModel = UserDefaults.standard.string(forKey: "composer.model")
         reasoningEffort = UserDefaults.standard.string(forKey: "composer.effort")
         pairing = Pairing.load()

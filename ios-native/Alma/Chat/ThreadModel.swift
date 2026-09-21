@@ -160,6 +160,7 @@ final class ThreadModel {
         lastError = nil
         pendingSend = nil
         sendTick &+= 1
+        Log.chat.info("send: optimistic \(optimisticId ?? "none (edit)") messages=\(messages.count)")
         // Whatever fails below, the bubble stays and Retry resends it: a
         // message the reader typed is never silently thrown away.
         func fail(_ reason: String) {
@@ -309,6 +310,42 @@ final class ThreadModel {
     // MARK: Events
 
     func handle(_ e: ThreadEvent) {
+        apply(e)
+        trace(e)
+    }
+
+    /// Deltas seen per message, so the log carries the first and every
+    /// 200th instead of all of them.
+    private var deltaCounts: [String: Int] = [:]
+
+    /// What the event did to this model, in the connection log: the phone
+    /// in the wild reports "no messages", and without this the log proves
+    /// the send was acknowledged but nothing about whether the reply's
+    /// rows and deltas ever arrived or where they went.
+    private func trace(_ e: ThreadEvent) {
+        switch e.type {
+        case "message_delta":
+            let id = e.data["messageId"]?.string ?? "?"
+            let n = (deltaCounts[id] ?? 0) + 1
+            deltaCounts[id] = n
+            if n == 1 || n % 200 == 0 {
+                Log.chat.info("delta #\(n) for …\(id.suffix(6)) known=\(messages.contains { $0.id == id }) acc=\(accumulators[id] != nil) early=\(earlyDeltas[id]?.count ?? 0) messages=\(messages.count)")
+            }
+        case "message_added", "message_updated", "message_sync", "message_streaming":
+            let id = e.data["id"]?.string ?? "?"
+            let role = e.data["message"]?["role"]?.string ?? "?"
+            let parts = e.data["message"]?["parts"]?.array?.count ?? -1
+            Log.chat.info("\(e.type) \(role) …\(id.suffix(6)) parts=\(parts) known=\(messages.contains { $0.id == id }) messages=\(messages.count) generating=\(isGenerating)")
+        case "thread_generating":
+            Log.chat.info("thread_generating \(isGenerating) reason=\(e.data["reason"]?.string ?? "-") messages=\(messages.count)")
+        case "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_updated", "title_generated":
+            Log.chat.info("\(e.type) messages=\(messages.count)\(e.type == "generation_error" ? " error=\(lastError ?? "")" : "")")
+        default:
+            break
+        }
+    }
+
+    private func apply(_ e: ThreadEvent) {
         switch e.type {
         case "thread_generating":
             let on = e.data["isGenerating"]?.bool ?? false
@@ -319,7 +356,10 @@ final class ThreadModel {
                 turnEndTick &+= 1
             }
         case "message_added":
-            guard let m = ChatMessage(e.data) else { break }
+            guard let m = ChatMessage(e.data) else {
+                Log.chat.error("message_added without a usable payload: \((e.data.object?.keys.sorted() ?? []).joined(separator: ","))")
+                break
+            }
             if let opt = m.metadata.optimisticId { acknowledge(opt) }
             ledger.markLiveWrite(m.id)
             if !activePath.contains(m.id) { activePath.append(m.id) }
