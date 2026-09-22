@@ -168,6 +168,14 @@ struct Part: Sendable, Equatable, Identifiable {
     func withThread(_ id: String) -> Part { var p = self; p.threadIdHint = id; return p }
 
     var isTool: Bool { if case .tool = kind { return true }; return false }
+
+    /// AttemptCompletion's `result` is the turn's final answer, shown as text.
+    var isCompletion: Bool { isTool && toolName == "AttemptCompletion" }
+    var completionResult: String? {
+        guard isCompletion else { return nil }
+        let r = input["result"]?.string ?? output["result"]?.string
+        return (r?.isEmpty ?? true) ? nil : r
+    }
     var isDone: Bool { state == "done" || state == nil }
 }
 
@@ -234,7 +242,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
 
     /// Concatenated visible text (for copy / share / previews).
     var plainText: String {
-        parts.filter { $0.kind == .text }.map(\.text).joined(separator: "\n\n")
+        parts.compactMap { $0.kind == .text ? $0.text : $0.completionResult }.joined(separator: "\n\n")
     }
 
     var slotId: String { metadata.slotId ?? id }
