@@ -56,6 +56,54 @@ enum MarkdownSplitter {
     }
 }
 
+/// CommonMark refuses to close a `**` run whose inner edge is punctuation
+/// and whose outer neighbour is a letter — the shape of most CJK sentences:
+/// `**…下注。**这是` renders with literal asterisks. The desktop re-emphasizes
+/// the leftovers after parsing (cjkStrongFallback.ts); MarkdownUI gives no
+/// hook there, so before parsing the edge punctuation steps outside the
+/// markers, which makes the run flank legally. Code spans are left alone.
+enum CJKStrong {
+    nonisolated(unsafe) private static let run = /\*\*([^\n*`]+?)\*\*/
+
+    static func rescue(_ text: String) -> String {
+        guard text.contains("**") else { return text }
+        // Even segments are outside code spans.
+        return text.split(separator: "`", omittingEmptySubsequences: false).enumerated()
+            .map { $0.offset.isMultiple(of: 2) ? fix(String($0.element)) : String($0.element) }
+            .joined(separator: "`")
+    }
+
+    private static func isPunct(_ c: Character?) -> Bool { c.map { $0.isPunctuation || $0.isSymbol } ?? false }
+    private static func isLetter(_ c: Character?) -> Bool { c.map { !$0.isWhitespace && !isPunct($0) } ?? false }
+
+    private static func fix(_ s: String) -> String {
+        guard s.contains("**") else { return s }
+        var out = ""
+        var cursor = s.startIndex
+        for m in s.matches(of: run) {
+            var inner = Substring(m.output.1)
+            guard let f = inner.first, let l = inner.last, !f.isWhitespace, !l.isWhitespace else { continue }
+            let before = m.range.lowerBound > s.startIndex ? s[s.index(before: m.range.lowerBound)] : nil
+            let after = m.range.upperBound < s.endIndex ? s[m.range.upperBound] : nil
+            var lead = Substring(""), trail = Substring("")
+            if isPunct(inner.last), isLetter(after) {
+                let cut = inner.lastIndex(where: { !isPunct($0) }).map { inner.index(after: $0) } ?? inner.startIndex
+                trail = inner[cut...]; inner = inner[..<cut]
+            }
+            if isPunct(inner.first), isLetter(before) {
+                let cut = inner.firstIndex(where: { !isPunct($0) }) ?? inner.endIndex
+                lead = inner[..<cut]; inner = inner[cut...]
+            }
+            guard !lead.isEmpty || !trail.isEmpty, !inner.isEmpty, inner.first?.isWhitespace == false, inner.last?.isWhitespace == false else { continue }
+            out += s[cursor..<m.range.lowerBound]
+            out += lead + "**" + inner + "**" + trail
+            cursor = m.range.upperBound
+        }
+        out += s[cursor...]
+        return out
+    }
+}
+
 struct MarkdownText: View {
     let text: String
     var streaming = false
@@ -67,7 +115,7 @@ struct MarkdownText: View {
                 if block.isCode {
                     CodeBlockView(source: block.text, streaming: streaming && block.id == blocks.count - 1)
                 } else {
-                    Markdown(block.text)
+                    Markdown(CJKStrong.rescue(block.text))
                         .markdownTheme(.alma)
                         .markdownImageProvider(AlmaImageProvider())
                         .markdownTextStyle(\.code) {
