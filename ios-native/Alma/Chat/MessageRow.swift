@@ -436,30 +436,117 @@ struct ToolGroupRow: View {
     }
 }
 
+/// The one-line reading of a tool call, mirroring the desktop terse row
+/// (rowForToolPart in activity-segment.tsx): a verb, the thing it acted
+/// on, and for edits the added/removed line counts. "Ran List the
+/// workspace" and "Used skill academy-guide" instead of "Bash ls -la" and
+/// a bare "Skill".
+struct ToolRowLabel: Equatable {
+    var verb: String
+    var object: String
+    /// The object is code-ish (a command, path, pattern, url): set in mono.
+    var mono: Bool = false
+    var plus: Int?
+    var minus: Int?
+
+    static func lines(_ s: String?) -> Int? {
+        guard let s, !s.isEmpty else { return nil }
+        return s.split(separator: "\n", omittingEmptySubsequences: false).count
+    }
+
+    /// Up to three trailing path segments, like the desktop shortenPath.
+    static func shortenPath(_ raw: String) -> String {
+        let segs = raw.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        if segs.count <= 3 { return segs.joined(separator: "/") }
+        return segs.suffix(3).joined(separator: "/")
+    }
+
+    static func from(_ part: Part) -> ToolRowLabel {
+        let name = part.toolName ?? "tool"
+        // ACP providers nest the real arguments under `args`.
+        let input = part.input["args"]?.object != nil ? part.input["args"]! : part.input
+        func str(_ k: String) -> String? {
+            guard let v = input[k]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+            return v
+        }
+        func path(_ keys: String...) -> String {
+            for k in keys { if let v = str(k) { return shortenPath(v) } }
+            return ""
+        }
+        switch name {
+        case "Read":
+            return ToolRowLabel(verb: "Read", object: path("file_path", "path"), mono: true)
+        case "Glob":
+            return ToolRowLabel(verb: "Globbed", object: str("pattern") ?? "", mono: true)
+        case "Grep":
+            return ToolRowLabel(verb: "Searched", object: str("pattern") ?? "", mono: true)
+        case "WebSearch":
+            return ToolRowLabel(verb: "Searched web", object: str("query") ?? "")
+        case "WebFetch":
+            return ToolRowLabel(verb: "Fetched", object: str("url") ?? "", mono: true)
+        case "Edit":
+            return ToolRowLabel(verb: "Edited", object: path("file_path", "path"), mono: true,
+                                plus: lines(str("new_string")), minus: lines(str("old_string")))
+        case "MultiEdit":
+            var plus = 0, minus = 0
+            for e in input["edits"]?.array ?? [] {
+                plus += lines(e["new_string"]?.string) ?? 0
+                minus += lines(e["old_string"]?.string) ?? 0
+            }
+            return ToolRowLabel(verb: "Edited", object: path("file_path", "path"), mono: true,
+                                plus: plus > 0 ? plus : nil, minus: minus > 0 ? minus : nil)
+        case "Write":
+            return ToolRowLabel(verb: "Wrote", object: path("file_path", "path"), mono: true, plus: lines(str("content")))
+        case "NotebookEdit":
+            return ToolRowLabel(verb: "Edited", object: path("file_path", "notebook_path"), mono: true)
+        case "Bash":
+            if let d = str("description") { return ToolRowLabel(verb: "Ran", object: d) }
+            return ToolRowLabel(verb: "Ran", object: String((str("command") ?? "").prefix(80)), mono: true)
+        case "run_script":
+            return ToolRowLabel(verb: "Ran", object: str("description") ?? "code script")
+        case "BashOutput":
+            return ToolRowLabel(verb: "Checked", object: "shell output")
+        case "TaskOutput":
+            let id = str("task_id") ?? str("taskId") ?? ""
+            return ToolRowLabel(verb: "Checked", object: id.isEmpty ? "task" : "task \(id.prefix(9))", mono: !id.isEmpty)
+        case "KillShell":
+            return ToolRowLabel(verb: "Killed", object: "shell")
+        case "Skill":
+            return ToolRowLabel(verb: "Used skill", object: str("skill") ?? str("name") ?? "")
+        case "TodoWrite":
+            return ToolRowLabel(verb: "Updated", object: "todos")
+        case "Task", "Agent":
+            return ToolRowLabel(verb: "Delegated", object: str("description") ?? str("prompt") ?? "")
+        default:
+            // Unknown tools read as their name, plus the first short string
+            // argument as the object — the desktop's generic fallback.
+            let verb = name.replacingOccurrences(of: "[_-]+", with: " ", options: .regularExpression)
+            var object = ""
+            if let o = input.object {
+                for k in o.keys.sorted() {
+                    if let v = o[k]?.string, !v.isEmpty, v.count < 200 { object = v; break }
+                }
+            }
+            return ToolRowLabel(verb: verb, object: object)
+        }
+    }
+}
+
 struct ToolLine: View {
     let part: Part
 
     private var icon: String {
         switch part.toolName ?? "" {
-        case "Bash", "run_script": return "terminal"
+        case "Bash", "run_script", "BashOutput", "KillShell": return "terminal"
         case "Read": return "doc.text"
-        case "Write", "Edit", "MultiEdit": return "pencil"
+        case "Write", "Edit", "MultiEdit", "NotebookEdit": return "pencil"
         case "Grep", "Glob", "WebSearch": return "magnifyingglass"
         case "WebFetch": return "globe"
-        case "Task", "Agent": return "person.2"
+        case "Task", "Agent", "TaskOutput": return "person.2"
         case "TodoWrite": return "checklist"
+        case "Skill": return "book.closed"
         default: return "wrench"
         }
-    }
-
-    private var summary: String {
-        let i = part.input
-        if let cmd = i["command"]?.string { return cmd }
-        if let p = i["file_path"]?.string ?? i["path"]?.string { return (p as NSString).lastPathComponent }
-        if let q = i["query"]?.string ?? i["pattern"]?.string { return q }
-        if let d = i["description"]?.string ?? i["prompt"]?.string { return d }
-        if let u = i["url"]?.string { return u }
-        return ""
     }
 
     private var status: (String, Color)? {
@@ -472,20 +559,31 @@ struct ToolLine: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        let label = ToolRowLabel.from(part)
+        HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(width: 18)
-            Text(part.toolName ?? "tool")
+            Text(label.verb)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .layoutPriority(1)
-            Text(summary)
-                .font(.subheadline.monospaced())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if !label.object.isEmpty {
+                Text(label.object)
+                    .font(label.mono ? .subheadline.monospaced() : .subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(label.mono ? .middle : .tail)
+            }
+            if label.plus != nil || label.minus != nil {
+                HStack(spacing: 4) {
+                    if let p = label.plus { Text("+\(p)").foregroundStyle(Theme.accent) }
+                    if let m = label.minus { Text("-\(m)").foregroundStyle(Theme.Text.destructive) }
+                }
+                .font(.caption.monospacedDigit())
+                .layoutPriority(1)
+            }
             Spacer(minLength: 4)
             if let s = status {
                 Image(systemName: s.0).font(.footnote).foregroundStyle(s.1)
@@ -532,17 +630,23 @@ struct ToolDetailSheet: View {
     }
 
     /// The one input that matters gets the code box; the rest are a quiet key/value list.
+    /// ACP providers nest the real arguments under `args`.
+    private var input: JSONValue { part.input["args"]?.object != nil ? part.input["args"]! : part.input }
+
     private var primaryInput: (key: String, value: String)? {
         for key in ["command", "code", "content", "new_string", "query", "pattern", "prompt", "url", "file_path", "path"] {
-            if let v = part.input[key]?.string, !v.isEmpty { return (key, v) }
+            if let v = input[key]?.string, !v.isEmpty { return (key, v) }
         }
         return nil
     }
 
     private var secondaryInputs: [(String, String)] {
-        guard let o = part.input.object else { return [] }
+        guard let o = input.object else { return [] }
+        let headline = ToolRowLabel.from(part).object
         return o.keys.sorted().compactMap { k in
             if k == primaryInput?.key { return nil }
+            // Already shown as the sheet's headline (Bash description, skill name…).
+            if let v = o[k]?.string, v.trimmingCharacters(in: .whitespacesAndNewlines) == headline { return nil }
             let v = o[k]!
             let text = v.string ?? (v.isNull ? "" : v.prettyText)
             return text.isEmpty ? nil : (k, text)
@@ -553,14 +657,23 @@ struct ToolDetailSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    // The row's reading ("Show working tree status…") leads the
+                    // sheet unless it is literally the primary input shown below.
+                    let label = ToolRowLabel.from(part)
+                    if !label.object.isEmpty, label.object != primaryInput?.value.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        Text(label.object)
+                            .font(label.mono ? .body.monospaced() : .body.weight(.medium))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     statusLine
                     if let e = part.errorText {
                         Text(e).font(.callout).foregroundStyle(Theme.Text.destructive)
                     }
                     if let p = primaryInput {
                         codeSection(p.key.replacingOccurrences(of: "_", with: " ").capitalized, p.value)
-                    } else if !part.input.isNull, part.input.object == nil {
-                        codeSection("Input", part.input.string ?? part.input.prettyText)
+                    } else if !input.isNull, input.object == nil {
+                        codeSection("Input", input.string ?? input.prettyText)
                     }
                     let extras = secondaryInputs
                     if !extras.isEmpty {
@@ -585,7 +698,7 @@ struct ToolDetailSheet: View {
                 }
                 .padding(Theme.Spacing.gutter)
             }
-            .navigationTitle(part.toolName ?? "Tool")
+            .navigationTitle(ToolRowLabel.from(part).verb)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
