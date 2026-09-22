@@ -22,6 +22,8 @@ import { isAlmaUri } from '@/lib/almaUri';
 import { parsePreviewUrl } from '@/lib/previewLink';
 import { PreviewLinkChip } from './preview-link';
 import { WebLink } from './web-link';
+import { openFileReferenceLive } from '@/lib/fileReference';
+import { toast } from 'sonner';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 import { Wand2 } from 'lucide-react';
@@ -55,10 +57,20 @@ function isLocalImageRef(src: string): boolean {
     return true; // relative path → resolve against thread workspace
 }
 
-// Rehype plugin to convert local file references to a special https format before rehype-harden blocks them
+// Rehype plugin to convert local file references to a special https format before rehype-harden blocks them.
+// Links get the same treatment: `[打开记录](2026-09-22.md)`, an absolute path or a
+// file:// URL is a file the agent is pointing at, and harden would otherwise turn
+// it into grey text ending in " [blocked]". ExternalLink opens it like a file pill.
 function rehypeLocalFileImages() {
     return (tree: Root) => {
         visit(tree, 'element', (node: Element) => {
+            if (node.tagName === 'a' && typeof node.properties?.href === 'string') {
+                const href = node.properties.href;
+                if (href && isLocalImageRef(href)) {
+                    node.properties.href = `https://${LOCAL_FILE_HOST}/?link=${encodeURIComponent(href)}`;
+                }
+                return;
+            }
             if (node.tagName === 'img' && node.properties?.src) {
                 const src = String(node.properties.src);
                 // Wrap local references in our special https format
@@ -86,6 +98,33 @@ function extractLocalFileUrl(src: string): string | null {
         // Not a valid URL
     }
     return null;
+}
+
+// The original target of a local file link (see rehypeLocalFileImages), as a
+// path openFileReferenceLive understands: file:// unwrapped and percent-decoded,
+// an editor-style #L12 anchor dropped.
+function extractLocalLinkPath(href: string | undefined): string | null {
+    if (!href) return null;
+    try {
+        const url = new URL(href);
+        if (url.host !== LOCAL_FILE_HOST) return null;
+        let target = url.searchParams.get('link');
+        if (!target) return null;
+        target = target.replace(/#.*$/, '');
+        if (target.startsWith('file://')) {
+            target = target.slice('file://'.length);
+            // file:///C:/x → C:/x
+            if (/^\/[A-Za-z]:\//.test(target)) target = target.slice(1);
+        }
+        try {
+            target = decodeURI(target);
+        } catch {
+            // Not percent-encoded after all: keep the text as written.
+        }
+        return target || null;
+    } catch {
+        return null;
+    }
 }
 
 // Custom image component that handles local file URLs by converting them to data URLs
@@ -345,6 +384,40 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     );
 };
 
+const LocalFileLink = ({ path, className, children }: { path: string; className?: string; children?: React.ReactNode }) => {
+    const { t } = useI18n();
+    const open = useCallback(
+        (e: React.MouseEvent<HTMLAnchorElement>) => {
+            e.preventDefault();
+            void openFileReferenceLive(path).then(outcome => {
+                if (outcome === 'opened') return;
+                // No workspace to preview in (export, prompt-app): an absolute path
+                // can still be shown in Finder / Explorer.
+                if (outcome === 'no-workspace' && /^([/]|[A-Za-z]:[\\/])/.test(path) && window.systemFile?.showItemInFolder) {
+                    void window.systemFile.showItemInFolder(path);
+                    return;
+                }
+                toast.error(t('chat.fileReference.notFound', { name: path }));
+            });
+        },
+        [path, t]
+    );
+    return (
+        <a
+            href="#"
+            title={path}
+            onClick={open}
+            className={cn(
+                'wrap-anywhere font-medium text-primary/90 underline decoration-primary/30 decoration-1 underline-offset-[3px] transition-colors hover:text-primary hover:decoration-primary/70',
+                className
+            )}
+            data-streamdown="link"
+        >
+            {children}
+        </a>
+    );
+};
+
 // Custom link component. Evidence links open in Alma's built-in browser so
 // verification stays inside the app (Cmd/Ctrl+click or the chat.openLinksInApp
 // setting for the system browser). Preserves streamdown's default link styles.
@@ -360,6 +433,16 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
         },
         [href, openHttpLink]
     );
+
+    // A link to a file on disk → open it in the Files preview, like a file pill.
+    const localPath = extractLocalLinkPath(href);
+    if (localPath) {
+        return (
+            <LocalFileLink path={localPath} className={className}>
+                {children}
+            </LocalFileLink>
+        );
+    }
 
     // A bare localhost preview URL → the one-click Preview chip instead of an
     // external-browser link (only inside a workspace chat, where there's one to open).
