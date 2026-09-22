@@ -197,6 +197,9 @@ export function TimeCluesEntry() {
         options
     );
     const range = parseDateRangeId(rangeId)!;
+    // Enough days around the month for any 42-cell grid, whatever the week start.
+    const gridId = `${shiftCalendarDate(`${month}-01`, -7)}..${shiftCalendarDate(`${month}-01`, 42)}~${range.timeZone}`;
+    const { data: marks } = useSWR(customOpen ? ['time-clues', 'days', gridId] : null, () => referencesApiClient.timeClueDays(gridId), options);
     const ownCluesIncluded = rangeId === todayId && Boolean(threadId);
     // Clues and scheduled one-shots share the date groups, ordered by time
     // within a day; a reminder set for 15:00 sits next to a message that
@@ -398,6 +401,7 @@ export function TimeCluesEntry() {
                                         start={range.startDate}
                                         end={shiftCalendarDate(range.endDate, -1)}
                                         anchor={anchor}
+                                        marks={marks}
                                         onMonth={setMonth}
                                         onPick={date => {
                                             if (!anchor) {

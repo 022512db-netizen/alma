@@ -144,6 +144,10 @@ class ReferencesAPIClient {
         return this.request(`/api/refs/time-clues?${params}`);
     }
 
+    async timeClueDays(rangeId: string): Promise<{ clueDays: string[]; cronDays: string[] }> {
+        return this.request(`/api/refs/time-clues/days?${new URLSearchParams({ rangeId })}`);
+    }
+
     async markTimeCluesSeen(rangeId: string, ids: string[]): Promise<void> {
         await this.request('/api/refs/time-clues/seen', { method: 'POST', body: JSON.stringify({ rangeId, ids }) });
     }

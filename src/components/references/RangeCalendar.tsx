@@ -33,6 +33,7 @@ export function RangeCalendar({
     start,
     end,
     anchor,
+    marks,
     onMonth,
     onPick,
     labels,
@@ -46,6 +47,8 @@ export function RangeCalendar({
     end: string;
     /** First day of a range being picked, if one click is in. */
     anchor: string | null;
+    /** Days with a time clue (blue) or a scheduled task (green). Presence only. */
+    marks?: { clueDays: string[]; cronDays: string[] };
     onMonth: (month: string) => void;
     onPick: (date: string) => void;
     labels: { previousMonth: string; nextMonth: string };
@@ -59,6 +62,8 @@ export function RangeCalendar({
     const title = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${first}T00:00:00Z`));
     const lo = anchor ?? start;
     const hi = anchor ?? end;
+    const clueDays = new Set(marks?.clueDays);
+    const cronDays = new Set(marks?.cronDays);
     return (
         <div className="w-fit text-xs">
             <div className="flex items-center gap-1 pl-1 text-sm">
@@ -89,7 +94,7 @@ export function RangeCalendar({
                             aria-pressed={isStart || isEnd || between}
                             onClick={() => onPick(date)}
                             className={cn(
-                                'h-8 w-9 tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                                'relative h-8 w-9 tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
                                 isStart || isEnd
                                     ? 'rounded-md bg-foreground font-medium text-background'
                                     : between
@@ -97,10 +102,19 @@ export function RangeCalendar({
                                       : cn('rounded-md hover:bg-muted', inMonth ? 'text-foreground' : 'text-muted-foreground/50'),
                                 between && index % 7 === 0 && 'rounded-l-md',
                                 between && index % 7 === 6 && 'rounded-r-md',
-                                date === today && 'underline decoration-current/40 decoration-1 underline-offset-4'
+                                date === today && 'underline decoration-current/40 decoration-1 underline-offset-2'
                             )}
                         >
                             {Number(date.slice(8))}
+                            {(clueDays.has(date) || cronDays.has(date)) && (
+                                <span
+                                    className={cn('pointer-events-none absolute inset-x-0 bottom-px flex justify-center gap-[3px]', !inMonth && 'opacity-50')}
+                                    aria-hidden
+                                >
+                                    {clueDays.has(date) && <span className="size-[3px] rounded-full bg-sky-500/80" />}
+                                    {cronDays.has(date) && <span className="size-[3px] rounded-full bg-emerald-500/80" />}
+                                </span>
+                            )}
                         </button>
                     );
                 })}

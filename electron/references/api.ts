@@ -36,6 +36,7 @@ import { readCalendarDateSources } from './calendarDateSources';
 import { naturalDateRange, parseDateRangeId } from '../../src/lib/references/dateRange';
 import { acknowledgeTimeClues, ignoreTimeClue, indexMessageTimeClues, readTimeClues } from './timeClues';
 import { scheduledTimeClues } from './scheduledTimeClues';
+import { readTimeClueDays } from './timeClueDays';
 
 export interface ReferenceApiDeps {
     /** Broadcast to /ws/threads subscribers (renderer + bridges). */
@@ -140,6 +141,18 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
             // read live from the job list, not paged out of the clue index.
             const scheduled = offset === 0 ? scheduledTimeClues(readCronJobs(), range, id => databaseService.getThreadById(id)) : [];
             return res.json({ ...readTimeClues(databaseService, range, str(req.query.threadId), offset), scheduled });
+        } catch (error) {
+            return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+
+    app.get('/api/refs/time-clues/days', (req: Request, res: Response) => {
+        const range = parseDateRangeId(str(req.query.rangeId) || '');
+        if (!range || Date.parse(range.endAt) - Date.parse(range.startAt) > 62 * 86400000) {
+            return res.status(400).json({ error: 'Valid range of at most 62 days required' });
+        }
+        try {
+            return res.json(readTimeClueDays(databaseService, range, readCronJobs()));
         } catch (error) {
             return res.status(422).json({ error: error instanceof Error ? error.message : String(error) });
         }
