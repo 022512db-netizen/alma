@@ -98,6 +98,87 @@ final class ThreadModel {
 
     var title: String { thread?.title ?? "" }
 
+    /// The project the thread lives in (a draft knows it before the row exists).
+    var workspaceId: String? { thread?.workspaceId ?? draftWorkspaceId }
+
+    // MARK: Skills
+
+    /// The explicit skill selection; empty lets the Mac pick per message.
+    /// Until the phone touches it, this mirrors what the Mac stored on the
+    /// thread; after that it is the phone's own list, so a draft can select
+    /// skills before its row exists.
+    var skillIds: [String] { skillIdsSeeded ? localSkillIds : (thread?.skillIds ?? []) }
+    private var localSkillIds: [String] = []
+    private var skillIdsSeeded = false
+
+    /// `/skill` in the composer toggles a skill; the Mac stores the set on
+    /// the thread, like the desktop composer's skill picker does.
+    func toggleSkill(_ id: String) async {
+        if !skillIdsSeeded { skillIdsSeeded = true; localSkillIds = thread?.skillIds ?? [] }
+        if let i = localSkillIds.firstIndex(of: id) { localSkillIds.remove(at: i) } else { localSkillIds.append(id) }
+        let ids = localSkillIds
+        guard await ensureCreated(), let api = app.api else { return }
+        do {
+            try await api.updateThread(threadId, fields: ["skillIds": .array(ids.map { .string($0) })])
+            thread?.skillIds = ids
+        } catch {
+            Log.chat.error("skills: update failed: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: Compaction
+
+    enum Compaction: Equatable {
+        case running
+        case done(savedTokens: Int)
+        case nothing
+        case failed(String)
+    }
+    /// What `/compact` is doing, for the composer's status line; clears
+    /// itself a few seconds after finishing.
+    private(set) var compaction: Compaction?
+    private var compactionClear: Task<Void, Never>?
+
+    /// `/compact`: fold older turns into a summary on the Mac.
+    func compact() async {
+        guard draftId == nil || thread != nil, let api = app.api else {
+            setCompaction(.nothing)
+            return
+        }
+        guard messages.count > 1 else {
+            setCompaction(.nothing)
+            return
+        }
+        setCompaction(.running)
+        do {
+            let r = try await api.compactThread(threadId, model: thread?.model ?? app.selectedModel)
+            if r.success {
+                setCompaction(.done(savedTokens: r.savedTokens))
+            } else if r.code == "nothing_to_compact" {
+                setCompaction(.nothing)
+            } else {
+                setCompaction(.failed(r.error ?? "Couldn't compact"))
+            }
+        } catch {
+            // The request can outlive the tunnel's timeout while the Mac is
+            // still summarising; the socket's context_compacted then settles it.
+            if compaction == .running, (error as? URLError)?.code == .timedOut { return }
+            setCompaction(.failed(error.localizedDescription))
+        }
+        load()
+    }
+
+    private func setCompaction(_ c: Compaction?) {
+        compaction = c
+        compactionClear?.cancel()
+        guard c != nil, c != .running else { return }
+        compactionClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.compaction = nil
+        }
+    }
+
 
     func load() {
         loadTask?.cancel()
@@ -423,6 +504,16 @@ final class ThreadModel {
             turnEndTick &+= 1
         case "title_generated":
             if let title = e.data["title"]?.string { thread?.title = title }
+        case "context_compaction_started":
+            setCompaction(.running)
+        case "context_compacted":
+            if e.data["success"]?.bool == true {
+                let saved = (e.data["originalTokens"]?.int ?? 0) - (e.data["compactedTokens"]?.int ?? 0)
+                setCompaction(.done(savedTokens: max(saved, 0)))
+                load()
+            } else if compaction == .running {
+                setCompaction(.nothing)
+            }
         default:
             break
         }

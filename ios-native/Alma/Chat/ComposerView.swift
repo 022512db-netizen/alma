@@ -19,6 +19,20 @@ struct ComposerView: View {
     @State private var attachError: String?
     @FocusState private var focused: Bool
 
+    // `/` and `@` (see ComposerPickers.swift)
+    @State private var trigger: ComposerTrigger?
+    /// Start offset of an `@` run the reader closed or completed: it stays
+    /// closed until a new `@` begins.
+    @State private var dismissedAtStart: Int?
+    @State private var tokens: [ComposerReferenceToken] = []
+    @State private var skills: [SkillInfo]?
+    @State private var prompts: [PromptInfo]?
+    @State private var kinds: [ReferenceKindInfo] = []
+    @State private var results: [ReferenceCandidate] = []
+    @State private var searching = false
+    @State private var searchTask: Task<Void, Never>?
+    @State private var catalogTask: Task<Void, Never>?
+
     /// Files bigger than this stay on the phone; the relay is not a file
     /// transfer channel.
     private static let maxFileBytes = 20 * 1024 * 1024
@@ -39,8 +53,27 @@ struct ComposerView: View {
     var body: some View {
         VStack(spacing: 8) {
             if let editing = model.editing {
-                EditingStrip(text: editing.text) { cancelEdit() }
+                EditingStrip(text: ComposerReferences.unmaterialize(editing.text).text) { cancelEdit() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let compaction = model.compaction {
+                CompactionStrip(state: compaction)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            switch trigger {
+            case .slash(let query, _):
+                SlashMenu(query: query, skills: skills, prompts: prompts, selectedSkillIds: Set(model.skillIds), canCompact: model.messages.count > 1,
+                          onSkill: pickSkill, onPrompt: pickPrompt, onCompact: runCompact)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .at(let query, _):
+                let scope = ReferenceScope(query: query, kinds: kinds)
+                ReferencePanel(query: scope.text, kinds: kinds, activeKind: scope.kind, results: results, searching: searching,
+                               onKind: pickKind, onClearKind: clearKind, onPick: pickReference)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case nil:
+                EmptyView()
             }
             if !attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -98,6 +131,9 @@ struct ComposerView: View {
             .padding(.top, attachments.isEmpty && model.editing == nil ? 6 : 0)
         }
         .animation(Motion.snappy, value: model.editing)
+        .animation(Motion.snappy, value: trigger)
+        .animation(Motion.snappy, value: model.compaction)
+        .onChange(of: text) { _, new in textChanged(new) }
         .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: pickerItems) { _, items in
@@ -119,7 +155,12 @@ struct ComposerView: View {
         } message: { Text(attachError ?? "") }
         .onChange(of: model.editing) { _, editing in
             // Entering edit mode moves the message into the field.
-            if let editing { text = editing.text; focused = true }
+            if let editing {
+                let (plain, refs) = ComposerReferences.unmaterialize(editing.text)
+                tokens = refs
+                text = plain
+                focused = true
+            }
         }
         .task {
             #if DEBUG
@@ -166,6 +207,7 @@ struct ComposerView: View {
         Haptics.selection()
         model.cancelEdit()
         text = ""
+        tokens = []
         focused = false
     }
 
@@ -176,13 +218,156 @@ struct ComposerView: View {
             return
         }
         guard canSend else { return }
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens)
         let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }
         text = ""
+        tokens = []
         attachments = []
         Haptics.impact(.light)
         Task { await model.send(text: t, files: files) }
     }
+
+    // MARK: `/` and `@`
+
+    private func textChanged(_ new: String) {
+        tokens = ComposerReferences.prune(tokens, in: new)
+        var next = ComposerTrigger.detect(in: new)
+        if case .at(_, let start) = next, start == dismissedAtStart { next = nil }
+        // An `@` run that begins with a picked reference's label is that
+        // reference (plus whatever follows it), not a new search — so text
+        // restored for editing, or typed after a pick, keeps the panel closed.
+        if case .at(let query, _) = next, tokens.contains(where: { query == $0.label || query.hasPrefix($0.label + " ") }) { next = nil }
+        if case .at = next {} else { dismissedAtStart = nil }
+        if next != trigger { trigger = next }
+        switch next {
+        case .slash:
+            loadCatalog()
+        case .at(let query, _):
+            loadKinds()
+            search(query)
+        case nil:
+            searchTask?.cancel()
+            searching = false
+            if !results.isEmpty { results = [] }
+        }
+    }
+
+    /// Replace the run the trigger covers (from its `/` or `@` to the end).
+    private func replaceRun(with replacement: String) {
+        guard let trigger else { return }
+        let chars = Array(text)
+        let head = String(chars[..<min(trigger.start, chars.count)])
+        text = head + replacement
+    }
+
+    private func loadCatalog() {
+        guard skills == nil || prompts == nil, catalogTask == nil, let api = app.api else { return }
+        let path = app.workspaces.first { $0.id == model.workspaceId }?.path
+        catalogTask = Task {
+            async let s = api.skills(workspacePath: path)
+            async let p = api.prompts()
+            skills = (try? await s)?.filter(\.enabled) ?? []
+            prompts = (try? await p) ?? []
+            catalogTask = nil
+        }
+    }
+
+    private func loadKinds() {
+        guard kinds.isEmpty, let api = app.api else { return }
+        Task { kinds = (try? await api.referenceKinds()) ?? [] }
+    }
+
+    private func search(_ query: String) {
+        searchTask?.cancel()
+        guard let api = app.api else { return }
+        let scope = ReferenceScope(query: query, kinds: kinds)
+        let threadId = model.draftId == nil || model.thread != nil ? model.threadId : nil
+        let workspaceId = model.workspaceId
+        searching = true
+        searchTask = Task {
+            // The desktop picker's debounce; a keystroke burst is one request.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let limit = scope.kind != nil ? 40 : (scope.text.isEmpty ? 4 : 6)
+            let found = (try? await api.searchReferences(query: scope.text, kinds: scope.kind.map { [$0.kind] } ?? [], threadId: threadId, workspaceId: workspaceId, limitPerKind: limit)) ?? []
+            guard !Task.isCancelled else { return }
+            results = found
+            searching = false
+        }
+    }
+
+    private func pickSkill(_ skill: SkillInfo) {
+        Haptics.selection()
+        let base = { () -> String in
+            guard let trigger else { return text }
+            return String(Array(text)[..<min(trigger.start, text.count)])
+        }()
+        if ComposerSkills.contains(base, skill: skill) {
+            text = ComposerSkills.remove(base, skill: skill)
+        } else {
+            let sep = base.isEmpty || base.last!.isWhitespace ? "" : " "
+            text = base + sep + ComposerSkills.token(for: skill) + " "
+        }
+        Task { await model.toggleSkill(skill.id) }
+    }
+
+    /// A saved prompt is sent as the message, as the desktop does.
+    private func pickPrompt(_ prompt: PromptInfo) {
+        Haptics.selection()
+        replaceRun(with: prompt.content)
+        trigger = nil
+        primaryAction()
+    }
+
+    private func runCompact() {
+        Haptics.impact(.light)
+        replaceRun(with: "")
+        text = text.trimmingCharacters(in: .whitespaces)
+        trigger = nil
+        Task { await model.compact() }
+    }
+
+    private func pickKind(_ kind: ReferenceKindInfo) {
+        Haptics.selection()
+        replaceRun(with: "@\(kind.kind):")
+    }
+
+    private func clearKind() {
+        Haptics.selection()
+        replaceRun(with: "@")
+    }
+
+    private func pickReference(_ c: ReferenceCandidate) {
+        Haptics.selection()
+        guard let trigger else { return }
+        let label = ComposerReferences.allocateLabel(c.title, uri: c.uri, existing: tokens)
+        if !tokens.contains(where: { $0.uri == c.uri && $0.label == label }) {
+            tokens.append(ComposerReferenceToken(label: label, uri: c.uri, kind: c.kind))
+        }
+        dismissedAtStart = trigger.start
+        replaceRun(with: "@\(label) ")
+    }
+}
+
+/// `@kind:query` narrows the search to one kind; the prefix is any of the
+/// kind's aliases (id, label, short prefixes).
+struct ReferenceScope {
+    let kind: ReferenceKindInfo?
+    let text: String
+
+    init(query: String, kinds: [ReferenceKindInfo]) {
+        if let colon = query.firstIndex(of: ":"), colon > query.startIndex {
+            let alias = String(query[..<colon])
+            if let k = kinds.first(where: { $0.matches(alias: alias) }) {
+                kind = k
+                text = String(query[query.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                return
+            }
+        }
+        kind = nil
+        text = query.trimmingCharacters(in: .whitespaces)
+    }
+
 }
 
 /// "Editing" banner above the field: what is being rewritten, and a way out.

@@ -28,6 +28,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// Explicit artifact workspace (desktop "enable artifacts" toggle).
     var artifactWorkspaceId: String?
     var enableArtifacts: Bool
+    /// Explicit skill selection for the thread; empty means "let the Mac pick".
+    var skillIds: [String]
     var activePath: [String]
     var createdAt: Date
     var updatedAt: Date
@@ -44,6 +46,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         sidebarPinSlot = json["sidebarPinSlot"]?.int
         artifactWorkspaceId = json["artifactWorkspaceId"]?.string
         enableArtifacts = json["enableArtifacts"]?.bool ?? false
+        skillIds = json["skillIds"]?.array?.compactMap(\.string) ?? []
         activePath = json["metadata"]?["activePath"]?.array?.compactMap(\.string) ?? []
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date()
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt

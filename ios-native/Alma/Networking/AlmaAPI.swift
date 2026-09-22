@@ -84,6 +84,61 @@ final class AlmaAPI: Sendable {
         _ = try check(await backend.put("/api/threads/\(id)", json: fields))
     }
 
+    // MARK: Composer pickers
+
+    /// Skills the Mac knows, for the composer's `/` menu (content omitted).
+    func skills(workspacePath: String?) async throws -> [SkillInfo] {
+        let r = try check(await backend.get("/api/skills" + Self.query([("workspacePath", workspacePath)])))
+        return (r.json?["skills"]?.array ?? []).compactMap(SkillInfo.init)
+    }
+
+    func prompts() async throws -> [PromptInfo] {
+        let r = try check(await backend.get("/api/prompts"))
+        return (r.json?.array ?? []).compactMap(PromptInfo.init)
+    }
+
+    func referenceKinds() async throws -> [ReferenceKindInfo] {
+        let r = try check(await backend.get("/api/refs/kinds"))
+        return (r.json?["kinds"]?.array ?? []).compactMap(ReferenceKindInfo.init).sorted { $0.order < $1.order }
+    }
+
+    /// The same search the desktop `@` picker runs: cross-kind by relevance
+    /// with a query, a few per kind when browsing, many when one kind is named.
+    func searchReferences(query: String, kinds: [String], threadId: String?, workspaceId: String?, limitPerKind: Int) async throws -> [ReferenceCandidate] {
+        let path = "/api/refs/search" + Self.query([
+            ("q", query),
+            ("kinds", kinds.isEmpty ? nil : kinds.joined(separator: ",")),
+            ("threadId", threadId),
+            ("workspaceId", workspaceId),
+            ("limitPerKind", String(limitPerKind)),
+            ("limit", String(limitPerKind * max(kinds.count, 8))),
+            ("timeZone", TimeZone.current.identifier),
+        ])
+        let r = try check(await backend.get(path))
+        return (r.json?["results"]?.array ?? []).compactMap(ReferenceCandidate.init)
+    }
+
+    /// `/compact`: fold older turns into a summary. Slow (the Mac runs a
+    /// model over the history); the socket's context_compacted event is the
+    /// reliable finish signal, this answer is the fast path.
+    func compactThread(_ id: String, model: String?) async throws -> CompactResult {
+        var body: [String: JSONValue] = [:]
+        if let model { body["model"] = .string(model) }
+        let r = try check(await backend.post("/api/threads/\(id)/compact", json: .object(body)))
+        return CompactResult(r.json)
+    }
+
+    /// `?a=1&b=2` from pairs, skipping nils; strict percent-encoding so a
+    /// query containing `&`, `=` or `+` survives.
+    static func query(_ pairs: [(String, String?)]) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let parts = pairs.compactMap { key, value -> String? in
+            guard let value else { return nil }
+            return key + "=" + (value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+        }
+        return parts.isEmpty ? "" : "?" + parts.joined(separator: "&")
+    }
+
     func switchVersion(messageId: String, direction: String) async throws -> [String] {
         let r = try check(await backend.post("/api/messages/\(messageId)/switch-version", json: ["direction": .string(direction)]))
         return r.json?["activePath"]?.array?.compactMap(\.string) ?? []
