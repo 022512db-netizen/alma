@@ -25,7 +25,7 @@ import posthog from 'posthog-js';
 import { AnalyticsEvents } from '@/hooks/useAnalytics';
 import { ptcLiveCalls } from '@/lib/ptcLiveCalls';
 import type { PtcInnerCall } from '@/components/ai-elements/tool';
-import { parseTaskIdFromSubagentMessageId } from '@/lib/subagentMessageUtils';
+import { parseTaskIdFromSubagentMessageId, subagentRunKey } from '@/lib/subagentMessageUtils';
 import type { MessageDeltaPayload, SubagentMessage, SubagentMessageAddedPayload, SubagentStreamPayload } from '@/types/streaming';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
@@ -245,7 +245,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     }, []);
 
     const queueSubagentUpdate = useCallback((subagent: SubagentMessage) => {
-        pendingSubagentUpdatesRef.current.set(subagent.taskId, subagent);
+        pendingSubagentUpdatesRef.current.set(subagentRunKey(subagent), subagent);
         if (subagentRafIdRef.current !== null || subagentFlushTimerRef.current !== null) return;
 
         const scheduleFlush = () => {
@@ -260,10 +260,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 startTransition(() => {
                     setSubagentMessages(prev => {
                         let next: Map<string, SubagentMessage> | null = null;
-                        for (const [taskId, update] of updates) {
-                            if (prev.get(taskId) === update) continue;
+                        for (const [runKey, update] of updates) {
+                            if (prev.get(runKey) === update) continue;
                             next ??= new Map(prev);
-                            next.set(taskId, update);
+                            next.set(runKey, update);
                         }
                         return next ?? prev;
                     });
@@ -490,7 +490,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                     const restoredMap = new Map<string, SubagentMessage>();
                     for (const subagent of validSubagents) {
-                        restoredMap.set(subagent.taskId, subagent);
+                        restoredMap.set(subagentRunKey(subagent), subagent);
                     }
                     setSubagentMessages(restoredMap);
                 } else {
@@ -925,14 +925,20 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 for (const msg of messages) {
                     const parentToolCallId = msg.parentToolCallId;
                     if (!parentToolCallId) continue;
-                    const taskId = msg.metadata?.subagentTaskId || parseTaskIdFromSubagentMessageId(msg.message.id) || msg.id;
-                    const live = subagentAccumulator.getSubagent(taskId);
+                    // One entry per run (subagentMessageId): a resumed agent's
+                    // runs share the taskId but each has its own Task card. The
+                    // stored UIMessage id is empty, so the run id comes from the
+                    // row id (`<threadId>--subagent-<taskId>-<ts>`).
+                    const rowPrefix = `${threadId}--`;
+                    const runKey = msg.message.id || (msg.id.startsWith(rowPrefix) ? msg.id.slice(rowPrefix.length) : msg.id);
+                    const taskId = msg.metadata?.subagentTaskId || parseTaskIdFromSubagentMessageId(runKey) || msg.id;
+                    const live = subagentAccumulator.getSubagent(runKey);
 
                     subagentMap.set(
-                        taskId,
+                        runKey,
                         live ?? {
                             taskId,
-                            message: msg.message,
+                            message: msg.message.id ? msg.message : { ...msg.message, id: runKey },
                             isStreaming: false,
                             parentMessageId: msg.metadata?.subagentParentMessageId || '',
                             parentToolCallId,

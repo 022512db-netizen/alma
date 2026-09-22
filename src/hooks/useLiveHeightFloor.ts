@@ -24,6 +24,8 @@ import { useLayoutEffect, type RefObject } from 'react';
  * the floor comes down to `content + cap` — a bounded slide instead of a
  * blank screen — and the header stays on screen.
  *
+ * The floor never exceeds the box's own `max-height`.
+ *
  * When `live` ends the floor is released so a turn settles at most once, at
  * its end: eased by default (per-delta height animation while streaming would
  * fight virtua's follow loop; a single ease at the end runs after the follow
@@ -66,7 +68,14 @@ export function useLiveHeightFloor(
         const observer = new ResizeObserver(entries => {
             const entry = entries[entries.length - 1];
             if (!entry) return;
-            const size = (entry.borderBoxSize?.[0]?.blockSize ?? content.getBoundingClientRect().height) + padding;
+            // min-height beats max-height, so an uncapped floor grew a
+            // capped scroll box (a subagent card) past its cap for the whole
+            // run, then snapped it back — scrolled to the top — when it ended.
+            const cap = parseFloat(getComputedStyle(box).maxHeight);
+            const size = Math.min(
+                (entry.borderBoxSize?.[0]?.blockSize ?? content.getBoundingClientRect().height) + padding,
+                Number.isFinite(cap) ? cap : Infinity
+            );
             if (size > floor) {
                 floor = size;
                 box.style.minHeight = `${floor}px`;

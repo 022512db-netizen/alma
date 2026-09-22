@@ -10,6 +10,15 @@ export function parseTaskIdFromSubagentMessageId(subagentMessageId?: string | nu
     return match?.[1] || null;
 }
 
+/**
+ * The key a subagent RUN is stored under: its subagentMessageId. Never the
+ * taskId — a resumed agent keeps its taskId across Task calls, and keying by
+ * it let the resumed run overwrite (and impersonate) the finished one.
+ */
+export function subagentRunKey(subagentMessage: SubagentMessage): string {
+    return subagentMessage.message.id || subagentMessage.taskId;
+}
+
 function getSubagentMessageStartTime(subagentMessage: SubagentMessage): number {
     const messageId = subagentMessage.message.id;
     const match = /^subagent-(.+)-(\d+)$/.exec(messageId);
@@ -37,16 +46,20 @@ export function collectTaskSubagentMessages(
         return [];
     }
 
-    const deduped = new Map<string, SubagentMessage>();
+    // Runs started by THIS Task call win outright. A resumed agent keeps its
+    // taskId, so matching by taskId alone put the live resumed run into the
+    // earlier, finished card as well. taskId stays the fallback for a card
+    // whose call id never reached the run (rewritten/missing toolCallId).
+    const byToolCall = new Map<string, SubagentMessage>();
+    const byTaskId = new Map<string, SubagentMessage>();
     for (const subagentMessage of subagentMessages.values()) {
-        const matchesTaskId = taskId ? subagentMessage.taskId === taskId : false;
-        const matchesToolCallId = parentToolCallId ? subagentMessage.parentToolCallId === parentToolCallId : false;
-        if (!matchesTaskId && !matchesToolCallId) {
-            continue;
+        if (parentToolCallId && subagentMessage.parentToolCallId === parentToolCallId) {
+            byToolCall.set(subagentRunKey(subagentMessage), subagentMessage);
+        } else if (taskId && subagentMessage.taskId === taskId) {
+            byTaskId.set(subagentRunKey(subagentMessage), subagentMessage);
         }
-
-        deduped.set(subagentMessage.taskId, subagentMessage);
     }
+    const deduped = byToolCall.size > 0 ? byToolCall : latestRunPerTask(byTaskId);
 
     return Array.from(deduped.values()).sort((left, right) => {
         const timeDiff = getSubagentMessageStartTime(left) - getSubagentMessageStartTime(right);
@@ -56,6 +69,16 @@ export function collectTaskSubagentMessages(
 
         return left.taskId.localeCompare(right.taskId);
     });
+}
+
+/** taskId-only matches: keep one run per task, the newest (the pre-run-key behaviour). */
+function latestRunPerTask(runs: Map<string, SubagentMessage>): Map<string, SubagentMessage> {
+    const latest = new Map<string, SubagentMessage>();
+    for (const run of runs.values()) {
+        const current = latest.get(run.taskId);
+        if (!current || getSubagentMessageStartTime(run) >= getSubagentMessageStartTime(current)) latest.set(run.taskId, run);
+    }
+    return latest;
 }
 
 export function getLatestTaskSubagentMessage(
@@ -171,7 +194,7 @@ export function sliceSubagentMessagesByOwner(
             slice = new Map();
             result.set(owner, slice);
         }
-        slice.set(subagent.taskId, subagent);
+        slice.set(subagentRunKey(subagent), subagent);
     }
 
     if (previous) {
@@ -179,8 +202,8 @@ export function sliceSubagentMessagesByOwner(
             const prior = previous.get(messageId);
             if (!prior || prior.size !== slice.size) continue;
             let same = true;
-            for (const [taskId, subagent] of slice) {
-                if (prior.get(taskId) !== subagent) {
+            for (const [runKey, subagent] of slice) {
+                if (prior.get(runKey) !== subagent) {
                     same = false;
                     break;
                 }

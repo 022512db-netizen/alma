@@ -69,6 +69,34 @@ describe('collectTaskSubagentMessages', () => {
     });
 });
 
+describe('collectTaskSubagentMessages with a resumed agent', () => {
+    // `Task resume: <id>` keeps the taskId but runs under a new Task call.
+    const finished = { ...createSubagentMessage('task-a', 100, 'tool-1'), isStreaming: false };
+    const resumed = { ...createSubagentMessage('task-a', 200, 'tool-2'), isStreaming: true };
+    const subagentMessages = new Map<string, SubagentMessage>([
+        [finished.message.id, finished],
+        [resumed.message.id, resumed],
+    ]);
+
+    test('the finished card keeps its own run instead of the live resumed one', () => {
+        expect(collectTaskSubagentMessages(subagentMessages, { taskId: 'task-a', parentToolCallId: 'tool-1' })).toEqual([finished]);
+    });
+
+    test('the resuming card shows the resumed run only', () => {
+        expect(collectTaskSubagentMessages(subagentMessages, { taskId: 'task-a', parentToolCallId: 'tool-2' })).toEqual([resumed]);
+        expect(collectTaskSubagentMessages(subagentMessages, { parentToolCallId: 'tool-2' })).toEqual([resumed]);
+    });
+
+    test('a card whose call id matches no run falls back to the newest run of its task', () => {
+        expect(collectTaskSubagentMessages(subagentMessages, { taskId: 'task-a', parentToolCallId: 'tool-x' })).toEqual([resumed]);
+    });
+
+    test('slices keep both runs of the task', () => {
+        const slices = sliceSubagentMessagesByOwner(subagentMessages, ['message-1'], () => ({ toolCallIds: ['tool-1', 'tool-2'], taskIds: ['task-a'] }));
+        expect(slices.get('message-1')?.size).toBe(2);
+    });
+});
+
 describe('sliceSubagentMessagesByOwner', () => {
     const taskPart = (toolCallId: string, taskId?: string) =>
         ({
@@ -114,9 +142,9 @@ describe('sliceSubagentMessagesByOwner', () => {
         const slices = sliceSubagentMessagesByOwner(map, anchors.keys(), id => anchors.get(id) ?? null);
 
         expect([...slices.keys()].sort()).toEqual(['m1', 'm2', 'm3']);
-        expect(slices.get('m1')?.get('task-a')).toBe(byToolCall);
-        expect(slices.get('m2')?.get('task-b')).toBe(byTaskId);
-        expect(slices.get('m3')?.get('task-c')).toBe(byParent);
+        expect(slices.get('m1')?.get(byToolCall.message.id)).toBe(byToolCall);
+        expect(slices.get('m2')?.get(byTaskId.message.id)).toBe(byTaskId);
+        expect(slices.get('m3')?.get(byParent.message.id)).toBe(byParent);
         expect(collectTaskSubagentMessages(slices.get('m1'), { parentToolCallId: 'call-a' })).toEqual([byToolCall]);
     });
 
@@ -151,7 +179,7 @@ describe('sliceSubagentMessagesByOwner', () => {
 
         expect(second.get('m1')).toBe(first.get('m1'));
         expect(second.get('m2')).not.toBe(first.get('m2'));
-        expect(second.get('m2')?.get('task-b')).toBe(b2);
+        expect(second.get('m2')?.get(b2.message.id)).toBe(b2);
     });
 
     test('an empty thread map yields no slices', () => {

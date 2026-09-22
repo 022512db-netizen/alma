@@ -1,6 +1,11 @@
 /**
  * SubagentAccumulator handles incremental subagent message updates from the WebSocket.
- * Subagent messages are tracked by taskId and associated with their parent tool call.
+ *
+ * Entries are keyed by RUN — the subagentMessageId (`subagent-<taskId>-<ts>`),
+ * not the taskId. A resumed agent (`Task resume: <id>`) keeps its taskId but
+ * starts a new run under a new Task tool call; keying by taskId made the new
+ * run overwrite the old one, so the finished first card re-rendered the live
+ * second run ("both subagents streaming at once, same transcript").
  */
 
 import type { UIMessage } from 'ai';
@@ -44,10 +49,10 @@ class SubagentAccumulatorClass {
     private accumulators = new Map<string, SubagentAccumulatorState>();
 
     // Callback for notifying React of state changes
-    private onChange?: (taskId: string, message: SubagentMessage, threadId: string) => void;
+    private onChange?: (runKey: string, message: SubagentMessage, threadId: string) => void;
     // Further listeners: every mounted conversation pane (the routed one and a
     // split pane) subscribes here and filters by its own thread.
-    private changeListeners = new Set<(taskId: string, message: SubagentMessage, threadId: string) => void>();
+    private changeListeners = new Set<(runKey: string, message: SubagentMessage, threadId: string) => void>();
 
     private snapshotLoader?: LiveSubagentSnapshotLoader;
     private hydrationInFlight = new Map<string, Promise<void>>();
@@ -56,12 +61,12 @@ class SubagentAccumulatorClass {
     /**
      * Set the callback for when a subagent message changes
      */
-    setOnChange(callback: ((taskId: string, message: SubagentMessage, threadId: string) => void) | undefined): void {
+    setOnChange(callback: ((runKey: string, message: SubagentMessage, threadId: string) => void) | undefined): void {
         this.onChange = callback;
     }
 
     /** Subscribe to subagent changes; returns the unsubscribe. */
-    addChangeListener(listener: (taskId: string, message: SubagentMessage, threadId: string) => void): () => void {
+    addChangeListener(listener: (runKey: string, message: SubagentMessage, threadId: string) => void): () => void {
         this.changeListeners.add(listener);
         return () => {
             this.changeListeners.delete(listener);
@@ -82,10 +87,12 @@ class SubagentAccumulatorClass {
     initMessage(payload: SubagentMessageAddedPayload): void {
         const { context, message } = payload;
 
-        this.accumulators.set(context.taskId, {
+        this.accumulators.set(context.subagentMessageId, {
             taskId: context.taskId,
             threadId: context.threadId,
-            message: structuredClone(message),
+            // The server's message carries an empty id; the run id is what
+            // keys the run everywhere downstream (subagentRunKey).
+            message: { ...structuredClone(message), id: context.subagentMessageId },
             parentMessageId: context.parentMessageId,
             parentToolCallId: context.parentToolCallId,
             subagentMessageId: context.subagentMessageId,
@@ -95,14 +102,14 @@ class SubagentAccumulatorClass {
             hydrating: false,
         });
 
-        this.notifyChange(context.taskId);
+        this.notifyChange(context.subagentMessageId);
     }
 
     /**
-     * Check if a subagent is being tracked
+     * Check if a subagent run is being tracked
      */
-    hasSubagent(taskId: string): boolean {
-        return this.accumulators.has(taskId);
+    hasSubagent(runKey: string): boolean {
+        return this.accumulators.has(runKey);
     }
 
     /**
@@ -110,7 +117,7 @@ class SubagentAccumulatorClass {
      */
     applyDeltas(payload: SubagentStreamPayload): void {
         const { context, deltas } = payload;
-        let acc = this.accumulators.get(context.taskId);
+        let acc = this.accumulators.get(context.subagentMessageId);
 
         // No base for these deltas (page refresh mid-stream): park them and
         // ask the server for the transcript they apply to. See `hydrating`.
@@ -132,7 +139,7 @@ class SubagentAccumulatorClass {
                 isStreaming: true,
                 hydrating: true,
             };
-            this.accumulators.set(context.taskId, newAcc);
+            this.accumulators.set(context.subagentMessageId, newAcc);
             acc = newAcc;
         }
 
@@ -177,7 +184,7 @@ class SubagentAccumulatorClass {
         if (hasChanges) {
             // Clone message for React state detection
             acc.message = this.cloneMessage(acc.message);
-            this.notifyChange(context.taskId);
+            this.notifyChange(context.subagentMessageId);
         }
     }
 
@@ -190,7 +197,7 @@ class SubagentAccumulatorClass {
      * transcript in renderer memory until the turn ends.
      */
     completeSubagent(context: SubagentStreamContext, finalMessage?: UIMessage): void {
-        const acc = this.accumulators.get(context.taskId);
+        const acc = this.accumulators.get(context.subagentMessageId);
         if (acc) {
             const hasFinal = !!finalMessage && Array.isArray(finalMessage.parts) && finalMessage.parts.length > 0;
             if (hasFinal) {
@@ -198,14 +205,14 @@ class SubagentAccumulatorClass {
             } else if (acc.hydrating) {
                 // Parked with no transcript and none coming: publishing empty
                 // parts would blank the persisted card. The DB row is the record.
-                this.accumulators.delete(context.taskId);
+                this.accumulators.delete(context.subagentMessageId);
                 return;
             }
             // The final message supersedes any snapshot still in flight.
             acc.hydrating = false;
             acc.pendingDeltas = [];
             acc.isStreaming = false;
-            this.notifyChange(context.taskId);
+            this.notifyChange(context.subagentMessageId);
         }
     }
 
@@ -244,7 +251,7 @@ class SubagentAccumulatorClass {
      */
     applyLiveSnapshot(snapshot: LiveSubagentSnapshot): void {
         const { context } = snapshot;
-        const acc = this.accumulators.get(context.taskId);
+        const acc = this.accumulators.get(context.subagentMessageId);
         // Only a still-parked entry takes a snapshot: a completed subagent
         // already holds its final message, and a live one would be rewound.
         if (!acc || !acc.hydrating) return;
@@ -270,7 +277,7 @@ class SubagentAccumulatorClass {
         }
 
         acc.message = this.cloneMessage(acc.message);
-        this.notifyChange(context.taskId);
+        this.notifyChange(context.subagentMessageId);
     }
 
     /**
@@ -282,8 +289,8 @@ class SubagentAccumulatorClass {
      */
     seedLive(snapshot: LiveSubagentSnapshot): void {
         const { context } = snapshot;
-        if (this.accumulators.has(context.taskId)) return;
-        this.accumulators.set(context.taskId, {
+        if (this.accumulators.has(context.subagentMessageId)) return;
+        this.accumulators.set(context.subagentMessageId, {
             taskId: context.taskId,
             threadId: context.threadId,
             message: this.cloneMessage({ ...snapshot.message, id: context.subagentMessageId }),
@@ -295,12 +302,12 @@ class SubagentAccumulatorClass {
             isStreaming: true,
             hydrating: false,
         });
-        this.notifyChange(context.taskId);
+        this.notifyChange(context.subagentMessageId);
     }
 
     /** Whether a tracked subagent is still waiting for its live snapshot. */
-    isHydrating(taskId: string): boolean {
-        return this.accumulators.get(taskId)?.hydrating ?? false;
+    isHydrating(runKey: string): boolean {
+        return this.accumulators.get(runKey)?.hydrating ?? false;
     }
 
     /**
@@ -323,10 +330,10 @@ class SubagentAccumulatorClass {
     }
 
     /**
-     * Get subagent message by taskId
+     * Get a subagent run by its subagentMessageId
      */
-    getSubagent(taskId: string): SubagentMessage | null {
-        const acc = this.accumulators.get(taskId);
+    getSubagent(runKey: string): SubagentMessage | null {
+        const acc = this.accumulators.get(runKey);
         // A hydrating entry has no renderable transcript yet — handing out its
         // empty parts is exactly what wiped the persisted card on reload.
         if (!acc || acc.hydrating) return null;
@@ -363,19 +370,19 @@ class SubagentAccumulatorClass {
     /**
      * Clean up accumulator for a completed subagent
      */
-    cleanup(taskId: string): void {
-        this.accumulators.delete(taskId);
+    cleanup(runKey: string): void {
+        this.accumulators.delete(runKey);
     }
 
     /**
      * Clean up all subagents for a thread
      */
     cleanupByThread(threadId: string): void {
-        for (const [taskId, acc] of this.accumulators.entries()) {
+        for (const [runKey, acc] of this.accumulators.entries()) {
             // Once the generation is over the server has purged its live
             // transcripts, so a still-parked entry can never be hydrated.
             if (acc.threadId === threadId && (!acc.isStreaming || acc.hydrating)) {
-                this.accumulators.delete(taskId);
+                this.accumulators.delete(runKey);
             }
         }
         this.hydrationLastFailedAt.delete(threadId);
@@ -513,14 +520,14 @@ class SubagentAccumulatorClass {
         }
     }
 
-    private notifyChange(taskId: string): void {
+    private notifyChange(runKey: string): void {
         if (!this.onChange && this.changeListeners.size === 0) return;
-        const subagent = this.getSubagent(taskId);
-        const threadId = this.accumulators.get(taskId)?.threadId;
+        const subagent = this.getSubagent(runKey);
+        const threadId = this.accumulators.get(runKey)?.threadId;
         if (!subagent || !threadId) return;
-        this.onChange?.(taskId, subagent, threadId);
+        this.onChange?.(runKey, subagent, threadId);
         for (const listener of this.changeListeners) {
-            listener(taskId, subagent, threadId);
+            listener(runKey, subagent, threadId);
         }
     }
 }

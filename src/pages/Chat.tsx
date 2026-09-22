@@ -9,7 +9,7 @@ import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { setVisibleMessageId, useVisibleMessageId } from '@/lib/visibleMessageStore';
 import { markPendingReplacement, clearPendingReplacement } from '@/lib/threadStateLedger';
 import { isTurnCompletionTransition } from '@/lib/threadEventGates';
-import { parseTaskIdFromSubagentMessageId } from '@/lib/subagentMessageUtils';
+import { getLatestTaskSubagentMessage, parseTaskIdFromSubagentMessageId } from '@/lib/subagentMessageUtils';
 import { referencedMessageTarget } from '@/lib/references/messageNavigation';
 import { ACTIVITY_TOGGLE_SETTLE_MS, VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { apiClient, chatApiClient } from '@/services';
@@ -2320,9 +2320,9 @@ export function Chat({
         if (consumedCrewJumpTokenRef.current === crewJump.token) return;
         if (currentThread.id !== crewJump.threadId) return;
 
-        // Run-precise anchor: the subagent map (keyed by taskId) knows which
-        // message hosts the run's Task card. Fall back to the mission root.
-        const runParent = crewJump.taskId ? subagentMessages?.get(crewJump.taskId)?.parentMessageId : undefined;
+        // Run-precise anchor: the subagent map (keyed by run, carrying taskId)
+        // knows which message hosts the run's Task card. Fall back to the mission root.
+        const runParent = crewJump.taskId ? getLatestTaskSubagentMessage(subagentMessages, { taskId: crewJump.taskId })?.parentMessageId : undefined;
         const candidates = [runParent, crewJump.messageId].filter((id): id is string => Boolean(id));
         const target = candidates.find(id => currentThread.messages.some(m => m.id === id));
         if (!target) {

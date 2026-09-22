@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import type { UIMessage } from 'ai';
 import type { MessageDelta, SubagentStreamContext } from '@/types/streaming';
 import { subagentAccumulator, type LiveSubagentSnapshot } from './subagentAccumulator';
+import { subagentRunKey } from './subagentMessageUtils';
 
 const THREAD = 'thread-1';
 
@@ -14,6 +15,9 @@ function ctx(taskId: string): SubagentStreamContext {
         subagentMessageId: `subagent-${taskId}-1000`,
     };
 }
+
+/** Entries are keyed by run (subagentMessageId), matching ctx(). */
+const run = (taskId: string) => `subagent-${taskId}-1000`;
 
 function textAppend(seq: number, partIndex: number, text: string): MessageDelta {
     return { type: 'text_append', messageId: 'm', threadId: THREAD, seq, partIndex, partType: 'text', text };
@@ -57,13 +61,13 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
 
         subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(41, 0, 'la')] });
 
-        expect(subagentAccumulator.isHydrating(taskId)).toBe(true);
-        expect(subagentAccumulator.getSubagent(taskId)).toBeNull();
+        expect(subagentAccumulator.isHydrating(run(taskId))).toBe(true);
+        expect(subagentAccumulator.getSubagent(run(taskId))).toBeNull();
         expect(subagentAccumulator.getStreamingSubagentsByThread(THREAD).some(s => s.taskId === taskId)).toBe(false);
         expect(onChange).not.toHaveBeenCalled();
 
         subagentAccumulator.setOnChange(undefined);
-        subagentAccumulator.cleanup(taskId);
+        subagentAccumulator.cleanup(run(taskId));
     });
 
     test('the live snapshot seeds the transcript and replays only the parked deltas beyond its seq', async () => {
@@ -83,22 +87,22 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
         pending.resolve([{ context: ctx(taskId), lastSeq: 41, message: baseMessage(`subagent-${taskId}-1000`) }]);
         await flushMicrotasks();
 
-        const subagent = subagentAccumulator.getSubagent(taskId);
+        const subagent = subagentAccumulator.getSubagent(run(taskId));
         expect(subagent).not.toBeNull();
         expect(subagent!.isStreaming).toBe(true);
         const parts = subagent!.message.parts as Array<Record<string, unknown>>;
         expect(parts[0].text).toBe('Auditing the sim');
         expect((parts[1].input as Record<string, unknown>).command).toBe('ls -la');
-        expect(subagentAccumulator.isHydrating(taskId)).toBe(false);
-        expect(onChange).toHaveBeenCalledWith(taskId, expect.objectContaining({ taskId }), THREAD);
+        expect(subagentAccumulator.isHydrating(run(taskId))).toBe(false);
+        expect(onChange).toHaveBeenCalledWith(run(taskId), expect.objectContaining({ taskId }), THREAD);
 
         // Subsequent deltas apply normally.
         subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(44, 0, 'ulation')] });
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('Auditing the simulation');
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('Auditing the simulation');
 
         subagentAccumulator.setOnChange(undefined);
         subagentAccumulator.setSnapshotLoader(undefined);
-        subagentAccumulator.cleanup(taskId);
+        subagentAccumulator.cleanup(run(taskId));
     });
 
     test('one snapshot request hydrates every parked task of the thread', async () => {
@@ -118,14 +122,14 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
         ]);
         await flushMicrotasks();
 
-        expect((subagentAccumulator.getSubagent(a)!.message.parts[0] as { text: string }).text).toBe('a:A');
-        expect((subagentAccumulator.getSubagent(b)!.message.parts[0] as { text: string }).text).toBe('b:B');
+        expect((subagentAccumulator.getSubagent(run(a))!.message.parts[0] as { text: string }).text).toBe('a:A');
+        expect((subagentAccumulator.getSubagent(run(b))!.message.parts[0] as { text: string }).text).toBe('b:B');
         // The renderer keeps the id it was streaming under, not the server's copy.
-        expect(subagentAccumulator.getSubagent(a)!.message.id).toBe(`subagent-${a}-1000`);
+        expect(subagentAccumulator.getSubagent(run(a))!.message.id).toBe(`subagent-${a}-1000`);
 
         subagentAccumulator.setSnapshotLoader(undefined);
-        subagentAccumulator.cleanup(a);
-        subagentAccumulator.cleanup(b);
+        subagentAccumulator.cleanup(run(a));
+        subagentAccumulator.cleanup(run(b));
     });
 
     test('completion with a final message wins over a snapshot still in flight', async () => {
@@ -137,15 +141,15 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
         const final: UIMessage = { id: 'srv', role: 'assistant', parts: [{ type: 'text', text: 'done.' }] };
         subagentAccumulator.completeSubagent(ctx(taskId), final);
 
-        expect(subagentAccumulator.getSubagent(taskId)).toMatchObject({ isStreaming: false });
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('done.');
+        expect(subagentAccumulator.getSubagent(run(taskId))).toMatchObject({ isStreaming: false });
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('done.');
 
         pending.resolve([{ context: ctx(taskId), lastSeq: 2, message: { id: 'srv', role: 'assistant', parts: [{ type: 'text', text: 'stale' }] } }]);
         await flushMicrotasks();
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('done.');
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('done.');
 
         subagentAccumulator.setSnapshotLoader(undefined);
-        subagentAccumulator.cleanup(taskId);
+        subagentAccumulator.cleanup(run(taskId));
     });
 
     test('completion without a final message drops a parked entry rather than publishing empty parts', () => {
@@ -157,7 +161,7 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
         subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(3, 0, 'x')] });
         subagentAccumulator.completeSubagent(ctx(taskId));
 
-        expect(subagentAccumulator.hasSubagent(taskId)).toBe(false);
+        expect(subagentAccumulator.hasSubagent(run(taskId))).toBe(false);
         expect(onChange).not.toHaveBeenCalled();
         subagentAccumulator.setOnChange(undefined);
     });
@@ -185,9 +189,9 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
             expect(loader).toHaveBeenCalledTimes(2);
             await flushMicrotasks();
 
-            expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('abc');
+            expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('abc');
             subagentAccumulator.setSnapshotLoader(undefined);
-            subagentAccumulator.cleanup(taskId);
+            subagentAccumulator.cleanup(run(taskId));
         } finally {
             vi.useRealTimers();
         }
@@ -202,9 +206,9 @@ describe('subagentAccumulator hydration (deltas arriving without a base)', () =>
         subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(1, 0, 'hi')] });
 
         expect(loader).not.toHaveBeenCalled();
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('hi');
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('hi');
         subagentAccumulator.setSnapshotLoader(undefined);
-        subagentAccumulator.cleanup(taskId);
+        subagentAccumulator.cleanup(run(taskId));
     });
 });
 
@@ -230,7 +234,7 @@ describe('subagentAccumulator late join (seeding from live snapshots) and Bash o
         subagentAccumulator.seedLive(snapshot);
         subagentAccumulator.seedLive(snapshot);
 
-        const live = subagentAccumulator.getSubagent(taskId)!;
+        const live = subagentAccumulator.getSubagent(run(taskId))!;
         expect(live.isStreaming).toBe(true);
         expect(live.message.id).toBe(`subagent-${taskId}-1000`);
         expect(subagentAccumulator.getStreamingSubagentsByThread(THREAD).map(s => s.taskId)).toContain(taskId);
@@ -238,10 +242,10 @@ describe('subagentAccumulator late join (seeding from live snapshots) and Bash o
 
         // Deltas at or below the snapshot seq are already in the snapshot; later ones apply.
         subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(7, 0, 'STALE'), textAppend(8, 0, 'now')] });
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('Auditing now');
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('Auditing now');
 
         subagentAccumulator.setOnChange(undefined);
-        subagentAccumulator.cleanup(taskId);
+        subagentAccumulator.cleanup(run(taskId));
     });
 
     test('seedLive never clobbers a transcript that is already live', () => {
@@ -251,8 +255,8 @@ describe('subagentAccumulator late join (seeding from live snapshots) and Bash o
 
         subagentAccumulator.seedLive({ context: ctx(taskId), lastSeq: 0, message: baseMessage('older') });
 
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('Auditing files');
-        subagentAccumulator.cleanup(taskId);
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('Auditing files');
+        subagentAccumulator.cleanup(run(taskId));
     });
 
     test('Bash output streaming attaches to the tool part by toolCallId and ignores the seq gate', () => {
@@ -263,7 +267,7 @@ describe('subagentAccumulator late join (seeding from live snapshots) and Bash o
         // turn), so it must not be dropped as "already seen" nor advance lastSeq.
         subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [bashOutput(1, 'step1\n'), bashOutput(2, 'step2\n')] });
 
-        const part = subagentAccumulator.getSubagent(taskId)!.message.parts[1] as { state?: string; streamingOutput?: { stdout: string; stderr: string } };
+        const part = subagentAccumulator.getSubagent(run(taskId))!.message.parts[1] as { state?: string; streamingOutput?: { stdout: string; stderr: string } };
         expect(part.streamingOutput).toEqual({ stdout: 'step1\nstep2\n', stderr: '' });
 
         // Bash part-state updates ride the same out-of-band counter.
@@ -281,11 +285,51 @@ describe('subagentAccumulator late join (seeding from live snapshots) and Bash o
                 },
             ],
         });
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[1] as { state?: string }).state).toBe('approval-requested');
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[1] as { state?: string }).state).toBe('approval-requested');
 
         subagentAccumulator.applyDeltas({ context: ctx(taskId), deltas: [textAppend(41, 0, 'next')] });
-        expect((subagentAccumulator.getSubagent(taskId)!.message.parts[0] as { text: string }).text).toBe('Auditing next');
+        expect((subagentAccumulator.getSubagent(run(taskId))!.message.parts[0] as { text: string }).text).toBe('Auditing next');
 
-        subagentAccumulator.cleanup(taskId);
+        subagentAccumulator.cleanup(run(taskId));
+    });
+});
+
+describe('subagentAccumulator runs of a resumed agent', () => {
+    test('a resumed run (same taskId, new Task call) does not overwrite the finished run', () => {
+        const taskId = `t-${Math.random()}`;
+        const first: SubagentStreamContext = { ...ctx(taskId), parentToolCallId: 'call-1', subagentMessageId: `subagent-${taskId}-1000` };
+        const resumed: SubagentStreamContext = { ...ctx(taskId), parentToolCallId: 'call-2', subagentMessageId: `subagent-${taskId}-2000` };
+
+        subagentAccumulator.initMessage({
+            context: first,
+            message: { id: first.subagentMessageId, role: 'assistant', parts: [{ type: 'text', text: 'run 1' }] },
+        });
+        subagentAccumulator.completeSubagent(first);
+        subagentAccumulator.initMessage({
+            context: resumed,
+            message: { id: resumed.subagentMessageId, role: 'assistant', parts: [{ type: 'text', text: 'run 2' }] },
+        });
+
+        expect(subagentAccumulator.getSubagent(first.subagentMessageId)).toMatchObject({ isStreaming: false, parentToolCallId: 'call-1' });
+        expect((subagentAccumulator.getSubagent(first.subagentMessageId)!.message.parts[0] as { text: string }).text).toBe('run 1');
+        expect(subagentAccumulator.getSubagent(resumed.subagentMessageId)).toMatchObject({ isStreaming: true, parentToolCallId: 'call-2' });
+
+        subagentAccumulator.cleanup(first.subagentMessageId);
+        subagentAccumulator.cleanup(resumed.subagentMessageId);
+    });
+
+    test('runs keep distinct run keys even though the server sends an empty message id', () => {
+        const taskId = `t-${Math.random()}`;
+        const first: SubagentStreamContext = { ...ctx(taskId), parentToolCallId: 'call-1', subagentMessageId: `subagent-${taskId}-1000` };
+        const resumed: SubagentStreamContext = { ...ctx(taskId), parentToolCallId: 'call-2', subagentMessageId: `subagent-${taskId}-2000` };
+
+        subagentAccumulator.initMessage({ context: first, message: { id: '', role: 'assistant', parts: [{ type: 'text', text: 'run 1' }] } });
+        subagentAccumulator.initMessage({ context: resumed, message: { id: '', role: 'assistant', parts: [{ type: 'text', text: 'run 2' }] } });
+
+        const runs = [subagentAccumulator.getSubagent(first.subagentMessageId)!, subagentAccumulator.getSubagent(resumed.subagentMessageId)!];
+        expect(runs.map(subagentRunKey)).toEqual([first.subagentMessageId, resumed.subagentMessageId]);
+
+        subagentAccumulator.cleanup(first.subagentMessageId);
+        subagentAccumulator.cleanup(resumed.subagentMessageId);
     });
 });

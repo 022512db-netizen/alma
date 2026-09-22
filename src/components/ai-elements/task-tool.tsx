@@ -33,6 +33,7 @@ import { formatManagedAgentName } from '@/lib/managedAgents';
 import { isTaskInterruptedByAppRestart } from './task-tool-utils';
 import { useI18n } from '@/hooks';
 import { useLiveHeightFloor } from '@/hooks/useLiveHeightFloor';
+import { subagentRunKey } from '@/lib/subagentMessageUtils';
 import { toast } from 'sonner';
 
 interface TaskToolBlockProps {
@@ -842,7 +843,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                 <div ref={scrollContentRef} className="space-y-2">
                                     {subagentMessages?.map((subagentMessage, index) => (
                                         <div
-                                            key={subagentMessage.taskId}
+                                            key={subagentRunKey(subagentMessage)}
                                             className={cn('space-y-2', subagentMessages.length > 1 && 'rounded-md border border-border/60 bg-muted/20 p-3')}
                                         >
                                             {subagentMessages.length > 1 && (
