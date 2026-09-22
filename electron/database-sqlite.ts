@@ -4423,6 +4423,16 @@ export class DatabaseService {
         return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(asc(chatMessages.timestamp)).all();
     }
 
+    /**
+     * The rows the model actually sees: the thread's active path, in path order.
+     * Every row of a thread also holds subagent transcripts and abandoned
+     * branches; anything that measures or compacts the context must read this,
+     * not getMessagesByThreadId (a 104-row thread with an 84-row path gauged 468%).
+     */
+    getActivePathMessages(threadId: string): ChatMessage[] {
+        return this.getThreadWithMessages(threadId)?.messages ?? [];
+    }
+
     getThreadsInMessageTimeRange(startAt: string, endAt: string, limit = 100) {
         if (!this.sqlite) throw new Error('Database not initialized');
         // Timestamps/IDs only. Never scan/parse multi-MB message bodies in JS.

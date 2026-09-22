@@ -12882,7 +12882,7 @@ export class APIServer {
                 return res.status(404).json({ error: 'Thread not found' });
             }
 
-            const dbMessages = databaseService.getMessagesByThreadId(threadId);
+            const dbMessages = databaseService.getActivePathMessages(threadId);
 
             // Build the effective message list — the same view the LLM sees in
             // generateChatResponse (ONE shared rulebook: compaction-view.ts).
@@ -13934,7 +13934,7 @@ export class APIServer {
                 return res.status(404).json({ error: 'Thread not found' });
             }
 
-            const messages = databaseService.getMessagesByThreadId(threadId);
+            const messages = databaseService.getActivePathMessages(threadId);
             if (messages.length === 0) {
                 return res.json({
                     threadId,
@@ -19916,7 +19916,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         // 1. Uses isOverflow which reserves space for output (context - output_reserve)
                         // 2. Checks for summary flag to avoid re-compacting already compacted context
                         let shouldDoCompact = false;
-                        const dbMessages = databaseService.getMessagesByThreadId(threadId);
+                        const dbMessages = databaseService.getActivePathMessages(threadId);
 
                         // Mirror the context gauge (GET /context-usage): the last bubble that
                         // was generated on the CURRENT context is the wire truth. A compaction
@@ -20142,7 +20142,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                             // Persist compaction to database and broadcast result
                             if (compactionResult && compactionResult.compactedMessageCount > 0 && compactionResult.success) {
-                                const dbMessages = databaseService.getMessagesByThreadId(threadId);
+                                const dbMessages = databaseService.getActivePathMessages(threadId);
 
                                 // Try to get accurate originalTokenCount from last assistant message's usage
                                 for (let i = dbMessages.length - 1; i >= 0; i--) {
@@ -21486,7 +21486,7 @@ Never:
                                     const compactedMessageIds = compactedUiMessages.map(m => m.id);
 
                                     // Re-fetch dbMessages to include any messages added during multi-turn
-                                    const currentDbMessages = databaseService.getMessagesByThreadId(threadId);
+                                    const currentDbMessages = databaseService.getActivePathMessages(threadId);
 
                                     const compatResult: CompactionResult = {
                                         success: true,
@@ -23679,7 +23679,7 @@ Never:
                             }
 
                             if (compactionResult && isEffectiveCompaction(compactionResult)) {
-                                const dbMessages = databaseService.getMessagesByThreadId(threadId);
+                                const dbMessages = databaseService.getActivePathMessages(threadId);
                                 this.persistCompactionResult(threadId, compactionResult, dbMessages);
 
                                 // Broadcast compaction completion
