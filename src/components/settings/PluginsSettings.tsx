@@ -1019,15 +1019,31 @@ export function PluginsSettings() {
                                 <Label htmlFor="local-input" className="text-sm font-medium">
                                     {t('settings.plugins.localPath', 'Local Folder Path')}
                                 </Label>
-                                <Input
-                                    id="local-input"
-                                    placeholder="/path/to/plugin"
-                                    value={installInput}
-                                    onChange={e => setInstallInput(e.target.value)}
-                                    className="h-10"
-                                />
+                                <div className="flex gap-2">
+                                    <Input
+                                        id="local-input"
+                                        placeholder="/path/to/plugin"
+                                        value={installInput}
+                                        onChange={e => setInstallInput(e.target.value)}
+                                        className="h-10 min-w-0 flex-1"
+                                    />
+                                    {window.selectDirectory && (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            className="h-10 shrink-0"
+                                            onClick={async () => {
+                                                const picked = await window.selectDirectory?.();
+                                                if (picked) setInstallInput(picked);
+                                            }}
+                                        >
+                                            <FolderOpen size={14} className="mr-1.5" />
+                                            {t('settings.plugins.chooseFolder', 'Choose…')}
+                                        </Button>
+                                    )}
+                                </div>
                                 <p className="text-xs text-muted-foreground">
-                                    {t('settings.plugins.localPathHint', 'Enter the path to a local folder containing a plugin with manifest.json')}
+                                    {t('settings.plugins.localPathHint', 'Choose a folder, or paste its path — it must contain the plugin’s manifest.json')}
                                 </p>
                             </div>
                         )}
