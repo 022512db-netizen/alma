@@ -15937,7 +15937,7 @@ export class APIServer {
         ).catch(err => console.error('[Goal] continuation turn failed:', err));
     }
 
-    stopGeneration(threadId: string) {
+    stopGeneration(threadId: string, opts?: { superseded?: boolean }) {
         const abortController = this.activeGenerations.get(threadId);
         if (abortController) {
             abortController.abort();
@@ -15953,9 +15953,12 @@ export class APIServer {
             killAllForegroundProcesses();
             toolHooksContext.clearContext();
 
-            // Set thread as not generating
-            databaseService.updateThread(threadId, { isGenerating: false });
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            // Set thread as not generating — unless a new turn is taking over
+            // right away (edit/retry), which sets it back to true itself.
+            if (!opts?.superseded) {
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            }
 
             // Settle every row this generation owns. The DB is only a throttled
             // (≤1s stale) shadow of the stream, and with a foreground subagent the
@@ -17558,6 +17561,17 @@ ${memoryList}`;
             _phaseMark = now;
             console.log(`[PERF] generateChatResponse: ${label} took ${phaseMs}ms (${now - _genStart}ms into the turn)`);
         };
+
+        // An edit or retry replaces the turn that is running right now: the user
+        // resent an edited message because the reply stalled or went the wrong
+        // way. Stop the running turn first, or both keep generating side by side
+        // (Discord: "编辑的消息我再发一遍，它就会出现2个同时一起做"). Superseded, not
+        // ended — the new turn flips isGenerating back on at once, so no false
+        // broadcast in between.
+        if ((opts?.replaceMessageId || opts?.retryOfMessageId) && opts?.source !== 'background-resume' && this.activeGenerations.has(threadId)) {
+            console.log(`[Generation] edit/retry arrived while thread ${threadId} is generating; stopping the superseded turn`);
+            this.stopGeneration(threadId, { superseded: true });
+        }
 
         // A real user message takes priority over the automated background-resume flow.
         // (1) If a background-resume turn is streaming right now, abort it — its system
@@ -23521,6 +23535,12 @@ Never:
                             });
                         if (opts?.source === 'background-resume') this.bgResumeControllers.add(abortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
+                        // Stopped or superseded (an edit resent) while waiting out the
+                        // backoff: don't come back as a second turn.
+                        if (this.activeGenerations.get(threadId) !== abortController) {
+                            console.log(`[RETRY] Generation stopped or superseded during backoff — not retrying (thread: ${threadId})`);
+                            return;
+                        }
                         // Resume from the partial turn instead of replaying the prompt.
                         const resumedCount = foldInMessagesPersistedSinceLastRead();
                         if (resumedCount > 0) {
