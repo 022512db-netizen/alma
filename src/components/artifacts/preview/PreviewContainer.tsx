@@ -1169,6 +1169,16 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                 type="text"
                                 value={addressBarValue}
                                 onChange={e => setAddressBarValue(e.target.value)}
+                                // Like any browser's address bar: the click that
+                                // focuses it selects the whole address (Been), and
+                                // only clicks after that place the caret.
+                                onMouseDown={e => {
+                                    if (document.activeElement === e.currentTarget) return;
+                                    e.preventDefault();
+                                    e.currentTarget.focus();
+                                    e.currentTarget.select();
+                                }}
+                                onFocus={e => e.currentTarget.select()}
                                 placeholder={i18n.t('artifactsUi.addressPlaceholder')}
                                 className={cn(
                                     'w-full min-w-0 h-6 pl-7 pr-2 text-xs rounded-md',
