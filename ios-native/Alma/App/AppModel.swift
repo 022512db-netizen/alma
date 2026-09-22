@@ -292,6 +292,16 @@ final class AppModel {
         try? await api.deleteThread(id)
     }
 
+    /// Name a chat. Applied here at once so the list and the open chat
+    /// both show it; the Mac's `thread_updated` broadcast confirms it.
+    func renameThread(_ id: String, to title: String) async {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let api, !name.isEmpty else { return }
+        if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = name }
+        threadModels[id]?.applyTitle(name)
+        try? await api.updateThread(id, fields: ["title": .string(name), "skipUpdatedAt": .bool(true)])
+    }
+
     func toggleFavorite(_ t: ChatThread) async {
         guard let api else { return }
         try? await api.updateThread(t.id, fields: ["isFavorited": .bool(!t.isFavorited)])

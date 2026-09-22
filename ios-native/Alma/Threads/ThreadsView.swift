@@ -13,6 +13,7 @@ struct ThreadsView: View {
     @State private var path: [String] = []
     @State private var query = ""
     @State private var showSettings = false
+    @State private var rename = RenameDraft()
 
     /// A tapped notification lands on its conversation, whatever was open:
     /// the stack becomes that one page, a sheet over it goes away.
@@ -233,6 +234,7 @@ struct ThreadsView: View {
                 ChatView(model: app.threadModel(for: id))
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .renameThreadAlert($rename)
         }
         .tint(Theme.accent)
     }
@@ -259,6 +261,14 @@ extension ThreadsView {
         // not a hairline; the group's last row leaves the same way.
         .listRowSeparator(probe ? .hidden : .automatic, edges: .top)
         .listRowSeparator(last ? .hidden : .automatic, edges: .bottom)
+        .contextMenu {
+            Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
+                .disabled(!app.status.isOnline)
+            Button { Task { await app.toggleFavorite(t) } } label: {
+                Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star")
+            }
+            Button(role: .destructive) { Task { await app.deleteThread(t.id) } } label: { Label("Delete", systemImage: "trash") }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 Haptics.impact(.medium)

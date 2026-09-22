@@ -23,6 +23,7 @@ struct ChatView: View {
     /// bookkeeping does not re-render the view.
     @State private var scrollMemo = ScrollMemo()
     @State private var showModelPicker = false
+    @State private var rename = RenameDraft()
     @State private var showWorkspace = false
     @State private var lightbox = Lightbox()
     /// After a send, the newest exchange is held at the top of the
@@ -348,6 +349,12 @@ struct ChatView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressableRow)
+                // Tap switches the model; hold for the chat itself.
+                .contextMenu {
+                    Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
+                        .disabled(!app.status.isOnline || model.thread == nil)
+                    Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if showsWorkspaceButton {
@@ -368,6 +375,7 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showModelPicker) { ModelPickerView() }
+        .renameThreadAlert($rename)
         .sheet(isPresented: $showWorkspace) { WorkspaceSheet(ws: model.workspace, initialTab: DevFlags.workspaceTab) }
         .task(id: workspaceId) {
             model.workspace.bind(workspaceId: workspaceId)
