@@ -549,6 +549,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
     // mounted through the collapse while the chevron already points closed.
     const [closing, setClosing] = useState(false);
     const openAnimationPendingRef = useRef(false);
+    const cardRef = useRef<HTMLDivElement>(null);
     const handleOpenChange = useCallback(
         (open: boolean) => {
             if (open) {
@@ -558,6 +559,46 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                 return;
             }
             userCollapsedRef.current = true;
+            // Collapsing from INSIDE a long card (header pinned to the top of the
+            // chat): the card's top sits far above the scroll position, so the
+            // virtualized list "compensates" for the shrink by scrolling up by
+            // the whole transcript height and the reader lands on older turns
+            // (user report: 收起子agent 会跳转到顶部). First bring the card's own
+            // top to where the pinned header is drawn — nothing moves on screen,
+            // the header is already there — then close instantly: the shrink now
+            // happens below the scroll position, so there is nothing to
+            // compensate, the header stays under the pointer and the next turn
+            // comes up right beneath it. The close waits a frame after the
+            // scroll: react-virtuoso reads scrollTop from its scroll listener, and
+            // a shrink it sees before that still measures against the old
+            // position and gets "compensated" with a scrollBy of the full height.
+            const card = cardRef.current;
+            const header = card?.querySelector('[data-task-card-header]');
+            if (card && header) {
+                const headerTop = header.getBoundingClientRect().top;
+                const offset = headerTop - card.getBoundingClientRect().top;
+                if (offset > 1) {
+                    let scroller = card.parentElement;
+                    while (scroller) {
+                        const { overflowY } = getComputedStyle(scroller);
+                        if (overflowY === 'auto' || overflowY === 'scroll') break;
+                        scroller = scroller.parentElement;
+                    }
+                    if (scroller) {
+                        // Reading gesture: keep follow-to-bottom from re-pinning.
+                        window.dispatchEvent(new CustomEvent('alma-activity-toggle'));
+                        scroller.scrollTop -= offset;
+                        clearHeightAnimation();
+                        requestAnimationFrame(() =>
+                            requestAnimationFrame(() => {
+                                setClosing(false);
+                                setIsOpen(false);
+                            })
+                        );
+                        return;
+                    }
+                }
+            }
             const heightWrapper = heightWrapperRef.current;
             if (prefersReducedMotion || !heightWrapper) {
                 setIsOpen(false);
@@ -571,7 +612,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                 setClosing(false);
             });
         },
-        [prefersReducedMotion, runHeightTransition]
+        [clearHeightAnimation, prefersReducedMotion, runHeightTransition]
     );
 
     useLayoutEffect(() => {
@@ -717,7 +758,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
         // itself at the full radius pulls its fill away from the clip edge and
         // leaves a dark crescent in both top corners (user report, twice).
         // Keep the header's own corners square.
-        <div className="my-3 w-full rounded-xl border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
+        <div ref={cardRef} className="my-3 w-full rounded-xl border overflow-clip" data-subagent-task-id={resumeTaskId || undefined}>
             <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
                 {/*
                  * The header pins to the top of the chat scroller while the card
@@ -741,6 +782,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                  * bubble a scrollport and this would never move.
                  */}
                 <CollapsibleTrigger
+                    data-task-card-header
                     className={cn(
                         'group/thdr sticky top-0 z-10 flex w-full items-start gap-2.5 bg-background px-4 py-3 text-left transition-colors duration-150 hover:bg-[var(--activity-hover-bg)]',
                         isOpen && 'border-b'
