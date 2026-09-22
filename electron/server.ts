@@ -16614,6 +16614,15 @@ Do NOT include any explanation, just output the title directly.`,
 
             // Update the thread with the new title
             if (title && title.length > 0 && title.length <= 100) {
+                // The thread may have been named while the tool model was
+                // thinking (the user renamed it, or asked the agent to via
+                // `alma thread rename`); a name someone chose always wins.
+                const current = databaseService.getThreadById(threadId);
+                if (current && current.title !== 'New Chat') {
+                    console.log(`[TitleGen] Thread was renamed meanwhile ("${current.title}"), keeping it`);
+                    this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
+                    return current.title;
+                }
                 databaseService.updateThread(threadId, { title });
 
                 // Broadcast title generation complete with the new title

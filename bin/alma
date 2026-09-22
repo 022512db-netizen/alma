@@ -552,6 +552,7 @@ Usage:
   alma threads [limit|--all] [--project id] [--json]  List visible thread metadata (source discovery only)
   alma thread create <title> [--project <id>]  Create a new thread (optionally in a project)
   alma thread delete <id>              Delete a thread
+  alma thread rename [--thread <id>] <title>  Rename a thread (default: this thread, $ALMA_THREAD_ID)
   alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
   alma thread compact <id>             Compact a thread's context
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
@@ -1168,6 +1169,24 @@ Environment:
             const thread = await api('POST', '/api/threads', body);
             const projSuffix = workspaceId ? `  (project: ${workspaceId})` : '';
             console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"${projSuffix}`);
+            return;
+        }
+
+        if (subcmd === 'rename') {
+            const renameArgs = args.slice(2);
+            let id = process.env.ALMA_THREAD_ID;
+            const threadIdx = renameArgs.indexOf('--thread');
+            if (threadIdx !== -1) {
+                id = renameArgs[threadIdx + 1];
+                renameArgs.splice(threadIdx, 2);
+            }
+            const title = renameArgs.join(' ').trim();
+            if (!id || !title) {
+                console.error('Usage: alma thread rename [--thread <id>] <title>   (default thread: $ALMA_THREAD_ID)');
+                process.exit(1);
+            }
+            const thread = await api('PUT', `/api/threads/${id}`, { title, skipUpdatedAt: true });
+            console.log(`✅ Renamed thread ${thread.id} → "${thread.title}"`);
             return;
         }
 
