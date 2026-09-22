@@ -24,7 +24,7 @@ import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
-import { ThreadDeleteButton } from './ThreadDeleteButton';
+import { ThreadRowEndButton } from './ThreadRowEndButton';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { ShareWithTeamMenuItem } from '@/components/team/ShareWithTeamMenuItem';
 import {
@@ -971,7 +971,8 @@ export function Sidebar({
                                                                                 title={t('sidebar.unreadCompletion')}
                                                                             />
                                                                         )}
-                                                                        <ThreadDeleteButton
+                                                                        <ThreadRowEndButton
+                                                                            threadId={thread.id}
                                                                             className="right-1.5"
                                                                             onDelete={() => handleThreadDelete(thread, isActive)}
                                                                         />

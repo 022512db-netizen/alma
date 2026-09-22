@@ -180,7 +180,9 @@
             "openLeft": "Open on the left",
             "openRight": "Open on the right",
             "openBottom": "Open below",
-            "pairedWith": "Opens in a split with “{{title}}”"
+            "pairedWith": "Opens in a split with “{{title}}”",
+            "ungroup": "Ungroup split",
+            "leaveGroup": "Leave split group"
         },
         "sendMessage": "Send Message",
         "typing": "Type a message...",

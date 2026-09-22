@@ -43,7 +43,7 @@ import { workspaceDisplayName } from '@/lib/workspaceDisplay';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
-import { ThreadDeleteButton } from './ThreadDeleteButton';
+import { ThreadRowEndButton } from './ThreadRowEndButton';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     ContextMenu,
@@ -2117,7 +2117,8 @@ export function ProjectSidebar({
                                                                                             title={t('sidebar.unreadCompletion')}
                                                                                         />
                                                                                     )}
-                                                                                    <ThreadDeleteButton
+                                                                                    <ThreadRowEndButton
+                                                                                        threadId={thread.id}
                                                                                         className="right-1.5"
                                                                                         iconSize={13}
                                                                                         onDelete={() => handleThreadDelete(thread, isActive)}

@@ -179,7 +179,9 @@
             "openLeft": "在左侧打开",
             "openRight": "在右侧打开",
             "openBottom": "在下方打开",
-            "pairedWith": "与「{{title}}」分屏打开"
+            "pairedWith": "与「{{title}}」分屏打开",
+            "ungroup": "打散分屏",
+            "leaveGroup": "移出分屏组"
         },
         "sendMessage": "发送消息",
         "typing": "输入消息...",
