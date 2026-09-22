@@ -95,7 +95,7 @@ export function MentionThreadView({ resolved, actions }: { resolved: ResolvedRef
                         const newDay = day && day !== lastDay;
                         lastDay = day;
                         return (
-                            <div key={m.id}>
+                            <div key={m.id} data-selection-thread-id={resolved.id} data-selection-message-id={m.id}>
                                 {newDay && <p className="mb-3 text-xs text-muted-foreground">{day}</p>}
                                 <div className="flex items-baseline gap-2 text-xs">
                                     <span className="font-medium text-foreground">{author}</span>

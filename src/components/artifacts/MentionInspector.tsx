@@ -221,7 +221,9 @@ export const MentionInspector = memo(function MentionInspector({ threadId }: Men
                 })}
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            {/* Text here takes the same selection toolbar as a message (引用 /
+                加入参考 / 快捷提问 — SelectionReferenceToolbar). */}
+            <div data-selection-source="mentions" className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
                 {loading && (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Loader2 className="size-3 animate-spin" />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSetAtom } from 'jotai';
 import { AtSign, Languages, Loader2, MessageSquareQuote, Paperclip, Quote } from 'lucide-react';
 import { toast } from 'sonner';
@@ -15,7 +16,8 @@ import { offersTranslation, useInlineTranslate } from '@/hooks/useInlineTranslat
 
 interface SelectionState {
     text: string;
-    messageId: string;
+    messageId: string | null;
+    sourceThreadId: string | null;
     left: number;
     top: number;
     translatable: boolean;
@@ -24,11 +26,34 @@ interface SelectionState {
 const MIN_SELECTION_CHARS = 3;
 const MAX_SELECTION_CHARS = 20000;
 
-function findMessageId(node: Node | null): string | null {
+interface SelectionSource {
+    /** The message the passage came from, when it can be told. */
+    messageId: string | null;
+    /** The thread it came from when that is not the one in view (the @ page reading another thread). */
+    threadId: string | null;
+    /** The element that bounds the source: a selection must start and end inside the same one. */
+    root: HTMLElement;
+}
+
+/**
+ * Where a selection point sits: inside a chat message (`data-message-id`), or
+ * inside a surface that opts in with `data-selection-source` — the dock's @
+ * page, whose thread turns name their own thread and message with
+ * `data-selection-thread-id` / `data-selection-message-id` (not
+ * `data-message-id`: lookups of the chat's own rows must not find them).
+ */
+function findSelectionSource(node: Node | null): SelectionSource | null {
     let el: HTMLElement | null = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
+    let turn: HTMLElement | null = null;
     while (el) {
         const id = el.getAttribute('data-message-id');
-        if (id) return id;
+        if (id) return { messageId: id, threadId: null, root: el };
+        if (!turn && el.hasAttribute('data-selection-message-id')) turn = el;
+        if (el.hasAttribute('data-selection-source')) {
+            return turn
+                ? { messageId: turn.getAttribute('data-selection-message-id'), threadId: turn.getAttribute('data-selection-thread-id'), root: turn }
+                : { messageId: null, threadId: null, root: el };
+        }
         el = el.parentElement;
     }
     return null;
@@ -74,9 +99,9 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                 return;
             }
             const range = selection.getRangeAt(0);
-            const startMessage = findMessageId(range.startContainer);
-            const endMessage = findMessageId(range.endContainer);
-            if (!startMessage || startMessage !== endMessage) {
+            const start = findSelectionSource(range.startContainer);
+            const end = findSelectionSource(range.endContainer);
+            if (!start || !end || start.root !== end.root) {
                 setState(null);
                 return;
             }
@@ -91,7 +116,14 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                 setState(null);
                 return;
             }
-            setState({ text, messageId: startMessage, left: rect.left + rect.width / 2, top: rect.top, translatable: offersTranslation(text, range) });
+            setState({
+                text,
+                messageId: start.messageId,
+                sourceThreadId: start.threadId,
+                left: rect.left + rect.width / 2,
+                top: rect.top,
+                translatable: offersTranslation(text, range),
+            });
         };
         const onMouseUp = () => {
             cancelAnimationFrame(raf);
@@ -133,7 +165,7 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
         try {
             const name = title.trim();
             const created = await referencesApiClient.createSnippet({
-                threadId,
+                threadId: pendingSelection.sourceThreadId ?? threadId,
                 messageId: pendingSelection.messageId,
                 text: pendingSelection.text,
                 title: name || null,
@@ -194,72 +226,81 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
 
     return (
         <>
-            {state ? (
-                <div
-                    role="toolbar"
-                    onMouseDown={e => e.preventDefault()}
-                    style={{ position: 'fixed', top, left, transform: 'translateX(-50%)', zIndex: 60 }}
-                    className="flex items-stretch divide-x divide-border rounded-md border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md"
-                >
-                    <button
-                        ref={buttonRef}
-                        type="button"
-                        onClick={handleOpenDialog}
-                        className="flex items-center gap-1.5 rounded-l-md px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
-                        aria-label={t('references.actions.referenceSelection')}
-                    >
-                        <AtSign size={12} />
-                        {t('references.actions.referenceSelection')}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleScratch}
-                        className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
-                        aria-label={t('references.scratch.add')}
-                    >
-                        <Paperclip size={12} />
-                        {t('references.scratch.add')}
-                    </button>
-                    {state.translatable && (
-                        <button
-                            type="button"
-                            onClick={handleTranslate}
-                            className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
-                            aria-label={t('translate.action')}
-                        >
-                            <Languages size={12} />
-                            {t('translate.action')}
-                        </button>
-                    )}
-                    {actions.map(action => (
-                        <button
-                            key={action.label}
-                            type="button"
-                            onClick={() => handleAction(action.prompt)}
-                            className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
-                        >
-                            <MessageSquareQuote size={12} />
-                            {action.label}
-                        </button>
-                    ))}
-                </div>
-            ) : null}
-            {translating ? (
-                <div
-                    role="status"
-                    style={{
-                        position: 'fixed',
-                        top: Math.max(8, translating.top - 36),
-                        left: Math.min(Math.max(60, translating.left), window.innerWidth - 60),
-                        transform: 'translateX(-50%)',
-                        zIndex: 60,
-                    }}
-                    className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs text-muted-foreground shadow-md"
-                >
-                    <Loader2 size={12} className="animate-spin" />
-                    {t('translate.busy')}
-                </div>
-            ) : null}
+            {/* On body, not in the chat column: that column is its own z-10
+                stacking context and the dock beside it is another, so a toolbar
+                over a selection in the dock's @ page drew but took no clicks. */}
+            {state
+                ? createPortal(
+                      <div
+                          role="toolbar"
+                          onMouseDown={e => e.preventDefault()}
+                          style={{ position: 'fixed', top, left, transform: 'translateX(-50%)', zIndex: 60 }}
+                          className="flex items-stretch divide-x divide-border rounded-md border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md"
+                      >
+                          <button
+                              ref={buttonRef}
+                              type="button"
+                              onClick={handleOpenDialog}
+                              className="flex items-center gap-1.5 rounded-l-md px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                              aria-label={t('references.actions.referenceSelection')}
+                          >
+                              <AtSign size={12} />
+                              {t('references.actions.referenceSelection')}
+                          </button>
+                          <button
+                              type="button"
+                              onClick={handleScratch}
+                              className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                              aria-label={t('references.scratch.add')}
+                          >
+                              <Paperclip size={12} />
+                              {t('references.scratch.add')}
+                          </button>
+                          {state.translatable && (
+                              <button
+                                  type="button"
+                                  onClick={handleTranslate}
+                                  className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                                  aria-label={t('translate.action')}
+                              >
+                                  <Languages size={12} />
+                                  {t('translate.action')}
+                              </button>
+                          )}
+                          {actions.map(action => (
+                              <button
+                                  key={action.label}
+                                  type="button"
+                                  onClick={() => handleAction(action.prompt)}
+                                  className="flex items-center gap-1.5 px-2 py-1 transition-colors last:rounded-r-md hover:bg-muted"
+                              >
+                                  <MessageSquareQuote size={12} />
+                                  {action.label}
+                              </button>
+                          ))}
+                      </div>,
+                      document.body
+                  )
+                : null}
+            {translating
+                ? createPortal(
+                      <div
+                          role="status"
+                          style={{
+                              position: 'fixed',
+                              top: Math.max(8, translating.top - 36),
+                              left: Math.min(Math.max(60, translating.left), window.innerWidth - 60),
+                              transform: 'translateX(-50%)',
+                              zIndex: 60,
+                          }}
+                          className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs text-muted-foreground shadow-md"
+                      >
+                          <Loader2 size={12} className="animate-spin" />
+                          {t('translate.busy')}
+                      </div>,
+                      document.body
+                  )
+                : null}
 
             <Dialog
                 open={Boolean(pendingSelection)}
