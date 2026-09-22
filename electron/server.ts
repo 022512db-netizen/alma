@@ -7931,8 +7931,13 @@ export class APIServer {
                     modelDataMap.set(m.id, m);
                 }
 
-                // provider.models is now string[] of enabled model IDs
-                const enabledModelIds = (provider.models || []) as string[];
+                // provider.models is string[] of enabled model IDs; older rows can
+                // still hold { id, name, enabled } objects, which would otherwise
+                // reach the renderer as object ids/names and crash any list that
+                // renders them.
+                const enabledModelIds = ((provider.models || []) as unknown[])
+                    .map(m => (typeof m === 'string' ? m : (m as { id?: unknown } | null)?.id))
+                    .filter((id): id is string => typeof id === 'string' && id.length > 0);
                 return enabledModelIds.map(modelId => {
                     // Get model data from availableModels
                     const modelData = modelDataMap.get(modelId);
