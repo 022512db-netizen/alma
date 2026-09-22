@@ -2,6 +2,7 @@ import { UIMessage } from 'ai';
 import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage, GenerationCompletedData } from '@/services';
 import { settingsApiService } from '@/services/settingsApiService';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import { getLastReasoningEffort } from '@/lib/lastReasoningEffort';
 import posthog from 'posthog-js';
 import { AnalyticsEvents } from '@/hooks/useAnalytics';
 
@@ -98,7 +99,7 @@ class NewChatThreadManager {
 
     async createThread(title?: string, model?: string, enableArtifacts?: boolean, workspaceId?: string): Promise<ChatThread> {
         try {
-            const thread = await chatApiClient.createThread(title || 'New Chat', model, enableArtifacts, workspaceId);
+            const thread = await chatApiClient.createThread(title || 'New Chat', model, enableArtifacts, workspaceId, getLastReasoningEffort());
             // Track thread creation
             posthog.capture(AnalyticsEvents.THREAD_CREATED, {
                 thread_id: thread.id,
@@ -151,8 +152,10 @@ class NewChatThreadManager {
 
                 // Update the thread to move it to the top of the list
                 // Also update workspaceId if there's a default workspace configured
-                const updatePayload: { updatedAt: string; workspaceId?: string } = {
+                const updatePayload: { updatedAt: string; workspaceId?: string; reasoningEffort: ReasoningEffort } = {
                     updatedAt: new Date().toISOString(),
+                    // A reused empty chat is still a "new chat": same starting effort as a fresh one
+                    reasoningEffort: getLastReasoningEffort(),
                 };
                 if (defaultWorkspaceId && targetChat.workspaceId !== defaultWorkspaceId) {
                     updatePayload.workspaceId = defaultWorkspaceId;

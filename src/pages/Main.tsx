@@ -13,6 +13,7 @@ import { takePendingGoal } from '@/lib/pendingGoal';
 import type { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import { getLastReasoningEffort, rememberReasoningEffort } from '@/lib/lastReasoningEffort';
 import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools, useSkills } from '@/hooks';
@@ -114,13 +115,18 @@ export function Main() {
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
     const [toolsCompactView, setToolsCompactView] = useState(false);
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
-    const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
+    const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(getLastReasoningEffort);
     const [selectedSkillIds, setSelectedSkillIds] = useState<SkillSelectionMode>(AUTO_SKILL_SELECTION);
     const [workspaceId, setWorkspaceId] = useState<string | null>(null);
     // null = follow the workspace's autoWorktree setting; true/false = explicit choice for this chat
     const [useWorktree, setUseWorktree] = useState<boolean | null>(null);
     const [enableArtifacts, setEnableArtifacts] = useState(false);
     const [isIncognito, setIsIncognito] = useState(false);
+
+    const handleReasoningEffortChange = useCallback((effort: ReasoningEffort, options?: { auto?: boolean }) => {
+        setReasoningEffort(effort);
+        if (!options?.auto) rememberReasoningEffort(effort);
+    }, []);
 
     const handleWorkspaceChange = useCallback((id: string | null) => {
         setWorkspaceId(id);
@@ -886,7 +892,7 @@ export function Main() {
                         selectedSkillIds={selectedSkillIds}
                         onSkillsChange={setSelectedSkillIds}
                         reasoningEffort={reasoningEffort}
-                        onReasoningEffortChange={setReasoningEffort}
+                        onReasoningEffortChange={handleReasoningEffortChange}
                         workspaceId={workspaceId}
                         onWorkspaceChange={handleWorkspaceChange}
                         enableArtifacts={enableArtifacts}

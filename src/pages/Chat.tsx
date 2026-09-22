@@ -75,6 +75,7 @@ import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import { type ReasoningEffort } from '@/components/ReasoningEffortAction';
+import { getLastReasoningEffort, rememberReasoningEffort } from '@/lib/lastReasoningEffort';
 import { DebugPanelToggle } from '@/components/DebugPanelToggle';
 import { DebugPanel } from '@/components/DebugPanel';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
@@ -1051,7 +1052,7 @@ export function Chat({
             setToolsCompactView(false);
             setSelectedMCPServers([]);
             userHasModifiedToolsRef.current = false;
-            setReasoningEffort('medium');
+            setReasoningEffort(getLastReasoningEffort());
             setQueuedMessages([]);
             pendingServerLoadingSyncThreadRef.current = null;
         }
@@ -1675,6 +1676,7 @@ export function Chat({
             // not a choice: it must neither claim the persisted-effort slot (the
             // thread's own level may still be on its way) nor overwrite the DB.
             if (options?.auto) return;
+            rememberReasoningEffort(effort);
             // Mark as applied so the persisted-effort effect won't override this user choice
             appliedPersistedReasoningForThreadRef.current = threadId;
             // Persist to database

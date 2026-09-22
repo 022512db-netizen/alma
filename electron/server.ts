@@ -12245,7 +12245,7 @@ export class APIServer {
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model, workspaceId, enableArtifacts } = req.body;
+            const { title, model, workspaceId, enableArtifacts, reasoningEffort } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
@@ -12285,8 +12285,13 @@ export class APIServer {
             // composer reads the persisted value on entry.
             const projectDefaults = getProjectRunDefaults(finalWorkspaceId);
             let thread = databaseService.createThread(title, model || projectDefaults?.model, finalWorkspaceId, enableArtifacts);
-            if (projectDefaults?.reasoningEffort) {
-                thread = databaseService.updateThread(thread.id, { reasoningEffort: projectDefaults.reasoningEffort as ReasoningEffort }) ?? thread;
+            // Otherwise the renderer's last hand-picked effort, so a new chat
+            // doesn't snap back to `medium` every time.
+            const initialEffort =
+                projectDefaults?.reasoningEffort ??
+                (['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(reasoningEffort) ? reasoningEffort : undefined);
+            if (initialEffort && initialEffort !== thread.reasoningEffort) {
+                thread = databaseService.updateThread(thread.id, { reasoningEffort: initialEffort as ReasoningEffort }) ?? thread;
             }
 
             // Notify thread sync clients
