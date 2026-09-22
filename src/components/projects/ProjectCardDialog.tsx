@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { Star, Pin, ExternalLink, Check, X, Plus, Trash2, Wand2, Pencil, MessagesSquare } from 'lucide-react';
+import { Star, ExternalLink, Check, X, Plus, Trash2, Wand2, Pencil, MessagesSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n, useMCPServers, useModels, useSettings, useSkills } from '@/hooks';
 import { useFavoriteModels } from '@/hooks/useFavoriteModels';
@@ -366,36 +367,42 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
     if (r?.mcpServers?.length) boundaryBits.push(`MCP: ${r.mcpServers.join(', ')}`);
     if (r?.models?.length) boundaryBits.push(`${t('projectCard.models')}: ${r.models.join(', ')}`);
     if (r?.agents?.length) boundaryBits.push(`${t('projectCard.agents')}: ${r.agents.join(', ')}`);
+    const configRows: Array<{ label: string; value: string }> = [];
+    if (config?.preferredAgents?.length) configRows.push({ label: t('projectCard.residents'), value: config.preferredAgents.join(', ') });
+    if (config?.preferredSkills?.length) configRows.push({ label: t('projectCard.preferredSkills'), value: config.preferredSkills.join(', ') });
+    if (config?.defaultModel)
+        configRows.push({
+            label: t('projectCard.defaults'),
+            value: `${modelLabel(config.defaultModel)}${config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}`,
+        });
+    if (boundaryBits.length) configRows.push({ label: t('projectCard.boundary'), value: boundaryBits.join(' · ') });
+    if (config?.completionTemplates?.length)
+        configRows.push({ label: t('projectCard.templates'), value: config.completionTemplates.map(tp => tp.name).join(', ') });
 
     return (
         <Dialog open={open} onOpenChange={o => !o && onClose()}>
             <DialogContent className={cn('max-h-[85vh] overflow-hidden', consultOpen ? 'sm:max-w-[960px]' : 'sm:max-w-[560px]')}>
                 <div className={cn('flex max-h-[85vh] min-h-0', consultOpen && 'h-[min(85vh,760px)]')}>
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-                        <DialogHeader>
+                        <DialogHeader className="pb-4">
                             <DialogTitle>{workspace.name}</DialogTitle>
-                            <DialogDescription className="truncate">{workspace.path}</DialogDescription>
-                            <div className="space-y-1 text-xs text-muted-foreground">
-                                <div>
-                                    {t('conversationTime.created')}: {new Date(workspace.createdAt).toLocaleString(dateLocale)}
-                                </div>
-                                {chronology.firstUserMessageAt && (
-                                    <div>
-                                        {t('conversationTime.firstConversation')}: {new Date(chronology.firstUserMessageAt).toLocaleString(dateLocale)}
-                                    </div>
-                                )}
-                                {chronology.lastUserMessageAt && (
-                                    <div>
-                                        {t(chronology.complete ? 'conversationTime.lastConversation' : 'conversationTime.lastKnownConversation')}:{' '}
-                                        {new Date(chronology.lastUserMessageAt).toLocaleString(dateLocale)}
-                                    </div>
-                                )}
-                                {!chronology.complete && <div>{t('conversationTime.partialCoverage')}</div>}
-                            </div>
+                            <DialogDescription className="truncate text-xs">{workspace.path}</DialogDescription>
+                            <p className="text-left text-xs leading-relaxed text-muted-foreground">
+                                {[
+                                    `${t('conversationTime.created')} ${new Date(workspace.createdAt).toLocaleDateString(dateLocale)}`,
+                                    chronology.firstUserMessageAt &&
+                                        `${t('conversationTime.firstConversation')} ${new Date(chronology.firstUserMessageAt).toLocaleDateString(dateLocale)}`,
+                                    chronology.lastUserMessageAt &&
+                                        `${t(chronology.complete ? 'conversationTime.lastConversation' : 'conversationTime.lastKnownConversation')} ${new Date(chronology.lastUserMessageAt).toLocaleString(dateLocale)}`,
+                                    !chronology.complete && t('conversationTime.partialCoverage'),
+                                ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </p>
                         </DialogHeader>
-                        <div className="space-y-4 px-6 py-2">
+                        <div className="space-y-6 px-5 pb-2">
                             {proposal && (
-                                <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+                                <div className="space-y-2 rounded-md border p-3">
                                     <div className="text-xs font-medium text-amber-600 dark:text-amber-400">{t('projectCard.pendingProposal')}</div>
                                     {proposal.brief && (
                                         <div className="text-sm">
@@ -414,12 +421,12 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                             → {p.label} ({p.uri})
                                         </div>
                                     ))}
-                                    <div className="text-xs italic text-muted-foreground">
+                                    <div className="text-xs text-muted-foreground">
                                         {proposal.source === 'draft' && proposal.reason === 'Drafted from your consultation'
                                             ? t('projectCard.draftedFromConsult')
                                             : proposal.reason}
                                     </div>
-                                    <div className="flex justify-end gap-2">
+                                    <div className="flex justify-end gap-2 pt-1">
                                         <Button variant="outline" size="sm" className="gap-1" onClick={() => void handleProposal(false)}>
                                             <X size={12} /> {t('projectCard.dismiss')}
                                         </Button>
@@ -444,9 +451,10 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                 </p>
                             )}
 
-                            <div className="space-y-1.5">
-                                <label className="text-sm font-medium">{t('projectCard.brief')}</label>
+                            <div>
+                                <Label htmlFor="project-card-brief">{t('projectCard.brief')}</Label>
                                 <Textarea
+                                    id="project-card-brief"
                                     value={brief}
                                     onChange={e => {
                                         setBrief(e.target.value);
@@ -456,9 +464,10 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                     rows={2}
                                 />
                             </div>
-                            <div className="space-y-1.5">
-                                <label className="text-sm font-medium">{t('projectCard.focus')}</label>
+                            <div>
+                                <Label htmlFor="project-card-focus">{t('projectCard.focus')}</Label>
                                 <Textarea
+                                    id="project-card-focus"
                                     value={focus}
                                     onChange={e => {
                                         setFocus(e.target.value);
@@ -469,32 +478,36 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                 />
                             </div>
 
-                            <div className="space-y-1.5">
-                                <label className="text-sm font-medium">{t('projectCard.resume')}</label>
-                                {resume.length === 0 && <p className="text-xs text-muted-foreground">{t('projectCard.resumeEmpty')}</p>}
-                                {resume.map((p, i) => (
-                                    <div key={`${p.uri}-${i}`} className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-xs hover:bg-muted"
-                                            onClick={() => openUri(p.uri)}
-                                            title={p.uri}
-                                        >
-                                            <ExternalLink size={11} className="shrink-0 text-muted-foreground" />
-                                            <span className="truncate">{p.label}</span>
-                                        </button>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon-xs"
-                                            onClick={() => {
-                                                setResume(prev => prev.filter((_, j) => j !== i));
-                                                setDirty(true);
-                                            }}
-                                        >
-                                            <Trash2 size={12} />
-                                        </Button>
+                            <div>
+                                <Label className="mb-3">{t('projectCard.resume')}</Label>
+                                {resume.length > 0 && (
+                                    <div className="-mx-2 mb-2">
+                                        {resume.map((p, i) => (
+                                            <div key={`${p.uri}-${i}`} className="group flex items-center gap-1 rounded-md pr-1 hover:bg-muted">
+                                                <button
+                                                    type="button"
+                                                    className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm"
+                                                    onClick={() => openUri(p.uri)}
+                                                    title={p.uri}
+                                                >
+                                                    <ExternalLink size={12} className="shrink-0 text-muted-foreground" />
+                                                    <span className="flex-1 truncate text-left">{p.label}</span>
+                                                </button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon-xs"
+                                                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                                                    onClick={() => {
+                                                        setResume(prev => prev.filter((_, j) => j !== i));
+                                                        setDirty(true);
+                                                    }}
+                                                >
+                                                    <Trash2 size={12} />
+                                                </Button>
+                                            </div>
+                                        ))}
                                     </div>
-                                ))}
+                                )}
                                 <div className="relative flex items-center gap-2">
                                     <ReferencePicker
                                         open={resumePickerOpen && !/^alma:\/\//.test(newResumeUri.trim())}
@@ -513,87 +526,70 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                         }}
                                         onFocus={() => setResumePickerOpen(true)}
                                         placeholder={t('projectCard.resumeSearchPlaceholder')}
-                                        className="h-7 flex-1 text-xs"
+                                        className="flex-1"
                                         onKeyDown={e => e.key === 'Enter' && /^alma:\/\//.test(newResumeUri.trim()) && addResume()}
                                     />
-                                    <Button variant="outline" size="icon-xs" onClick={addResume} title={t('projectCard.addResume')}>
-                                        <Plus size={12} />
-                                    </Button>
+                                    {/^alma:\/\//.test(newResumeUri.trim()) && (
+                                        <Button variant="outline" size="icon" onClick={addResume} title={t('projectCard.addResume')}>
+                                            <Plus size={14} />
+                                        </Button>
+                                    )}
                                 </div>
+                                {resume.length === 0 && <p className="mt-2 text-left text-xs text-muted-foreground">{t('projectCard.resumeEmpty')}</p>}
                             </div>
 
                             {starred.length > 0 && (
-                                <div className="space-y-1.5">
-                                    <label className="flex items-center gap-1 text-sm font-medium">
+                                <div>
+                                    <Label className="mb-3 flex items-center gap-1.5">
                                         <Star size={12} className="text-amber-500" /> {t('projectCard.starred')}
-                                    </label>
-                                    {starred.map(th => (
-                                        <button
-                                            key={th.id}
-                                            type="button"
-                                            className="block w-full truncate rounded-md border px-2 py-1 text-left text-xs hover:bg-muted"
-                                            onClick={() => {
-                                                navigate(`/chat/${th.id}`);
-                                                onClose();
-                                            }}
-                                        >
-                                            {th.title}
-                                        </button>
-                                    ))}
+                                    </Label>
+                                    <div className="-mx-2">
+                                        {starred.map(th => (
+                                            <button
+                                                key={th.id}
+                                                type="button"
+                                                className="block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+                                                onClick={() => {
+                                                    navigate(`/chat/${th.id}`);
+                                                    onClose();
+                                                }}
+                                            >
+                                                {th.title}
+                                            </button>
+                                        ))}
+                                    </div>
                                 </div>
                             )}
 
-                            <div className="space-y-1 rounded-lg border p-3 text-xs">
-                                <div className="mb-1 flex items-center justify-between">
-                                    <div className="flex items-center gap-1 font-medium">
-                                        <Pin size={11} /> {t('projectCard.runConfig')}
-                                    </div>
+                            <div className="border-t pt-5">
+                                <div className="mb-3 flex items-center justify-between">
+                                    <Label>{t('projectCard.runConfig')}</Label>
                                     {!cfgEditing && (
                                         <Button variant="ghost" size="icon-xs" onClick={beginCfgEdit} title={t('projectCard.editConfig')}>
-                                            <Pencil size={11} />
+                                            <Pencil size={12} />
                                         </Button>
                                     )}
                                 </div>
                                 {!cfgEditing ? (
-                                    <>
-                                        {config?.preferredAgents?.length ? (
-                                            <div className="text-left">
-                                                {t('projectCard.residents')}: {config.preferredAgents.join(', ')}
-                                            </div>
-                                        ) : null}
-                                        {config?.preferredSkills?.length ? (
-                                            <div className="text-left">
-                                                {t('projectCard.preferredSkills')}: {config.preferredSkills.join(', ')}
-                                            </div>
-                                        ) : null}
-                                        {config?.defaultModel && (
-                                            <div className="text-left">
-                                                {t('projectCard.defaults')}: {modelLabel(config.defaultModel)}
-                                                {config.defaultReasoningEffort ? ` · ${config.defaultReasoningEffort}` : ''}
-                                            </div>
-                                        )}
-                                        {boundaryBits.length > 0 && (
-                                            <div className="text-left">
-                                                {t('projectCard.boundary')}: {boundaryBits.join(' | ')}
-                                            </div>
-                                        )}
-                                        {config?.completionTemplates?.length ? (
-                                            <div className="text-left">
-                                                {t('projectCard.templates')}: {config.completionTemplates.map(tp => tp.name).join(', ')}
-                                            </div>
-                                        ) : null}
-                                        {!config?.preferredAgents?.length &&
-                                            !config?.defaultModel &&
-                                            boundaryBits.length === 0 &&
-                                            !config?.completionTemplates?.length && <div className="text-muted-foreground">{t('projectCard.noConfig')}</div>}
-                                    </>
+                                    configRows.length > 0 ? (
+                                        <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+                                            {configRows.map(row => (
+                                                <div key={row.label} className="contents">
+                                                    <dt className="text-muted-foreground">{row.label}</dt>
+                                                    <dd className="min-w-0 break-words text-left">{row.value}</dd>
+                                                </div>
+                                            ))}
+                                        </dl>
+                                    ) : (
+                                        <p className="text-left text-sm text-muted-foreground">{t('projectCard.noConfig')}</p>
+                                    )
                                 ) : (
-                                    <div className="space-y-2 pt-1">
-                                        <div className="grid grid-cols-2 gap-2">
-                                            <label className="space-y-1">
-                                                <span className="text-muted-foreground">{t('projectCard.defaultModel')}</span>
+                                    <div className="space-y-4">
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <label className="block text-sm">
+                                                <span className="mb-2 block text-xs text-muted-foreground">{t('projectCard.defaultModel')}</span>
                                                 <select
-                                                    className="h-7 w-full rounded-md border bg-background px-1.5 text-xs"
+                                                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                                                     value={cfgModel}
                                                     onChange={e => setCfgModel(e.target.value)}
                                                 >
@@ -609,10 +605,10 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                                     ))}
                                                 </select>
                                             </label>
-                                            <label className="space-y-1">
-                                                <span className="text-muted-foreground">{t('projectCard.defaultEffort')}</span>
+                                            <label className="block text-sm">
+                                                <span className="mb-2 block text-xs text-muted-foreground">{t('projectCard.defaultEffort')}</span>
                                                 <select
-                                                    className="h-7 w-full rounded-md border bg-background px-1.5 text-xs"
+                                                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                                                     value={cfgEffort}
                                                     onChange={e => setCfgEffort(e.target.value)}
                                                 >
@@ -625,8 +621,8 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                                 </select>
                                             </label>
                                         </div>
-                                        <div className="space-y-1">
-                                            <span className="text-muted-foreground">{t('projectCard.residents')}</span>
+                                        <div>
+                                            <span className="mb-2 block text-xs text-muted-foreground">{t('projectCard.residents')}</span>
                                             <ConfigListPicker
                                                 value={cfgAgents}
                                                 onChange={setCfgAgents}
@@ -634,8 +630,8 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                                 placeholder={t('projectCard.picker.pickAgents')}
                                             />
                                         </div>
-                                        <div className="space-y-1">
-                                            <span className="text-muted-foreground">{t('projectCard.preferredSkills')}</span>
+                                        <div>
+                                            <span className="mb-2 block text-xs text-muted-foreground">{t('projectCard.preferredSkills')}</span>
                                             <ConfigListPicker
                                                 value={cfgSkills}
                                                 onChange={setCfgSkills}
@@ -643,8 +639,8 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                                 placeholder={t('projectCard.picker.pickSkills')}
                                             />
                                         </div>
-                                        <div className="space-y-1">
-                                            <span className="text-muted-foreground">{t('projectCard.boundaryEditor')}</span>
+                                        <div>
+                                            <span className="mb-2 block text-xs text-muted-foreground">{t('projectCard.boundaryEditor')}</span>
                                             <div className="grid grid-cols-2 gap-2">
                                                 <ConfigListPicker
                                                     value={cfgRTools}
@@ -677,19 +673,19 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                                     placeholder={`${t('projectCard.skillsLabel')}: ${t('projectCard.picker.unrestricted')}`}
                                                 />
                                             </div>
-                                            <p className="text-muted-foreground">{t('projectCard.boundaryEditorHint')}</p>
+                                            <p className="mt-2 text-left text-xs text-muted-foreground">{t('projectCard.boundaryEditorHint')}</p>
                                         </div>
-                                        <div className="space-y-1">
-                                            <span className="text-muted-foreground">{t('projectCard.templates')}</span>
+                                        <div>
+                                            <span className="mb-2 block text-xs text-muted-foreground">{t('projectCard.templates')}</span>
                                             {cfgTemplates.map((tp, i) => (
-                                                <div key={i} className="flex items-center gap-1.5">
+                                                <div key={i} className="mb-2 flex items-center gap-2">
                                                     <Input
                                                         value={tp.name}
                                                         onChange={e =>
                                                             setCfgTemplates(prev => prev.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))
                                                         }
                                                         placeholder={t('projectCard.templateName')}
-                                                        className="h-7 w-32 text-xs"
+                                                        className="w-32"
                                                     />
                                                     <Input
                                                         value={tp.condition}
@@ -697,7 +693,7 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                                             setCfgTemplates(prev => prev.map((x, j) => (j === i ? { ...x, condition: e.target.value } : x)))
                                                         }
                                                         placeholder={t('projectCard.templateCondition')}
-                                                        className="h-7 flex-1 text-xs"
+                                                        className="flex-1"
                                                     />
                                                     <Button
                                                         variant="ghost"
@@ -709,15 +705,15 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                                 </div>
                                             ))}
                                             <Button
-                                                variant="outline"
+                                                variant="ghost"
                                                 size="sm"
-                                                className="h-6 gap-1 text-xs"
+                                                className="-ml-2 gap-1.5 text-muted-foreground"
                                                 onClick={() => setCfgTemplates(prev => [...prev, { name: '', condition: '' }])}
                                             >
-                                                <Plus size={11} /> {t('projectCard.addTemplate')}
+                                                <Plus size={13} /> {t('projectCard.addTemplate')}
                                             </Button>
                                         </div>
-                                        <div className="flex justify-end gap-2 pt-1">
+                                        <div className="flex justify-end gap-2">
                                             <Button variant="outline" size="sm" onClick={() => setCfgEditing(false)}>
                                                 {t('projectCard.cancel')}
                                             </Button>
@@ -730,17 +726,20 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                             </div>
                         </div>
                         <DialogFooter className="mt-auto sm:justify-between">
-                            <Button
-                                variant={consultOpen ? 'secondary' : 'ghost'}
-                                size="sm"
-                                className="text-muted-foreground"
-                                onClick={() => setConsultOpen(v => !v)}
-                                aria-pressed={consultOpen}
-                                title={t('projectCard.consult.paneSubtitle')}
-                            >
-                                <MessagesSquare size={14} />
-                                {t('projectCard.consult.title')}
-                            </Button>
+                            {consultOpen ? (
+                                <span />
+                            ) : (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="-ml-3 gap-1.5 text-muted-foreground"
+                                    onClick={() => setConsultOpen(true)}
+                                    title={t('projectCard.consult.paneSubtitle')}
+                                >
+                                    <MessagesSquare size={14} />
+                                    {t('projectCard.consult.title')}
+                                </Button>
+                            )}
                             <div className="flex gap-2">
                                 <Button variant="outline" onClick={onClose}>
                                     {t('projectCard.close')}

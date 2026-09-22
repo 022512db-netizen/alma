@@ -144,12 +144,12 @@ export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, cardEm
                         <p className="text-xs leading-relaxed text-muted-foreground">
                             {cardEmpty ? t('projectCard.consult.emptyIntroNew') : t('projectCard.consult.emptyIntro')}
                         </p>
-                        <div className="flex flex-col items-start gap-1.5">
+                        <div className="-mx-2">
                             {starters.map(s => (
                                 <button
                                     key={s}
                                     type="button"
-                                    className="rounded-md border border-border/70 px-2.5 py-1.5 text-left text-xs text-foreground/90 transition-colors hover:bg-muted"
+                                    className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-foreground/85 transition-colors hover:bg-muted"
                                     onClick={() => void ask(s)}
                                 >
                                     {s}
@@ -207,9 +207,10 @@ export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, cardEm
             </div>
 
             <div className="px-4 pb-4 pt-2">
-                <div className={cn('flex items-end gap-1.5 rounded-lg border border-border/70 bg-background p-1.5 pl-2.5', 'focus-within:border-border')}>
+                <div className="rounded-lg border border-border/70 bg-background px-3 pt-2 pb-1.5 transition-colors focus-within:border-border">
                     <Textarea
                         ref={inputRef}
+                        data-slot="bare-textarea"
                         value={question}
                         onChange={e => setQuestion(e.target.value)}
                         onKeyDown={e => {
@@ -221,22 +222,29 @@ export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, cardEm
                         placeholder={t('projectCard.consult.placeholder')}
                         rows={1}
                         disabled={!!pending || drafting}
-                        className="max-h-32 min-h-0 flex-1 resize-none border-0 bg-transparent p-0 py-1 text-[13px] shadow-none focus-visible:ring-0"
+                        className="max-h-32 min-h-6 resize-none rounded-none border-0 bg-transparent p-0 text-[13px] leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent"
                     />
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                        disabled={!!pending || drafting || (messages.length === 0 && !question.trim())}
-                        onClick={() => void draft()}
-                        title={t('projectCard.consult.draftTitle')}
-                    >
-                        {drafting ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}
-                        {drafting ? t('projectCard.drafting') : t('projectCard.consult.draft')}
-                    </Button>
-                    <Button size="icon-xs" disabled={!question.trim() || !!pending} onClick={() => void ask(question)} title={t('projectCard.consult.send')}>
-                        <ArrowUp size={13} />
-                    </Button>
+                    <div className="mt-1 flex items-center justify-between">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="-ml-2 h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                            disabled={!!pending || drafting || (messages.length === 0 && !question.trim())}
+                            onClick={() => void draft()}
+                            title={t('projectCard.consult.draftTitle')}
+                        >
+                            {drafting ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}
+                            {drafting ? t('projectCard.drafting') : t('projectCard.consult.draft')}
+                        </Button>
+                        <Button
+                            size="icon-xs"
+                            disabled={!question.trim() || !!pending}
+                            onClick={() => void ask(question)}
+                            title={t('projectCard.consult.send')}
+                        >
+                            <ArrowUp size={13} />
+                        </Button>
+                    </div>
                 </div>
                 <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
                     <span className="flex items-center gap-1.5">

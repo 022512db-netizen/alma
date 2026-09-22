@@ -80,7 +80,7 @@ export function ConfigListPicker({ value, onChange, options, placeholder, search
                     aria-expanded={open}
                     disabled={disabled}
                     className={cn(
-                        'flex min-h-7 w-full items-center gap-1 rounded-md border bg-background px-1.5 py-0.5 text-left text-xs transition-colors',
+                        'flex min-h-9 w-full items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-left text-sm transition-colors',
                         'hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
                         className
                     )}

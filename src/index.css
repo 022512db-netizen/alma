@@ -2214,9 +2214,19 @@ html.alma-capturing .mac-traffic-light > div > svg {
  * gap already spaces them (and in a row the control is beside, not under).
  */
 :where(:not(.flex, .inline-flex, .grid))
-    > [data-slot='label']:is(
-        :has(+ :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'])),
-        :has(+ div > :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger']))
+    > :is([data-slot='label'], label):is(
+        :has(+ :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], select, textarea)),
+        :has(+ div > :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], select, textarea))
     ) {
     margin-block-end: 0.75rem;
+}
+/* A native <label> is inline, and an inline box ignores the margin above,
+ * so a field label that isn't laid out as flex/grid by its own classes is
+ * made a block. */
+:where(:not(.flex, .inline-flex, .grid))
+    > label:not(.flex, .inline-flex, .grid, .inline-block):is(
+        :has(+ :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], select, textarea)),
+        :has(+ div > :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], select, textarea))
+    ) {
+    display: block;
 }
