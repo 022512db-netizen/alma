@@ -20,7 +20,7 @@ export interface ResumableDownloadOptions {
     onProgress?: (transferred: number, total?: number) => void;
     maxStalledAttempts?: number;
     /** Resolved per request so a proxy change mid-download is honored. */
-    agent?: () => Agent | undefined;
+    agent?: (target?: string) => Agent | undefined;
     onWarn?: (message: string) => void;
 }
 
@@ -35,7 +35,7 @@ function downloadAttempt(
         const headers: Record<string, string> = offset > 0 ? { Range: `bytes=${offset}-` } : {};
         // Honor the configured proxy — this is a bare node:https request that
         // neither the global fetch dispatcher nor any Electron session covers.
-        const req = https.get(url, { agent: options.agent?.(), headers }, response => {
+        const req = https.get(url, { agent: options.agent?.(url), headers }, response => {
             const status = response.statusCode ?? 0;
             if ((status === 301 || status === 302 || status === 307 || status === 308) && response.headers.location) {
                 response.resume();

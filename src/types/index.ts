@@ -116,7 +116,7 @@ export interface AppSettings {
     network: {
         proxy: {
             enabled: boolean;
-            type: 'http' | 'https' | 'socks5';
+            type: 'http' | 'https' | 'socks5' | 'system';
             host: string;
             port: number;
             username?: string;

@@ -1,3 +1,4 @@
+import { app, session } from 'electron';
 import { databaseService } from './database-sqlite';
 import { Agent, ProxyAgent, buildConnector, Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import * as dns from 'dns';
@@ -32,7 +33,14 @@ export const TOOL_BROWSER_USER_AGENT = `Mozilla/5.0 (Macintosh; Intel Mac OS X 1
     (process.versions.chrome || '124').split('.')[0]
 }.0.0.0 Safari/537.36`;
 
-export type ProxyType = 'http' | 'https' | 'socks5';
+/**
+ * `system` follows whatever proxy the OS (or a PAC script) hands out for each
+ * host, the way Chrome does. Alma's model traffic leaves from the main process
+ * through undici, which — unlike the app's web views — reads nothing from the
+ * system's network settings, so without this a desktop proxy only catches Alma
+ * when it runs in TUN/"enhanced" mode.
+ */
+export type ProxyType = 'http' | 'https' | 'socks5' | 'system';
 
 export interface ProxySettings {
     enabled: boolean;
@@ -159,7 +167,7 @@ export function normalizeProxySettings(proxy: unknown): ProxySettings {
     const { enabled, type, host, port, username, password } = proxy as Partial<ProxySettings>;
     return {
         enabled: Boolean(enabled),
-        type: type === 'https' || type === 'socks5' ? type : 'http',
+        type: type === 'https' || type === 'socks5' || type === 'system' ? type : 'http',
         host: typeof host === 'string' ? host : '',
         port: clamp(typeof port === 'number' ? port : Number(port), 1, 65535) || defaultNetworkSettings.proxy.port,
         username: typeof username === 'string' && username.length > 0 ? username : undefined,
@@ -349,9 +357,197 @@ function createProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): 
     return proxy.type === 'socks5' ? createSocksProxyDispatcher(proxy, ca) : createHttpProxyDispatcher(proxy, ca);
 }
 
+/** How long one host's resolved system proxy is reused before asking Chromium again. */
+const SYSTEM_PROXY_TTL_MS = 30_000;
+
+const systemProxyCache = new Map<string, { uri: string | null; at: number }>();
+const systemProxyDispatchers = new Map<string, Dispatcher>();
+let cachedSystemDispatcher: SystemProxyDispatcher | undefined;
+let cachedSystemDispatcherKey: string | null = null;
+
+/**
+ * Chromium's PAC answer (`PROXY 127.0.0.1:7890; DIRECT`, `SOCKS5 h:p`, `DIRECT`)
+ * to a proxy URL, or null when this host goes out directly. Only the first
+ * usable entry is honored — the later ones are fallbacks for a dead proxy,
+ * which undici handles by failing the request instead.
+ */
+export function parseResolvedProxy(resolved: string): string | null {
+    for (const part of resolved.split(';')) {
+        const [rawScheme, authority] = part.trim().split(/\s+/);
+        if (!rawScheme) continue;
+        const scheme = rawScheme.toUpperCase();
+        if (scheme === 'DIRECT') return null;
+        if (!authority) continue;
+        if (scheme === 'PROXY' || scheme === 'HTTP') return `http://${authority}`;
+        if (scheme === 'HTTPS') return `https://${authority}`;
+        if (scheme === 'SOCKS' || scheme === 'SOCKS5') return `socks5://${authority}`;
+    }
+    return null;
+}
+
+/** Turn a resolved proxy URL back into the settings shape the agents take. */
+export function proxySettingsFromUri(uri: string): ProxySettings | null {
+    try {
+        const url = new URL(uri);
+        if (!url.hostname) return null;
+        const type: ProxyType = url.protocol === 'socks5:' ? 'socks5' : url.protocol === 'https:' ? 'https' : 'http';
+        const port = Number(url.port) || (type === 'https' ? 443 : 80);
+        return {
+            enabled: true,
+            type,
+            host: url.hostname,
+            port,
+            username: url.username ? decodeURIComponent(url.username) : undefined,
+            password: url.password ? decodeURIComponent(url.password) : undefined,
+        };
+    } catch {
+        // A malformed PAC answer is treated as "go direct".
+        return null;
+    }
+}
+
+async function resolveSystemProxy(target: string): Promise<string | null> {
+    try {
+        if (!app?.isReady?.()) return null;
+        const resolved = await session.defaultSession.resolveProxy(target);
+        return parseResolvedProxy(resolved);
+    } catch (error) {
+        console.warn('[Network] system proxy lookup failed:', error);
+        return null;
+    }
+}
+
+/**
+ * Last known system proxy for a host, without waiting on Chromium. Callers that
+ * must hand back an agent synchronously (ws, the updater) use this; it is warm
+ * because the same host was already fetched through the dispatcher below.
+ */
+/** Chromium resolves proxies for http(s) URLs; a ws:// address is the same hop. */
+function httpEquivalent(target: string): URL | undefined {
+    try {
+        const url = new URL(target);
+        if (url.protocol === 'ws:') url.protocol = 'http:';
+        else if (url.protocol === 'wss:') url.protocol = 'https:';
+        return url.hostname ? url : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+export async function warmSystemProxy(target: string): Promise<void> {
+    try {
+        const url = httpEquivalent(target);
+        if (!url || isLoopbackHost(url.hostname)) return;
+        const uri = await resolveSystemProxy(url.href);
+        systemProxyCache.set(url.hostname, { uri, at: Date.now() });
+    } catch {
+        // Warming is best-effort; a failure just means the next call goes direct.
+    }
+}
+
+export function getCachedSystemProxy(host: string): ProxySettings | undefined {
+    const entry = systemProxyCache.get(host);
+    if (!entry || !entry.uri) return undefined;
+    return proxySettingsFromUri(entry.uri) ?? undefined;
+}
+
+/**
+ * Routes each request through whatever proxy the OS reports for its host, so a
+ * desktop proxy app catches Alma's model traffic without TUN/"enhanced" mode.
+ * A host whose answer is not cached yet is resolved first and dispatched on the
+ * next tick — the alternative, going direct while the lookup runs, would send
+ * exactly the first request (the one the user is waiting on) past the proxy.
+ */
+class SystemProxyDispatcher extends Dispatcher {
+    private readonly direct: Dispatcher;
+    private readonly ca: string[] | undefined;
+
+    constructor(direct: Dispatcher, ca: string[] | undefined) {
+        super();
+        this.direct = direct;
+        this.ca = ca;
+    }
+
+    private forUri(uri: string | null): Dispatcher {
+        if (!uri) return this.direct;
+        const existing = systemProxyDispatchers.get(uri);
+        if (existing) return existing;
+        const proxy = proxySettingsFromUri(uri);
+        if (!proxy) return this.direct;
+        const created = createProxyDispatcher(proxy, this.ca);
+        systemProxyDispatchers.set(uri, created);
+        return created;
+    }
+
+    dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
+        const origin = typeof options.origin === 'string' ? options.origin : options.origin?.origin;
+        let host: string | undefined;
+        try {
+            host = origin ? new URL(origin).hostname : undefined;
+        } catch {
+            // Unparseable origin: undici will fail it anyway, just go direct.
+            host = undefined;
+        }
+        if (!origin || !host || isLoopbackHost(host)) {
+            return this.direct.dispatch(options, handler);
+        }
+        const cached = systemProxyCache.get(host);
+        if (cached && Date.now() - cached.at < SYSTEM_PROXY_TTL_MS) {
+            return this.forUri(cached.uri).dispatch(options, handler);
+        }
+        void resolveSystemProxy(origin)
+            .then(uri => {
+                systemProxyCache.set(host, { uri, at: Date.now() });
+                this.forUri(uri).dispatch(options, handler);
+            })
+            .catch(() => {
+                this.direct.dispatch(options, handler);
+            });
+        return true;
+    }
+
+    close(): Promise<void>;
+    close(callback: () => void): void;
+    close(callback?: () => void): Promise<void> | void {
+        return callback ? this.direct.close(callback) : this.direct.close();
+    }
+
+    destroy(): Promise<void>;
+    destroy(err: Error | null): Promise<void>;
+    destroy(callback: () => void): void;
+    destroy(err: Error | null, callback: () => void): void;
+    destroy(errOrCallback?: Error | null | (() => void), callback?: () => void): Promise<void> | void {
+        if (typeof errOrCallback === 'function') {
+            return this.direct.destroy(errOrCallback);
+        }
+        if (callback) {
+            return this.direct.destroy(errOrCallback ?? null, callback);
+        }
+        return this.direct.destroy(errOrCallback ?? null);
+    }
+}
+
+function getSystemProxyDispatcher(settings: NetworkSettings): Dispatcher {
+    const ca = getCustomCa(settings);
+    const key = JSON.stringify([settings.preferIpv4, cachedCa?.path ?? null]);
+    if (cachedSystemDispatcher && cachedSystemDispatcherKey === key) {
+        return cachedSystemDispatcher;
+    }
+    cachedSystemDispatcherKey = key;
+    const direct = settings.preferIpv4 ? getIpv4Agent(ca, cachedCa?.path ?? null) : ca ? getCaAgent(ca, cachedCa?.path ?? '') : new Agent();
+    cachedSystemDispatcher = new SystemProxyDispatcher(direct, ca);
+    return cachedSystemDispatcher;
+}
+
 function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     const proxy = settings.proxy;
-    if (!proxy.enabled || !proxy.host || !proxy.port) {
+    if (!proxy.enabled) {
+        return undefined;
+    }
+    if (proxy.type === 'system') {
+        return getSystemProxyDispatcher(settings);
+    }
+    if (!proxy.host || !proxy.port) {
         return undefined;
     }
 
@@ -441,9 +637,21 @@ export function getProxyUndiciDispatcher(): Dispatcher | undefined {
  * Used by libraries (like ws) that need a standard Node.js agent for proxy support.
  * Returns undefined if proxy is not enabled.
  */
-export function getProxyNodeAgent(): HttpAgent | undefined {
+export function getProxyNodeAgent(target?: string): HttpAgent | undefined {
     const settings = getNetworkSettings();
-    return createProxyNodeAgent(settings.proxy, getCustomCa(settings));
+    const ca = getCustomCa(settings);
+    if (settings.proxy.enabled && settings.proxy.type === 'system') {
+        // These callers cannot await, so they use the answer the dispatcher
+        // already cached for this host and warm it for the next attempt (ws
+        // reconnects, the updater retries) when it is missing.
+        const url = target ? httpEquivalent(target) : undefined;
+        if (!url) return undefined;
+        const cached = getCachedSystemProxy(url.hostname);
+        if (cached) return createProxyNodeAgent(cached, ca);
+        void warmSystemProxy(url.href);
+        return undefined;
+    }
+    return createProxyNodeAgent(settings.proxy, ca);
 }
 
 const baseFetch: typeof fetch = globalThis.fetch.bind(globalThis);
@@ -834,7 +1042,17 @@ export function buildElectronProxyConfig(): Electron.ProxyConfig {
     const settings = getNetworkSettings();
     const proxy = settings.proxy;
 
-    if (!proxy.enabled || !proxy.host || !proxy.port) {
+    if (!proxy.enabled) {
+        return { mode: 'direct' as const };
+    }
+
+    // Chromium reads the OS settings itself; this is the one case where the
+    // web views and the main process were never out of step.
+    if (proxy.type === 'system') {
+        return { mode: 'system' as const };
+    }
+
+    if (!proxy.host || !proxy.port) {
         return { mode: 'direct' as const };
     }
 
@@ -889,11 +1107,16 @@ export async function testProxyConnection(proxy: ProxySettings, testUrl: string 
     if (!normalized.enabled) {
         return { ok: false, error: 'Proxy disabled' };
     }
-    if (!normalized.host || !normalized.port) {
+    if (normalized.type !== 'system' && (!normalized.host || !normalized.port)) {
         return { ok: false, error: 'Proxy host/port required' };
     }
 
-    const dispatcher = createProxyDispatcher(normalized, getCustomCa(getNetworkSettings()));
+    // `system` has no fixed server to test: run the request through the same
+    // per-host resolution the app uses, so the result is what Alma will do.
+    const dispatcher =
+        normalized.type === 'system'
+            ? getSystemProxyDispatcher({ ...getNetworkSettings(), proxy: normalized })
+            : createProxyDispatcher(normalized, getCustomCa(getNetworkSettings()));
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(new Error('Proxy test timeout')), timeoutMs);
     const started = Date.now();
@@ -1052,7 +1275,6 @@ const _sseDebugListeners = new Set<SSEDebugListener>();
 // File logging — only active when debug panel is open (listener connected)
 import * as fs from 'fs';
 import * as path from 'path';
-import { app } from 'electron';
 
 let _sseDebugLogStream: fs.WriteStream | null = null;
 let _sseDebugLogStartTime: number | null = null;

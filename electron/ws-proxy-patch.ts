@@ -30,7 +30,7 @@ function isLocalAddress(address: string | URL): boolean {
 
 class ProxiedWebSocket extends OriginalWebSocket {
     constructor(address: string | URL, protocols?: string | string[], options?: any) {
-        const agent = isLocalAddress(address) ? undefined : getProxyNodeAgent();
+        const agent = isLocalAddress(address) ? undefined : getProxyNodeAgent(String(address));
         if (agent) {
             super(address, protocols, { ...options, agent });
         } else {

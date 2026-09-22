@@ -55,7 +55,7 @@ function isPrivateHost(hostUrl: string): boolean {
 /** The configured proxy applies to the public relay, never to a host on this LAN. */
 function wsOptionsFor(hostUrl: string): { agent?: import('http').Agent } {
     if (isPrivateHost(hostUrl)) return {};
-    const agent = getProxyNodeAgent();
+    const agent = getProxyNodeAgent(hostUrl);
     return agent ? { agent } : {};
 }
 

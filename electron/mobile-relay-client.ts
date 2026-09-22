@@ -193,7 +193,7 @@ export class MobileRelayClient {
             // The relay is a public host — go through the configured proxy
             // like every other outbound request, or a proxied machine never
             // connects.
-            const agent = getProxyNodeAgent();
+            const agent = getProxyNodeAgent(`${base}/agent`);
             ws = new WebSocket(`${base}/agent?th=${tokenHash}`, { maxPayload: 256 * 1024 * 1024, ...(agent ? { agent } : {}) });
         } catch (error) {
             this.onDisconnect(error instanceof Error ? error.message : String(error));

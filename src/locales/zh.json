@@ -1259,6 +1259,8 @@
             "proxySettings": "代理设置",
             "enableProxy": "启用代理",
             "proxyType": "代理类型",
+            "proxyTypeSystem": "跟随系统代理",
+            "proxyTypeSystemHint": "按系统（或 PAC 脚本）为每个网址给出的代理走，和浏览器一致。这样不用开代理软件的增强/TUN 模式，Alma 的模型请求也会被接管。",
             "proxyServer": "代理服务器",
             "port": "端口",
             "username": "用户名（可选）",

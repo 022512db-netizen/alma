@@ -65,6 +65,8 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
         }
     };
 
+    const isSystemProxy = settings.network.proxy.type === 'system';
+
     return (
         <div className="space-y-6">
             {/* Proxy Settings */}
@@ -88,59 +90,65 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                                     <option value="http">HTTP</option>
                                     <option value="https">HTTPS</option>
                                     <option value="socks5">SOCKS5</option>
+                                    <option value="system">{t('settings.network.proxyTypeSystem')}</option>
                                 </select>
+                                {isSystemProxy && <p className="mt-2 text-xs text-muted-foreground">{t('settings.network.proxyTypeSystemHint')}</p>}
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-medium mb-2">{t('settings.network.proxyServer')}</label>
-                                    <Input
-                                        type="text"
-                                        value={settings.network.proxy.host}
-                                        onChange={e => handleProxyUpdate('host', e.target.value)}
-                                        placeholder={t('settings.networkUi.hostPlaceholder')}
-                                    />
+                            {!isSystemProxy && (
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-medium mb-2">{t('settings.network.proxyServer')}</label>
+                                        <Input
+                                            type="text"
+                                            value={settings.network.proxy.host}
+                                            onChange={e => handleProxyUpdate('host', e.target.value)}
+                                            placeholder={t('settings.networkUi.hostPlaceholder')}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium mb-2">{t('settings.network.port')}</label>
+                                        <Input
+                                            type="number"
+                                            min="1"
+                                            max="65535"
+                                            value={settings.network.proxy.port}
+                                            onChange={e => handleProxyUpdate('port', parseInt(e.target.value))}
+                                            placeholder={t('settings.networkUi.portPlaceholder')}
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="block text-sm font-medium mb-2">{t('settings.network.port')}</label>
-                                    <Input
-                                        type="number"
-                                        min="1"
-                                        max="65535"
-                                        value={settings.network.proxy.port}
-                                        onChange={e => handleProxyUpdate('port', parseInt(e.target.value))}
-                                        placeholder={t('settings.networkUi.portPlaceholder')}
-                                    />
-                                </div>
-                            </div>
+                            )}
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-medium mb-2">{t('settings.network.username')}</label>
-                                    <Input
-                                        type="text"
-                                        value={settings.network.proxy.username || ''}
-                                        onChange={e => handleProxyUpdate('username', e.target.value || undefined)}
-                                        placeholder={t('settings.network.username')}
-                                    />
+                            {!isSystemProxy && (
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-medium mb-2">{t('settings.network.username')}</label>
+                                        <Input
+                                            type="text"
+                                            value={settings.network.proxy.username || ''}
+                                            onChange={e => handleProxyUpdate('username', e.target.value || undefined)}
+                                            placeholder={t('settings.network.username')}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium mb-2">{t('settings.network.password')}</label>
+                                        <Input
+                                            type="password"
+                                            value={settings.network.proxy.password || ''}
+                                            onChange={e => handleProxyUpdate('password', e.target.value || undefined)}
+                                            placeholder={t('settings.network.password')}
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="block text-sm font-medium mb-2">{t('settings.network.password')}</label>
-                                    <Input
-                                        type="password"
-                                        value={settings.network.proxy.password || ''}
-                                        onChange={e => handleProxyUpdate('password', e.target.value || undefined)}
-                                        placeholder={t('settings.network.password')}
-                                    />
-                                </div>
-                            </div>
+                            )}
 
                             <div className="flex items-center gap-3">
                                 <Button
                                     variant="outline"
                                     size="sm"
                                     onClick={handleTestProxy}
-                                    disabled={testingProxy || !settings.network.proxy.host || !settings.network.proxy.port}
+                                    disabled={testingProxy || (!isSystemProxy && (!settings.network.proxy.host || !settings.network.proxy.port))}
                                 >
                                     {testingProxy ? t('settings.network.testingProxy') : t('settings.network.testProxy')}
                                 </Button>

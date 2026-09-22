@@ -1164,6 +1164,8 @@
             "proxySettings": "プロキシ設定",
             "enableProxy": "プロキシを有効化",
             "proxyType": "プロキシタイプ",
+            "proxyTypeSystem": "システムプロキシに従う",
+            "proxyTypeSystemHint": "システム（または PAC スクリプト）が各アドレスに対して返すプロキシをブラウザと同じように使います。プロキシアプリの TUN/拡張モードなしで Alma の通信も経由します。",
             "proxyServer": "プロキシサーバー",
             "port": "ポート",
             "username": "ユーザー名（オプション）",
