@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { toast } from 'sonner';
@@ -65,6 +65,7 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
     // same thread/message/object index as the composer's `@`, so nobody has to
     // hand-assemble an alma:// URI. Pasting a raw alma:// link still works.
     const [resumePickerOpen, setResumePickerOpen] = useState(false);
+    const resumeInputRef = useRef<HTMLInputElement>(null);
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
     const [drafting, setDrafting] = useState(false);
@@ -517,8 +518,10 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                         onKindPick={handleResumeKindPick}
                                         onKindClear={handleResumeKindClear}
                                         workspaceId={wsId}
+                                        inputRef={resumeInputRef}
                                     />
                                     <Input
+                                        ref={resumeInputRef}
                                         value={newResumeUri}
                                         onChange={e => {
                                             setNewResumeUri(e.target.value);

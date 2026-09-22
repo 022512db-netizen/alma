@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { AlertCircle, ChevronLeft, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -21,6 +21,12 @@ export interface ReferencePickerProps {
     onKindClear?: () => void;
     threadId?: string | null;
     workspaceId?: string | null;
+    /**
+     * The field that drives the picker when it lives outside the popover.
+     * A picker opened from that field's focus would otherwise see the same
+     * focusin as a focus outside and dismiss itself at once (a visible flash).
+     */
+    inputRef?: RefObject<HTMLElement | null>;
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -81,7 +87,7 @@ type Row = { type: 'kind'; info: ReferenceKindInfo } | { type: 'obj'; cand: Refe
  * filters to that kind. Each kind shows its search scope (this thread / project
  * / global).
  */
-export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onKindPick, onKindClear, threadId, workspaceId }: ReferencePickerProps) {
+export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onKindPick, onKindClear, threadId, workspaceId, inputRef }: ReferencePickerProps) {
     const { t } = useI18n();
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -246,6 +252,10 @@ export function ReferencePicker({ open, onOpenChange, searchValue, onSelect, onK
                 sideOffset={8}
                 onOpenAutoFocus={e => e.preventDefault()}
                 onCloseAutoFocus={e => e.preventDefault()}
+                onInteractOutside={e => {
+                    const input = inputRef?.current;
+                    if (input && e.target instanceof Node && input.contains(e.target)) e.preventDefault();
+                }}
             >
                 <div className="overflow-hidden rounded-md border bg-popover text-popover-foreground">
                     <div className="flex items-center justify-between px-2 py-1.5 text-xs font-medium text-muted-foreground">
