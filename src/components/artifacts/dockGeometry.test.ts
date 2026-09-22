@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
     dockManualMaxWidth,
+    COMFORT_CHAT_COLUMN_WIDTH,
+    windowWidthForDockOpen,
     FOCUS_COMPOSER_MAX_WIDTH,
     focusComposerBox,
     focusComposerLeftEdge,
@@ -194,5 +196,21 @@ describe('dockManualMaxWidth', () => {
     it('resolveDockWidth clamps manual sizing to the ceiling but focus ignores it', () => {
         expect(resolveDockWidth({ isFocusMode: false, width: 9999, availableWidth: 1600, manualMaxWidth: 940 })).toBe(940);
         expect(resolveDockWidth({ isFocusMode: true, width: 400, availableWidth: 1600, manualMaxWidth: 940 })).toBe(1600);
+    });
+});
+
+describe('windowWidthForDockOpen', () => {
+    it('reserves sidebar + a comfortable chat column + the chosen dock width', () => {
+        expect(windowWidthForDockOpen({ sidebarOccupied: 260, dockWidth: 420, dockMinWidth: 300, panelWidth: 0 })).toBe(260 + COMFORT_CHAT_COLUMN_WIDTH + 420);
+    });
+
+    it('never plans for a dock narrower than it renders', () => {
+        expect(windowWidthForDockOpen({ sidebarOccupied: 260, dockWidth: 120, dockMinWidth: 300, panelWidth: 0 })).toBe(260 + COMFORT_CHAT_COLUMN_WIDTH + 300);
+    });
+
+    it('counts the legacy panel and keeps room for collapsed chrome', () => {
+        expect(windowWidthForDockOpen({ sidebarOccupied: 0, dockWidth: 420, dockMinWidth: 300, panelWidth: 200 })).toBeGreaterThan(
+            COMFORT_CHAT_COLUMN_WIDTH + 420 + 200
+        );
     });
 });

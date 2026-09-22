@@ -38,6 +38,10 @@ interface Window {
         isMaximized: () => Promise<boolean>;
         isFullScreen: () => Promise<boolean>;
         isFocused: () => Promise<boolean>;
+        /** Grow the window (never past the screen) to at least this width; false when nothing changed. */
+        ensureWidth: (requiredWidth: number) => Promise<boolean>;
+        /** Undo the last ensureWidth if the window is still exactly as it left it. */
+        restoreAutoWidth: () => Promise<boolean>;
         setTrafficLightsVisible: (visible: boolean) => Promise<void>;
         getTrafficLightsMode: () => Promise<'overlay' | 'dom'>;
         showTilingMenu: (x: number, y: number) => Promise<boolean>;

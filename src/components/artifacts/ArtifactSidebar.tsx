@@ -29,7 +29,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
-import { dockManualMaxWidth, resolveDockWidth } from './dockGeometry';
+import { dockManualMaxWidth, resolveDockWidth, windowWidthForDockOpen } from './dockGeometry';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
@@ -741,6 +741,26 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         manualMaxWidth: dockManualMaxWidth({ windowWidth, sidebarCollapsed, mainSidebarWidth: sidebarOccupied, panelWidth: artifactPanelOccupiedWidth }),
     });
     const effectiveMinWidth = Math.min(ARTIFACT_PANEL_DEFAULTS.minWidth, effectiveWidth);
+    // Opening the dock in a window too narrow to hold it beside a comfortable
+    // chat column grows the window instead of crushing the conversation
+    // (Discord request). Main widens only when needed, never past the screen,
+    // and an explicit close (ArtifactWorkspaceContext.setIsOpen(false)) hands
+    // the width back. Rising edge only: resizing the window afterwards is the
+    // person's call, and focus mode takes the whole content area by design.
+    const dockOpenWidthRef = useRef(0);
+    dockOpenWidthRef.current = windowWidthForDockOpen({
+        sidebarOccupied,
+        dockWidth: width,
+        dockMinWidth: ARTIFACT_PANEL_DEFAULTS.minWidth,
+        panelWidth: artifactPanelOccupiedWidth,
+    });
+    useEffect(() => {
+        if (!effectiveIsOpen || isFocusMode || isPhone) return;
+        const required = dockOpenWidthRef.current;
+        if (window.innerWidth >= required) return;
+        void window.windowControls?.ensureWidth?.(required);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- rising edge of open only
+    }, [effectiveIsOpen]);
     // Flush against the main sidebar (maximized): Layout drops its content
     // gutter, and the dock drops its own left border — two dividers touching
     // read as a double line.

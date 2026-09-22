@@ -71,6 +71,8 @@ contextBridge.exposeInMainWorld('windowControls', {
     isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
     isFullScreen: () => ipcRenderer.invoke('window-is-fullscreen'),
     isFocused: () => ipcRenderer.invoke('window-is-focused'),
+    ensureWidth: (requiredWidth: number) => ipcRenderer.invoke('window-ensure-width', requiredWidth) as Promise<boolean>,
+    restoreAutoWidth: () => ipcRenderer.invoke('window-restore-auto-width') as Promise<boolean>,
     setTrafficLightsVisible: (visible: boolean) => ipcRenderer.invoke('window-set-traffic-lights-visible', visible),
     getTrafficLightsMode: () => ipcRenderer.invoke('window-traffic-lights-mode'),
     showTilingMenu: (x: number, y: number) => ipcRenderer.invoke('window-show-tiling-menu', x, y),

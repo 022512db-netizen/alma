@@ -209,6 +209,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             // chat with no preview behind it — the state outlived the thing
             // it described.
             setFocusModeState(false);
+            // Hand back any width the window grew to make room for the dock.
+            // Main restores only if the window is still exactly as it left it
+            // after widening. Thread-switch cleanup closes via setIsOpenState
+            // on purpose so switching threads never bounces the window.
+            void window.windowControls?.restoreAutoWidth?.();
         }
     }, []);
 

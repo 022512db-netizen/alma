@@ -40,6 +40,35 @@ export function dockManualMaxWidth({ windowWidth, sidebarCollapsed, mainSidebarW
     return Math.max(Math.min(300, Math.max(0, windowWidth - panelWidth)), max);
 }
 
+/**
+ * The chat column opening the dock should leave standing without the window
+ * growing. Wider than the drag floor (MIN_CHAT_COLUMN_WIDTH): that one is what
+ * a person may choose to squeeze to; this is what opening a panel may impose
+ * on them unasked.
+ */
+export const COMFORT_CHAT_COLUMN_WIDTH = 560;
+
+export interface DockOpenWindowInput {
+    /** Main sidebar's occupied width (0 when collapsed). */
+    sidebarOccupied: number;
+    /** The dock width the person chose. */
+    dockWidth: number;
+    /** Narrowest the dock renders. */
+    dockMinWidth: number;
+    /** Width taken by the legacy artifact panel (0 when closed). */
+    panelWidth: number;
+}
+
+/**
+ * Window width at which opening the dock leaves a comfortable chat column.
+ * Below it, the window asks main to grow (Discord: a narrow window with the
+ * dock opened squeezed the conversation into a sliver).
+ */
+export function windowWidthForDockOpen({ sidebarOccupied, dockWidth, dockMinWidth, panelWidth }: DockOpenWindowInput): number {
+    const chatReserve = sidebarOccupied > 0 ? COMFORT_CHAT_COLUMN_WIDTH : COMFORT_CHAT_COLUMN_WIDTH + COLLAPSED_CHROME_RESERVE / 2;
+    return Math.round(sidebarOccupied + chatReserve + Math.max(dockWidth, dockMinWidth) + panelWidth);
+}
+
 export interface DockWidthInput {
     /** Focus mode: the preview owns the whole content area. */
     isFocusMode: boolean;

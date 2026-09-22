@@ -20,6 +20,7 @@ import {
     nativeTheme,
     powerMonitor,
 } from 'electron';
+import { planWidenBounds, sameRect } from './window-auto-widen';
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
@@ -1754,6 +1755,38 @@ ipcMain.handle('window-hide', event => {
 ipcMain.handle('window-is-maximized', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     return senderWindow && !senderWindow.isDestroyed() ? senderWindow.isMaximized() : false;
+});
+
+// Side panels that need more room than the window has (see window-auto-widen.ts).
+// Keyed by window id: the bounds we grew from and the bounds we grew to.
+const autoWidened = new Map<number, { from: Electron.Rectangle; to: Electron.Rectangle }>();
+
+ipcMain.handle('window-ensure-width', (event, requiredWidth: number) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen() || !win.isResizable()) return false;
+    const bounds = win.getBounds();
+    const { workArea } = screen.getDisplayMatching(bounds);
+    const next = planWidenBounds(bounds, workArea, requiredWidth);
+    if (!next) return false;
+    win.setBounds(next, process.platform === 'darwin');
+    // A second widen (panel opened wider) keeps the ORIGINAL size to return to.
+    const prev = autoWidened.get(win.id);
+    if (!prev) {
+        const id = win.id;
+        win.once('closed', () => autoWidened.delete(id));
+    }
+    autoWidened.set(win.id, { from: prev && sameRect(prev.to, bounds) ? prev.from : bounds, to: win.getBounds() });
+    return true;
+});
+
+ipcMain.handle('window-restore-auto-width', event => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return false;
+    const record = autoWidened.get(win.id);
+    autoWidened.delete(win.id);
+    if (!record || win.isMaximized() || win.isFullScreen() || !sameRect(win.getBounds(), record.to)) return false;
+    win.setBounds(record.from, process.platform === 'darwin');
+    return true;
 });
 
 // Platform information IPC handler
