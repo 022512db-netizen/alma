@@ -347,6 +347,23 @@ function retained(transcript: ConsultTranscript): ConsultMessage[] {
 }
 
 /**
+ * The consultation as draft input: the summary of folded turns plus the most
+ * recent ones, newest kept when it runs long. Drafting from the consult pane
+ * reads this so the proposal reflects what was discussed there.
+ */
+export function consultDigestForDraft(ws: { id: string; path: string }, maxChars = 6000): string {
+    const transcript = readConsultTranscript(ws);
+    const lines = retained(transcript).map(m => `${m.role === 'user' ? 'User' : 'Consultant'}: ${m.content}`);
+    let body = '';
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if (body.length + lines[i].length > maxChars) break;
+        body = `${lines[i]}\n\n${body}`;
+    }
+    const summary = transcript.summary?.text ? `Earlier (summarized): ${transcript.summary.text.slice(0, 1500)}\n\n` : '';
+    return (summary + body).trim();
+}
+
+/**
  * Fold older retained turns into the summary once they outgrow the budget.
  * Keeps the last KEEP_RECENT messages verbatim. Failure leaves the transcript
  * untouched — the prompt then just drops the oldest turns for this call.

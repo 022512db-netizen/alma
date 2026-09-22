@@ -66,7 +66,6 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
     const [resumePickerOpen, setResumePickerOpen] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
-    const [draftHint, setDraftHint] = useState('');
     const [drafting, setDrafting] = useState(false);
     // The card-scoped consultant column (explains and suggests; never writes)
     const [consultOpen, setConsultOpen] = useState(false);
@@ -210,19 +209,26 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
         }
     }, [wsId, cfgAgents, cfgSkills, cfgModel, cfgEffort, cfgRTools, cfgRMcp, cfgRModels, cfgRAgents, cfgRSkills, cfgTemplates, mutate, t]);
 
-    const handleDraft = useCallback(async () => {
-        if (!wsId) return;
-        setDrafting(true);
-        try {
-            await workspaceApiClient.draftProjectCard(wsId, draftHint.trim());
-            toast.success(t('projectCard.drafted'));
-            void mutate();
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : String(err));
-        } finally {
-            setDrafting(false);
-        }
-    }, [wsId, draftHint, mutate, t]);
+    // Drafting lives in the consult pane: the drafter reads that conversation
+    // plus whatever is in its input, and returns a proposal to confirm here.
+    const handleDraft = useCallback(
+        async (hint: string): Promise<boolean> => {
+            if (!wsId) return false;
+            setDrafting(true);
+            try {
+                await workspaceApiClient.draftProjectCard(wsId, hint.trim(), { fromConsult: true });
+                toast.success(t('projectCard.drafted'));
+                void mutate();
+                return true;
+            } catch (err) {
+                toast.error(err instanceof Error ? err.message : String(err));
+                return false;
+            } finally {
+                setDrafting(false);
+            }
+        },
+        [wsId, mutate, t]
+    );
 
     const starred = useMemo(() => threads.filter(th => th.isFavoritePinned), [threads]);
     const config = data?.config ?? null;
@@ -408,7 +414,11 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                             → {p.label} ({p.uri})
                                         </div>
                                     ))}
-                                    <div className="text-xs italic text-muted-foreground">{proposal.reason}</div>
+                                    <div className="text-xs italic text-muted-foreground">
+                                        {proposal.source === 'draft' && proposal.reason === 'Drafted from your consultation'
+                                            ? t('projectCard.draftedFromConsult')
+                                            : proposal.reason}
+                                    </div>
                                     <div className="flex justify-end gap-2">
                                         <Button variant="outline" size="sm" className="gap-1" onClick={() => void handleProposal(false)}>
                                             <X size={12} /> {t('projectCard.dismiss')}
@@ -420,22 +430,18 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                 </div>
                             )}
 
-                            {!proposal && !brief && !focus && (
-                                <div className="space-y-1.5 rounded-lg border border-dashed p-3">
-                                    <div className="text-xs text-muted-foreground">{t('projectCard.draftIntro')}</div>
-                                    <div className="flex items-center gap-2">
-                                        <Input
-                                            value={draftHint}
-                                            onChange={e => setDraftHint(e.target.value)}
-                                            placeholder={t('projectCard.draftHintPlaceholder')}
-                                            className="h-7 flex-1 text-xs"
-                                            onKeyDown={e => e.key === 'Enter' && !drafting && void handleDraft()}
-                                        />
-                                        <Button variant="outline" size="sm" className="gap-1" disabled={drafting} onClick={() => void handleDraft()}>
-                                            <Wand2 size={12} /> {drafting ? t('projectCard.drafting') : t('projectCard.draftButton')}
-                                        </Button>
-                                    </div>
-                                </div>
+                            {!proposal && !brief && !focus && !consultOpen && (
+                                <p className="text-left text-xs leading-relaxed text-muted-foreground">
+                                    {t('projectCard.draftIntro')}{' '}
+                                    <button
+                                        type="button"
+                                        className="inline-flex items-center gap-1 font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
+                                        onClick={() => setConsultOpen(true)}
+                                    >
+                                        <Wand2 size={11} />
+                                        {t('projectCard.draftOpenConsult')}
+                                    </button>
+                                </p>
                             )}
 
                             <div className="space-y-1.5">
@@ -750,6 +756,9 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                             workspaceId={wsId}
                             buildAsk={buildConsultAsk}
                             hasDraft={dirty || cfgEditing}
+                            cardEmpty={!proposal && !brief && !focus}
+                            drafting={drafting}
+                            onDraft={handleDraft}
                             onClose={() => setConsultOpen(false)}
                         />
                     )}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { ArrowUp, Eraser, Loader2, MessagesSquare, X } from 'lucide-react';
+import { ArrowUp, Eraser, Loader2, MessagesSquare, Wand2, X } from 'lucide-react';
 import { Streamdown } from 'streamdown';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -25,6 +25,11 @@ interface ProjectCardConsultPaneProps {
     buildAsk: (question: string) => Omit<ProjectConsultAsk, 'question'>;
     /** True while the card or the run-config editor holds unsaved edits. */
     hasDraft: boolean;
+    /** Nothing on the card yet (no brief, no focus, no pending proposal). */
+    cardEmpty: boolean;
+    drafting: boolean;
+    /** Draft the card from this conversation plus `hint`; resolves true on success. */
+    onDraft: (hint: string) => Promise<boolean>;
     onClose: () => void;
 }
 
@@ -34,11 +39,13 @@ const PROSE =
 /**
  * The card's consultant: a narrow conversation column that opens beside the
  * project card so the person can ask "how should I fill this in?" without
- * leaving the fields. It only ever explains and suggests — the answer is
- * text the person copies in themselves; there is no write path to the card.
+ * leaving the fields. Its answers are text the person copies in themselves.
+ * The one other way out is "Draft card": the conversation becomes a pending
+ * proposal on the card, which still has to be accepted before anything is
+ * written.
  * The transcript persists in the project folder (see electron/projectCardConsult.ts).
  */
-export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, onClose }: ProjectCardConsultPaneProps) {
+export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, cardEmpty, drafting, onDraft, onClose }: ProjectCardConsultPaneProps) {
     const { t } = useI18n();
     const { data, mutate } = useSWR(['project-card-consult', workspaceId], () => workspaceApiClient.getProjectConsult(workspaceId), {
         revalidateOnFocus: false,
@@ -91,6 +98,11 @@ export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, onClos
         [workspaceId, buildAsk, pending, mutate, data?.file]
     );
 
+    const draft = useCallback(async () => {
+        if (drafting || pending) return;
+        if (await onDraft(question)) setQuestion('');
+    }, [drafting, pending, onDraft, question]);
+
     const handleClear = useCallback(async () => {
         try {
             const res = await workspaceApiClient.clearProjectConsult(workspaceId);
@@ -129,7 +141,9 @@ export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, onClos
             <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
                 {messages.length === 0 && !pending && (
                     <div className="space-y-3 pt-2">
-                        <p className="text-xs leading-relaxed text-muted-foreground">{t('projectCard.consult.emptyIntro')}</p>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                            {cardEmpty ? t('projectCard.consult.emptyIntroNew') : t('projectCard.consult.emptyIntro')}
+                        </p>
                         <div className="flex flex-col items-start gap-1.5">
                             {starters.map(s => (
                                 <button
@@ -206,9 +220,20 @@ export function ProjectCardConsultPane({ workspaceId, buildAsk, hasDraft, onClos
                         }}
                         placeholder={t('projectCard.consult.placeholder')}
                         rows={1}
-                        disabled={!!pending}
+                        disabled={!!pending || drafting}
                         className="max-h-32 min-h-0 flex-1 resize-none border-0 bg-transparent p-0 py-1 text-[13px] shadow-none focus-visible:ring-0"
                     />
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                        disabled={!!pending || drafting || (messages.length === 0 && !question.trim())}
+                        onClick={() => void draft()}
+                        title={t('projectCard.consult.draftTitle')}
+                    >
+                        {drafting ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}
+                        {drafting ? t('projectCard.drafting') : t('projectCard.consult.draft')}
+                    </Button>
                     <Button size="icon-xs" disabled={!question.trim() || !!pending} onClick={() => void ask(question)} title={t('projectCard.consult.send')}>
                         <ArrowUp size={13} />
                     </Button>

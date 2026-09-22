@@ -108,7 +108,7 @@ import {
     getSkillAllowList,
     getProjectRunDefaults,
 } from './projectCard';
-import { registerProjectCardConsultRoutes } from './projectCardConsult';
+import { consultDigestForDraft, registerProjectCardConsultRoutes } from './projectCardConsult';
 import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
@@ -6573,6 +6573,8 @@ export class APIServer {
                 const ws = databaseService.getWorkspaceById(req.params.id);
                 if (!ws) return res.status(404).json({ error: 'Workspace not found' });
                 const hint = typeof req.body?.hint === 'string' ? req.body.hint.trim().slice(0, 500) : '';
+                // Drafting from the consult pane: what was discussed there is the best input.
+                const consult = req.body?.fromConsult === true ? consultDigestForDraft(ws) : '';
                 const toolModelResult = await getEffectiveToolModel();
                 const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
                 const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(() => null) : null;
@@ -6581,11 +6583,12 @@ export class APIServer {
                 const { generateText } = await import('ai');
                 const result = await generateText({
                     model: aiModel,
-                    system: 'You draft project cards. Reply with ONLY a JSON object {"brief": string, "focus": string} — brief: one or two sentences on what this project IS (its long-term purpose); focus: one sentence on where the work currently stands or should start. Write in the same language as the hint (or the thread titles when there is no hint). No markdown, no extra keys.',
+                    system: 'You draft project cards. Reply with ONLY a JSON object {"brief": string, "focus": string} — brief: one or two sentences on what this project IS (its long-term purpose); focus: one sentence on where the work currently stands or should start. Write in the same language as the hint (else the consultation, else the thread titles). No markdown, no extra keys.',
                     prompt: [
                         `Project name: ${ws.name || path.basename(ws.path)}`,
                         `Folder: ${ws.path}`,
                         hint ? `The user says this folder is for: ${hint}` : '',
+                        consult ? `The user's conversation with the project-card consultant (follow what they settled on there):\n${consult}` : '',
                         recentThreads.length ? `Recent thread titles: ${recentThreads.map(t => JSON.stringify(t.title)).join(', ')}` : 'No threads yet.',
                     ]
                         .filter(Boolean)
@@ -6608,7 +6611,11 @@ export class APIServer {
                         brief: draft.brief,
                         focus: draft.focus,
                         resume,
-                        reason: hint ? `Drafted from your hint: "${hint}"` : 'Drafted from the project folder and recent threads',
+                        reason: consult
+                            ? 'Drafted from your consultation'
+                            : hint
+                              ? `Drafted from your hint: "${hint}"`
+                              : 'Drafted from the project folder and recent threads',
                         source: 'draft',
                     }),
                 });
