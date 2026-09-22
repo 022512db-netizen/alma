@@ -33,6 +33,13 @@ struct ChatView: View {
     /// screen. Off until the reader sends in this view, so an old thread
     /// opens without a gap.
     @State private var holdTail = false
+    /// Whether a follow lands on the sent bubble rather than the end. Only
+    /// until the reader moves the page themselves: if the hold leaves room
+    /// under the bubble (a keyboard inset the reading area does not count),
+    /// a reader who scrolls down into it must stay where they scrolled, not
+    /// be yanked back to the bubble by the next stream tick (Been: "每每滑到
+    /// 最下就会被往回滑动").
+    @State private var pinToBubble = false
     @State private var viewport: CGFloat = 0
     /// Width of the chat pane, fed to the principal toolbar item: the
     /// navigation bar proposes an unbounded width to `.principal`, so a
@@ -69,8 +76,10 @@ struct ChatView: View {
     /// page after a send is the one thing this layout must never produce.
     /// Once the reply outgrows the hold the two pins coincide, and the end
     /// is the one that keeps following.
+    /// A reader who has moved the page since the send has picked a place;
+    /// from then on a follow keeps the end they scrolled to.
     private func pin(_ proxy: ScrollViewProxy) {
-        if holdTail, holdHeight > 0, let id = model.messages.last(where: { $0.role == .user })?.id {
+        if holdTail, pinToBubble, holdHeight > 0, let id = model.messages.last(where: { $0.role == .user })?.id {
             proxy.scrollTo(id, anchor: .top)
         } else {
             proxy.scrollTo("bottom", anchor: .bottom)
@@ -139,8 +148,14 @@ struct ChatView: View {
                                 // pinned to the top, it is at least the
                                 // reading area tall (top padding, the gap to
                                 // the sentinel, the sentinel, bottom padding).
+                                // Never taller than the measured reading area:
+                                // a container length that still counts an
+                                // inset (the keyboard) leaves blank room under
+                                // the reply. The measurement only caps — if it
+                                // lags, the container length alone sizes it.
                                 Color.clear.containerRelativeFrame(.vertical) { length, _ in
-                                    holdTail ? max(0, length - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
+                                    let area = min(length + DevFlags.holdExtra, viewport > 0 ? viewport : .infinity)
+                                    return holdTail ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
                                 }
                                 VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                     ForEach(tail) { m in
@@ -185,7 +200,10 @@ struct ChatView: View {
                             scrollMemo.near = near
                             scrollMemo.overscrolled = frame.maxY < viewport - 0.5
                             if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
-                            if !near, pulledUp, !settling, follow { withAnimation(Motion.snappy) { follow = false } }
+                            if !near, pulledUp, !settling, follow {
+                                pinToBubble = false
+                                withAnimation(Motion.snappy) { follow = false }
+                            }
                             if near, !dragging, !follow { withAnimation(Motion.snappy) { follow = true } }
                         }
                     }
@@ -227,6 +245,7 @@ struct ChatView: View {
                     DragGesture(minimumDistance: 6)
                         .onChanged { value in
                             dragging = true
+                            pinToBubble = false
                             if value.translation.height > 0, follow { withAnimation(Motion.snappy) { follow = false } }
                         }
                         .onEnded { _ in
@@ -247,7 +266,8 @@ struct ChatView: View {
                     }
                 }
                 .onChange(of: model.streamTick) { _, _ in
-                    if follow { pin(proxy) }
+                    // Never under a finger: a pin mid-drag fights the reader.
+                    if follow, !dragging { pin(proxy) }
                 }
                 .onAppear { rescueProxy = proxy }
                 .onChange(of: model.messages.count) { old, new in
@@ -265,6 +285,7 @@ struct ChatView: View {
                 }
                 .onChange(of: model.sendTick) { _, _ in
                     holdTail = true
+                    pinToBubble = true
                     follow = true
                     withAnimation(Motion.settle) { pin(proxy) }
                 }

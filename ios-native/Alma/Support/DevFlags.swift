@@ -15,11 +15,16 @@ enum DevFlags {
     /// Reserve this much bottom safe area under the composer, standing in
     /// for the software keyboard the headless simulator never shows.
     nonisolated(unsafe) static let keyboardInset = Double(ProcessInfo.processInfo.environment["ALMA_DEV_KEYBOARD_INSET"] ?? "") ?? 0
+    /// Make the post-send hold this much taller than the reading area, the
+    /// way a real keyboard's inset can leave it: room to scroll past the
+    /// bubble pin that the headless simulator never has.
+    nonisolated(unsafe) static let holdExtra = Double(ProcessInfo.processInfo.environment["ALMA_DEV_HOLD_EXTRA"] ?? "") ?? 0
     #else
     static let expandAll = false
     static let openFirstTool = false
     static let workspaceTab: WorkspaceSheet.Tab = .files
     static let attachFiles: [URL] = []
     static let keyboardInset = 0.0
+    static let holdExtra = 0.0
     #endif
 }
