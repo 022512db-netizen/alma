@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { useSetAtom } from 'jotai';
 import { toast } from 'sonner';
@@ -56,7 +56,9 @@ function ScratchRow({
     now,
     busy,
     selected,
+    active,
     inserted,
+    onActivate,
     onToggle,
     onInsert,
     onPromote,
@@ -66,7 +68,10 @@ function ScratchRow({
     now: number;
     busy: boolean;
     selected: boolean;
+    /** The row Enter acts on; follows the pointer and the arrow keys. */
+    active: boolean;
     inserted: boolean;
+    onActivate: () => void;
     onToggle: () => void;
     onInsert: () => void;
     onPromote: () => void;
@@ -95,9 +100,11 @@ function ScratchRow({
     return (
         <li
             onClick={onToggle}
+            onMouseMove={active ? undefined : onActivate}
+            data-active={active || undefined}
             className={cn(
                 'group -mx-3 flex cursor-default items-start gap-2.5 rounded-lg px-3 py-2.5 transition-colors motion-reduce:transition-none',
-                selected ? 'bg-muted/70' : 'hover:bg-muted/50'
+                selected ? 'bg-muted/70' : active && 'bg-muted/50'
             )}
         >
             <button
@@ -131,7 +138,7 @@ function ScratchRow({
                     fade has finished, so a click that lands before the bar shows
                     (or while it is still fading in) goes to the row and ticks it
                     instead of firing a verb nobody saw. */}
-                <div className="invisible mt-1 flex items-center gap-1 opacity-0 [transition:opacity_150ms,visibility_0s_150ms] group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 motion-reduce:transition-none">
+                <div className="invisible mt-1 flex items-center gap-1 opacity-0 [transition:opacity_150ms,visibility_0s_150ms] group-data-[active]:visible group-data-[active]:opacity-100 group-focus-within:visible group-focus-within:opacity-100 motion-reduce:transition-none">
                     <button type="button" className={ACTION_CLASS} disabled={busy} onClick={verb(onInsert)}>
                         <CornerDownLeft size={12} />
                         {t('references.scratch.insert')}
@@ -217,6 +224,9 @@ export function ScratchReferencesEntry() {
     // up after an insert (closing it made the user travel back to reopen it for
     // the next row), so the row itself has to say it went in.
     const [insertedIds, setInsertedIds] = useState<string[]>([]);
+    const [activeIndex, setActiveIndex] = useState(0);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const listRef = useRef<HTMLUListElement>(null);
     const { data, mutate } = useSWR(SCRATCH_SWR_KEY, () => referencesApiClient.listScratch(), options);
     const items = useMemo(() => data ?? [], [data]);
 
@@ -230,6 +240,17 @@ export function ScratchReferencesEntry() {
         () => selectedIds.map(id => items.find(item => item.id === id)).filter((x): x is ScratchReference => Boolean(x)),
         [selectedIds, items]
     );
+
+    // Opening lands in the filter, so the keyboard (↑/↓/Enter) works on the
+    // list at once instead of on the sidebar button that opened it.
+    useEffect(() => {
+        if (!open) return;
+        const timer = setTimeout(() => searchRef.current?.focus(), 0);
+        return () => clearTimeout(timer);
+    }, [open]);
+
+    // A new filter starts the keyboard back at its first match.
+    useEffect(() => setActiveIndex(0), [query, open]);
 
     // Per-visit state: the filter, the ticks and the "added" marks belong to
     // one opening of the tray.
@@ -283,6 +304,35 @@ export function ScratchReferencesEntry() {
         setPendingInsert(makeReferenceInsert(first, { extraTokens: rest }));
         setOpen(false);
     }, [selectedItems, setPendingInsert]);
+
+    // Keyboard (Been: 回车就进入对话框): ↑/↓ move the active row, Enter sends
+    // the ticked rows — or, with none ticked, the active one — into the
+    // question and closes the tray so the composer can be typed in right away.
+    // A focused button keeps its own Enter/Space.
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if ((e.target as HTMLElement).closest('button')) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (visibleItems.length === 0) return;
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            const next = (activeIndex + step + visibleItems.length) % visibleItems.length;
+            setActiveIndex(next);
+            listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+            return;
+        }
+        if (e.key !== 'Enter' || e.shiftKey || e.altKey) return;
+        if (selectedItems.length > 0) {
+            e.preventDefault();
+            insertSelected();
+            return;
+        }
+        const item = visibleItems[activeIndex];
+        if (!item) return;
+        e.preventDefault();
+        setPendingInsert(makeReferenceInsert({ label: item.label, uri: item.uri, kind: 'scratch' }));
+        setOpen(false);
+    };
 
     const promote = useCallback(
         async (item: ScratchReference) => {
@@ -342,81 +392,86 @@ export function ScratchReferencesEntry() {
             </div>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent className="mt-[9vh] flex max-h-[82vh] max-w-[600px] flex-col self-start overflow-hidden">
-                    <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-2 pt-5">
-                        <div>
-                            <DialogTitle className="text-base font-semibold">{t('references.scratch.title')}</DialogTitle>
-                            <DialogDescription className="mt-1 text-xs leading-relaxed">{t('references.scratch.description')}</DialogDescription>
-                        </div>
-                        <Button variant="ghost" size="icon-xs" aria-label={t('common.close')} onClick={() => setOpen(false)}>
-                            <X size={16} />
-                        </Button>
-                    </div>
-                    {items.length > 0 ? (
-                        <div className="flex shrink-0 items-center gap-2 px-6 pb-2">
-                            <div className="flex h-8 flex-1 items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 focus-within:border-border">
-                                <Search size={13} className="shrink-0 text-muted-foreground" />
-                                <input
-                                    type="text"
-                                    value={query}
-                                    onChange={e => setQuery(e.target.value)}
-                                    placeholder={t('references.scratch.searchPlaceholder')}
-                                    aria-label={t('references.scratch.searchPlaceholder')}
-                                    className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-                                />
-                                {query ? (
-                                    <button
-                                        type="button"
-                                        aria-label={t('common.clear')}
-                                        onClick={() => setQuery('')}
-                                        className="shrink-0 text-muted-foreground hover:text-foreground"
-                                    >
-                                        <X size={12} />
-                                    </button>
-                                ) : null}
+                    <div className="contents" onKeyDown={onKeyDown}>
+                        <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-2 pt-5">
+                            <div>
+                                <DialogTitle className="text-base font-semibold">{t('references.scratch.title')}</DialogTitle>
+                                <DialogDescription className="mt-1 text-xs leading-relaxed">{t('references.scratch.description')}</DialogDescription>
                             </div>
-                        </div>
-                    ) : null}
-                    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-                        {items.length === 0 ? (
-                            <p className="py-6 text-center text-xs leading-relaxed text-balance text-muted-foreground">{t('references.scratch.empty')}</p>
-                        ) : visibleItems.length === 0 ? (
-                            <p className="py-6 text-center text-xs leading-relaxed text-muted-foreground">
-                                {t('references.scratch.noMatch', { query: query.trim() })}
-                            </p>
-                        ) : (
-                            <ul className="space-y-0.5 py-1">
-                                {visibleItems.map(item => (
-                                    <ScratchRow
-                                        key={item.id}
-                                        item={item}
-                                        now={now}
-                                        busy={busyId === item.id}
-                                        selected={selectedIds.includes(item.id)}
-                                        inserted={insertedIds.includes(item.id)}
-                                        onToggle={() => toggle(item)}
-                                        onInsert={() => insert(item)}
-                                        onPromote={() => void promote(item)}
-                                        onRemove={() => void remove(item)}
-                                    />
-                                ))}
-                            </ul>
-                        )}
-                        {busyId ? <Loader2 size={14} className="mx-auto mt-2 animate-spin text-muted-foreground" /> : null}
-                    </div>
-                    {selectedItems.length > 0 ? (
-                        <div className="flex shrink-0 items-center gap-3 border-t border-border/60 px-6 py-3">
-                            <span className="text-xs tabular-nums text-muted-foreground">
-                                {t('references.scratch.selectedCount', { count: selectedItems.length })}
-                            </span>
-                            <button type="button" className={cn(ACTION_CLASS, 'text-muted-foreground')} onClick={() => setSelectedIds([])}>
-                                {t('references.scratch.clearSelection')}
-                            </button>
-                            <Button size="sm" className="ml-auto" onClick={insertSelected}>
-                                <CornerDownLeft size={12} />
-                                {t('references.scratch.insertSelected', { count: selectedItems.length })}
+                            <Button variant="ghost" size="icon-xs" aria-label={t('common.close')} onClick={() => setOpen(false)}>
+                                <X size={16} />
                             </Button>
                         </div>
-                    ) : null}
+                        {items.length > 0 ? (
+                            <div className="flex shrink-0 items-center gap-2 px-6 pb-2">
+                                <div className="flex h-8 flex-1 items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 focus-within:border-border">
+                                    <Search size={13} className="shrink-0 text-muted-foreground" />
+                                    <input
+                                        ref={searchRef}
+                                        type="text"
+                                        value={query}
+                                        onChange={e => setQuery(e.target.value)}
+                                        placeholder={t('references.scratch.searchPlaceholder')}
+                                        aria-label={t('references.scratch.searchPlaceholder')}
+                                        className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                                    />
+                                    {query ? (
+                                        <button
+                                            type="button"
+                                            aria-label={t('common.clear')}
+                                            onClick={() => setQuery('')}
+                                            className="shrink-0 text-muted-foreground hover:text-foreground"
+                                        >
+                                            <X size={12} />
+                                        </button>
+                                    ) : null}
+                                </div>
+                            </div>
+                        ) : null}
+                        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
+                            {items.length === 0 ? (
+                                <p className="py-6 text-center text-xs leading-relaxed text-balance text-muted-foreground">{t('references.scratch.empty')}</p>
+                            ) : visibleItems.length === 0 ? (
+                                <p className="py-6 text-center text-xs leading-relaxed text-muted-foreground">
+                                    {t('references.scratch.noMatch', { query: query.trim() })}
+                                </p>
+                            ) : (
+                                <ul ref={listRef} className="space-y-0.5 py-1">
+                                    {visibleItems.map((item, index) => (
+                                        <ScratchRow
+                                            key={item.id}
+                                            item={item}
+                                            now={now}
+                                            busy={busyId === item.id}
+                                            selected={selectedIds.includes(item.id)}
+                                            active={index === activeIndex}
+                                            onActivate={() => setActiveIndex(index)}
+                                            inserted={insertedIds.includes(item.id)}
+                                            onToggle={() => toggle(item)}
+                                            onInsert={() => insert(item)}
+                                            onPromote={() => void promote(item)}
+                                            onRemove={() => void remove(item)}
+                                        />
+                                    ))}
+                                </ul>
+                            )}
+                            {busyId ? <Loader2 size={14} className="mx-auto mt-2 animate-spin text-muted-foreground" /> : null}
+                        </div>
+                        {selectedItems.length > 0 ? (
+                            <div className="flex shrink-0 items-center gap-3 border-t border-border/60 px-6 py-3">
+                                <span className="text-xs tabular-nums text-muted-foreground">
+                                    {t('references.scratch.selectedCount', { count: selectedItems.length })}
+                                </span>
+                                <button type="button" className={cn(ACTION_CLASS, 'text-muted-foreground')} onClick={() => setSelectedIds([])}>
+                                    {t('references.scratch.clearSelection')}
+                                </button>
+                                <Button size="sm" className="ml-auto" onClick={insertSelected}>
+                                    <CornerDownLeft size={12} />
+                                    {t('references.scratch.insertSelected', { count: selectedItems.length })}
+                                </Button>
+                            </div>
+                        ) : null}
+                    </div>
                 </DialogContent>
             </Dialog>
         </>
