@@ -26,6 +26,9 @@ import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
 import { parseProjectCard, parseProjectConfig, type ProjectCard, type ProjectConfig } from './projectCard';
+import { resolveReference } from './references/registry';
+import { renderReferenceCard } from './references/context';
+import { extractInlineReferences } from '../src/lib/references/core';
 
 export interface ConsultMessage {
     id: string;
@@ -71,6 +74,11 @@ const COMPACT_AT_CHARS = 24_000;
 /** How many recent messages always stay verbatim after a fold. */
 const KEEP_RECENT = 6;
 const MAX_QUESTION = 8_000;
+/** @-referenced objects whose contents are resolved into the prompt. */
+const MAX_REFERENCED = 10;
+/** Body excerpt per referenced object, and for all of them together. */
+const REF_BODY_CHARS = 2_000;
+const REF_TOTAL_CHARS = 14_000;
 
 function transcriptPath(ws: { id: string; path: string }): string {
     // In the project folder when there is one; otherwise userData so the
@@ -121,7 +129,7 @@ function newId(): string {
 const FIELD_GUIDE = `Fields of a project card and what each one is for:
 - brief — one or two sentences on what this project IS: its long-term purpose. Stable; rarely changes.
 - focus — one sentence on where the work currently stands or should start next. Changes as the project moves.
-- resume — pointers (alma:// URIs) to the threads/messages/objects to reopen when picking the project back up. Chosen with the @ picker; the assistant may suggest WHICH conversations belong here but cannot look them up.
+- resume — pointers (alma:// URIs) to the threads/messages/objects to reopen when picking the project back up. Chosen with the @ picker. What each pointer (and any @-mention typed into brief/focus or the question) actually contains is listed under REFERENCED OBJECTS — use it to judge whether it is the right place to resume from.
 Run configuration (applies to every thread in this project):
 - preferredAgents ("residents") — managed agent profiles the main agent should prefer delegating to. A preference, not a restriction.
 - preferredSkills — skills to favour in this project. A preference, not a restriction.
@@ -189,6 +197,7 @@ function buildSystemPrompt(input: {
     options: ConsultOptions;
     recentTitles: string[];
     summary?: string;
+    referenced?: string;
 }): string {
     const { ws, savedCard, savedConfig, draft, options } = input;
     const lines: string[] = [RULES, '', FIELD_GUIDE, ''];
@@ -231,9 +240,77 @@ function buildSystemPrompt(input: {
     lines.push(`  ${listOptions('tools', options.tools, 120)}`);
     lines.push(`  ${listOptions('MCP servers', options.mcpServers)}`);
     lines.push('  reasoning effort: off, low, medium, high, xhigh, max');
+    if (input.referenced) lines.push('', input.referenced);
     if (input.summary) {
         lines.push('', 'EARLIER IN THIS CONSULTATION (summary of the folded-away part — confirmed trade-offs, their reasons, open questions):', input.summary);
     }
+    return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Referenced objects
+// ---------------------------------------------------------------------------
+
+/**
+ * The card's resume pointers and any @-mention in brief/focus/the question are
+ * alma:// URIs. The consultant has no tools, so without this it only ever saw
+ * `label <alma://thread/…>` and could not tell what a pointer leads to
+ * (Discord: "咨询只能看到 @内容 的字符代码"). Resolve each one and hand over its
+ * card plus a bounded excerpt of its body — for conversations the tail, since
+ * "where to resume" is about where it ended.
+ */
+function collectReferenced(savedCard: ProjectCard | null, draft: ConsultDraft, question: string): Array<{ uri: string; label: string }> {
+    const out = new Map<string, string>();
+    const add = (uri: string | undefined, label: string | undefined) => {
+        if (uri && !out.has(uri)) out.set(uri, label || uri);
+    };
+    for (const card of [draft.card, savedCard]) {
+        for (const p of card?.resume ?? []) add(p?.uri, p?.label);
+        for (const text of [card?.brief, card?.focus]) for (const t of extractInlineReferences(text)) add(t.ref.uri, t.label);
+    }
+    for (const t of extractInlineReferences(question)) add(t.ref.uri, t.label);
+    return Array.from(out, ([uri, label]) => ({ uri, label })).slice(0, MAX_REFERENCED);
+}
+
+function excerpt(body: string, max: number, tail: boolean): string {
+    const t = body.trim();
+    if (t.length <= max) return t;
+    if (!tail) return t.slice(0, max).trimEnd() + '\n…';
+    const head = Math.floor(max * 0.25);
+    return `${t.slice(0, head).trimEnd()}\n… (${t.length - max} chars omitted) …\n${t.slice(t.length - (max - head)).trimStart()}`;
+}
+
+export async function buildReferencedSection(refs: Array<{ uri: string; label: string }>, workspaceId: string): Promise<string> {
+    if (!refs.length) return '';
+    const resolved = await Promise.all(refs.map(r => resolveReference(r.uri, { full: true }, { workspaceId }).catch(() => null)));
+    const lines = ['REFERENCED OBJECTS (what the @-pointers above lead to — read-only context; you cannot open anything else):'];
+    let budget = REF_TOTAL_CHARS;
+    refs.forEach((ref, i) => {
+        const r = resolved[i];
+        if (!r) {
+            lines.push(`- @${ref.label} → ${ref.uri} (could not be resolved)`);
+            return;
+        }
+        // Drop the card's `→ alma …` command hints: they are for agents with a
+        // shell, and this consultant has none.
+        lines.push(
+            renderReferenceCard(r, ref.label)
+                .split('\n')
+                .filter(l => !/^\s*→ /.test(l))
+                .join('\n')
+        );
+        let body = r.body?.trim();
+        // A thread transcript opens with a reading-rules preamble; start at the
+        // first turn so the excerpt's head budget goes to the conversation.
+        if (body && r.kind === 'thread') {
+            const firstTurn = body.indexOf('\n### ');
+            if (firstTurn > 0) body = body.slice(firstTurn + 1);
+        }
+        if (!body || budget <= 0) return;
+        const text = excerpt(body, Math.min(REF_BODY_CHARS, budget), r.kind === 'thread');
+        budget -= text.length;
+        lines.push('  content:', ...text.split('\n').map(l => `    ${l}`));
+    });
     return lines.join('\n');
 }
 
@@ -373,7 +450,11 @@ export function registerProjectCardConsultRoutes(app: Application): void {
             .slice(0, 10)
             .map(t => t.title)
             .filter((t): t is string => typeof t === 'string' && t.length > 0);
-        const system = buildSystemPrompt({ ws, savedCard, savedConfig, draft, options, recentTitles, summary: transcript.summary?.text });
+        const referenced = await buildReferencedSection(collectReferenced(savedCard, draft, question), ws.id).catch(err => {
+            console.warn('[ProjectCardConsult] resolving references failed:', err);
+            return '';
+        });
+        const system = buildSystemPrompt({ ws, savedCard, savedConfig, draft, options, recentTitles, summary: transcript.summary?.text, referenced });
 
         try {
             const { generateText } = await import('ai');
