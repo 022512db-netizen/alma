@@ -69,17 +69,9 @@ class NewChatThreadManager {
                 return a.id.localeCompare(b.id);
             });
 
-            // Move any empty chat to the top, but don't create or delete here
-            // For performance, we'll just check title for now in getThreads
-            // The real empty check happens in focusEmptyChat when needed
-            const possibleEmptyChats = sortedThreads.filter(thread => thread.title === 'New Chat');
-
-            if (possibleEmptyChats.length > 0) {
-                const emptyChat = possibleEmptyChats[0];
-                const otherThreads = sortedThreads.filter(t => t.id !== emptyChat.id);
-                return [emptyChat, ...otherThreads];
-            }
-
+            // No "empty chat on top" hoist: it went by title alone, so any old
+            // thread whose title was never generated ('New Chat', with messages)
+            // sat above everything, and deleting it promoted the next one.
             return sortedThreads;
         } catch (error) {
             console.error('Failed to get threads:', error);
