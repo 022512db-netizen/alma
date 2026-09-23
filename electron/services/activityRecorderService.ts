@@ -33,6 +33,7 @@ import { randomUUID } from 'crypto';
 
 import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
 import { screenCaptureWouldPrompt } from './activityRecorderPolicy';
+import { AppleScriptTimeoutError, BROWSER_POLL_TIMEOUT_MS, getBrowserAppleScript, runAppleScript } from './browserAppleScript';
 import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
 import { generateDailySummary } from './activitySummary';
 import { redactPII } from './piiRedactor';
@@ -380,6 +381,11 @@ export class ActivityRecorderService {
     private dailySummaryTimer: NodeJS.Timeout | null = null;
     private browserPollTimer: NodeJS.Timeout | null = null;
     private lastBrowserVisit: { app: string; url: string; title: string } | null = null;
+    /** One osascript at a time: a poll waiting on a consent prompt must not be joined by another. */
+    private browserPollInFlight = false;
+    /** Browsers that timed out, refused Automation or kept failing: not polled again until restart. */
+    private browserPollDisabled = new Set<string>();
+    private browserPollFailures = new Map<string, number>();
     private inputMonitorProcess: ChildProcess | null = null;
     private inputBuffer = '';
 
@@ -1457,11 +1463,14 @@ export class ActivityRecorderService {
         const bundleId = this.frontmost.bundleId ?? '';
         if (!bundleId) return;
 
+        if (this.browserPollInFlight || this.browserPollDisabled.has(bundleId)) return;
         const script = getBrowserAppleScript(bundleId);
         if (!script) return;
 
+        this.browserPollInFlight = true;
         try {
-            const output = await runAppleScript(script);
+            const output = await runAppleScript(script, BROWSER_POLL_TIMEOUT_MS);
+            this.browserPollFailures.delete(bundleId);
             if (!output) return;
             // Our scripts emit "<url>\t<title>"; treat missing tab/window as empty.
             const tab = output.split('\n')[0] ?? '';
@@ -1492,10 +1501,21 @@ export class ActivityRecorderService {
                 });
             }
             this.lastBrowserVisit = { app: bundleId, url, title };
-        } catch {
-            // osascript can fail for many reasons (browser not scriptable, no
-            // Automation permission, browser busy). Silently skip — we'll try
-            // again on the next interval.
+        } catch (err) {
+            // A timeout means osascript sat on UI (an unanswered consent
+            // prompt); -1743 means Automation was refused. Retrying either
+            // every interval is what flashed an osascript icon in the Dock, so
+            // stop asking that browser. Other failures (browser busy) get a
+            // few more tries.
+            const message = err instanceof Error ? err.message : String(err);
+            const failures = (this.browserPollFailures.get(bundleId) ?? 0) + 1;
+            this.browserPollFailures.set(bundleId, failures);
+            if (err instanceof AppleScriptTimeoutError || message.includes('-1743') || failures >= 3) {
+                this.browserPollDisabled.add(bundleId);
+                console.warn(`[ActivityRecorder] browser URL polling stopped for ${bundleId}: ${message}`);
+            }
+        } finally {
+            this.browserPollInFlight = false;
         }
     }
 
@@ -1546,104 +1566,4 @@ function coalesceCaptureTrigger(current: SnapshotTrigger | null, next: SnapshotT
     if (current === 'click' || next === 'click') return 'click';
     if (current === 'typing_pause' || next === 'typing_pause') return 'typing_pause';
     return next;
-}
-
-// ── Browser polling (macOS only) ──────────────────────────────────────────
-
-const CHROMIUM_SCRIPT = (appName: string): string => `
-tell application "${appName}"
-    if it is running then
-        try
-            set activeTab to active tab of front window
-            set tabUrl to URL of activeTab
-            set tabTitle to title of activeTab
-            return tabUrl & tab & tabTitle
-        on error
-            return ""
-        end try
-    end if
-end tell
-return ""
-`;
-
-const SAFARI_SCRIPT = `
-tell application "Safari"
-    if it is running then
-        try
-            set currentTab to current tab of front window
-            set tabUrl to URL of currentTab
-            set tabTitle to name of currentTab
-            return tabUrl & tab & tabTitle
-        on error
-            return ""
-        end try
-    end if
-end tell
-return ""
-`;
-
-/**
- * Map a frontmost bundle id to the AppleScript that reads its current tab
- * URL + title. Returns null for non-browser apps (or browsers we don't yet
- * script — feel free to extend).
- */
-function getBrowserAppleScript(bundleId: string): string | null {
-    switch (bundleId) {
-        case 'com.google.Chrome':
-            return CHROMIUM_SCRIPT('Google Chrome');
-        case 'com.google.Chrome.canary':
-            return CHROMIUM_SCRIPT('Google Chrome Canary');
-        case 'com.google.Chrome.beta':
-            return CHROMIUM_SCRIPT('Google Chrome Beta');
-        case 'com.microsoft.edgemac':
-            return CHROMIUM_SCRIPT('Microsoft Edge');
-        case 'com.brave.Browser':
-            return CHROMIUM_SCRIPT('Brave Browser');
-        case 'com.brave.Browser.beta':
-            return CHROMIUM_SCRIPT('Brave Browser Beta');
-        case 'company.thebrowser.Browser':
-            return CHROMIUM_SCRIPT('Arc');
-        case 'com.thebrowser.dia':
-            return CHROMIUM_SCRIPT('Dia');
-        case 'com.vivaldi.Vivaldi':
-            return CHROMIUM_SCRIPT('Vivaldi');
-        case 'com.operasoftware.Opera':
-            return CHROMIUM_SCRIPT('Opera');
-        case 'com.apple.Safari':
-            return SAFARI_SCRIPT;
-        case 'com.apple.SafariTechnologyPreview':
-            return `tell application "Safari Technology Preview"\n    if it is running then\n        try\n            set currentTab to current tab of front window\n            return (URL of currentTab) & tab & (name of currentTab)\n        on error\n            return ""\n        end try\n    end if\nend tell\nreturn ""`;
-        default:
-            return null;
-    }
-}
-
-function runAppleScript(script: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const child = spawn('/usr/bin/osascript', ['-e', script]);
-        let stdout = '';
-        let stderr = '';
-        const killer = setTimeout(() => {
-            try {
-                child.kill('SIGKILL');
-            } catch {
-                /* already exited */
-            }
-        }, 1500);
-        child.stdout.on('data', (c: Buffer) => {
-            stdout += c.toString();
-        });
-        child.stderr.on('data', (c: Buffer) => {
-            stderr += c.toString();
-        });
-        child.on('error', err => {
-            clearTimeout(killer);
-            reject(err);
-        });
-        child.on('close', code => {
-            clearTimeout(killer);
-            if (code === 0) resolve(stdout.trim());
-            else reject(new Error(stderr.trim() || `osascript exited ${code}`));
-        });
-    });
 }
