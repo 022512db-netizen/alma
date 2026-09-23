@@ -748,6 +748,8 @@
             "checkUpdates": "Check for updates",
             "checking": "Checking…",
             "lastChecked": "Last checked",
+            "autoDownload": "Download updates automatically",
+            "autoDownloadDesc": "Download new versions in the background, then prompt to restart when ready.",
             "never": "Never",
             "unsupportedHint": "Auto-update is only available on packaged macOS & Windows builds.",
             "status": {
@@ -3039,6 +3041,7 @@
         "title": "Software Update",
         "description": "A new version is available",
         "badge": "Update",
+        "badgeRestart": "Restart to update",
         "updateAvailable": "Update available",
         "currentVersion": "Current Version",
         "latestVersion": "Latest Version",

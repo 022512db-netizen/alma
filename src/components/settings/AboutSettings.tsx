@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { Trans } from 'react-i18next';
 import { MessageSquare, Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     AlertDialog,
@@ -57,7 +58,7 @@ function formatEta(remainingBytes: number | undefined, bytesPerSecond: number | 
 
 export function AboutSettings(props: AboutSettingsProps) {
     const [supportOpen, setSupportOpen] = useState(false);
-    void props;
+    const { settings, onUpdate } = props;
     const { t } = useI18n();
     const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
     const [status, setStatus] = useState<AutoUpdateStatusPayload>({ status: 'idle' });
@@ -292,6 +293,18 @@ export function AboutSettings(props: AboutSettingsProps) {
                         <p className="text-sm text-muted-foreground">{t('settings.about.lastChecked')}</p>
                         <p className="text-base font-medium">{lastChecked ? lastChecked.toLocaleString() : t('settings.about.never')}</p>
                     </div>
+                    {supportsAutoUpdate && (
+                        <div className="flex items-center justify-between gap-4 border-t pt-4">
+                            <div className="flex-1 text-left">
+                                <p className="text-sm font-medium">{t('settings.about.autoDownload')}</p>
+                                <p className="mt-1 text-xs text-muted-foreground">{t('settings.about.autoDownloadDesc')}</p>
+                            </div>
+                            <Switch
+                                checked={settings.general.autoDownloadUpdates ?? false}
+                                onCheckedChange={checked => onUpdate({ general: { ...settings.general, autoDownloadUpdates: checked } })}
+                            />
+                        </div>
+                    )}
                 </CardContent>
                 <CardFooter className="justify-between">
                     <div className="text-sm text-muted-foreground">{!supportsAutoUpdate && <span>{t('settings.about.unsupportedHint')}</span>}</div>

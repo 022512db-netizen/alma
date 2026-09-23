@@ -713,6 +713,8 @@
             "checkUpdates": "アップデートを確認",
             "checking": "確認中…",
             "lastChecked": "最終確認",
+            "autoDownload": "アップデートを自動でダウンロード",
+            "autoDownloadDesc": "新しいバージョンをバックグラウンドでダウンロードし、完了したら再起動を案内します。",
             "never": "未確認",
             "unsupportedHint": "自動更新はパッケージされた macOS / Windows 版でのみ利用できます。",
             "status": {
@@ -2934,6 +2936,7 @@
         "title": "ソフトウェアアップデート",
         "description": "新しいバージョンが利用可能です",
         "badge": "更新",
+        "badgeRestart": "再起動して更新",
         "updateAvailable": "アップデートがあります",
         "currentVersion": "現在のバージョン",
         "latestVersion": "最新バージョン",

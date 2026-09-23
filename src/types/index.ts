@@ -32,6 +32,9 @@ export interface AppSettings {
         // Windows only: which shell the Bash tool uses. 'auto' = Git Bash when
         // installed, PowerShell otherwise.
         windowsShell?: 'auto' | 'gitbash' | 'powershell';
+        // Download a newly found version in the background, then prompt to
+        // restart. Default: false (the user starts downloads).
+        autoDownloadUpdates?: boolean;
     };
 
     // Chat settings

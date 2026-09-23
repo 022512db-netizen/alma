@@ -12,6 +12,7 @@ import { DifferentialBaseKeeper } from './update-differential-base';
 import { resumableDownload } from './resumable-download';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 import { applyProxyToSession, getNetworkSettings, getProxyNodeAgent, networkFetch, onNetworkSettingsChanged } from './network';
+import { databaseService } from './database-sqlite';
 
 // ESM compatibility shim for __dirname and require
 const __filename = fileURLToPath(import.meta.url);
@@ -128,6 +129,14 @@ const INCREMENTAL_RATIO_THRESHOLD = 0.9;
 // True while our downloadUpdate() runs; the pre-warm must not race it for
 // `update.zip`.
 let downloadInFlight = false;
+// Version whose package is already downloaded and waiting for a restart. The
+// 30-minute checks keep finding that same version; without this they reported
+// 'checking' then 'update-available', so the "restart to update" state turned
+// back into a download button.
+let downloadedVersion: string | null = null;
+// Set while a download was started by the auto-download setting, so its end
+// can leave a "ready to restart" notification.
+let backgroundDownload = false;
 
 function getInitialStatus(): AutoUpdateStatusPayload {
     if (lastStatus === null) {
@@ -154,11 +163,25 @@ function registerAutoUpdaterListeners() {
 
     updater.on('checking-for-update', () => {
         AUTO_UPDATE_LOGGER.info('Checking for updates...');
+        // Keep showing "restart to update" through background re-checks.
+        if (downloadedVersion && !manualCheckInProgress) return;
         broadcastStatus({ status: 'checking', triggeredByUser: manualCheckInProgress });
     });
 
     updater.on('update-available', info => {
         AUTO_UPDATE_LOGGER.info(`Update available: ${info.version}`);
+        if (downloadedVersion === info.version) {
+            // Already downloaded: re-announce that, not a fresh download offer.
+            broadcastStatus({
+                status: 'update-downloaded',
+                version: info.version,
+                triggeredByUser: manualCheckInProgress,
+                totalSize: cachedTotalSize,
+                incremental: cachedIncremental,
+            });
+            return;
+        }
+        downloadedVersion = null;
         lastUpdateInfo = info;
         cachedTotalSize = info.files?.[0]?.size;
         cachedIncremental = false;
@@ -169,6 +192,10 @@ function registerAutoUpdaterListeners() {
             totalSize: cachedTotalSize,
             incremental: false,
         });
+        if (isAutoDownloadEnabled()) {
+            AUTO_UPDATE_LOGGER.info(`Auto-download is on; downloading ${info.version} in the background`);
+            startBackgroundDownload();
+        }
     });
 
     updater.on('update-not-available', info => {
@@ -220,6 +247,7 @@ function registerAutoUpdaterListeners() {
     updater.on('update-downloaded', info => {
         AUTO_UPDATE_LOGGER.info(`Update downloaded: ${info.version}`);
         lastUpdateInfo = info;
+        downloadedVersion = info.version;
         // MacUpdater has just copied the new zip over `update.zip`; label it,
         // or the next download diffs it against the wrong blockmap.
         recordDownloadedBase(info);
@@ -231,6 +259,7 @@ function registerAutoUpdaterListeners() {
             incremental: cachedIncremental,
         });
         // Note: We no longer show a dialog here - the frontend handles the restart confirmation
+        if (backgroundDownload) announceReadyToRestart(info.version);
     });
 
     updater.on('error', error => {
@@ -579,7 +608,8 @@ function announceSilentInstall(): boolean {
     try {
         if (!Notification.isSupported()) return false;
         const version = lastUpdateInfo?.version;
-        const locale = app.getLocale().toLowerCase();
+        // The app's own language setting wins over the OS locale.
+        const locale = (readGeneralSettings().language || app.getLocale()).toLowerCase();
         const copy = locale.startsWith('zh')
             ? { title: version ? `Alma 正在更新到 v${version}` : 'Alma 正在更新', body: '正在后台安装，窗口会消失几秒钟，装好后自动重新打开。' }
             : locale.startsWith('ja')
@@ -595,6 +625,72 @@ function announceSilentInstall(): boolean {
         return true;
     } catch {
         return false; // the toast is garnish; the install must still run
+    }
+}
+
+/** Settings > About "Download updates automatically" (general.autoDownloadUpdates). */
+function readGeneralSettings(): { autoDownloadUpdates?: boolean; language?: string } {
+    try {
+        const raw = databaseService.getSettings();
+        return raw ? (JSON.parse(raw.settingsData)?.general ?? {}) : {};
+    } catch (error) {
+        // Unreadable settings: callers fall back to their defaults.
+        AUTO_UPDATE_LOGGER.warn(`Could not read general settings: ${error instanceof Error ? error.message : String(error)}`);
+        return {};
+    }
+}
+
+function isAutoDownloadEnabled(): boolean {
+    return readGeneralSettings().autoDownloadUpdates === true;
+}
+
+function startBackgroundDownload(): void {
+    if (downloadInFlight) return;
+    backgroundDownload = true;
+    void downloadUpdate()
+        .then(result => {
+            if (!result.success) AUTO_UPDATE_LOGGER.warn(`Background download failed: ${result.error ?? 'unknown error'}`);
+        })
+        .finally(() => {
+            backgroundDownload = false;
+        });
+}
+
+/**
+ * Called when the auto-download setting is saved: turning it on while an
+ * update is already waiting starts that download now instead of at the next
+ * 30-minute check.
+ */
+export function onAutoDownloadSettingChanged(): void {
+    if (!autoUpdaterInitialized || !isAutoDownloadEnabled()) return;
+    if (lastStatus?.status === 'update-available') startBackgroundDownload();
+}
+
+/**
+ * A background download finished: say so once in the notification center,
+ * since the user did not ask for it and may not look at the sidebar. The
+ * restart itself stays theirs to choose.
+ */
+function announceReadyToRestart(version: string): void {
+    try {
+        if (!Notification.isSupported()) return;
+        // The app's own language setting wins over the OS locale.
+        const locale = (readGeneralSettings().language || app.getLocale()).toLowerCase();
+        const copy = locale.startsWith('zh')
+            ? { title: `Alma v${version} 已下载好`, body: '重启 Alma 即可完成更新。' }
+            : locale.startsWith('ja')
+              ? { title: `Alma v${version} のダウンロードが完了しました`, body: 'Alma を再起動すると更新が完了します。' }
+              : { title: `Alma v${version} is ready`, body: 'Restart Alma to finish updating.' };
+        const toast = new Notification({ ...copy, silent: true });
+        toast.on('click', () => {
+            const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.isVisible()) ?? BrowserWindow.getAllWindows()[0];
+            win?.show();
+            win?.focus();
+        });
+        toast.show();
+    } catch (error) {
+        // The toast is garnish; the sidebar badge still says "restart to update".
+        AUTO_UPDATE_LOGGER.warn(`Ready-to-restart notification failed: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
 

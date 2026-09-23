@@ -18,7 +18,7 @@ import { app, BrowserWindow, powerMonitor } from 'electron';
 import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
 import { focusMainWindowAndNavigateToThread } from './main-window-ref';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
-import { getAppInfo, checkForUpdatesManually, downloadUpdate, quitAndInstall } from './auto-updater';
+import { getAppInfo, checkForUpdatesManually, downloadUpdate, onAutoDownloadSettingChanged, quitAndInstall } from './auto-updater';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
 import cors from 'cors';
 import mammoth from 'mammoth';
@@ -14499,6 +14499,8 @@ export class APIServer {
             } catch {
                 /* keep current preference */
             }
+            // Turning on auto-download with an update already waiting starts it now.
+            onAutoDownloadSettingChanged();
 
             // Return the parsed settings
             const result = JSON.parse(savedSettings.settingsData);
@@ -14590,6 +14592,8 @@ export class APIServer {
             } catch {
                 /* keep current preference */
             }
+            // Turning on auto-download with an update already waiting starts it now.
+            onAutoDownloadSettingChanged();
             res.status(204).send();
         } catch (error) {
             console.error('Error resetting settings:', error);

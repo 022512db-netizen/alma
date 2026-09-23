@@ -1669,7 +1669,7 @@ export function GTDSidebar({
                             title={t('updater.updateAvailable')}
                         >
                             <ArrowUpCircle size={12} />
-                            <span>{t('updater.badge')}</span>
+                            <span>{t(updateStatus?.status === 'update-downloaded' ? 'updater.badgeRestart' : 'updater.badge')}</span>
                         </button>
                     )}
 
