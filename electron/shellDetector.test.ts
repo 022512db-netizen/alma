@@ -63,4 +63,10 @@ describe('Windows shell preference', () => {
         expect(getShellInfo().type).toBe('powershell');
         expect(getInteractiveShell()).toBe(getShellInfo().path);
     });
+
+    it('PowerShell loads the user profile, as Git Bash runs as a login shell', () => {
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        configureWindowsShellPreference('powershell');
+        expect(getShellInfo().args).toEqual(['-Command']);
+    });
 });

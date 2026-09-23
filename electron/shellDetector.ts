@@ -134,7 +134,9 @@ export function getShellInfo(): ShellInfo {
     if (process.platform === 'win32') {
         const powershell: ShellInfo = {
             path: getWindowsPowerShellPath(),
-            args: ['-NoProfile', '-Command'],
+            // Load the user's profile, like bash's `-l`: fnm/volta/conda and
+            // similar tools put themselves on PATH from it.
+            args: ['-Command'],
             type: 'powershell',
         };
         if (windowsShellPreference === 'powershell') {
