@@ -737,10 +737,20 @@ export const VirtualizedMessageList = memo(
                 [messageIndexMap, messages.length, onVisibleMessageChange]
             );
 
-            const messageCount = messages.length;
+            // The live tail is the last row that is not a compaction indicator. An
+            // auto-compaction during a running turn appends its indicator after
+            // the reply that is still generating; judging "last" by raw position
+            // made that reply stop streaming (and show its end-of-turn file
+            // cards) while the turn went on.
+            const liveTailIndex = useMemo(() => {
+                for (let i = messages.length - 1; i >= 0; i--) {
+                    if (messages[i].metadata?.isCompactionIndicator !== true) return i;
+                }
+                return messages.length - 1;
+            }, [messages]);
             const itemContent = useCallback(
                 (index: number, message: ChatMessage) => {
-                    const isLastMessage = index === messageCount - 1;
+                    const isLastMessage = index === liveTailIndex;
                     const isLastAssistant = isLastMessage && message.message.role === 'assistant';
                     const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
                     const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
@@ -791,7 +801,7 @@ export const VirtualizedMessageList = memo(
                     );
                 },
                 [
-                    messageCount,
+                    liveTailIndex,
                     messages,
                     nextAssistantByUserId,
                     threadId,
