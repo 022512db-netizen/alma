@@ -4,14 +4,13 @@ import { EyeOff, FolderOpen, GitBranch, Package } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { workspaceDisplayName } from '@/lib/workspaceDisplay';
-import { useI18n } from '@/hooks';
+import { useAppIconSrc, useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ThreadTitle } from '@/components/ThreadTitle';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { AgentCrewPanel } from '@/components/AgentCrewPanel';
-import almaIcon from '@/../public/AppIcons/alma.png';
 import { resolveThreadTitleBarPresentation } from '@/lib/windowChrome';
 
 interface ChatThreadInfo {
@@ -47,6 +46,7 @@ export function TitleBar({
     sidebarCollapsed = false,
 }: TitleBarProps) {
     const { t } = useI18n();
+    const almaIcon = useAppIconSrc();
     const { platform, isMac, isIOS } = usePlatformContext();
     const { isOpen: dockOpen } = useArtifactWorkspaceContext();
     const isWin98Theme = useIsWin98Theme();

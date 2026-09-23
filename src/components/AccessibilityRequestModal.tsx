@@ -22,7 +22,7 @@
 import { useEffect, useRef, useState } from 'react';
 import i18n from '@/lib/i18n';
 import { Accessibility, CheckCircle2, ExternalLink } from 'lucide-react';
-import almaIcon from '@/../public/AppIcons/alma.png';
+import { useAppIconSrc } from '@/hooks';
 
 interface Props {
     open: boolean;
@@ -34,6 +34,7 @@ interface Props {
 type Status = 'granted' | 'denied' | 'unsupported';
 
 export function AccessibilityRequestModal({ open, onDismiss, appName = 'Alma' }: Props) {
+    const almaIcon = useAppIconSrc();
     const [status, setStatus] = useState<Status>('denied');
     const [opening, setOpening] = useState(false);
 

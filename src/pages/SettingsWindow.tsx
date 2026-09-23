@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { Win98WindowControls } from '@/components/Win98WindowControls';
-import almaIcon from '@/../public/AppIcons/alma.png';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { AppSettings } from '@/types';
 import { GeneralSettings } from '@/components/settings/GeneralSettings';
@@ -76,7 +75,7 @@ import {
     Smartphone,
     KeyRound,
 } from 'lucide-react';
-import { useI18n, useSettings, useTheme } from '@/hooks';
+import { useAppIconSrc, useI18n, useSettings, useTheme } from '@/hooks';
 import { usePluginUpdates } from '@/hooks/usePluginUpdates';
 import { WindowControls } from '@/components/WindowControls';
 import { OpenClawIcon } from '@/components/icons/OpenClawIcon';
@@ -393,6 +392,7 @@ export function SettingsWindow() {
     // Use the new jotai + SWR settings hook
     const { settings, isLoading, updateSettings: saveSettings } = useSettings();
     const { effectiveTheme } = useTheme();
+    const almaIcon = useAppIconSrc();
 
     // Sync settings when loaded
     useEffect(() => {

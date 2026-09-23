@@ -23,7 +23,7 @@ import i18n from '@/lib/i18n';
 import { useLocation } from 'react-router-dom';
 import { ArrowUp, Check } from 'lucide-react';
 import type { PermissionKey, PlatformPermissions } from '@/hooks/usePermissions';
-import almaIcon from '@/../public/AppIcons/alma.png';
+import { useAppIconSrc } from '@/hooks';
 
 type Status = 'granted' | 'denied' | 'unsupported';
 
@@ -101,6 +101,7 @@ export function PermissionOverlay() {
  * real app icon, so what they pick up matches what lands in the list.
  */
 function AppTile({ palette, granted, trailing }: { palette: Palette; granted: boolean; trailing?: React.ReactNode }) {
+    const almaIcon = useAppIconSrc();
     return (
         <>
             <img src={almaIcon} alt="" draggable={false} className="size-7 shrink-0 select-none" />

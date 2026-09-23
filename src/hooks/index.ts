@@ -2,6 +2,7 @@
 export { useProvidersWithSync } from './useProvidersWithSync';
 export { useHaptics } from './useHaptics';
 export { useSettings } from './useSettings';
+export { useAppIconSrc, APP_ICON_SOURCES } from './useAppIconSrc';
 export { useI18n } from './useI18n';
 export { useTheme } from './useTheme';
 export { useZoomPan } from './useZoomPan';

@@ -16,7 +16,17 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { getLastReasoningEffort, rememberReasoningEffort } from '@/lib/lastReasoningEffort';
 import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
-import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools, useSkills } from '@/hooks';
+import {
+    useAppIconSrc,
+    useI18n,
+    useProviders,
+    useActivitySuggestions,
+    useSettings,
+    useModelsWithSync,
+    useMCPServers,
+    useMCPClientTools,
+    useSkills,
+} from '@/hooks';
 import { useReferenceDropZone } from '@/hooks/useReferenceDropZone';
 import type { ReferencePickerConfig, SlashPickerConfig } from '@/components/ChatComposer';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
@@ -27,7 +37,6 @@ import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } fr
 import { workspaceApiClient, apiClient, chatApiClient } from '@/services';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
-import almaLogo from '@/../public/AppIcons/alma.png';
 
 interface PendingNewChatSubmit {
     threadId: string;
@@ -52,6 +61,7 @@ export function Main() {
     const navigate = useNavigate();
     const { mutate } = useSWRConfig();
     const { settings, updateSettings } = useSettings();
+    const almaLogo = useAppIconSrc();
     const { providers, isLoading: isLoadingProviders } = useProviders();
     const { suggestions, isLoading: isLoadingSuggestions } = useActivitySuggestions();
     const { models } = useModelsWithSync();

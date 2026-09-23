@@ -3,8 +3,7 @@
 // quieter routes underneath.
 
 import { QrCode } from 'lucide-react';
-import { useI18n } from '@/hooks';
-import almaLogo from '@/../public/AppIcons/alma.png';
+import { useAppIconSrc, useI18n } from '@/hooks';
 import { usePairingActions } from './PhoneConnectionScreen';
 import './phoneI18n';
 
@@ -14,6 +13,7 @@ interface PhoneOnboardingProps {
 
 export function PhoneOnboarding({ onUsePhoneOnly }: PhoneOnboardingProps) {
     const { t } = useI18n();
+    const almaLogo = useAppIconSrc();
     const { scan, paste, busy, notice, scanner } = usePairingActions();
 
     return (

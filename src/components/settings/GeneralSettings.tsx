@@ -4,14 +4,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { AppSettings } from '@/types';
-import { useI18n, useProviders } from '@/hooks';
+import { APP_ICON_SOURCES, useI18n, useProviders } from '@/hooks';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ToolModelSelector } from './ToolModelSelector';
 import { VisionModelSelector } from './VisionModelSelector';
 import { ExternalLink, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import almaLogo from '@/../public/AppIcons/alma.png';
-import almaAlt1Logo from '@/../public/AppIcons/alma-alt1.png';
 
 /** Languages selected text can be translated into, each named in itself. */
 const TRANSLATE_TARGETS = [
@@ -274,8 +272,8 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 <p className="text-xs text-muted-foreground mb-4">{t('settings.appIcon.description')}</p>
                 <div className="flex gap-4">
                     {[
-                        { key: 'default', src: almaLogo, label: t('settings.generalUi.iconDefault') },
-                        { key: 'alt1', src: almaAlt1Logo, label: t('settings.generalUi.iconAlt') },
+                        { key: 'default', src: APP_ICON_SOURCES.default, label: t('settings.generalUi.iconDefault') },
+                        { key: 'alt1', src: APP_ICON_SOURCES.alt1, label: t('settings.generalUi.iconAlt') },
                     ].map(icon => {
                         const isSelected = (settings.general.appIcon ?? 'default') === icon.key;
                         return (
