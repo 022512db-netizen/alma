@@ -56,14 +56,15 @@ const CONFIG = {
     // newer is required" — a hard-coded version silently expires. So the claimed
     // version FOLLOWS the locally installed `claude` binary (which auto-updates)
     // and this floor is only what we claim when no newer CLI is installed.
-    // Bump the floor whenever a newer genuine release is verified.
-    CLI_VERSION_FLOOR: '2.1.259',
+    // Opus 5.5 requires 2.1.280 or newer. Bump the floor whenever a newer
+    // genuine release is verified.
+    CLI_VERSION_FLOOR: '2.1.280',
     CLI_ENTRYPOINT: 'cli',
-    // @anthropic-ai/sdk version bundled in Claude Code 2.1.259 (`se="0.112.1"` in the binary).
+    // @anthropic-ai/sdk version bundled in Claude Code 2.1.280 (`ne="0.112.1"` in the binary).
     STAINLESS_PACKAGE_VERSION: '0.112.1',
     STAINLESS_RUNTIME_VERSION: 'v22.13.0',
     // Fingerprint salt — must match the Claude Code backend validator exactly
-    // (unchanged in 2.1.259: `PGo="59cf53e54c78"`).
+    // (unchanged through 2.1.280).
     FINGERPRINT_SALT: '59cf53e54c78',
     // How long a `claude --version` probe stays fresh before we re-check (the CLI
     // self-updates in place; picking that up without an Alma restart is the point).
