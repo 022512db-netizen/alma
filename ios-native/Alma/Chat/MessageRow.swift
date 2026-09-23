@@ -264,6 +264,8 @@ private struct AssistantRow: View {
                                  duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
                 case .tools(let parts):
                     ToolGroupRow(parts: parts)
+                case .widget(let p, let html):
+                    WidgetView(part: p, html: html)
                 case .completion(let p):
                     MarkdownText(text: p.completionResult ?? "", streaming: streaming && p.state == "input-streaming")
                 case .question(let p):
@@ -294,9 +296,10 @@ private struct AssistantRow: View {
     }
 
     enum Group: Identifiable {
-        case text(Part), reasoning([Part]), tools([Part]), image(Part), question(Part), completion(Part)
+        case text(Part), reasoning([Part]), tools([Part]), image(Part), question(Part), completion(Part), widget(Part, String)
         var id: String {
             switch self {
+            case .widget(let p, _): return "w\(p.toolCallId ?? String(p.index))"
             case .text(let p), .image(let p), .completion(let p): return "p\(p.index)"
             case .question(let p): return "q\(p.toolCallId ?? String(p.index))"
             case .reasoning(let ps): return "r\(ps.first?.index ?? 0)"
@@ -316,6 +319,8 @@ private struct AssistantRow: View {
                 if case .reasoning(var ps) = out.last { ps.append(p); out[out.count - 1] = .reasoning(ps) } else { out.append(.reasoning([p])) }
             case .tool where p.isQuestion:
                 out.append(.question(p))
+            case .tool where p.widgetHTML != nil:
+                out.append(.widget(p, p.widgetHTML!))
             case .tool where p.isCompletion:
                 // AttemptCompletion carries the turn's final answer (Gemini
                 // delivers it this way): it is the reply, not a tool row.

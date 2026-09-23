@@ -116,6 +116,7 @@ import { emailChannelManager } from './channels/email-manager';
 import { buildReferencedObjectsContext } from './references/context';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../src/lib/references/core';
+import { assembleDocument as assembleWidgetDocument } from '../src/components/generative-ui/assemble-document';
 import { resolveAihubmixOpenAIBaseURL } from '../src/lib/aihubmix';
 import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel } from './aihubmix-language-model';
 import { getAihubmixModelCatalog, getAihubmixModelMetadata } from './aihubmix-model-catalog';
@@ -4956,6 +4957,17 @@ export class APIServer {
         // Health check
         this.app.get('/api/health', (_req, res) => {
             res.json({ status: 'ok', timestamp: new Date().toISOString() });
+        });
+
+        // The phone app has no copy of the widget stylesheet: it asks for the
+        // same self-contained document the desktop renders a finished widget in.
+        this.app.post('/api/generative-ui/document', (req, res) => {
+            const { html, isDark } = req.body ?? {};
+            if (typeof html !== 'string') {
+                res.status(400).json({ error: 'html is required' });
+                return;
+            }
+            res.json({ document: assembleWidgetDocument(html, isDark === true) });
         });
 
         // DEV ONLY: Inject a test message into a thread (for testing Generative UI)
