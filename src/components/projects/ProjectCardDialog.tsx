@@ -439,8 +439,10 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                             )}
 
                             {!proposal && !brief && !focus && !consultOpen && (
-                                <p className="text-left text-xs leading-relaxed text-muted-foreground">
-                                    {t('projectCard.draftIntro')}{' '}
+                                // A flex row, not inline text: an inline-flex button takes its
+                                // baseline from the icon and sat higher than the sentence.
+                                <p className="flex flex-wrap items-center gap-x-1 gap-y-1 text-left text-xs leading-relaxed text-muted-foreground">
+                                    <span>{t('projectCard.draftIntro')}</span>
                                     <button
                                         type="button"
                                         className="inline-flex items-center gap-1 font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
