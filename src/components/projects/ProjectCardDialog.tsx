@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { toast } from 'sonner';
@@ -363,6 +363,15 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
 
     if (!workspace) return null;
 
+    // One labeled row per allow-list: the label stays visible once chips replace the placeholder.
+    const boundaryRows = [
+        { key: 'tools', label: t('projectCard.tools'), value: cfgRTools, onChange: setCfgRTools, options: toolOptions },
+        { key: 'mcp', label: 'MCP', value: cfgRMcp, onChange: setCfgRMcp, options: mcpOptions },
+        { key: 'models', label: t('projectCard.models'), value: cfgRModels, onChange: setCfgRModels, options: modelOptions },
+        { key: 'agents', label: t('projectCard.agents'), value: cfgRAgents, onChange: setCfgRAgents, options: agentOptions },
+        { key: 'skills', label: t('projectCard.skillsLabel'), value: cfgRSkills, onChange: setCfgRSkills, options: skillOptions },
+    ];
+
     const boundaryBits: string[] = [];
     const r = config?.restricted;
     if (r?.tools?.length) boundaryBits.push(`${t('projectCard.tools')}: ${r.tools.join(', ')}`);
@@ -649,37 +658,18 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                         </div>
                                         <div>
                                             <span className="mb-2 block text-xs text-muted-foreground">{t('projectCard.boundaryEditor')}</span>
-                                            <div className="grid grid-cols-2 gap-2">
-                                                <ConfigListPicker
-                                                    value={cfgRTools}
-                                                    onChange={setCfgRTools}
-                                                    options={toolOptions}
-                                                    placeholder={`${t('projectCard.tools')}: ${t('projectCard.picker.unrestricted')}`}
-                                                />
-                                                <ConfigListPicker
-                                                    value={cfgRMcp}
-                                                    onChange={setCfgRMcp}
-                                                    options={mcpOptions}
-                                                    placeholder={`MCP: ${t('projectCard.picker.unrestricted')}`}
-                                                />
-                                                <ConfigListPicker
-                                                    value={cfgRModels}
-                                                    onChange={setCfgRModels}
-                                                    options={modelOptions}
-                                                    placeholder={`${t('projectCard.models')}: ${t('projectCard.picker.unrestricted')}`}
-                                                />
-                                                <ConfigListPicker
-                                                    value={cfgRAgents}
-                                                    onChange={setCfgRAgents}
-                                                    options={agentOptions}
-                                                    placeholder={`${t('projectCard.agents')}: ${t('projectCard.picker.unrestricted')}`}
-                                                />
-                                                <ConfigListPicker
-                                                    value={cfgRSkills}
-                                                    onChange={setCfgRSkills}
-                                                    options={skillOptions}
-                                                    placeholder={`${t('projectCard.skillsLabel')}: ${t('projectCard.picker.unrestricted')}`}
-                                                />
+                                            <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
+                                                {boundaryRows.map(row => (
+                                                    <Fragment key={row.key}>
+                                                        <span className="flex h-9 items-center text-left text-xs text-muted-foreground">{row.label}</span>
+                                                        <ConfigListPicker
+                                                            value={row.value}
+                                                            onChange={row.onChange}
+                                                            options={row.options}
+                                                            placeholder={t('projectCard.picker.unrestricted')}
+                                                        />
+                                                    </Fragment>
+                                                ))}
                                             </div>
                                             <p className="mt-2 text-left text-xs text-muted-foreground">{t('projectCard.boundaryEditorHint')}</p>
                                         </div>

@@ -3176,7 +3176,8 @@
             "addCustom": "「{{value}}」を追加",
             "pickAgents": "協力者を選択…",
             "pickSkills": "スキルを選択…",
-            "unrestricted": "無制限"
+            "unrestricted": "無制限",
+            "clearAll": "すべてクリア"
         },
         "consult": {
             "title": "相談",

@@ -23,7 +23,6 @@ interface ConfigListPickerProps {
     searchPlaceholder?: string;
     /** Let the user add a spelling that is not in `options`. Default on. */
     allowCustom?: boolean;
-    /** Offer a "clear all" row for allow-lists, where empty means unrestricted. */
     className?: string;
     disabled?: boolean;
 }
@@ -109,6 +108,23 @@ export function ConfigListPicker({ value, onChange, options, placeholder, search
                             ))
                         )}
                     </span>
+                    {value.length > 1 && !disabled && (
+                        // Clears the whole list in one go; with a single chip its own × does the same.
+                        <span
+                            role="button"
+                            tabIndex={-1}
+                            title={t('projectCard.picker.clearAll')}
+                            aria-label={t('projectCard.picker.clearAll')}
+                            className="shrink-0 rounded p-0.5 text-muted-foreground/70 hover:bg-foreground/10 hover:text-foreground"
+                            onPointerDown={e => e.stopPropagation()}
+                            onClick={e => {
+                                e.stopPropagation();
+                                onChange([]);
+                            }}
+                        >
+                            <X size={12} />
+                        </span>
+                    )}
                     <ChevronsUpDown size={12} className="shrink-0 text-muted-foreground" />
                 </button>
             </PopoverTrigger>

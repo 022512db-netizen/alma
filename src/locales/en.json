@@ -3281,7 +3281,8 @@
             "addCustom": "Add “{{value}}”",
             "pickAgents": "Pick collaborators…",
             "pickSkills": "Pick skills…",
-            "unrestricted": "unrestricted"
+            "unrestricted": "unrestricted",
+            "clearAll": "Clear all"
         },
         "consult": {
             "title": "Consult",

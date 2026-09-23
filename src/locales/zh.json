@@ -3279,7 +3279,8 @@
             "addCustom": "添加“{{value}}”",
             "pickAgents": "选择常驻协作者…",
             "pickSkills": "选择常用 Skill…",
-            "unrestricted": "不限制"
+            "unrestricted": "不限制",
+            "clearAll": "清空"
         },
         "consult": {
             "title": "咨询",
