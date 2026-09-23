@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import type { PluginInfo, PluginSource, PluginUpdateInfo } from '@/services/pluginsApiClient';
 import { settingsSyncClient } from '@/lib/settingsSync';
+import { PathChip } from './PathChip';
 
 // Marketplace plugin type from registry
 interface MarketplacePlugin {
@@ -528,7 +529,7 @@ export function PluginsSettings() {
                             </div>
                             <div className="flex items-center gap-1">
                                 <SourceIcon size={12} className="text-muted-foreground" />
-                                <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-[200px]">{plugin.sourcePath}</code>
+                                <PathChip path={plugin.sourcePath} className="max-w-[240px]" />
                                 {hasUpdate && (
                                     <Button
                                         variant="ghost"

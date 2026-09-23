@@ -496,7 +496,10 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             </div>
                         )}
                         <div className="flex items-center gap-3">
-                            <code className="flex-1 text-left rounded-md bg-muted px-3 py-2 text-xs font-mono break-all select-all">
+                            <code
+                                title={status.connectUrl ?? status.pairingLink}
+                                className="min-w-0 flex-1 truncate text-left rounded-md bg-muted px-3 py-2 text-xs font-mono select-all"
+                            >
                                 {status.connectUrl ?? status.pairingLink}
                             </code>
                             <Button variant="outline" size="sm" onClick={handleCopyUrl}>

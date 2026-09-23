@@ -24,6 +24,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Skill } from '@/types/skill';
 import type { AppSettings } from '@/types';
+import { PathChip } from './PathChip';
 
 interface SkillsSettingsProps {
     settings?: AppSettings;
@@ -172,7 +173,7 @@ export function SkillsSettings({ settings, onUpdate }: SkillsSettingsProps) {
                             </Button>
                         </CollapsibleTrigger>
                         <div className="flex items-center gap-1">
-                            <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-[200px]">{skill.path}</code>
+                            <PathChip path={skill.path} className="max-w-[240px]" />
                             {skill.source === 'personal' && (
                                 <Button
                                     variant="ghost"

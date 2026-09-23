@@ -819,6 +819,13 @@
         overflow-wrap: break-word !important;
     }
 
+    /* A <code> marked `truncate` is one line with an ellipsis (paths, URLs in
+       settings); the wrapping fallback above must not turn it into a block. */
+    code.truncate {
+        white-space: nowrap !important;
+        overflow-wrap: normal !important;
+    }
+
     pre {
         white-space: pre-wrap !important;
         word-wrap: break-word !important;
