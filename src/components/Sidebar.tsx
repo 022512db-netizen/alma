@@ -18,6 +18,7 @@ import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
 import { CrystalDock } from '@/components/crystal/CrystalDock';
+import { SettingsWindowChip } from '@/components/SettingsWindowChip';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -1065,6 +1066,8 @@ export function Sidebar({
                             <MoreHorizontal size={14} />
                         </Button>
                     )}
+
+                    {!isIOS && <SettingsWindowChip className="ml-1" />}
 
                     {/* Update Badge */}
                     {hasUpdate && (

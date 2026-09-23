@@ -700,6 +700,17 @@ function saveQuickChatWindowState(window: BrowserWindow): void {
     }
 }
 
+// A hidden dev instance (ALMA_START_HIDDEN=1) never puts a window on screen.
+function devStartHidden(): boolean {
+    return !app.isPackaged && process.env.ALMA_START_HIDDEN === '1';
+}
+
+// The main window shows a way back to Settings while it is open, because the
+// separate Settings window easily ends up behind the main one.
+function notifySettingsWindowOpen(open: boolean): void {
+    if (win && !win.isDestroyed()) win.webContents.send('settings-window-open-changed', open);
+}
+
 async function openSettingsWindow(initialTab?: string): Promise<string> {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
@@ -718,8 +729,10 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
         if (settingsWin.isMinimized()) {
             settingsWin.restore();
         }
-        settingsWin.show();
-        settingsWin.focus();
+        if (!devStartHidden()) {
+            settingsWin.show();
+            settingsWin.focus();
+        }
         if (initialTab) {
             settingsWin.webContents.send('settings-change-tab', initialTab);
         }
@@ -788,7 +801,7 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
                     // Not supported for this window style — the DOM controls stand alone.
                 }
             }
-            settingsWin.show();
+            if (!devStartHidden()) settingsWin.show();
         }
     });
 
@@ -820,7 +833,9 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
     settingsWin.on('closed', () => {
         settingsWin = null;
         pendingSettingsTab = null;
+        notifySettingsWindowOpen(false);
     });
+    notifySettingsWindowOpen(true);
 
     // Setup context menu for text selection
     setupContextMenu(settingsWin);
@@ -2070,6 +2085,8 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
 // clear here: StrictMode double-invokes the renderer's effect, and the
 // second read otherwise gets null. The settings window's `closed` listener
 // nulls this, which is the right lifetime.
+ipcMain.handle('settings-window-is-open', () => !!settingsWin && !settingsWin.isDestroyed());
+
 ipcMain.handle('settings-window-get-initial-tab', () => {
     return pendingSettingsTab;
 });

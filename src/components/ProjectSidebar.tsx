@@ -35,6 +35,7 @@ import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
 import { CrystalDock } from '@/components/crystal/CrystalDock';
+import { SettingsWindowChip } from '@/components/SettingsWindowChip';
 import { ProjectCardDialog } from '@/components/projects/ProjectCardDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -2297,6 +2298,8 @@ export function ProjectSidebar({
                         >
                             <MoreHorizontal size={14} />
                         </Button>
+
+                        <SettingsWindowChip className="ml-1" />
 
                         {/* Update Badge */}
                         {hasUpdate && (

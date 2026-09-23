@@ -168,6 +168,8 @@ interface Window {
         getInitialTab: () => Promise<string | null>;
         onTabChange: (callback: (tab: string) => void) => () => void;
         navigateToThread: (threadId: string) => Promise<string>;
+        isOpen?: () => Promise<boolean>;
+        onOpenChange?: (callback: (open: boolean) => void) => () => void;
     };
     selectDirectory?: () => Promise<string | null>;
     getPathForFile?: (file: File) => string;

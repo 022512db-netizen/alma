@@ -2710,6 +2710,7 @@
         }
     },
     "sidebar": {
+        "settingsWindowOpen": "設定ウィンドウが開いています — 前面に表示",
         "expand": "サイドバーを展開",
         "collapse": "サイドバーを折りたたむ",
         "unreadCompletion": "完了 — 未読",

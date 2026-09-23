@@ -185,6 +185,12 @@ contextBridge.exposeInMainWorld('settingsWindow', {
         return () => ipcRenderer.removeAllListeners('settings-change-tab');
     },
     navigateToThread: (threadId: string) => ipcRenderer.invoke('settings-navigate-to-thread', threadId),
+    isOpen: () => ipcRenderer.invoke('settings-window-is-open'),
+    onOpenChange: (callback: (open: boolean) => void) => {
+        const listener = (_: unknown, open: boolean) => callback(open);
+        ipcRenderer.on('settings-window-open-changed', listener);
+        return () => ipcRenderer.removeListener('settings-window-open-changed', listener);
+    },
 });
 // `alma://` links handed over by the OS. `pending()` also tells main the
 // renderer is listening, so later links arrive through `onOpen`.
