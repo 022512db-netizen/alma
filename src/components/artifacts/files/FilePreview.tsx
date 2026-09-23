@@ -35,7 +35,9 @@ import { useAddScratchReference } from '@/components/references/scratchReference
 import { getFileTypeInfo, isBinaryFileType } from '@/lib/fileTypeUtils';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { OverflowContainer } from '@/components/ui/overflow-container';
-import { Streamdown } from 'streamdown';
+import { Streamdown, defaultRemarkPlugins } from 'streamdown';
+import remarkMath from 'remark-math';
+import { normalizeMarkdownMath } from '@/lib/markdownMath';
 import { offersTranslation, useInlineTranslate } from '@/hooks/useInlineTranslate';
 
 // Lazy load preview components for binary files
@@ -789,6 +791,13 @@ function locateMarkdownSelection(source: string, selected: string): { startLine?
     return { startLine: start + 1, endLine: (end === -1 ? start : end) + 1 };
 }
 
+// A document on disk is complete and written for a Markdown editor, so `$x$` is math
+// (as in Typora, Obsidian, VS Code) — unlike chat, where it is a user setting because
+// prose there mentions prices — and no "incomplete stream" repair should run on it.
+const documentRemarkPlugins = Object.entries(defaultRemarkPlugins).map(([key, plugin]) =>
+    key === 'math' ? ([remarkMath, { singleDollarTextMath: true }] as const) : plugin
+) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
+
 // Rendered markdown with the same select-to-quote affordance as the code viewer. The
 // preview used to be a bare Streamdown: selecting text there did nothing, and the only way
 // to quote a paragraph of a README was to flip back to source. (Discord report.)
@@ -796,6 +805,7 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
     const containerRef = useRef<HTMLDivElement>(null);
     const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
     const setFileQuote = useSetAtom(fileQuoteAtom);
+    const mathContent = useMemo(() => normalizeMarkdownMath(content), [content]);
 
     useEffect(() => {
         setSelectionPopup(null);
@@ -890,8 +900,13 @@ function MarkdownPreview({ content, filePath }: { content: string; filePath: str
     return (
         <OverflowContainer ref={containerRef} className="relative h-full" onMouseUp={handleMouseUp}>
             <div className="p-4">
-                <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>
-                    {content}
+                <Streamdown
+                    className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+                    components={{ a: ExternalLink }}
+                    remarkPlugins={documentRemarkPlugins}
+                    parseIncompleteMarkdown={false}
+                >
+                    {mathContent}
                 </Streamdown>
             </div>
             {selectionPopup && (
