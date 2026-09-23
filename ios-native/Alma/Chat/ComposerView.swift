@@ -49,6 +49,8 @@ struct ComposerView: View {
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
+    /// Where this thread's unsent text is kept; a new chat has none until its row exists.
+    private var draftKey: String? { model.draftId == nil || model.thread != nil ? model.threadId : nil }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -133,7 +135,12 @@ struct ComposerView: View {
         .animation(Motion.snappy, value: model.editing)
         .animation(Motion.snappy, value: trigger)
         .animation(Motion.snappy, value: model.compaction)
-        .onChange(of: text) { _, new in textChanged(new) }
+        .onChange(of: text) { _, new in
+            textChanged(new)
+            // Text being edited is the old message, not the draft.
+            if model.editing == nil, let draftKey { ComposerDrafts.save(draftKey, ComposerReferences.materialize(new, tokens: tokens)) }
+        }
+        .onAppear { if text.isEmpty, model.editing == nil { restoreDraft() } }
         .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: pickerItems) { _, items in
@@ -208,7 +215,16 @@ struct ComposerView: View {
         model.cancelEdit()
         text = ""
         tokens = []
+        restoreDraft()
         focused = false
+    }
+
+    /// Put the thread's unsent text back into the field.
+    private func restoreDraft() {
+        guard let draftKey, let saved = ComposerDrafts.load(draftKey) else { return }
+        let (plain, refs) = ComposerReferences.unmaterialize(saved)
+        tokens = refs
+        text = plain
     }
 
     private func primaryAction() {
@@ -220,9 +236,12 @@ struct ComposerView: View {
         guard canSend else { return }
         let t = ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens)
         let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }
+        let wasEditing = model.editing != nil
         text = ""
         tokens = []
         attachments = []
+        // Sending an edit leaves the unsent draft where it was.
+        if wasEditing { restoreDraft() }
         Haptics.impact(.light)
         Task { await model.send(text: t, files: files) }
     }
