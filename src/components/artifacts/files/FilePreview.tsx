@@ -16,10 +16,12 @@ import {
     Languages,
     Paperclip,
     MessageSquareQuote,
+    FolderOpen,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme, useSettings } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -183,6 +185,10 @@ export const FilePreview = memo(function FilePreview({
         isExternalFile,
     } = useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
+    const { platform } = usePlatformContext();
+    // Where the open file lives on disk, for "Reveal in Finder": external
+    // files are already absolute, workspace files are relative to its root.
+    const revealTarget = selectedFilePath ? (isExternalFile ? selectedFilePath : workspacePath ? `${workspacePath}/${selectedFilePath}` : null) : null;
 
     // State for markdown preview mode
     const [showMarkdownPreview, setShowMarkdownPreview] = useState(true);
@@ -484,6 +490,16 @@ export const FilePreview = memo(function FilePreview({
                             {i18n.t('artifactsUi.edit')}
                         </button>
                     ))}
+                {revealTarget && !isEditing && (
+                    <button
+                        type="button"
+                        onClick={() => void window.systemFile?.showItemInFolder(revealTarget)}
+                        title={platform === 'darwin' ? i18n.t('fileExplorer.contextMenu.revealInFinder') : i18n.t('fileExplorer.contextMenu.revealInExplorer')}
+                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <FolderOpen className="size-3.5" />
+                    </button>
+                )}
                 {/* The only way out of a preview. Switching tabs or closing the
                     sidebar keeps the file (coming back to it is the point); a
                     file that's being edited is left to Cancel / Save first. */}

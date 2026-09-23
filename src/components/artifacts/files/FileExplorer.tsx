@@ -89,6 +89,13 @@ const FileTreeItem = memo(function FileTreeItem({
     const { t } = useTranslation();
     const isDirectory = node.type === 'directory';
     const isSelected = selectedPath === node.path;
+    // The open file's row brings itself into view when it appears: a file
+    // opened from a link or card is revealed by expanding its folders, whose
+    // children load asynchronously, and the explorer remounts when reopened.
+    const rowRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (isSelected) rowRef.current?.scrollIntoView({ block: 'nearest' });
+    }, [isSelected]);
     const isExpanded = expandedPaths.has(node.path);
 
     // Rename dialog state
@@ -301,6 +308,7 @@ const FileTreeItem = memo(function FileTreeItem({
                             clipboard?.operation === 'cut' && clipboard?.path === node.path && 'opacity-50'
                         )}
                         style={{ paddingLeft: `${level * 12 + 8}px` }}
+                        ref={rowRef}
                         onClick={handleClick}
                     >
                         {isDirectory && (

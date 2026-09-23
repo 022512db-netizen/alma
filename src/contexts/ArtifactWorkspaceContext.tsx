@@ -365,6 +365,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         [workspaceId]
     );
 
+    // Expand-the-tree requests for the Files explorer (see revealPath below).
+    const [revealPathRequest, setRevealPathRequest] = useState<{ path: string; nonce: number } | null>(null);
+
     // Select file and load content. Pass `maxBytes` to opt in to reading a large file
     // that would otherwise be withheld by the preview limit ("preview anyway").
     const selectFile = useCallback(
@@ -382,6 +385,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setSelectedFilePath(filePath);
             setSelectedFileRevision(revision => revision + 1);
             setIsExternalFile(external);
+            // Open the tree down to the file's folder, so a file opened from a
+            // link or card is already located when the explorer is shown
+            // (Discord: Ethan Chi). A root-level file has nothing to expand.
+            const parentDir = external ? '' : filePath.split('/').slice(0, -1).join('/');
+            if (parentDir) setRevealPathRequest(prev => ({ path: parentDir, nonce: (prev?.nonce ?? 0) + 1 }));
             setIsLoadingFileContent(true);
             // Clear previous content immediately to avoid showing stale data
             setSelectedFileContent(null);
@@ -436,7 +444,6 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     }, []);
 
     // Expand the Files tree to a workspace-relative directory (see contextDef).
-    const [revealPathRequest, setRevealPathRequest] = useState<{ path: string; nonce: number } | null>(null);
     const revealPath = useCallback(
         (relPath: string) => {
             setIsOpen(true);
