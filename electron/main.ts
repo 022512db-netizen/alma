@@ -4406,9 +4406,40 @@ function syncBundleIcon(force: boolean): void {
     const bundlePath = getOwnBundlePath();
     if (!bundlePath) return;
     const custom = currentAppIconName !== 'alma';
-    // At startup only repair a mismatch (e.g. an update dropped the icon).
-    if (!force && custom === bundleHasCustomIcon(bundlePath)) return;
-    void setBundleIcon(bundlePath, custom ? getAppIconPath('darwin') : null);
+    // Which icon was last written for which app version. An update can keep the
+    // root `Icon\r` marker while Launchpad re-registers the new bundle with the
+    // default icon, so the marker alone cannot tell whether a repair is needed.
+    const stampPath = path.join(app.getPath('userData'), 'bundle-icon.json');
+    const stamp = `${app.getVersion()}:${currentAppIconName}`;
+    if (!force) {
+        const hasMarker = bundleHasCustomIcon(bundlePath);
+        // Default icon on a bundle without a custom one: nothing to repair.
+        if (!custom && !hasMarker) return;
+        let applied = '';
+        try {
+            applied = fs.readFileSync(stampPath, 'utf8').trim();
+        } catch {
+            // No stamp yet (first launch with this check): re-apply once.
+        }
+        if (applied === stamp && custom === hasMarker) return;
+    }
+    const apply = () =>
+        void setBundleIcon(bundlePath, custom ? getAppIconPath('darwin') : null).then(ok => {
+            if (ok) writeBundleIconStamp(stampPath, stamp);
+        });
+    // Right after an update the installer is still registering the new bundle
+    // with LaunchServices; applying later keeps ours from being overwritten.
+    if (force) apply();
+    else setTimeout(apply, 10_000);
+}
+
+function writeBundleIconStamp(stampPath: string, stamp: string): void {
+    try {
+        fs.writeFileSync(stampPath, stamp);
+    } catch (error) {
+        // Only costs a redundant re-apply at the next launch.
+        console.warn('[AppIcon] Could not record bundle icon stamp:', error);
+    }
 }
 
 // IPC handler for changing app icon at runtime
