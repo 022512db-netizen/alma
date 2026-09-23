@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import EmojiPicker, { EmojiStyle, Theme } from 'emoji-picker-react';
+import { Pencil } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useI18n } from '@/hooks';
+import { workspaceApiClient, type Workspace } from '@/services';
+import { projectGlyph } from '@/lib/workspaceDisplay';
+import { cn } from '@/lib/utils';
+
+/**
+ * The project card's title row: the icon opens an emoji picker, the name
+ * edits in place. Only the display name changes — the folder and its path
+ * stay as they are.
+ */
+export function ProjectIdentity({ workspace }: { workspace: Workspace }) {
+    const { t } = useI18n();
+    // Optimistic copies: the sidebar's list catches up via the workspace_updated broadcast.
+    const [icon, setIcon] = useState(workspace.icon ?? null);
+    const [name, setName] = useState(workspace.name);
+    useEffect(() => setIcon(workspace.icon ?? null), [workspace.icon]);
+    useEffect(() => setName(workspace.name), [workspace.name]);
+
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState('');
+    const inputRef = useRef<HTMLInputElement>(null);
+    // Enter/Esc end the edit themselves; the blur from the input unmounting must not act again.
+    const settledRef = useRef(false);
+
+    const glyph = projectGlyph({ ...workspace, icon, name });
+    const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+
+    const saveIcon = async (next: string | null) => {
+        setPickerOpen(false);
+        const prev = icon;
+        setIcon(next);
+        try {
+            await workspaceApiClient.updateWorkspace(workspace.id, { icon: next });
+        } catch (error) {
+            // Roll back the optimistic glyph; the old one is still stored.
+            setIcon(prev);
+            console.error('Failed to update project icon:', error);
+        }
+    };
+
+    const startEdit = () => {
+        setDraft(name);
+        settledRef.current = false;
+        setEditing(true);
+        requestAnimationFrame(() => inputRef.current?.select());
+    };
+
+    const commitName = async () => {
+        if (settledRef.current) return;
+        settledRef.current = true;
+        setEditing(false);
+        const next = draft.trim();
+        if (!next || next === name) return;
+        const prev = name;
+        setName(next);
+        try {
+            await workspaceApiClient.updateWorkspace(workspace.id, { name: next });
+        } catch (error) {
+            // Roll back the optimistic name; the old one is still stored.
+            setName(prev);
+            console.error('Failed to rename project:', error);
+        }
+    };
+
+    return (
+        <div className="flex min-w-0 items-center gap-2.5">
+            <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+                <PopoverTrigger asChild>
+                    <button
+                        type="button"
+                        title={t('projectCard.changeIcon')}
+                        className={cn(
+                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.04] transition-colors hover:bg-foreground/[0.08]',
+                            glyph.isEmoji ? 'text-[15px] leading-none' : 'text-[12px] font-semibold text-muted-foreground/80'
+                        )}
+                    >
+                        {glyph.text}
+                    </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto overflow-hidden p-0" align="start" sideOffset={6}>
+                    <EmojiPicker
+                        emojiStyle={EmojiStyle.NATIVE}
+                        theme={isDark ? Theme.DARK : Theme.LIGHT}
+                        onEmojiClick={emoji => void saveIcon(emoji.emoji)}
+                        width={320}
+                        height={360}
+                        lazyLoadEmojis
+                        skinTonesDisabled
+                        previewConfig={{ showPreview: false }}
+                        searchPlaceHolder={t('projectCard.searchEmoji')}
+                        // The popover already draws the frame, so the picker's border goes invisible (not
+                        // removed: its column count is measured with that border in place).
+                        style={{
+                            borderColor: 'transparent',
+                            borderRadius: 0,
+                            ['--epr-bg-color' as string]: 'var(--popover)',
+                            ['--epr-category-label-bg-color' as string]: 'var(--popover)',
+                        }}
+                    />
+                    {icon && (
+                        <div className="border-t border-border/60 px-2 py-1.5">
+                            <button
+                                type="button"
+                                onClick={() => void saveIcon(null)}
+                                className="w-full rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            >
+                                {t('projectCard.useLetterIcon')}
+                            </button>
+                        </div>
+                    )}
+                </PopoverContent>
+            </Popover>
+            {editing ? (
+                <input
+                    ref={inputRef}
+                    value={draft}
+                    onChange={e => setDraft(e.target.value)}
+                    onBlur={() => void commitName()}
+                    onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            void commitName();
+                        } else if (e.key === 'Escape') {
+                            // Esc cancels the rename without closing the dialog.
+                            e.preventDefault();
+                            e.stopPropagation();
+                            settledRef.current = true;
+                            setEditing(false);
+                        }
+                    }}
+                    aria-label={t('projectCard.rename')}
+                    className="min-w-0 flex-1 rounded-md border border-input bg-transparent px-1.5 py-0.5 -my-0.5 -ml-[7px] text-base font-medium leading-none tracking-tight text-gray-700 outline-none dark:text-gray-200 focus:border-ring"
+                />
+            ) : (
+                <button type="button" onClick={startEdit} title={t('projectCard.rename')} className="group/name flex min-w-0 items-center gap-1.5 text-left">
+                    <span className="truncate text-base font-medium leading-snug tracking-tight text-gray-700 dark:text-gray-200">{name}</span>
+                    <Pencil size={12} className="shrink-0 text-muted-foreground/0 transition-colors group-hover/name:text-muted-foreground/70" />
+                </button>
+            )}
+        </div>
+    );
+}

@@ -27618,6 +27618,17 @@ Never:
             // generic route must not become a side door for agents.
             delete updates.projectCard;
             delete updates.projectConfig;
+            if ('name' in updates) {
+                const name = typeof updates.name === 'string' ? updates.name.trim() : '';
+                if (!name) return res.status(400).json({ error: 'Project name cannot be empty' });
+                updates.name = name;
+            }
+            // The icon is one emoji (null restores the letter); a short cap
+            // still fits ZWJ sequences and flags.
+            if ('icon' in updates) {
+                const icon = typeof updates.icon === 'string' ? updates.icon.trim() : '';
+                updates.icon = icon ? icon.slice(0, 32) : null;
+            }
 
             const workspace = databaseService.updateWorkspace(id, updates);
 

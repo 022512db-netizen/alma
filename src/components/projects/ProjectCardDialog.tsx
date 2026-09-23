@@ -25,6 +25,7 @@ import { mcpServerToolPrefix } from '@/lib/mcpToolNaming';
 import { pickFavoriteModels } from '@/lib/modelUtils';
 import { ConfigListPicker, type ConfigListOption } from './ConfigListPicker';
 import { ProjectCardConsultPane } from './ProjectCardConsultPane';
+import { ProjectIdentity } from './ProjectIdentity';
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import type { ReferenceCandidate } from '@/lib/references/core';
 import type { ChatThread } from '@/lib/newChatThreads';
@@ -386,7 +387,9 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                 <div className={cn('flex max-h-[85vh] min-h-0', consultOpen && 'h-[min(85vh,760px)]')}>
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
                         <DialogHeader className="pb-4">
-                            <DialogTitle>{workspace.name}</DialogTitle>
+                            <DialogTitle>
+                                <ProjectIdentity workspace={workspace} />
+                            </DialogTitle>
                             <DialogDescription className="truncate text-xs">{workspace.path}</DialogDescription>
                             <p className="text-left text-xs leading-relaxed text-muted-foreground">
                                 {[

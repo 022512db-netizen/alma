@@ -41,7 +41,7 @@ import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { UI_DENSITY_DEFAULT } from '@/lib/ui-appearance-defaults';
-import { workspaceDisplayName } from '@/lib/workspaceDisplay';
+import { projectGlyph, workspaceDisplayName } from '@/lib/workspaceDisplay';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
@@ -1422,17 +1422,13 @@ export function ProjectSidebar({
         return workspaceDisplayName(workspace);
     };
 
-    // Get workspace letter icon
-    const getWorkspaceLetter = (workspace: Workspace | null): string => {
-        if (!workspace) return 'U';
-        const name = workspaceDisplayName(workspace);
-        return name.charAt(0).toUpperCase();
-    };
+    // Get workspace icon: the user's emoji, else the name's first letter
+    const getWorkspaceGlyph = (workspace: Workspace | null) => (workspace ? projectGlyph(workspace) : { text: 'U', isEmoji: false });
 
     const renderProjectGroupHeader = (workspaceId: string, workspace: Workspace | null, sticky = false) => {
         const isGroupCollapsed = collapsedProjects.has(workspaceId) || collapsingGroup === workspaceId;
         const workspaceName = getWorkspaceDisplayName(workspace);
-        const workspaceLetter = getWorkspaceLetter(workspace);
+        const workspaceGlyph = getWorkspaceGlyph(workspace);
         const groupThreadCount = groupThreadCounts.get(workspaceId) ?? 0;
         const isDraggingGroup = !sticky && draggedProjectId === workspaceId;
         // Surface an unread reminder on the header only while collapsed; once
@@ -1470,13 +1466,15 @@ export function ProjectSidebar({
                     ) : (
                         <div
                             className={cn(
-                                'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0 text-[9px] font-semibold',
+                                'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0',
+                                workspaceGlyph.isEmoji ? 'text-[11px] leading-none' : 'text-[9px] font-semibold',
                                 workspace
                                     ? 'bg-foreground/[0.04] border-foreground/[0.08] text-muted-foreground/80'
                                     : 'bg-primary/8 border-primary/15 text-primary/70'
                             )}
                         >
-                            <span data-capture-redact="blank">{workspaceLetter}</span>
+                            {/* A picked emoji says nothing about the name, so captures keep it; the letter would. */}
+                            {workspaceGlyph.isEmoji ? <span>{workspaceGlyph.text}</span> : <span data-capture-redact="blank">{workspaceGlyph.text}</span>}
                         </div>
                     )}
                     <span data-capture-redact="" className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">
@@ -2344,7 +2342,7 @@ export function ProjectSidebar({
                 {/* Updater Dialog */}
                 <UpdaterDialog open={isUpdaterOpen} onOpenChange={setIsUpdaterOpen} />
                 <ProjectCardDialog
-                    workspace={cardWorkspace}
+                    workspace={cardWorkspace ? (listedWorkspaces.find(w => w.id === cardWorkspace.id) ?? cardWorkspace) : null}
                     threads={threads.filter(th => th.workspaceId === cardWorkspace?.id)}
                     open={!!cardWorkspace}
                     onClose={() => setCardWorkspace(null)}

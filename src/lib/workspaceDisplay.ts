@@ -20,3 +20,12 @@ export function workspaceDisplayName(workspace: { name?: string | null; path?: s
     }
     return name;
 }
+
+/** The glyph a project shows: the user's emoji, else its name's first letter. */
+export function projectGlyph(workspace: { name?: string | null; path?: string | null; isSession?: boolean | null; icon?: string | null }): {
+    text: string;
+    isEmoji: boolean;
+} {
+    if (workspace.icon) return { text: workspace.icon, isEmoji: true };
+    return { text: workspaceDisplayName(workspace).charAt(0).toUpperCase(), isEmoji: false };
+}

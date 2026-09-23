@@ -2034,6 +2034,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN archived_at TEXT');
         } catch {} // column already exists
+        // Migration: user-picked project icon (emoji)
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN icon TEXT');
+        } catch {} // column already exists
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {

@@ -18,6 +18,8 @@ export interface Workspace {
     id: string;
     path: string;
     name: string;
+    /** User-picked emoji shown in place of the name's first letter (null = letter). */
+    icon?: string | null;
     /** Set when the project lives on an SSH remote host (null/undefined = local). */
     remoteHostId?: string | null;
     isTemporary: boolean;
@@ -169,6 +171,7 @@ export interface RemoteBrowseResult {
 
 export interface UpdateWorkspaceInput {
     name?: string;
+    icon?: string | null;
     showInList?: boolean;
     autoWorktree?: boolean;
     autoWorktreeBaseBranch?: string | null;
