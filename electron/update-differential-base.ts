@@ -111,6 +111,16 @@ export class DifferentialBaseKeeper {
         }
     }
 
+    discardBase() {
+        this.clearSidecar();
+        try {
+            if (existsSync(this.updateZipPath)) unlinkSync(this.updateZipPath);
+        } catch (error) {
+            // Left in place, MacUpdater diffs against it, fails the sha512 check and downloads in full anyway.
+            this.ctx.log.warn(`Could not discard update.zip: ${errorMessage(error)}`);
+        }
+    }
+
     clearSidecar() {
         try {
             if (existsSync(this.sidecarPath)) unlinkSync(this.sidecarPath);
@@ -184,7 +194,6 @@ export class DifferentialBaseKeeper {
             return download();
         }
         const adapter = updater.app as unknown as Record<string, unknown>;
-        const disabledBefore = updater.disableDifferentialDownload;
         let overridden = false;
         switch (plan.kind) {
             case 'as-is':
@@ -199,15 +208,18 @@ export class DifferentialBaseKeeper {
                 overridden = true;
                 break;
             case 'disable':
-                log.warn(`Differential base: ${plan.reason}; skipping the differential attempt for this download`);
-                updater.disableDifferentialDownload = true;
+                // Delete the base rather than setting disableDifferentialDownload: with that flag
+                // MacUpdater also skips copying the finished zip over update.zip, so the unusable
+                // base survived and every later update was a full download again (ydzh: '更新的话每次
+                // 都是400多M'). Without a base this download is full and becomes the next base.
+                log.warn(`Differential base: ${plan.reason}; discarding update.zip, this download is full and becomes the next base`);
+                this.discardBase();
                 break;
         }
         try {
             return await download();
         } finally {
             if (overridden) delete adapter.version;
-            updater.disableDifferentialDownload = disabledBefore;
         }
     }
 }
