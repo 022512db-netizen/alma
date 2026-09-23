@@ -47,6 +47,7 @@ import {
     type PermissionKey,
 } from './services/platformPermissions';
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
+import { bundleHasCustomIcon, getOwnBundlePath, setBundleIcon } from './services/bundleIcon';
 import { openRemoteHandoffWindow } from './remoteHandoffWindow';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
@@ -4379,6 +4380,20 @@ ipcMain.handle('set-tray-visibility', (_, visible: boolean) => {
     }
 });
 
+/**
+ * Mirror the chosen app icon onto the .app bundle so Launchpad and Finder
+ * match the Dock. Packaged macOS only: in dev the bundle is node_modules' Electron.app.
+ */
+function syncBundleIcon(force: boolean): void {
+    if (process.platform !== 'darwin' || !app.isPackaged) return;
+    const bundlePath = getOwnBundlePath();
+    if (!bundlePath) return;
+    const custom = currentAppIconName !== 'alma';
+    // At startup only repair a mismatch (e.g. an update dropped the icon).
+    if (!force && custom === bundleHasCustomIcon(bundlePath)) return;
+    void setBundleIcon(bundlePath, custom ? getAppIconPath('darwin') : null);
+}
+
 // IPC handler for changing app icon at runtime
 ipcMain.handle('set-app-icon', (_, iconKey: string) => {
     try {
@@ -4402,6 +4417,8 @@ ipcMain.handle('set-app-icon', (_, iconKey: string) => {
         if (process.platform === 'darwin' && app.dock) {
             app.dock.setIcon(iconPath);
         }
+        // ...and the bundle icon Launchpad / Finder show.
+        syncBundleIcon(true);
 
         // Keep the tray on Alma's canonical logo even when the optional Dock or
         // taskbar portrait is changed in Settings.
@@ -5600,6 +5617,8 @@ app.whenReady().then(async () => {
         if (fs.existsSync(dockIconPath)) {
             app.dock.setIcon(dockIconPath);
         }
+        // An update replaces the bundle and drops a custom Launchpad icon.
+        syncBundleIcon(false);
 
         // Apply hideDockIcon setting on startup
         try {
