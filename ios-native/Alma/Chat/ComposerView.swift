@@ -249,6 +249,14 @@ struct ComposerView: View {
     // MARK: `/` and `@`
 
     private func textChanged(_ new: String) {
+        // A pasted reference (`@[label](alma://…)`, e.g. from Copy Reference)
+        // becomes an @ chip like a picked one.
+        if new.contains("](alma://") {
+            let (plain, refs) = ComposerReferences.unmaterialize(new)
+            for r in refs where !tokens.contains(r) { tokens.append(r) }
+            text = plain
+            return
+        }
         tokens = ComposerReferences.prune(tokens, in: new)
         var next = ComposerTrigger.detect(in: new)
         if case .at(_, let start) = next, start == dismissedAtStart { next = nil }

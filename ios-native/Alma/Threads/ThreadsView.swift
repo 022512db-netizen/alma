@@ -2,6 +2,7 @@
 // and a quiet connection line under the title.
 
 import SwiftUI
+import UIKit
 
 enum ThreadsLayout: String, CaseIterable {
     case recents, projects
@@ -264,6 +265,7 @@ extension ThreadsView {
         .contextMenu {
             Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
                 .disabled(!app.status.isOnline)
+            Button { copyReference(t) } label: { Label("Copy Reference", systemImage: "at") }
             Button { Task { await app.toggleFavorite(t) } } label: {
                 Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star")
             }
@@ -423,5 +425,15 @@ struct ConnectionBanner: View {
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.vertical, 6)
         .background(Theme.Surface.grouped)
+    }
+}
+
+extension ThreadsView {
+    /// `@[title](alma://thread/<id>)`: pasted into a composer (here or on the
+    /// Mac) it becomes an @ reference to this chat.
+    func copyReference(_ t: ChatThread) {
+        let label = ComposerReferences.sanitizeLabel(t.title.isEmpty ? "Untitled" : t.title)
+        UIPasteboard.general.string = "@[\(label)](alma://thread/\(t.id))"
+        Haptics.selection()
     }
 }
