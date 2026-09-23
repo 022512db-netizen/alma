@@ -6,6 +6,7 @@ import { useI18n } from '@/hooks';
 import { Download, CheckCircle2, AlertCircle, Loader2, ArrowRight, RotateCcw, Zap } from 'lucide-react';
 import type { AutoUpdateStatusPayload, UpdateInfoPayload } from '@/types';
 import Markdown from 'react-markdown';
+import { skipUpdateVersion } from '@/lib/updateBadgeSkip';
 
 interface UpdaterDialogProps {
     open: boolean;
@@ -287,6 +288,19 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
 
                 {/* Footer */}
                 <DialogFooter className="px-5 py-4 bg-muted/30 border-t border-border/50">
+                    {(isUpdateAvailable || isDownloaded) && !isActivelyDownloading && newVersion && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground sm:mr-auto"
+                            onClick={() => {
+                                skipUpdateVersion(newVersion);
+                                onOpenChange(false);
+                            }}
+                        >
+                            {t('updater.skipVersion')}
+                        </Button>
+                    )}
                     <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                         {isDownloaded ? t('updater.restartConfirm.later') : t('common.cancel')}
                     </Button>

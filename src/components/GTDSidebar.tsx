@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
+import { isUpdateBadgeVisible, useSkippedUpdateVersion } from '@/lib/updateBadgeSkip';
 import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
 import { CrystalDock } from '@/components/crystal/CrystalDock';
 import type { AutoUpdateStatusPayload } from '@/types';
@@ -637,7 +638,8 @@ export function GTDSidebar({
         }
     }, [highlightedThread, threads, settings, updateSettings]);
 
-    const hasUpdate = updateStatus?.status === 'update-available' || updateStatus?.status === 'update-downloaded';
+    const skippedUpdateVersion = useSkippedUpdateVersion();
+    const hasUpdate = isUpdateBadgeVisible(updateStatus, skippedUpdateVersion);
 
     // Use settings width if not provided
     const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;

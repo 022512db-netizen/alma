@@ -3043,6 +3043,7 @@
         "description": "A new version is available",
         "badge": "Update",
         "badgeRestart": "Restart to update",
+        "skipVersion": "Skip This Version",
         "updateAvailable": "Update available",
         "currentVersion": "Current Version",
         "latestVersion": "Latest Version",
