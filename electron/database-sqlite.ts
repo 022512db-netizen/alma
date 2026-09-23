@@ -7561,7 +7561,9 @@ export class DatabaseService {
 
         // Get workspace to check if we need to delete directory
         const workspace = this.getWorkspaceById(id);
-        if (workspace?.isTemporary && workspace.path) {
+        // Threads survive the delete (see below), so a temporary directory
+        // they still point at keeps their files and is left in place.
+        if (workspace?.isTemporary && workspace.path && this.getThreadCountByWorkspaceId(id) === 0) {
             // Delete the temporary directory if it exists
             try {
                 if (fs.existsSync(workspace.path)) {
@@ -7572,8 +7574,16 @@ export class DatabaseService {
             }
         }
 
-        const result = this.db.delete(workspaces).where(eq(workspaces.id, id)).run();
-        return result.changes > 0;
+        // Threads outlive their project and fall back to Uncategorized. The
+        // foreign keys' ON DELETE SET NULL does the same, but only while the
+        // foreign_keys pragma is on, so detach them explicitly in one transaction.
+        const db = this.db;
+        if (!this.sqlite) throw new Error('Database not initialized');
+        return this.sqlite.transaction(() => {
+            db.update(chatThreads).set({ workspaceId: null }).where(eq(chatThreads.workspaceId, id)).run();
+            db.update(chatThreads).set({ artifactWorkspaceId: null }).where(eq(chatThreads.artifactWorkspaceId, id)).run();
+            return db.delete(workspaces).where(eq(workspaces.id, id)).run().changes > 0;
+        })();
     }
 
     getThreadCountByWorkspaceId(workspaceId: string): number {

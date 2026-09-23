@@ -3343,9 +3343,15 @@
         "showInList": "Show in list",
         "openInFinder": "Open in Finder",
         "openInExplorer": "Open in File Explorer",
-        "deleteConfirm": "Are you sure you want to delete this project?",
+        "deleteConfirm": "Delete this project? Its conversations are kept and move to Uncategorized; the project folder is not touched.",
         "deleteFailed": "Failed to delete project",
-        "deleteHasThreads": "Cannot delete project because it has {{count}} associated thread(s). Please delete or move the threads first.",
+        "deleteKeepThreads": {
+            "menu": "Delete Project…",
+            "title": "Delete project “{{name}}”?",
+            "description": "This only removes the project from Alma. The project folder is not deleted.",
+            "descriptionWithThreads": "This only removes the project from Alma: its {{count}} conversations are kept and move to Uncategorized, and the project folder is not deleted.",
+            "confirm": "Delete Project"
+        },
         "deleteDefaultForbidden": "The default project cannot be deleted.",
         "noWorkspaces": "No projects yet",
         "searchProjects": "Search projects...",

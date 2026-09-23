@@ -187,11 +187,8 @@ export function WorkspaceSettings() {
             if (deletedWorkspace) {
                 setWorkspaces(prev => [...prev, deletedWorkspace]);
             }
-            const err = error as Error & { data?: { threadCount?: number } };
-            if (err.message === 'Cannot delete the default workspace') {
+            if (error instanceof Error && error.message === 'Cannot delete the default workspace') {
                 setDeleteError(t('workspace.deleteDefaultForbidden'));
-            } else if (err.message === 'Cannot delete workspace with associated threads' && err.data?.threadCount) {
-                setDeleteError(t('workspace.deleteHasThreads', { count: err.data.threadCount }));
             } else {
                 const message = error instanceof Error ? error.message : t('common.unknown');
                 setDeleteError(message);

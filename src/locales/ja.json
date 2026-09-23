@@ -3238,9 +3238,15 @@
         "showInList": "リストに表示",
         "openInFinder": "Finderで開く",
         "openInExplorer": "エクスプローラーで開く",
-        "deleteConfirm": "このプロジェクトを削除してもよろしいですか？",
+        "deleteConfirm": "このプロジェクトを削除しますか？会話は削除されず「未分類」に移動します。プロジェクトフォルダもそのままです。",
         "deleteFailed": "プロジェクトの削除に失敗しました",
-        "deleteHasThreads": "このプロジェクトには {{count}} 件の関連スレッドがあるため削除できません。先にスレッドを削除または移動してください。",
+        "deleteKeepThreads": {
+            "menu": "プロジェクトを削除…",
+            "title": "プロジェクト「{{name}}」を削除しますか？",
+            "description": "Alma からプロジェクトを外すだけで、プロジェクトフォルダは削除されません。",
+            "descriptionWithThreads": "Alma からプロジェクトを外すだけです。{{count}} 件の会話は残り「未分類」に移動します。プロジェクトフォルダも削除されません。",
+            "confirm": "プロジェクトを削除"
+        },
         "deleteDefaultForbidden": "デフォルトのプロジェクトは削除できません。",
         "noWorkspaces": "プロジェクトがありません",
         "searchProjects": "プロジェクトを検索...",

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { TimeCluesEntry } from './references/TimeCluesEntry';
 import { ScratchReferencesEntry } from './references/ScratchReferencesEntry';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { threadDragProps } from '@/lib/references/dragDrop';
@@ -302,6 +303,7 @@ export function ProjectSidebar({
 
     // Delete confirmation state
     const [deleteConfirmThread, setDeleteConfirmThread] = useState<{ thread: ChatThread; isActive: boolean } | null>(null);
+    const [deleteConfirmWorkspace, setDeleteConfirmWorkspace] = useState<{ workspace: Workspace; threadCount: number } | null>(null);
 
     // Inline rename state
     const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
@@ -563,6 +565,23 @@ export function ProjectSidebar({
             setDeleteConfirmThread(null);
         }
     }, [deleteConfirmThread, handleThreadDelete]);
+
+    const handleDeleteWorkspaceConfirm = useCallback(async () => {
+        if (!deleteConfirmWorkspace) return;
+        const { workspace } = deleteConfirmWorkspace;
+        setDeleteConfirmWorkspace(null);
+        try {
+            await workspaceApiClient.deleteWorkspace(workspace.id);
+        } catch (error) {
+            // The project stays in the list; say why instead of failing silently.
+            console.error('Failed to delete workspace:', error);
+            toast.error(t('workspace.deleteFailed'), { description: error instanceof Error ? error.message : undefined });
+        }
+        // The server broadcasts workspace_deleted and thread_updated for the moved
+        // threads; refetch as well so this window never waits on the socket.
+        void mutateWorkspaces();
+        void mutate();
+    }, [deleteConfirmWorkspace, mutate, mutateWorkspaces, t]);
 
     // Rename handlers
     const handleRenameClick = useCallback((thread: ChatThread) => {
@@ -1411,7 +1430,7 @@ export function ProjectSidebar({
         // thread is visible without expanding the group.
         const showGroupWorking = isGroupCollapsed && groupsWithWorking.has(workspaceId);
 
-        return (
+        const header = (
             <div
                 className={cn(
                     'project-group-header group flex items-center gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
@@ -1496,6 +1515,23 @@ export function ProjectSidebar({
                     </span>
                 </div>
             </div>
+        );
+
+        // Uncategorized and the built-in default project cannot be deleted.
+        if (!workspace || workspace.isDefault) return header;
+        return (
+            <ContextMenu>
+                <ContextMenuTrigger asChild>{header}</ContextMenuTrigger>
+                <ContextMenuContent className="w-48">
+                    <ContextMenuItem
+                        onClick={() => setDeleteConfirmWorkspace({ workspace, threadCount: groupThreadCount })}
+                        className="gap-2 text-destructive focus:text-destructive"
+                    >
+                        <Trash2 size={14} />
+                        {t('workspace.deleteKeepThreads.menu')}
+                    </ContextMenuItem>
+                </ContextMenuContent>
+            </ContextMenu>
         );
     };
 
@@ -2313,6 +2349,32 @@ export function ProjectSidebar({
                                 className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                             >
                                 {t('common.delete')}
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+
+                <AlertDialog open={!!deleteConfirmWorkspace} onOpenChange={open => !open && setDeleteConfirmWorkspace(null)}>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>
+                                {t('workspace.deleteKeepThreads.title', {
+                                    name: deleteConfirmWorkspace ? getWorkspaceDisplayName(deleteConfirmWorkspace.workspace) : '',
+                                })}
+                            </AlertDialogTitle>
+                            <AlertDialogDescription>
+                                {deleteConfirmWorkspace?.threadCount
+                                    ? t('workspace.deleteKeepThreads.descriptionWithThreads', { count: deleteConfirmWorkspace.threadCount })
+                                    : t('workspace.deleteKeepThreads.description')}
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                            <AlertDialogAction
+                                onClick={handleDeleteWorkspaceConfirm}
+                                className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                            >
+                                {t('workspace.deleteKeepThreads.confirm')}
                             </AlertDialogAction>
                         </AlertDialogFooter>
                     </AlertDialogContent>

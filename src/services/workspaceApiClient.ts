@@ -36,6 +36,8 @@ export interface Workspace {
     createdAt: string;
     updatedAt: string;
     threadCount?: number;
+    /** The built-in default project (list responses only); it cannot be deleted. */
+    isDefault?: boolean;
     /** Project card JSON (see ProjectCard) — present on the raw row; use getProjectCard() for the parsed form. */
     projectCard?: string | null;
     projectConfig?: string | null;

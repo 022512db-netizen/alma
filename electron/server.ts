@@ -27520,10 +27520,13 @@ Never:
             const includeWorktrees = req.query.includeWorktrees === 'true';
             const workspacesList = databaseService.getAllWorkspaces({ includeHiddenTemporary, includeWorktrees });
 
-            // Add thread count to each workspace
+            // Add thread count to each workspace, and flag the built-in default
+            // project (it cannot be deleted, so the sidebar offers no delete for it).
+            const defaultWorkspaceId = databaseService.getOrCreateDefaultWorkspace().id;
             const workspacesWithCounts = workspacesList.map(ws => ({
                 ...ws,
                 threadCount: databaseService.getThreadCountByWorkspaceId(ws.id),
+                isDefault: ws.id === defaultWorkspaceId,
             }));
 
             res.json(workspacesWithCounts);
@@ -27634,14 +27637,9 @@ Never:
                 });
             }
 
-            // Check if any threads are using this workspace
-            const threadCount = databaseService.getThreadCountByWorkspaceId(id);
-            if (threadCount > 0) {
-                return res.status(400).json({
-                    error: 'Cannot delete workspace with associated threads',
-                    threadCount,
-                });
-            }
+            // Deleting a project keeps its threads: they move to Uncategorized
+            // (workspace_id -> NULL, done inside deleteWorkspace).
+            const movedThreadIds = databaseService.getThreadsByWorkspaceId(id).map(thread => thread.id);
 
             const success = databaseService.deleteWorkspace(id);
 
@@ -27651,6 +27649,10 @@ Never:
 
             res.status(204).send();
             this.broadcastThreadSync('workspace_deleted', { id });
+            for (const threadId of movedThreadIds) {
+                const thread = databaseService.getThreadById(threadId);
+                if (thread) this.broadcastThreadSync('thread_updated', thread);
+            }
         } catch (error) {
             console.error('Error deleting workspace:', error);
             res.status(500).json({ error: `Failed to delete workspace: ${error instanceof Error ? error.message : String(error)}` });
