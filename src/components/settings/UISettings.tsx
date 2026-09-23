@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -128,25 +128,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
         });
     };
 
-    const handleFontSizeChange = (value: string) => {
-        const parsed = Number(value);
-        if (Number.isNaN(parsed)) {
-            return;
-        }
-        const clamped = clampUIFontSize(parsed);
-        handleUIUpdate('fontSize', clamped);
-    };
-
     const fontSizeValue = settings.ui.fontSize ?? UI_FONT_SIZE_DEFAULT;
-
-    const handleTerminalFontSizeChange = (value: string) => {
-        const parsed = Number(value);
-        if (Number.isNaN(parsed)) {
-            return;
-        }
-        const clamped = Math.min(TERMINAL_FONT_SIZE_MAX, Math.max(TERMINAL_FONT_SIZE_MIN, parsed));
-        handleTerminalUpdate('fontSize', clamped);
-    };
 
     const globalFontFamily = settings.ui?.fontFamily ?? DEFAULT_GLOBAL_FONT_FAMILY;
     const terminalFontFamily = settings.terminal?.fontFamily ?? DEFAULT_TERMINAL_FONT_FAMILY;
@@ -282,13 +264,12 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.fontSize')}</label>
                         <div className="flex items-center gap-3">
-                            <Input
-                                type="number"
+                            <NumberField
                                 min={UI_FONT_SIZE_MIN}
                                 max={UI_FONT_SIZE_MAX}
                                 step={1}
                                 value={fontSizeValue}
-                                onChange={event => handleFontSizeChange(event.target.value)}
+                                onValueChange={v => handleUIUpdate('fontSize', clampUIFontSize(v))}
                                 className="w-24"
                             />
                             <span className="text-sm text-muted-foreground">px</span>
@@ -620,13 +601,12 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.terminalFontSize')}</label>
                         <div className="flex items-center gap-3">
-                            <Input
-                                type="number"
+                            <NumberField
                                 min={TERMINAL_FONT_SIZE_MIN}
                                 max={TERMINAL_FONT_SIZE_MAX}
                                 step={1}
                                 value={terminalFontSize}
-                                onChange={event => handleTerminalFontSizeChange(event.target.value)}
+                                onValueChange={v => handleTerminalUpdate('fontSize', v)}
                                 className="w-24"
                             />
                             <span className="text-sm text-muted-foreground">px</span>

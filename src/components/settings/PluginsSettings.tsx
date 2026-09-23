@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -1172,11 +1173,11 @@ export function PluginsSettings() {
                                                     )}
 
                                                     {prop.type === 'number' && (
-                                                        <Input
+                                                        <NumberField
                                                             id={key}
-                                                            type="number"
-                                                            value={currentValue as number}
-                                                            onChange={e => handleConfigValueChange(key, parseFloat(e.target.value) || 0)}
+                                                            integer={false}
+                                                            value={currentValue as number | undefined}
+                                                            onValueChange={v => handleConfigValueChange(key, v)}
                                                             min={prop.minimum}
                                                             max={prop.maximum}
                                                         />

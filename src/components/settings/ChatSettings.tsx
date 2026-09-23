@@ -1,6 +1,7 @@
 import { Trans } from 'react-i18next';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Slider } from '@/components/ui/slider';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
@@ -118,12 +119,11 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.chat.maxTokens')}</label>
-                        <Input
-                            type="number"
-                            min="1"
-                            max="8192"
+                        <NumberField
+                            min={1}
+                            max={8192}
                             value={settings.chat.maxTokens}
-                            onChange={e => handleChatUpdate('maxTokens', parseInt(e.target.value))}
+                            onValueChange={v => handleChatUpdate('maxTokens', v)}
                             className="w-full"
                         />
                         <p className="text-xs text-muted-foreground mt-1">{t('settings.chat.maxTokensDesc')}</p>
@@ -469,17 +469,11 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
                             <div>
                                 <label className="block text-sm font-medium mb-2">{t('settings.chat.autoCompact.keepRecentMessages')}</label>
-                                <Input
-                                    type="number"
-                                    min="2"
-                                    max="20"
+                                <NumberField
+                                    min={2}
+                                    max={20}
                                     value={settings.chat.autoCompact?.keepRecentMessages ?? 4}
-                                    onChange={e => {
-                                        const value = parseInt(e.target.value);
-                                        if (value >= 2 && value <= 20) {
-                                            handleAutoCompactUpdate({ keepRecentMessages: value });
-                                        }
-                                    }}
+                                    onValueChange={v => handleAutoCompactUpdate({ keepRecentMessages: v })}
                                     className="w-32"
                                 />
                                 <p className="text-xs text-muted-foreground mt-1">{t('settings.chat.autoCompact.keepRecentMessagesDesc')}</p>

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Loader2, Moon, RotateCcw, AlertTriangle, Trash2, Archive, Play, ChevronDown, ChevronUp, Clock, Download, Eye, X } from 'lucide-react';
 import { apiClient, type MemorySleepStatusResponse, type MemorySleepRun, type MemoryArchiveEntry, type MemorySleepDryRunReport } from '@/services';
 import type { AppSettings } from '@/types';
@@ -761,17 +762,7 @@ function NumberRow({
                 <label className="block text-sm font-medium">{label}</label>
                 {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
             </div>
-            <Input
-                type="number"
-                value={value}
-                min={min}
-                max={max}
-                onChange={e => {
-                    const n = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(n)) onChange(Math.min(max, Math.max(min, n)));
-                }}
-                className="w-24 text-right"
-            />
+            <NumberField value={value} min={min} max={max} onValueChange={onChange} className="w-24 text-right" />
         </div>
     );
 }

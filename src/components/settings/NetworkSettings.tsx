@@ -1,5 +1,6 @@
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Slider } from '@/components/ui/slider';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
@@ -15,11 +16,6 @@ interface NetworkSettingsProps {
 }
 
 /** Input shows whole seconds; the setting is stored in ms. Empty or garbage reads as 0 (off/auto). */
-const secondsToMs = (raw: string): number => {
-    const secs = parseInt(raw, 10);
-    return Number.isFinite(secs) && secs > 0 ? secs * 1000 : 0;
-};
-
 export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
     const { t } = useI18n();
     const [testingProxy, setTestingProxy] = useState(false);
@@ -108,12 +104,11 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium mb-2">{t('settings.network.port')}</label>
-                                        <Input
-                                            type="number"
-                                            min="1"
-                                            max="65535"
+                                        <NumberField
+                                            min={1}
+                                            max={65535}
                                             value={settings.network.proxy.port}
-                                            onChange={e => handleProxyUpdate('port', parseInt(e.target.value))}
+                                            onValueChange={v => handleProxyUpdate('port', v)}
                                             placeholder={t('settings.networkUi.portPlaceholder')}
                                         />
                                     </div>
@@ -214,13 +209,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
 
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.network.retryAttempts')}</label>
-                        <Input
-                            type="number"
-                            min="0"
-                            max="10"
-                            value={settings.network.retryAttempts}
-                            onChange={e => handleNetworkUpdate('retryAttempts', parseInt(e.target.value))}
-                        />
+                        <NumberField min={0} max={10} value={settings.network.retryAttempts} onValueChange={v => handleNetworkUpdate('retryAttempts', v)} />
                         <p className="text-xs text-muted-foreground mt-1">{t('settings.network.retryAttemptsDesc')}</p>
                     </div>
 
@@ -256,26 +245,24 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                 <div className="space-y-4">
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.network.llmTimeout')}</label>
-                        <Input
-                            type="number"
-                            min="0"
-                            max="3600"
-                            step="10"
+                        <NumberField
+                            min={0}
+                            max={3600}
+                            step={10}
                             value={Math.round((settings.network.llmTimeout ?? 300000) / 1000)}
-                            onChange={e => handleNetworkUpdate('llmTimeout', secondsToMs(e.target.value))}
+                            onValueChange={v => handleNetworkUpdate('llmTimeout', v * 1000)}
                         />
                         <p className="text-xs text-muted-foreground mt-1">{t('settings.network.llmTimeoutDesc')}</p>
                     </div>
 
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.network.streamIdleTimeout')}</label>
-                        <Input
-                            type="number"
-                            min="0"
-                            max="3600"
-                            step="10"
+                        <NumberField
+                            min={0}
+                            max={3600}
+                            step={10}
                             value={Math.round((settings.network.streamIdleTimeout ?? 0) / 1000)}
-                            onChange={e => handleNetworkUpdate('streamIdleTimeout', secondsToMs(e.target.value))}
+                            onValueChange={v => handleNetworkUpdate('streamIdleTimeout', v * 1000)}
                         />
                         <p className="text-xs text-muted-foreground mt-1">{t('settings.network.streamIdleTimeoutDesc')}</p>
                     </div>

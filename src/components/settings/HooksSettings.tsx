@@ -4,6 +4,7 @@ import type { HooksConfig, HookRuleConfig, HookCommandConfig } from '@/services/
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
 import { Badge } from '@/components/ui/badge';
 import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Switch } from '@/components/ui/switch';
@@ -232,11 +233,11 @@ export function HooksSettings() {
                 onChange={e => handleUpdateCommand(hookEvent, ruleIndex, cmdIndex, { command: e.target.value })}
                 placeholder={t('settings.hooks.commandHint')}
             />
-            <Input
+            <NumberField
                 className="w-20 h-8 text-xs"
-                type="number"
+                min={1}
                 value={cmd.timeout ?? 10000}
-                onChange={e => handleUpdateCommand(hookEvent, ruleIndex, cmdIndex, { timeout: parseInt(e.target.value) || 10000 })}
+                onValueChange={v => handleUpdateCommand(hookEvent, ruleIndex, cmdIndex, { timeout: v })}
                 title={t('settings.hooks.timeout')}
             />
             <Switch checked={cmd.enabled !== false} onCheckedChange={checked => handleUpdateCommand(hookEvent, ruleIndex, cmdIndex, { enabled: checked })} />

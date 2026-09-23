@@ -4,6 +4,7 @@ import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
+import { NumberField as NumberInput } from '@/components/ui/number-field';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -521,19 +522,15 @@ function NumberField({
     return (
         <div>
             <label className="text-xs font-medium text-muted-foreground">{label}</label>
-            <Input
-                type="number"
+            <NumberInput
                 className="mt-1"
+                integer={step === undefined || Number.isInteger(step)}
                 value={value}
                 min={min}
                 max={max}
                 step={step}
                 disabled={disabled}
-                onChange={e => {
-                    const n = Number(e.target.value);
-                    if (!Number.isFinite(n)) return;
-                    onChange(n);
-                }}
+                onValueChange={onChange}
             />
             {hint && <p className="mt-0.5 text-[11px] text-muted-foreground/80">{hint}</p>}
         </div>
