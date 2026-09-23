@@ -531,10 +531,10 @@ class WorkspaceAPIClient {
     }
 
     // Preview server operations
-    async startPreview(workspaceId: string, entryFile?: string): Promise<PreviewServerInfo> {
+    async startPreview(workspaceId: string, entryFile?: string, options: { staticOnly?: boolean } = {}): Promise<PreviewServerInfo> {
         return this.request(`/api/workspaces/${workspaceId}/preview/start`, {
             method: 'POST',
-            body: JSON.stringify({ entryFile }),
+            body: JSON.stringify({ entryFile, staticOnly: options.staticOnly }),
         });
     }
 

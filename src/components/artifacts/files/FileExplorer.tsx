@@ -309,6 +309,7 @@ const FileTreeItem = memo(function FileTreeItem({
                         )}
                         style={{ paddingLeft: `${level * 12 + 8}px` }}
                         ref={rowRef}
+                        data-tree-path={node.path}
                         onClick={handleClick}
                     >
                         {isDirectory && (
@@ -681,6 +682,17 @@ export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onColla
             }
             return next;
         });
+        // Bring the target row into view once its folders have rendered (their
+        // children can load asynchronously). A row already on screen does not
+        // remount, so the selected-row effect alone would not scroll to it.
+        const target = revealPathRequest.path;
+        let tries = 0;
+        const timer = window.setInterval(() => {
+            const row = document.querySelector(`[data-tree-path="${CSS.escape(target)}"]`);
+            if (row) row.scrollIntoView({ block: 'center' });
+            if (row || ++tries >= 20) window.clearInterval(timer);
+        }, 50);
+        return () => window.clearInterval(timer);
     }, [revealPathRequest]);
 
     // Track if user has manually collapsed any folder during streaming (to stop all auto-expand)

@@ -3818,6 +3818,8 @@
         "railUnpin": "Auto-hide toolbar",
         "railShow": "Show toolbar",
         "showExplorer": "Show explorer",
+        "locateInExplorer": "Locate in file tree",
+        "openInBuiltInBrowser": "Open in built-in browser",
         "closeFile": "Close file",
         "explorer": "Explorer",
         "noContent": "No content to display",

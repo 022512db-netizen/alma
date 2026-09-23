@@ -3809,6 +3809,8 @@
         "railUnpin": "自动隐藏工具栏",
         "railShow": "显示工具栏",
         "showExplorer": "显示文件树",
+        "locateInExplorer": "在文件树中定位",
+        "openInBuiltInBrowser": "在内置浏览器中打开",
         "closeFile": "关闭文件",
         "explorer": "文件树",
         "noContent": "暂无内容",

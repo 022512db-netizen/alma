@@ -17,6 +17,8 @@ import {
     Paperclip,
     MessageSquareQuote,
     FolderOpen,
+    LocateFixed,
+    Globe,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme, useSettings } from '@/hooks';
@@ -183,6 +185,9 @@ export const FilePreview = memo(function FilePreview({
         workspacePath,
         workspaceId,
         isExternalFile,
+        revealPath,
+        startPreview,
+        setActiveTab,
     } = useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
     const { platform } = usePlatformContext();
@@ -490,6 +495,31 @@ export const FilePreview = memo(function FilePreview({
                             {i18n.t('artifactsUi.edit')}
                         </button>
                     ))}
+                {selectedFilePath && !isExternalFile && !isEditing && (
+                    <button
+                        type="button"
+                        onClick={() => revealPath(selectedFilePath)}
+                        title={i18n.t('artifactsUi.locateInExplorer')}
+                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <LocateFixed className="size-3.5" />
+                    </button>
+                )}
+                {/* A page Alma wrote is meant to be looked at, not read as
+                    source: serve its folder and open it in the dock browser. */}
+                {selectedFilePath && !isExternalFile && workspaceId && /\.html?$/i.test(selectedFilePath) && !isStreaming && !isEditing && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setActiveTab('preview');
+                            void startPreview(selectedFilePath, { staticOnly: true });
+                        }}
+                        title={i18n.t('artifactsUi.openInBuiltInBrowser')}
+                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <Globe className="size-3.5" />
+                    </button>
+                )}
                 {revealTarget && !isEditing && (
                     <button
                         type="button"

@@ -28327,11 +28327,15 @@ Never:
     private async startPreviewServer(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const { entryFile } = req.body || {};
+            const { entryFile, staticOnly } = req.body || {};
             const workspace = databaseService.getWorkspaceById(id);
 
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (staticOnly === true && workspace.remoteHostId) {
+                return res.status(400).json({ error: 'Opening a single HTML file is not supported in remote workspaces yet' });
             }
 
             // Remote workspace: the dev server runs on the host, the launching
@@ -28339,7 +28343,7 @@ Never:
             // forwarded localhost port transparently.
             const info = workspace.remoteHostId
                 ? await previewServerManager.startRemoteServer(id, workspace.path, workspace.remoteHostId)
-                : await previewServerManager.startServer(id, workspace.path, entryFile);
+                : await previewServerManager.startServer(id, workspace.path, entryFile, { staticOnly: staticOnly === true });
             res.json(info);
         } catch (error: any) {
             console.error('Error starting preview server:', error);

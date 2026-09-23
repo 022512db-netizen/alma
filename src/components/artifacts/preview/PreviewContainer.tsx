@@ -860,7 +860,9 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     useEffect(() => {
         if (!isRunning || !previewUrl) return;
         setWsBrowser(s => {
-            if (s.tabs.some(t => t.url === previewUrl)) return s;
+            // Already open (the same file sent here again): bring it forward.
+            const existing = s.tabs.find(t => t.url === previewUrl);
+            if (existing) return existing.id === s.activeTabId ? s : { ...s, activeTabId: existing.id };
             const active = s.tabs.find(t => t.id === s.activeTabId);
             if (active && !active.url) {
                 return { ...s, tabs: s.tabs.map(t => (t.id === active.id ? { ...t, url: previewUrl, loading: true } : t)) };

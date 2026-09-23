@@ -110,7 +110,8 @@ export interface ArtifactWorkspaceContextValue {
     // Preview server
     previewServer: PreviewServerInfo | null;
     getHtmlFiles: () => Promise<string[]>;
-    startPreview: (entryFile?: string) => Promise<void>;
+    /** staticOnly: serve entryFile with the built-in static server even in a dev-server project. */
+    startPreview: (entryFile?: string, options?: { staticOnly?: boolean }) => Promise<void>;
     stopPreview: () => Promise<void>;
 
     // Terminal (multi-tab support)

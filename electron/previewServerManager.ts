@@ -236,7 +236,9 @@ class PreviewServerManager {
             workspaceId,
             workspacePath,
             port,
-            url: `http://localhost:${port}`,
+            // Open the entry at its own path, not at "/": a page in a subfolder
+            // links its stylesheets and scripts relative to that folder.
+            url: entryFile ? `http://localhost:${port}/${entryFile.split('/').map(encodeURIComponent).join('/')}` : `http://localhost:${port}`,
             projectType: 'static',
             command: 'built-in static server',
             pid: null,
@@ -704,10 +706,17 @@ class PreviewServerManager {
         });
     }
 
-    async startServer(workspaceId: string, workspacePath: string, entryFile?: string): Promise<PreviewServerInfo> {
+    async startServer(workspaceId: string, workspacePath: string, entryFile?: string, options: { staticOnly?: boolean } = {}): Promise<PreviewServerInfo> {
         // Stop existing server if any
         if (this.servers.has(workspaceId)) {
             await this.stopServer(workspaceId);
+        }
+
+        // One HTML file opened from the file preview: serve the folder as-is,
+        // whatever kind of project it sits in (a dev server would ignore the entry).
+        if (options.staticOnly && entryFile) {
+            const port = await this.findAvailablePort(3000);
+            return this.startBuiltInStaticServer(workspaceId, workspacePath, port, entryFile);
         }
 
         const config = this.detectProjectType(workspacePath);

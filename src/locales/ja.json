@@ -3675,6 +3675,8 @@
         "railUnpin": "ツールバーを自動的に隠す",
         "railShow": "ツールバーを表示",
         "showExplorer": "エクスプローラーを表示",
+        "locateInExplorer": "ファイルツリーで表示",
+        "openInBuiltInBrowser": "内蔵ブラウザで開く",
         "closeFile": "ファイルを閉じる",
         "explorer": "エクスプローラー",
         "noContent": "表示する内容がありません",

@@ -506,7 +506,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
     // Preview server management
     const startPreview = useCallback(
-        async (entryFile?: string) => {
+        async (entryFile?: string, options?: { staticOnly?: boolean }) => {
             if (!workspaceId) return;
 
             console.log('[ArtifactWorkspace] startPreview called for workspace:', workspaceId, 'entryFile:', entryFile);
@@ -576,7 +576,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 previewWsRef.current = previewWs;
 
                 // Start the preview server (this triggers the status updates via WebSocket)
-                await workspaceApiClient.startPreview(workspaceId, entryFile);
+                await workspaceApiClient.startPreview(workspaceId, entryFile, options);
             } catch (error: unknown) {
                 console.error('Failed to start preview server:', error);
                 const errorMessage = error instanceof Error ? error.message : 'Failed to start server';
