@@ -3343,13 +3343,13 @@
         "showInList": "Show in list",
         "openInFinder": "Open in Finder",
         "openInExplorer": "Open in File Explorer",
-        "deleteConfirm": "Delete this project? Its conversations are kept and move to Uncategorized; the project folder is not touched.",
+        "deleteConfirm": "Delete this project? Its conversations are not deleted: they are hidden with the project and come back if you add this folder as a project again. The project folder is not touched.",
         "deleteFailed": "Failed to delete project",
         "deleteKeepThreads": {
             "menu": "Delete Project…",
             "title": "Delete project “{{name}}”?",
             "description": "This only removes the project from Alma. The project folder is not deleted.",
-            "descriptionWithThreads": "This only removes the project from Alma: its {{count}} conversations are kept and move to Uncategorized, and the project folder is not deleted.",
+            "descriptionWithThreads": "This only removes the project from Alma. Its {{count}} conversations are kept but hidden with it, and come back if you add this folder as a project again. The project folder is not deleted.",
             "confirm": "Delete Project"
         },
         "deleteDefaultForbidden": "The default project cannot be deleted.",

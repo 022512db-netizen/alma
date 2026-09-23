@@ -210,7 +210,17 @@ export function ProjectSidebar({
     const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
         useThreads(showExternalThreads);
-    const { workspaces, mutate: mutateWorkspaces } = useWorkspaces({ includeWorktrees: true });
+    const { workspaces: listedWorkspaces, mutate: mutateWorkspaces } = useWorkspaces({ includeWorktrees: true, includeArchived: true });
+    // A deleted project that still had threads is archived: it and its worktrees
+    // leave the sidebar, and so do their threads (they come back when the folder
+    // is added as a project again).
+    const { workspaces, hiddenWorkspaceIds } = useMemo(() => {
+        const byId = new Map(listedWorkspaces.map(ws => [ws.id, ws]));
+        const isArchived = (ws: Workspace | undefined, depth = 0): boolean =>
+            !!ws && (!!ws.archivedAt || (!!ws.parentWorkspaceId && depth < 8 && isArchived(byId.get(ws.parentWorkspaceId), depth + 1)));
+        const hidden = new Set(listedWorkspaces.filter(ws => isArchived(ws)).map(ws => ws.id));
+        return { workspaces: listedWorkspaces.filter(ws => !hidden.has(ws.id)), hiddenWorkspaceIds: hidden };
+    }, [listedWorkspaces]);
     const { openManager } = usePromptAppsContext();
     const { unreadIds } = useUnreadThreads();
     const [isResizing, setIsResizing] = useState(false);
@@ -922,6 +932,7 @@ export function ProjectSidebar({
         groups.set('__uncategorized__', { workspace: null, threads: [] });
 
         renderedThreads.forEach(thread => {
+            if (thread.workspaceId && hiddenWorkspaceIds.has(thread.workspaceId)) return;
             // If thread has no workspaceId or workspace doesn't exist, treat as uncategorized
             const workspace = thread.workspaceId ? (workspaceMap.get(thread.workspaceId) ?? null) : null;
             if (!workspace) {
@@ -975,7 +986,7 @@ export function ProjectSidebar({
         }
 
         return result;
-    }, [threads, workspaces, workspaceById, removedThreadIds, deletingThreadIds]);
+    }, [threads, workspaces, workspaceById, hiddenWorkspaceIds, removedThreadIds, deletingThreadIds]);
 
     const projectGroups = useMemo(() => {
         const order = localProjectOrder ?? settings?.ui?.projectSidebarOrder ?? [];

@@ -2030,6 +2030,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN project_config TEXT');
         } catch {}
+        // Migration: archived projects (removed from the sidebar, threads kept hidden)
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN archived_at TEXT');
+        } catch {} // column already exists
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {
@@ -7040,7 +7044,7 @@ export class DatabaseService {
     }
 
     // Workspace CRUD operations
-    getAllWorkspaces(options?: { includeHiddenTemporary?: boolean; includeWorktrees?: boolean }): Workspace[] {
+    getAllWorkspaces(options?: { includeHiddenTemporary?: boolean; includeWorktrees?: boolean; includeArchived?: boolean }): Workspace[] {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -7056,6 +7060,11 @@ export class DatabaseService {
         // By default, only return workspaces where showInList is true
         if (!options?.includeHiddenTemporary) {
             conditions.push(eq(workspaces.showInList, true));
+        }
+
+        // Archived projects are out of every picker unless asked for.
+        if (!options?.includeArchived) {
+            conditions.push(isNull(workspaces.archivedAt));
         }
 
         if (conditions.length === 0) {

@@ -27518,7 +27518,8 @@ Never:
         try {
             const includeHiddenTemporary = req.query.includeHiddenTemporary === 'true';
             const includeWorktrees = req.query.includeWorktrees === 'true';
-            const workspacesList = databaseService.getAllWorkspaces({ includeHiddenTemporary, includeWorktrees });
+            const includeArchived = req.query.includeArchived === 'true';
+            const workspacesList = databaseService.getAllWorkspaces({ includeHiddenTemporary, includeWorktrees, includeArchived });
 
             // Add thread count to each workspace, and flag the built-in default
             // project (it cannot be deleted, so the sidebar offers no delete for it).
@@ -27578,6 +27579,13 @@ Never:
             // Check if workspace with this path already exists (scoped to the same
             // host — an identical path locally and remotely are different projects)
             const existing = databaseService.getWorkspaceByPath(workspacePath, remoteHostId ?? null);
+            if (existing?.archivedAt) {
+                // Re-adding an archived project restores it with its threads.
+                const restored = databaseService.updateWorkspace(existing.id, { archivedAt: null, showInList: true }) ?? existing;
+                res.status(200).json(restored);
+                this.broadcastThreadSync('workspace_created', restored);
+                return;
+            }
             if (existing) {
                 return res.status(409).json({ error: 'Workspace with this path already exists', workspace: existing });
             }
@@ -27637,22 +27645,23 @@ Never:
                 });
             }
 
-            // Deleting a project keeps its threads: they move to Uncategorized
-            // (workspace_id -> NULL, done inside deleteWorkspace).
-            const movedThreadIds = databaseService.getThreadsByWorkspaceId(id).map(thread => thread.id);
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
 
-            const success = databaseService.deleteWorkspace(id);
-
-            if (!success) {
+            // A project that still has threads is archived, not deleted: it
+            // leaves the sidebar and pickers, its threads stay attached (hidden
+            // in the sidebar, still searchable), and adding the same folder
+            // again brings both back. Empty projects are removed outright.
+            if (!workspace.isTemporary && databaseService.getThreadCountByWorkspaceId(id) > 0) {
+                databaseService.updateWorkspace(id, { archivedAt: new Date().toISOString() });
+            } else if (!databaseService.deleteWorkspace(id)) {
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
             res.status(204).send();
             this.broadcastThreadSync('workspace_deleted', { id });
-            for (const threadId of movedThreadIds) {
-                const thread = databaseService.getThreadById(threadId);
-                if (thread) this.broadcastThreadSync('thread_updated', thread);
-            }
         } catch (error) {
             console.error('Error deleting workspace:', error);
             res.status(500).json({ error: `Failed to delete workspace: ${error instanceof Error ? error.message : String(error)}` });

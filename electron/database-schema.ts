@@ -418,6 +418,10 @@ export const workspaces = sqliteTable('workspaces', {
     // Project run configuration (JSON): preferred agents/skills, default
     // model/effort, restricted allow-lists, completion templates.
     projectConfig: text('project_config'),
+    // Set when the user deletes a project that still has threads: the project
+    // leaves the sidebar and pickers, its threads stay attached but hidden, and
+    // adding the same folder again restores both.
+    archivedAt: text('archived_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });

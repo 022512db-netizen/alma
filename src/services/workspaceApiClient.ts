@@ -38,6 +38,8 @@ export interface Workspace {
     threadCount?: number;
     /** The built-in default project (list responses only); it cannot be deleted. */
     isDefault?: boolean;
+    /** Set on a deleted project whose threads are kept hidden (only listed with includeArchived). */
+    archivedAt?: string | null;
     /** Project card JSON (see ProjectCard) — present on the raw row; use getProjectCard() for the parsed form. */
     projectCard?: string | null;
     projectConfig?: string | null;
@@ -260,8 +262,11 @@ class WorkspaceAPIClient {
     }
 
     // Workspace CRUD
-    async getWorkspaces(options?: { includeHiddenTemporary?: boolean; includeWorktrees?: boolean }): Promise<Workspace[]> {
+    async getWorkspaces(options?: { includeHiddenTemporary?: boolean; includeWorktrees?: boolean; includeArchived?: boolean }): Promise<Workspace[]> {
         const params = new URLSearchParams();
+        if (options?.includeArchived) {
+            params.set('includeArchived', 'true');
+        }
         if (options?.includeHiddenTemporary) {
             params.set('includeHiddenTemporary', 'true');
         }

@@ -11,13 +11,14 @@ interface UseWorkspacesReturn {
     mutate: () => void;
 }
 
-export function useWorkspaces(options?: { includeWorktrees?: boolean }): UseWorkspacesReturn {
+export function useWorkspaces(options?: { includeWorktrees?: boolean; includeArchived?: boolean }): UseWorkspacesReturn {
     const includeWorktrees = options?.includeWorktrees ?? false;
+    const includeArchived = options?.includeArchived ?? false;
 
     const { data, error, isLoading, mutate } = useSWR<Workspace[]>(
-        ['workspaces', includeWorktrees],
+        ['workspaces', includeWorktrees, includeArchived],
         async () => {
-            const workspaces = await workspaceApiClient.getWorkspaces({ includeWorktrees });
+            const workspaces = await workspaceApiClient.getWorkspaces({ includeWorktrees, includeArchived });
             return workspaces;
         },
         {
