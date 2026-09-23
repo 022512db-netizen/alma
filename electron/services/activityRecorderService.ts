@@ -151,7 +151,7 @@ const VISUAL_IDLE_MAX_STRIDE = 5;
 
 const OCR_SWIFT_SOURCE = `
 import Vision
-import AppKit
+import ImageIO
 import Foundation
 
 guard CommandLine.arguments.count > 1 else {
@@ -164,10 +164,10 @@ let languages: [String] = CommandLine.arguments.count > 2
     ? CommandLine.arguments[2].components(separatedBy: ",")
     : ["en-US"]
 
-guard let image = NSImage(contentsOfFile: imagePath),
-      let tiffData = image.tiffRepresentation,
-      let bitmap = NSBitmapImageRep(data: tiffData),
-      let cgImage = bitmap.cgImage else {
+// ImageIO, not AppKit: NSImage connects to the window server, which on newer
+// macOS registers this helper as an Alma app (see the input monitor below).
+guard let imageSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: imagePath) as CFURL, nil),
+      let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
     fputs("Error: Could not load image at \\(imagePath)\\n", stderr)
     exit(1)
 }
@@ -203,7 +203,10 @@ setbuf(stdout, nil)
 let app = NSApplication.shared
 // A background helper: without this the process is a regular app and, since
 // it inherits Alma's bundle identity, shows a second Alma icon in the Dock.
-app.setActivationPolicy(.accessory)
+// .prohibited, not .accessory: macOS 27 registers this bare executable under
+// Alma's bundle id, and a UIElement registration there still produced extra
+// Alma icons in the Dock. Global event monitors keep working when prohibited.
+app.setActivationPolicy(.prohibited)
 
 func jsonEscape(_ s: String) -> String {
     return s
