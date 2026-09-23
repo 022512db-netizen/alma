@@ -324,6 +324,53 @@ function normalizeTheme(theme: boolean | WidgetThemeSnapshot): WidgetThemeSnapsh
     return typeof theme === 'boolean' ? { isDark: theme } : theme;
 }
 
+// ─── Pre-built SVG classes promised by the widget guidelines ─────────
+// electron/tools/generativeUIGuidelines.ts tells the model these classes
+// are "already loaded": t/ts/th text, leader lines, the --p/--s/--t/--bg2/--b
+// aliases and the nine c-{ramp} colour ramps. Without them a <rect> with a
+// ramp class has no fill and SVG paints it black under dark text.
+// Stops per ramp: 50, 100, 200, 600, 800 (light: 50 fill / 600 stroke /
+// 800 title / 600 subtitle; dark: 800 fill / 200 stroke / 100 / 200).
+const COLOR_RAMPS: Record<string, [string, string, string, string, string]> = {
+    purple: ['#EEEDFE', '#CECBF6', '#AFA9EC', '#534AB7', '#3C3489'],
+    teal: ['#E1F5EE', '#9FE1CB', '#5DCAA5', '#0F6E56', '#085041'],
+    coral: ['#FAECE7', '#F5C4B3', '#F0997B', '#993C1D', '#712B13'],
+    pink: ['#FBEAF0', '#F4C0D1', '#ED93B1', '#993556', '#72243E'],
+    gray: ['#F1EFE8', '#D3D1C7', '#B4B2A9', '#5F5E5A', '#444441'],
+    blue: ['#E6F1FB', '#B5D4F4', '#85B7EB', '#185FA5', '#0C447C'],
+    green: ['#EAF3DE', '#C0DD97', '#97C459', '#3B6D11', '#27500A'],
+    amber: ['#FAEEDA', '#FAC775', '#EF9F27', '#854F0B', '#633806'],
+    red: ['#FCEBEB', '#F7C1C1', '#F09595', '#A32D2D', '#791F1F'],
+};
+
+const RAMP_CLASSES = Object.keys(COLOR_RAMPS)
+    .map(name => `.c-${name}`)
+    .join(', ');
+
+// Ramps set variables that inherit, so the innermost ramp wins and a nested
+// <g> still gets its fill. Shapes carrying their own fill/stroke attribute
+// keep it, which leaves illustrative drawings inside a ramp group alone.
+const SVG_PREBUILT_CSS = `
+:root { --p: var(--foreground); --s: var(--muted-foreground); --t: var(--muted-foreground); --bg2: var(--muted); --b: var(--border); }
+svg .t { font-size: 14px; fill: var(--foreground); }
+svg .ts { font-size: 12px; fill: var(--muted-foreground); }
+svg .th { font-size: 14px; font-weight: 500; fill: var(--foreground); }
+svg .leader { stroke: var(--muted-foreground); stroke-width: 0.5; stroke-dasharray: 3 3; fill: none; }
+${Object.entries(COLOR_RAMPS)
+    .map(
+        ([name, [s50, s100, s200, s600, s800]]) =>
+            `svg .c-${name} { --ramp-fill: ${s50}; --ramp-stroke: ${s600}; --ramp-title: ${s800}; --ramp-sub: ${s600}; }\n` +
+            `html.dark svg .c-${name} { --ramp-fill: ${s800}; --ramp-stroke: ${s200}; --ramp-title: ${s100}; --ramp-sub: ${s200}; }`
+    )
+    .join('\n')}
+svg :is(${RAMP_CLASSES}):is(rect, circle, ellipse, polygon):not([fill]),
+svg :is(${RAMP_CLASSES}) :is(rect, circle, ellipse, polygon):not([fill]) { fill: var(--ramp-fill); }
+svg :is(${RAMP_CLASSES}):is(rect, circle, ellipse, polygon):not([stroke]),
+svg :is(${RAMP_CLASSES}) :is(rect, circle, ellipse, polygon):not([stroke]) { stroke: var(--ramp-stroke); }
+svg :is(${RAMP_CLASSES}) text:not(.ts) { fill: var(--ramp-title); }
+svg :is(${RAMP_CLASSES}) text.ts { fill: var(--ramp-sub); }
+`;
+
 // ─── Body & Form Styles: using Alma's variables ──────────────────────
 const FORM_STYLES_CSS = `
 * { box-sizing: border-box; margin: 0; }
@@ -454,10 +501,11 @@ hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
 
 /* SVG classes */
 svg text { font-family: var(--font-sans); fill: var(--foreground); }
-svg .node rect, svg .box rect { fill: var(--muted); stroke: var(--border); rx: 6; }
+svg .node rect, svg .box rect, svg rect.box { fill: var(--muted); stroke: var(--border); rx: 6; }
 svg .node:hover { opacity: 0.85; cursor: pointer; }
 svg .arr, svg .edge { stroke: var(--muted-foreground); stroke-width: 1.5; fill: none; }
 svg .label { font-size: 12px; fill: var(--muted-foreground); }
+${SVG_PREBUILT_CSS}
 
 /* Chart colors via Alma variables */
 .chart-1, [data-chart="1"] { color: var(--chart-1); fill: var(--chart-1); }
