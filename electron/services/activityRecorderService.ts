@@ -200,6 +200,9 @@ import Foundation
 setbuf(stdout, nil)
 
 let app = NSApplication.shared
+// A background helper: without this the process is a regular app and, since
+// it inherits Alma's bundle identity, shows a second Alma icon in the Dock.
+app.setActivationPolicy(.accessory)
 
 func jsonEscape(_ s: String) -> String {
     return s
