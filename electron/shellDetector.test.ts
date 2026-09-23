@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as path from 'node:path';
-import { getWindowsPowerShellPath, isPwsh } from './shellDetector';
+import { clearShellCache, configureWindowsShellPreference, getInteractiveShell, getShellInfo, getWindowsPowerShellPath, isPwsh } from './shellDetector';
 
 // Windows path semantics on any host: the resolver joins with the host's
 // `path`, so the fixtures are built the same way and compared by string.
@@ -46,5 +46,21 @@ describe('isPwsh', () => {
         expect(isPwsh('PWSH.EXE')).toBe(true);
         expect(isPwsh('powershell.exe')).toBe(false);
         expect(isPwsh(j('C:', 'Program Files', 'Git', 'bin', 'bash.exe'))).toBe(false);
+    });
+});
+
+describe('Windows shell preference', () => {
+    const realPlatform = process.platform;
+    afterEach(() => {
+        Object.defineProperty(process, 'platform', { value: realPlatform });
+        configureWindowsShellPreference('auto');
+        clearShellCache();
+    });
+
+    it('the built-in terminal uses the same shell as tool commands', () => {
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        configureWindowsShellPreference('powershell');
+        expect(getShellInfo().type).toBe('powershell');
+        expect(getInteractiveShell()).toBe(getShellInfo().path);
     });
 });

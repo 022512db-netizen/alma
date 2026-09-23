@@ -25356,13 +25356,6 @@ Never:
     }
 
     async start(): Promise<number> {
-        // Apply the persisted Windows shell preference before any tool spawns.
-        try {
-            const raw = databaseService.getSettings();
-            configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
-        } catch {
-            /* default 'auto' */
-        }
         const serverStartTime = performance.now();
         const logServer = (msg: string) => {
             const elapsed = Math.round(performance.now() - serverStartTime);
@@ -25375,6 +25368,17 @@ Never:
         logServer('Initializing database...');
         await databaseService.initialize();
         logServer('Database initialized');
+
+        // Apply the persisted Windows shell preference before any tool spawns.
+        // It must follow initialize(): read earlier, getSettings() throws and
+        // the preference silently stayed 'auto' (Git Bash) until changed again.
+        try {
+            const raw = databaseService.getSettings();
+            configureWindowsShellPreference(raw ? JSON.parse(raw.settingsData)?.general?.windowsShell : undefined);
+        } catch (error) {
+            // Unreadable settings row: keep the default 'auto'.
+            console.warn('[APIServer] Failed to read Windows shell preference:', error);
+        }
 
         // Install the global proxy routing dispatcher before any plugins load, so
         // that plugin-internal bare globalThis.fetch calls (fetchModels / OAuth /

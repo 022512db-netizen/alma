@@ -168,12 +168,11 @@ export function getShellInfo(): ShellInfo {
 /**
  * Get the shell path for interactive terminal sessions
  * - macOS/Linux: User's default shell
- * - Windows: Git Bash (preferred) or PowerShell (pwsh 7+ when installed)
+ * - Windows: the same choice as tool commands (settings general.windowsShell)
  */
 export function getInteractiveShell(): string {
     if (process.platform === 'win32') {
-        const gitBashPath = getWindowsGitBashPath();
-        return gitBashPath || getWindowsPowerShellPath();
+        return getShellInfo().path;
     }
     return process.env.SHELL || '/bin/bash';
 }
