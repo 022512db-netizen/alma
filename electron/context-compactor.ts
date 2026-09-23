@@ -269,10 +269,38 @@ function budgetAwareKeepIndex<T extends { role: string }>(
  * message budget below 15% of the window — a compaction still has to keep a
  * usable recent tail.
  */
-export function compactionTargetTokenLimit(contextWindow: number, fixedOverheadTokens = 0): number {
-    const target = Math.floor(contextWindow * 0.6);
-    const floor = Math.floor(contextWindow * 0.15);
+export function compactionTargetTokenLimit(contextWindow: number, fixedOverheadTokens = 0, wireRatio = 1): number {
+    // Every budget in the compactor is counted by the character estimator; the
+    // window is counted by the provider. Scale the window into estimator units.
+    const ratio = clampWireRatio(wireRatio);
+    const target = Math.floor((contextWindow * 0.6) / ratio);
+    const floor = Math.floor((contextWindow * 0.15) / ratio);
     return Math.max(floor, target - Math.max(0, Math.floor(fixedOverheadTokens)));
+}
+
+const MAX_WIRE_RATIO = 3;
+// Below this many estimated tokens the ratio is mostly noise (a short reply
+// against a large system prompt), so it is not worth acting on.
+const MIN_ESTIMATE_FOR_WIRE_RATIO = 8_000;
+
+function clampWireRatio(ratio: number): number {
+    return Number.isFinite(ratio) && ratio > 1 ? Math.min(ratio, MAX_WIRE_RATIO) : 1;
+}
+
+/**
+ * How many provider tokens one estimator token turned out to be on this
+ * thread: the provider's count for a request over our estimate of the same
+ * request. The estimator only sees stored rows, and on some providers the
+ * wire carries much more than their text (replayed encrypted reasoning,
+ * a denser tokenizer, a CLI's own history); measured on real threads at
+ * 1.5-3x. A compaction sized by the raw estimate then "succeeds" and lands at
+ * 94% of the window instead of ~60%, and the next send compacts again
+ * (Discord: 164% -> compact -> 94%, gpt-5.6-sol on a 272k window).
+ * Only ever >= 1: an estimator that over-counts just compacts a little early.
+ */
+export function wireToEstimateRatio(measuredTokens: number, estimatedTokens: number): number {
+    if (!(measuredTokens > 0) || !(estimatedTokens >= MIN_ESTIMATE_FOR_WIRE_RATIO)) return 1;
+    return clampWireRatio(measuredTokens / estimatedTokens);
 }
 
 /**

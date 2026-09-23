@@ -360,6 +360,7 @@ import {
     getBudgetAwareKeepIndex,
     findWithinTurnPartSplit,
     compactionTargetTokenLimit,
+    wireToEstimateRatio,
     firstToolCallIdOfKeptTail,
     keptAssistantStepCount,
     type CompactionResult,
@@ -2606,6 +2607,32 @@ export class APIServer {
         if (live !== undefined) return live;
         const stored = databaseService.getThreadById(threadId)?.metadata?.fixedOverheadTokens;
         return typeof stored === 'number' && stored > 0 ? stored : 0;
+    }
+
+    // Provider tokens per estimator token, last measured on each thread (see
+    // wireToEstimateRatio). Persisted like the fixed overhead so a manual
+    // compaction after a restart still sizes its target on the wire's scale.
+    private threadWireRatio = new Map<string, number>();
+
+    private rememberWireRatio(threadId: string, ratio: number): void {
+        const rounded = Math.round(ratio * 100) / 100;
+        this.threadWireRatio.set(threadId, rounded);
+        try {
+            const stored = databaseService.getThreadById(threadId)?.metadata?.wireTokenRatio;
+            if (typeof stored !== 'number' || Math.abs(stored - rounded) >= 0.05) {
+                databaseService.updateThread(threadId, { metadata: { wireTokenRatio: rounded } }, { skipUpdatedAt: true });
+            }
+        } catch (error) {
+            // The in-memory value still serves this process; only a restart loses it.
+            console.warn('[Compaction] Failed to persist wire token ratio:', error);
+        }
+    }
+
+    private wireRatioFor(threadId: string): number {
+        const live = this.threadWireRatio.get(threadId);
+        if (live !== undefined) return live;
+        const stored = databaseService.getThreadById(threadId)?.metadata?.wireTokenRatio;
+        return typeof stored === 'number' && stored > 1 ? stored : 1;
     }
     private settingsSyncClients = new Set<WebSocket>();
     private providerSyncClients = new Set<WebSocket>();
@@ -13005,7 +13032,7 @@ export class APIServer {
             // prompt and tool definitions ride along on every send.
             const fixedOverheadTokens = this.fixedOverheadFor(threadId);
             const compactionResult = await compactContext(messages, '', {
-                targetTokenLimit: compactionTargetTokenLimit(contextWindow, fixedOverheadTokens),
+                targetTokenLimit: compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, this.wireRatioFor(threadId)),
                 keepRecentMessages,
                 model: summaryAiModel,
                 onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
@@ -13015,8 +13042,9 @@ export class APIServer {
             // overhead, with the provider's own count for "before" when we have one.
             // Mixing a wire "before" with a rows-only "after" invented savings even
             // when nothing was compacted.
-            compactionResult.originalTokenCount += fixedOverheadTokens;
-            compactionResult.compactedTokenCount += fixedOverheadTokens;
+            const manualWireRatio = this.wireRatioFor(threadId);
+            compactionResult.originalTokenCount = Math.round((compactionResult.originalTokenCount + fixedOverheadTokens) * manualWireRatio);
+            compactionResult.compactedTokenCount = Math.round((compactionResult.compactedTokenCount + fixedOverheadTokens) * manualWireRatio);
             if (compactionResult.success && compactionResult.compactedMessageCount === 0) {
                 // Nothing was folded: say so instead of answering "success" with a
                 // zero count, which the gauge read as a finished compaction.
@@ -14023,7 +14051,9 @@ export class APIServer {
             // available. The rows are only part of the wire: add the system prompt
             // and tool definitions measured at this thread's last generation.
             if (totalTokens === undefined) {
-                totalTokens = estimateTotalContextTokens('', effectiveMessages) + this.fixedOverheadFor(threadId);
+                // Scaled by this thread's measured wire/estimate ratio, or a fresh
+                // summary reads 45% and the next real request lands at 90%.
+                totalTokens = Math.round((estimateTotalContextTokens('', effectiveMessages) + this.fixedOverheadFor(threadId)) * this.wireRatioFor(threadId));
             }
 
             const usagePercent = contextWindow > 0 ? (totalTokens / contextWindow) * 100 : 0;
@@ -19988,12 +20018,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                         const threshold = autoCompactSettings.threshold || 80;
                         const estimatedCurrentCount = estimateTotalContextTokens(systemPrompt, messagesWithMemory) + toolDefinitionTokens;
+                        let wireRatio = this.wireRatioFor(threadId);
 
                         // Avoid repeating the previous usage-based compaction immediately after a summary,
                         // but still honor the current request estimate. A large new user message or injected
                         // context can exceed the threshold even when the last assistant message is a summary.
                         if (lastAssistantIsSummary && !lastAssistantUsage) {
-                            const usagePercent = (estimatedCurrentCount / contextWindow) * 100;
+                            const usagePercent = ((estimatedCurrentCount * wireRatio) / contextWindow) * 100;
                             shouldDoCompact = usagePercent >= threshold;
 
                             if (shouldDoCompact) {
@@ -20022,6 +20053,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 ? messagesWithMemory.findIndex(message => message.id === lastAssistantUsageMessageId)
                                 : -1;
                             const appendedSinceMeasured = anchorIndex >= 0 ? messagesWithMemory.slice(anchorIndex + 1) : undefined;
+                            if (anchorIndex >= 0) {
+                                // The same request both ways: the provider's count vs our estimate
+                                // of the rows it carried plus the prompt and tool definitions.
+                                const estimatedAtAnchor = estimateTotalContextTokens('', messagesWithMemory.slice(0, anchorIndex + 1)) + fixedOverheadTokens;
+                                wireRatio = wireToEstimateRatio(count, estimatedAtAnchor);
+                                this.rememberWireRatio(threadId, wireRatio);
+                            }
                             const effectiveCount = appendedSinceMeasured
                                 ? count + estimateTotalContextTokens('', appendedSinceMeasured) + 50
                                 : Math.max(count, estimatedCurrentCount);
@@ -20063,7 +20101,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 `[AutoCompact] Pre-request check: ${usagePercent.toFixed(1)}% of ${contextWindow} ` +
                                     `(measured ${count} from ${lastAssistantUsageMessageId ?? 'last assistant'}` +
                                     (appendedSinceMeasured ? ` + ${appendedSinceMeasured.length} appended message(s)` : ', no anchor in this request') +
-                                    `; heuristic ${estimatedCurrentCount}); threshold ${threshold}%${shouldDoCompact ? ' exceeded' : ''}`
+                                    `; heuristic ${estimatedCurrentCount}, wire/estimate ${wireRatio.toFixed(2)}); threshold ${threshold}%${shouldDoCompact ? ' exceeded' : ''}`
                             );
                         } else {
                             // No previous usage data, fall back to character-based estimation with threshold
@@ -20075,7 +20113,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         // Re-running compaction then just flashes a new "Context Compacted"
                         // result at the user on every send without freeing any tokens.
                         if (shouldDoCompact) {
-                            const prospectiveTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens);
+                            const prospectiveTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
                             const prospectiveKeepIndex = getBudgetAwareKeepIndex(messagesWithMemory, configuredKeepRecentMessages, prospectiveTarget);
                             // A thread whose very first turn is one giant agentic assistant row
                             // has keepIndex 0 but IS compactable inside that row (PM-248); only
@@ -20100,7 +20138,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                     messageCount: messagesWithMemory.length,
                                 });
 
-                                const targetTokenLimit = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens);
+                                const targetTokenLimit = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
                                 const keepRecentMessages = Math.min(configuredKeepRecentMessages, Math.max(messagesWithMemory.length - 1, 1));
 
                                 try {
@@ -21382,9 +21420,12 @@ Never:
                         // directions (it over-counted repetitive prose by ~30% and
                         // under-counts dense JSON), so the trigger tracks the wire.
                         const lastStepToolMessages = (lastStepForUsage?.response?.messages ?? []).filter(message => message.role === 'tool');
-                        const estimatedCurrentTokens = tokenUsage
-                            ? actualPreviousTokens + estimateModelMessagesTokens(lastStepToolMessages, useWireSafeBinaryCompactionEstimate) + 50
-                            : rawEstimatedCurrentTokens;
+                        const lastStepToolTokens = estimateModelMessagesTokens(lastStepToolMessages, useWireSafeBinaryCompactionEstimate);
+                        const estimatedCurrentTokens = tokenUsage ? actualPreviousTokens + lastStepToolTokens + 50 : rawEstimatedCurrentTokens;
+                        // Everything but the new tool results is what the previous request carried.
+                        const stepWireRatio = tokenUsage
+                            ? wireToEstimateRatio(actualPreviousTokens, rawEstimatedCurrentTokens - lastStepToolTokens)
+                            : this.wireRatioFor(threadId);
                         const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
                         const thresholdTokens = Math.floor(
                             Math.max(
@@ -21401,6 +21442,7 @@ Never:
                         const totalTokens = Math.max(actualPreviousTokens, estimatedCurrentTokens);
                         console.log(
                             `[AutoCompact:prepareStep] Step ${stepNumber}: current=${estimatedCurrentTokens} (heuristic ${rawEstimatedCurrentTokens}), previous=${actualPreviousTokens}, ` +
+                                `wire/estimate=${stepWireRatio.toFixed(2)}, ` +
                                 `trigger=${thresholdTokens}, contextWindow=${contextWindow}, outputReserve=${outputReserve}; initiating compaction...`
                         );
 
@@ -21425,7 +21467,11 @@ Never:
                             const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
 
                             // Use compactModelMessages to directly handle ModelMessage[]
-                            const stepTargetTokenLimit = compactionTargetTokenLimit(contextWindow, estimateTokensFromText(systemPrompt) + toolDefinitionTokens);
+                            const stepTargetTokenLimit = compactionTargetTokenLimit(
+                                contextWindow,
+                                estimateTokensFromText(systemPrompt) + toolDefinitionTokens,
+                                stepWireRatio
+                            );
                             const compactionResult = await compactModelMessages(messagesForCompaction, systemPrompt, {
                                 targetTokenLimit: stepTargetTokenLimit,
                                 keepRecentMessages,
@@ -23666,7 +23712,7 @@ Never:
                             // Token limit recovery should be aggressive to break compaction loops.
                             // However, we still want to try keeping the user-configured number of messages if possible.
                             const keepRecentMessages = Math.min(autoCompactSettings.keepRecentMessages || 4, Math.max(messages.length - 1, 1));
-                            const targetTokenLimit = compactionTargetTokenLimit(contextWindow, this.fixedOverheadFor(threadId));
+                            const targetTokenLimit = compactionTargetTokenLimit(contextWindow, this.fixedOverheadFor(threadId), this.wireRatioFor(threadId));
 
                             // Pass the real system prompt: the effectiveness gate below compares
                             // compactedTokenCount against targetTokenLimit, and an under-count that

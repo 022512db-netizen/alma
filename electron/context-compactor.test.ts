@@ -11,6 +11,7 @@ import {
     findWithinTurnPartSplit,
     shouldFoldEntireTail,
     compactionTargetTokenLimit,
+    wireToEstimateRatio,
     getBudgetAwareKeepIndex,
     getKeepIndexByTurns,
     firstToolCallIdOfKeptTail,
@@ -122,6 +123,36 @@ describe('compactionTargetTokenLimit', () => {
         // 32k window with ~21k of fixed overhead (live-tested: kept re-summarizing every step)
         expect(compactionTargetTokenLimit(32_000, 21_000)).toBe(4_800);
         expect(compactionTargetTokenLimit(32_000, -5)).toBe(19_200);
+    });
+
+    it('sizes the target in estimator units when the wire counts more than the estimate', () => {
+        // gpt-5.6-sol, 272k window, wire measured 2x the estimate: 0.6W on the wire
+        // is 81,600 estimated tokens, minus the (estimated) fixed overhead.
+        expect(compactionTargetTokenLimit(272_000, 10_000, 2)).toBe(71_600);
+        // The kept rows plus overhead then land at ~60% of the window on the wire.
+        expect((compactionTargetTokenLimit(272_000, 10_000, 2) + 10_000) * 2).toBe(163_200);
+    });
+
+    it('ignores ratios below 1 and caps absurd ones', () => {
+        expect(compactionTargetTokenLimit(200_000, 0, 0.5)).toBe(120_000);
+        expect(compactionTargetTokenLimit(200_000, 0, Number.NaN)).toBe(120_000);
+        expect(compactionTargetTokenLimit(300_000, 0, 50)).toBe(60_000);
+    });
+});
+
+describe('wireToEstimateRatio', () => {
+    it('is the measured count over the estimate of the same request', () => {
+        expect(wireToEstimateRatio(255_750, 120_000)).toBeCloseTo(2.13, 2);
+    });
+
+    it('never goes below 1 or above 3', () => {
+        expect(wireToEstimateRatio(40_000, 50_000)).toBe(1);
+        expect(wireToEstimateRatio(900_000, 100_000)).toBe(3);
+    });
+
+    it('does not act on tiny or missing samples', () => {
+        expect(wireToEstimateRatio(30_000, 5_000)).toBe(1);
+        expect(wireToEstimateRatio(0, 50_000)).toBe(1);
     });
 });
 
