@@ -4,6 +4,7 @@ import { AppSettings } from '@/types';
 import { settingsApiService } from '@/services/settingsApiService';
 import { settingsSyncClient } from '@/lib/settingsSync';
 import i18n from '@/lib/i18n';
+import { setPreferredTranslationTarget } from '@/lib/inlineTranslation';
 
 // Custom hook that combines SWR for settings management with WebSocket sync
 export function useSettings() {
@@ -26,6 +27,10 @@ export function useSettings() {
             i18n.changeLanguage(settings.general.language);
         }
     }, [settings?.general?.language]);
+
+    useEffect(() => {
+        setPreferredTranslationTarget(settings?.general?.translateTo);
+    }, [settings?.general?.translateTo]);
 
     // Track whether the first SWR load has settled (success or error). WS
     // `settings_updated` messages that arrive before this point would

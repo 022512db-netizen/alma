@@ -8,6 +8,22 @@ export { detectScriptFamily, shouldOfferTranslation, targetLanguageName, uiScrip
 /** Class the renderer's own translation spans carry; styled in index.css. */
 export const INLINE_TRANSLATION_CLASS = 'alma-inline-translation';
 
+/**
+ * The language selections are translated into (settings general.translateTo).
+ * Unset means the UI language, so an English UI never offers to translate
+ * English (Discord #chit-chat-cn: Tom, who reads an English UI and wanted
+ * English passages in Chinese).
+ */
+let preferredTarget: string | undefined;
+
+export function setPreferredTranslationTarget(language: string | undefined): void {
+    preferredTarget = language && language !== 'auto' ? language : undefined;
+}
+
+export function translationTargetLanguage(): string {
+    return preferredTarget ?? i18n.language;
+}
+
 let host: InlineTranslationCore | null = null;
 
 /**

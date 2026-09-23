@@ -1864,6 +1864,11 @@
             "aspectRatio": "アスペクト比",
             "aspectRatioDescription": "生成画像のデフォルトの縦横比。入力欄からも変更できます。"
         },
+        "translateTo": {
+            "title": "翻訳先",
+            "description": "選択したテキストの「翻訳」で訳す言語です。文字体系が異なるテキストに翻訳ボタンが表示されます。",
+            "auto": "表示言語に合わせる"
+        },
         "windowsShell": {
             "title": "Windows シェル",
             "description": "Bash ツールがコマンド実行に使うシェル。Auto は Git Bash があればそれを、なければ PowerShell を使います。PowerShell は PowerShell 7（pwsh）がインストールされていればそれを、なければ内蔵の Windows PowerShell 5.1 を使います。",

@@ -57,7 +57,13 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Pin, PinOff, Plus, X } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { loadPinnedBrowserTabs, persistPinnedBrowserTabs, setTabPinned, withPinnedTabs } from '@/lib/browserTabPins';
-import { guestTranslatorScript, shouldOfferTranslation, targetLanguageName, type InlineTranslationPrepared } from '@/lib/inlineTranslation';
+import {
+    guestTranslatorScript,
+    shouldOfferTranslation,
+    targetLanguageName,
+    translationTargetLanguage,
+    type InlineTranslationPrepared,
+} from '@/lib/inlineTranslation';
 import { referencesApiClient } from '@/services';
 import { useSettings } from '@/hooks';
 import { makeComposerSend, pendingComposerSendAtom } from '@/atoms/references';
@@ -386,7 +392,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
             if (!prepared) return;
             setGuestTranslating(at);
             try {
-                const translations = await referencesApiClient.translateSegments(prepared.segments, targetLanguageName(i18n.language));
+                const translations = await referencesApiClient.translateSegments(prepared.segments, targetLanguageName(translationTargetLanguage()));
                 await handle.executeJavaScript<boolean>(
                     `(() => { const t = ${translator}; const id = ${JSON.stringify(prepared.jobId)}; const ok = t.apply(id, ${JSON.stringify(translations)}); if (!ok) t.cancel(id); const s = document.getSelection(); if (s) s.removeAllRanges(); return ok; })()`
                 );
@@ -1292,7 +1298,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         selection={guestSelection}
                         container={containerRef.current}
                         onScratch={scratchSelection}
-                        onTranslate={shouldOfferTranslation(guestSelection.text, i18n.language) ? translateSelection : undefined}
+                        onTranslate={shouldOfferTranslation(guestSelection.text, translationTargetLanguage()) ? translateSelection : undefined}
                         actions={selectionActions}
                         onAction={quickAskSelection}
                     />
@@ -1317,7 +1323,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                     {i18n.t('references.scratch.addSelection')}
                                 </button>
                             )}
-                            {guestMenu.selectionText.trim() && shouldOfferTranslation(guestMenu.selectionText, i18n.language) && (
+                            {guestMenu.selectionText.trim() && shouldOfferTranslation(guestMenu.selectionText, translationTargetLanguage()) && (
                                 <button type="button" className={GUEST_MENU_ITEM} onClick={() => void translateFromMenu()}>
                                     <Languages className="size-3.5 shrink-0" />
                                     {i18n.t('translate.action')}

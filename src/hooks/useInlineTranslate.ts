@@ -2,7 +2,14 @@ import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import i18n from '@/lib/i18n';
 import { referencesApiClient } from '@/services';
-import { INLINE_TRANSLATION_ATTR, getHostTranslator, shouldOfferTranslation, targetLanguageName, type InlineTranslationCore } from '@/lib/inlineTranslation';
+import {
+    INLINE_TRANSLATION_ATTR,
+    getHostTranslator,
+    shouldOfferTranslation,
+    targetLanguageName,
+    translationTargetLanguage,
+    type InlineTranslationCore,
+} from '@/lib/inlineTranslation';
 
 /**
  * Translate a selection in place, on the renderer's own document or on a
@@ -18,7 +25,7 @@ export function useInlineTranslate() {
         if (!prepared) return false;
         setBusy(true);
         try {
-            const translations = await referencesApiClient.translateSegments(prepared.segments, targetLanguageName(i18n.language));
+            const translations = await referencesApiClient.translateSegments(prepared.segments, targetLanguageName(translationTargetLanguage()));
             const applied = translator.apply(prepared.jobId, translations);
             if (!applied) translator.cancel(prepared.jobId);
             return applied;
@@ -36,7 +43,8 @@ export function useInlineTranslate() {
 
 /**
  * Whether a "translate" action belongs next to this selection at all: the
- * text reads in another script, and it is not already a translation.
+ * text reads in another script than the translation target, and it is not
+ * already a translation.
  */
 export function offersTranslation(text: string, range?: Range | null): boolean {
     if (range) {
@@ -44,5 +52,5 @@ export function offersTranslation(text: string, range?: Range | null): boolean {
         const el = node instanceof Element ? node : node.parentElement;
         if (el?.closest(`[${INLINE_TRANSLATION_ATTR}]`)) return false;
     }
-    return shouldOfferTranslation(text, i18n.language);
+    return shouldOfferTranslation(text, translationTargetLanguage());
 }

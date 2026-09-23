@@ -1967,6 +1967,11 @@
             "aspectRatio": "宽高比",
             "aspectRatioDescription": "生成图片的默认画面比例,也可在输入框里随时切换。"
         },
+        "translateTo": {
+            "title": "翻译为",
+            "description": "选中文字后「翻译」会译成这种语言；只有与它文字不同的内容才会出现翻译按钮。",
+            "auto": "跟随界面语言"
+        },
         "windowsShell": {
             "title": "Windows Shell",
             "description": "Bash 工具执行命令所用的 shell。Auto 优先使用已安装的 Git Bash，否则回退 PowerShell。PowerShell 会优先使用已安装的 PowerShell 7（pwsh），否则使用系统自带的 Windows PowerShell 5.1。",

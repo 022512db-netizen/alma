@@ -25,6 +25,8 @@ export interface AppSettings {
         defaultWorkspaceId?: string;
         // App icon selection
         appIcon?: 'default' | 'alt1';
+        // Language selected text is translated into; unset or 'auto' = the UI language.
+        translateTo?: string;
         // Enable anonymous analytics (PostHog). When false, no telemetry is sent.
         analyticsEnabled?: boolean;
         // Windows only: which shell the Bash tool uses. 'auto' = Git Bash when

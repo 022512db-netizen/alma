@@ -1969,6 +1969,11 @@
             "aspectRatio": "Aspect ratio",
             "aspectRatioDescription": "Default shape for generated images. Can also be changed from the composer."
         },
+        "translateTo": {
+            "title": "Translate into",
+            "description": "The language the Translate action on selected text translates into. It is offered for text written in a different script.",
+            "auto": "Same as interface language"
+        },
         "windowsShell": {
             "title": "Windows Shell",
             "description": "Which shell the Bash tool uses to run commands. Auto prefers Git Bash when installed and falls back to PowerShell. PowerShell means PowerShell 7 (pwsh) when it is installed, otherwise the built-in Windows PowerShell 5.1.",

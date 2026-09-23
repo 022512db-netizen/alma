@@ -13,6 +13,18 @@ import { cn } from '@/lib/utils';
 import almaLogo from '@/../public/AppIcons/alma.png';
 import almaAlt1Logo from '@/../public/AppIcons/alma-alt1.png';
 
+/** Languages selected text can be translated into, each named in itself. */
+const TRANSLATE_TARGETS = [
+    { code: 'zh-CN', name: '简体中文' },
+    { code: 'zh-TW', name: '繁體中文' },
+    { code: 'en', name: 'English' },
+    { code: 'ja', name: '日本語' },
+    { code: 'ko', name: '한국어' },
+    { code: 'fr', name: 'Français' },
+    { code: 'de', name: 'Deutsch' },
+    { code: 'es', name: 'Español' },
+];
+
 interface GeneralSettingsProps {
     settings: AppSettings;
     onUpdate: (updates: Partial<AppSettings>) => void;
@@ -231,6 +243,23 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                                 {getSupportedLanguages().map(lang => (
                                     <SelectItem key={lang.code} value={lang.code}>
                                         {lang.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.translateTo.title')}</label>
+                        <p className="text-xs text-muted-foreground mb-2">{t('settings.translateTo.description')}</p>
+                        <Select value={settings.general.translateTo ?? 'auto'} onValueChange={v => handleGeneralUpdate('translateTo', v)}>
+                            <SelectTrigger className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="auto">{t('settings.translateTo.auto')}</SelectItem>
+                                {TRANSLATE_TARGETS.map(target => (
+                                    <SelectItem key={target.code} value={target.code}>
+                                        {target.name}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
