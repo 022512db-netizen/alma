@@ -2639,6 +2639,7 @@
             "pricing_input": "Input",
             "pricing_output": "Output",
             "pricing_cacheRead": "Cache read",
+            "pricing_cacheWrite": "Cache write",
             "pricingUnknown": "Unknown",
             "providerOptionsJson": "Provider Options (JSON)",
             "exampleLabel": "Example:",

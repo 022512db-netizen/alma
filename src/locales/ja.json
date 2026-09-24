@@ -2534,6 +2534,7 @@
             "pricing_input": "入力",
             "pricing_output": "出力",
             "pricing_cacheRead": "キャッシュ読み取り",
+            "pricing_cacheWrite": "キャッシュ書き込み",
             "pricingUnknown": "不明",
             "providerOptionsJson": "プロバイダーオプション（JSON）",
             "exampleLabel": "例：",

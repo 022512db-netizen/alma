@@ -1036,7 +1036,7 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
 }
 
 /** Unit prices the Model Options dialog lets the user set (USD per million tokens). */
-const PRICING_KEYS = ['input', 'output', 'cacheRead'] as const;
+const PRICING_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 
 export function NewProvidersSettings() {
     const { t } = useI18n();
@@ -4723,7 +4723,7 @@ export function NewProvidersSettings() {
                                     <label className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.pricing')}</label>
                                     <span className="text-[11px] text-muted-foreground/70">{i18n.t('settings.providersUi.pricingUnit')}</span>
                                 </div>
-                                <div className="grid grid-cols-3 gap-3">
+                                <div className="grid grid-cols-4 gap-3">
                                     {PRICING_KEYS.map(key => {
                                         const autoPrice = autoDetectedCapabilities.pricing?.[key];
                                         const value = editingCapabilities.pricing?.[key];
