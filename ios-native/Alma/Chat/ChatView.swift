@@ -41,12 +41,22 @@ struct ChatView: View {
     /// 最下就会被往回滑动").
     @State private var pinToBubble = false
     @State private var viewport: CGFloat = 0
+    /// The reading area without the keyboard: the tallest one measured.
+    /// The hold is capped by this, not by the current viewport, so the
+    /// keyboard coming up does not shrink the page under a held exchange —
+    /// the content shrank before the keyboard's inset grew, the scroll view
+    /// clamped its offset, and the older conversation rolled back in over
+    /// the exchange (Been: "点击输入框，背后的对话内容会向上回滚"). With the
+    /// keyboard up the hold runs on under it, never into the visible area.
+    @State private var readingArea: CGFloat = 0
     /// Width of the chat pane, fed to the principal toolbar item: the
     /// navigation bar proposes an unbounded width to `.principal`, so a
     /// long title otherwise runs under the back / folder buttons.
     @State private var paneWidth: CGFloat = 0
     @State private var tailHeight: CGFloat = 0
     @State private var rescueProxy: ScrollViewProxy?
+    /// DEBUG stand-in for the software keyboard (DevFlags.fakeKeyboard).
+    @State private var devKeyboard: CGFloat = 0
 
     /// How close to the end still counts as "at the bottom" (points).
     private static let bottomSlack: CGFloat = 48
@@ -148,13 +158,14 @@ struct ChatView: View {
                                 // pinned to the top, it is at least the
                                 // reading area tall (top padding, the gap to
                                 // the sentinel, the sentinel, bottom padding).
-                                // Never taller than the measured reading area:
-                                // a container length that still counts an
-                                // inset (the keyboard) leaves blank room under
-                                // the reply. The measurement only caps — if it
-                                // lags, the container length alone sizes it.
+                                // Never taller than the measured reading area
+                                // without the keyboard (`readingArea`): a
+                                // container length that still counts an inset
+                                // leaves blank room under the reply. The
+                                // measurement only caps — if it lags, the
+                                // container length alone sizes it.
                                 Color.clear.containerRelativeFrame(.vertical) { length, _ in
-                                    let area = min(length + DevFlags.holdExtra, viewport > 0 ? viewport : .infinity)
+                                    let area = min(length + DevFlags.holdExtra, readingArea > 0 ? readingArea : .infinity)
                                     return holdTail ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
                                 }
                                 VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
@@ -186,7 +197,10 @@ struct ChatView: View {
                             // bottom moves the top up, and a shrink that keeps
                             // the bottom anchored keeps `near`. This catches a
                             // scroll the drag gesture below did not see.
-                            let pulledUp = frame.minY > scrollMemo.minY + 1
+                            // Not while the reading area is being resized (the
+                            // keyboard): the page moves then without the reader,
+                            // and taking that for a pull dropped the pin.
+                            let pulledUp = frame.minY > scrollMemo.minY + 1 && Date() >= scrollMemo.resizedUntil
                             // A flick that lands on the end overshoots and bounces
                             // back: the top edge rises while ticks grow the tail
                             // past the slack before the pin catches up. That is
@@ -261,7 +275,13 @@ struct ChatView: View {
                     scrollMemo.insetBottom = v[2]
                     if v[3] != paneWidth { paneWidth = v[3] }
                     if v[0] != viewport {
+                        // Covers the keyboard's animation and the lazy rows
+                        // re-estimating their heights after it.
+                        if viewport > 0 { scrollMemo.resizedUntil = Date().addingTimeInterval(1.0) }
                         viewport = v[0]
+                        // Only once the bars are in (the first pass measures
+                        // without them), and never while the keyboard is up.
+                        if v[1] > 0, v[0] > readingArea { readingArea = v[0] }
                         logLayout("viewport")
                     }
                 }
@@ -332,8 +352,14 @@ struct ChatView: View {
             ComposerView(model: model)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if DevFlags.keyboardInset > 0 { Color.clear.frame(height: DevFlags.keyboardInset) }
+            if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .almaDevComposerFocus)) { note in
+            guard DevFlags.fakeKeyboard > 0 else { return }
+            withAnimation(.spring(duration: 0.35, bounce: 0)) { devKeyboard = (note.object as? Bool) == true ? DevFlags.fakeKeyboard : 0 }
+        }
+        #endif
         .environment(lightbox)
         .environment(model)
         .environment(model.workspace)
@@ -518,5 +544,9 @@ final class ScrollMemo {
     var near = true
     /// Last frame had the end above the viewport's bottom (bounce).
     var overscrolled = false
+    /// Until then the page moves because the reading area was resized (the
+    /// keyboard coming or going resizes the hold), not because the reader
+    /// pulled it.
+    var resizedUntil = Date.distantPast
 }
 

@@ -169,6 +169,9 @@ struct ComposerView: View {
                 focused = true
             }
         }
+        #if DEBUG
+        .onChange(of: focused) { _, now in NotificationCenter.default.post(name: .almaDevComposerFocus, object: now) }
+        #endif
         .task {
             #if DEBUG
             for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }

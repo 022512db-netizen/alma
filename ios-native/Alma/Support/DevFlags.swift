@@ -19,6 +19,10 @@ enum DevFlags {
     /// way a real keyboard's inset can leave it: room to scroll past the
     /// bubble pin that the headless simulator never has.
     nonisolated(unsafe) static let holdExtra = Double(ProcessInfo.processInfo.environment["ALMA_DEV_HOLD_EXTRA"] ?? "") ?? 0
+    /// Raise this much bottom safe area while the composer has focus, with
+    /// the keyboard's timing: the headless simulator focuses the field but
+    /// never shows the software keyboard.
+    nonisolated(unsafe) static let fakeKeyboard = Double(ProcessInfo.processInfo.environment["ALMA_DEV_FAKE_KEYBOARD"] ?? "") ?? 0
     #else
     static let expandAll = false
     static let openFirstTool = false
@@ -26,5 +30,11 @@ enum DevFlags {
     static let attachFiles: [URL] = []
     static let keyboardInset = 0.0
     static let holdExtra = 0.0
+    static let fakeKeyboard = 0.0
     #endif
+}
+
+extension Notification.Name {
+    /// DEBUG: the composer gained or lost focus (object: Bool).
+    static let almaDevComposerFocus = Notification.Name("almaDevComposerFocus")
 }
