@@ -2137,6 +2137,13 @@ html.alma-capturing .mac-traffic-light > div > svg {
     animation: team-row-flash 1.2s ease-out;
 }
 
+/* Sonner hard-codes a system font stack on its toaster, so toasts ignored the
+   font chosen in Settings → Appearance (Been). Take the page's font instead;
+   `html` outranks sonner's injected rule whatever the load order. */
+html [data-sonner-toaster] {
+    font-family: inherit;
+}
+
 /* Toasts that carry an action (scratch reference added / about to expire):
    sonner's one-row layout squeezes a CJK title and its hint beside the button.
    Restack them — icon + title on top, the hint and the button on a row below
@@ -2178,6 +2185,13 @@ html.alma-capturing .mac-traffic-light > div > svg {
     grid-row: 2;
     justify-self: end;
     margin: 0;
+}
+
+/* The toast button Enter confirms (「加入当前提问」): a quiet return glyph says so. */
+[data-sonner-toast][data-styled='true'].alma-toast-enter [data-button]::after {
+    content: '↵';
+    margin-left: 6px;
+    opacity: 0.55;
 }
 
 /* In-place translation (select text → 「翻译」): the translated run reads as

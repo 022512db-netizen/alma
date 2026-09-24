@@ -32,7 +32,14 @@ function applyThemeSnapshot(snap: ThemeSnapshot) {
             root.style.setProperty(name, value);
         }
     }
-    if (snap.fontFamily) root.style.setProperty('--ui-font-family', snap.fontFamily);
+    if (snap.fontFamily) {
+        root.style.setProperty('--ui-font-family', snap.fontFamily);
+        // The variable alone styles nothing: apply the font the way the main
+        // window does (ThemeContext), or the panel stays on the system font.
+        root.style.fontFamily = `${snap.fontFamily}, var(--font-sans)`;
+    } else {
+        root.style.fontFamily = '';
+    }
     if (snap.fontSize) root.style.setProperty('--ui-root-font-size', `${snap.fontSize}px`);
 }
 

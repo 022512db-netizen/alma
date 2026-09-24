@@ -18,6 +18,39 @@ export function useCurrentThreadId(): string | undefined {
 }
 
 /**
+ * Enter confirms the toast's "insert" action while it is up (Been: 回车就是确认).
+ * Focus is not moved onto the button: after a capture the composer usually
+ * holds it, and keys typed into a button would be lost. Enter is taken only
+ * where it would otherwise do nothing — an empty composer, or a page area
+ * that is not a field. Focus inside a web page or frame never reaches this
+ * window's key handler, so there the button itself takes focus.
+ */
+function bindEnterToToastAction(toastClass: string, confirm: () => void): () => void {
+    const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || e.keyCode === 229) return;
+        const active = document.activeElement as HTMLElement | null;
+        // A focused button (the toast's own included) keeps its own Enter.
+        if (active?.closest('button, a, [role="dialog"], [role="menu"], [role="listbox"]')) return;
+        const typing = active?.isContentEditable || (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+        if (typing) {
+            const emptyComposer = active instanceof HTMLTextAreaElement && active.closest('[data-slot="prompt-input"]') && active.value.trim() === '';
+            if (!emptyComposer) return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        confirm();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && /^(WEBVIEW|IFRAME)$/.test(active.tagName)) {
+            document.querySelector<HTMLButtonElement>(`.${toastClass} [data-button]`)?.focus({ preventScroll: true });
+        }
+    });
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+}
+
+/**
  * The one entry point every capture surface uses: create the row, tell the
  * user it is on the table. Errors surface as a toast — a right-click menu has
  * no place of its own to report.
@@ -42,11 +75,17 @@ export function useAddScratchReference() {
             try {
                 const created = await referencesApiClient.createScratch({ ...input, threadId: input.threadId ?? threadId ?? null });
                 void mutate(SCRATCH_SWR_KEY);
-                toast.success(t('references.scratch.added'), {
+                const toastClass = `alma-scratch-added-${created.id}`;
+                const insert = () => setPendingInsert(makeReferenceInsert({ label: created.label, uri: created.uri, kind: 'scratch' }));
+                let unbind = () => {};
+                const toastId = toast.success(t('references.scratch.added'), {
                     // The excerpt IS the content here, not a hint: give it the
                     // full width and drop the button under it (Been).
-                    className: 'alma-toast-stacked',
+                    // alma-toast-enter marks the button Enter confirms.
+                    className: `alma-toast-stacked alma-toast-enter ${toastClass}`,
                     description: created.label,
+                    onDismiss: () => unbind(),
+                    onAutoClose: () => unbind(),
                     action: {
                         label: t('references.scratch.insert'),
                         onClick: event => {
@@ -60,9 +99,15 @@ export function useAddScratchReference() {
                             // first: focus returns to the scroller now, and the
                             // composer's own focus then sticks.
                             event.currentTarget.blur();
-                            setPendingInsert(makeReferenceInsert({ label: created.label, uri: created.uri, kind: 'scratch' }));
+                            unbind();
+                            insert();
                         },
                     },
+                });
+                unbind = bindEnterToToastAction(toastClass, () => {
+                    unbind();
+                    insert();
+                    toast.dismiss(toastId);
                 });
                 return created;
             } catch (err) {
