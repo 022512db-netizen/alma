@@ -1,6 +1,5 @@
 import { tool, zodSchema } from 'ai';
 import { BrowserWindow, session, type WebContents } from 'electron';
-import { resolveVisibleBrowsingWc } from './visibleBrowsing';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -222,15 +221,10 @@ const waitForPageLoad = async (wc: WebContents, maxWaitMs: number = 20000): Prom
     });
 };
 
-/**
- * Fetch + extract a page. When `guestWc` is provided ("visible agent browsing"),
- * runs inside the user's sidebar browser so they watch the navigation happen;
- * otherwise spins up a hidden off-screen window. Extraction logic is identical
- * either way — only the WebContents and its teardown differ.
- */
-const fetchWithElectron = async (url: string, guestWc?: WebContents): Promise<{ html: string; contentType: string | null }> => {
-    const ownWindow = guestWc ? null : await createFetchWindow();
-    const wc = guestWc ?? ownWindow!.webContents;
+/** Fetch + extract a page in a hidden off-screen window. */
+const fetchWithElectron = async (url: string): Promise<{ html: string; contentType: string | null }> => {
+    const ownWindow = await createFetchWindow();
+    const wc = ownWindow.webContents;
 
     try {
         // Load URL with timeout
@@ -431,12 +425,10 @@ export const webFetchTool = tool({
             html = new TextDecoder('utf8').decode(limited);
             contentType = response.headers.get('content-type');
         } else {
-            // "Visible agent browsing": if enabled and the user has the sidebar
-            // browser open for this workspace, drive that visible tab so they
-            // watch the agent open the page — otherwise a hidden window.
-            const visible = resolveVisibleBrowsingWc();
+            // Read-only: always a hidden window. Only the Browser* tools (pages
+            // the agent operates) go through the visible sidebar browser.
             try {
-                const result = await fetchWithElectron(url, visible?.wc);
+                const result = await fetchWithElectron(url);
                 html = result.html;
                 contentType = result.contentType;
             } catch (electronError) {

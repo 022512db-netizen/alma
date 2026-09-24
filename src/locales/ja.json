@@ -1200,8 +1200,6 @@
         },
         "webSearch": {
             "title": "Web検索",
-            "visibleBrowsing": "エージェントのブラウジングを表示",
-            "visibleBrowsingDesc": "オンにすると、Web検索とWebフェッチがサイドバーのブラウザ内で表示タブとして実行され、エージェントがどのサイトにアクセスしているかをリアルタイムで確認できます。サイドバーのブラウザが閉じている場合は、非表示ウィンドウにフォールバックします。",
             "searchEngine": "検索エンジン",
             "selectEngine": "検索エンジンを選択",
             "xiaohongshu": "小红书（RED）",

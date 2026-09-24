@@ -2029,10 +2029,12 @@ ipcMain.handle('iab:pip-status', async () => {
 // browses while the panel is hidden.
 ipcMain.on('iab:browser-visible', async (_event, workspaceId: string, visible: boolean) => {
     const { setBrowserPanelVisible } = await import('./browser-panel-state');
-    setBrowserPanelVisible(visible);
+    setBrowserPanelVisible(workspaceId, visible);
     if (visible) {
-        const { hidePreviewPip } = await import('./preview-pip');
-        hidePreviewPip();
+        // Only this workspace's mirror: an agent browsing in another thread
+        // keeps its PIP while the user reads this one's browser.
+        const { hidePreviewPipFor } = await import('./preview-pip');
+        hidePreviewPipFor(workspaceId);
         iabManager.stopPipStreamFor(workspaceId);
     }
 });

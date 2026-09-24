@@ -6,12 +6,15 @@
  * import between main.ts and iabManager.
  */
 
-let visible = false;
+// The workspace whose Browser panel is on screen (one sidebar, so at most one).
+let visibleWorkspace: string | null = null;
 
-export function setBrowserPanelVisible(v: boolean): void {
-    visible = v;
+export function setBrowserPanelVisible(workspaceId: string, v: boolean): void {
+    if (v) visibleWorkspace = workspaceId;
+    else if (visibleWorkspace === workspaceId) visibleWorkspace = null;
 }
 
-export function isBrowserPanelVisible(): boolean {
-    return visible;
+/** Is the Browser panel on screen — for `workspaceId` when given, else for any workspace? */
+export function isBrowserPanelVisible(workspaceId?: string): boolean {
+    return workspaceId ? visibleWorkspace === workspaceId : visibleWorkspace !== null;
 }

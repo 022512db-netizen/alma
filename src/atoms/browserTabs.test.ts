@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { claimTabForUser, isUserOwnedTab, makeBlankTab, openPopupFromTab, openUrlForAgent, openUrlInTabs, type WorkspaceBrowserState } from './browserTabs';
+import {
+    claimTabForUser,
+    isUserOwnedTab,
+    makeBlankTab,
+    MAX_BACKGROUND_AGENT_BROWSERS,
+    openPopupFromTab,
+    openUrlForAgent,
+    openUrlForBackgroundAgent,
+    openUrlInTabs,
+    withAgentBrowsingWorkspace,
+    type WorkspaceBrowserState,
+} from './browserTabs';
 
 describe('openUrlInTabs', () => {
     it('opens the first page in the blank tab the panel starts with', () => {
@@ -104,5 +115,39 @@ describe('tab ownership', () => {
         expect(state.activeTabId).toBe(pinned.id);
         expect(state.tabs[1]).toMatchObject({ url: 'https://search.test', origin: 'agent' });
         expect(state.agentTabId).toBe(state.tabs[1].id);
+    });
+});
+
+describe('openUrlForBackgroundAgent', () => {
+    it('gives a workspace with no browser yet an agent tab in front', () => {
+        const state = openUrlForBackgroundAgent(undefined, 'https://example.com');
+        expect(state.tabs).toHaveLength(1);
+        expect(state.tabs[0]).toMatchObject({ url: 'https://example.com', origin: 'agent' });
+        expect(state.agentTabId).toBe(state.tabs[0].id);
+        expect(state.activeTabId).toBe(state.tabs[0].id);
+    });
+
+    it("replaces the agent's previous tab instead of piling up, and leaves the user's pages alone", () => {
+        const mine = { ...makeBlankTab(), url: 'https://mine.test', origin: 'user' as const };
+        const agent = { ...makeBlankTab(), url: 'https://old.test', origin: 'agent' as const };
+        const state = openUrlForBackgroundAgent({ tabs: [mine, agent], activeTabId: agent.id, agentTabId: agent.id }, 'https://new.test');
+        expect(state.tabs.map(t => t.url)).toEqual(['https://mine.test', 'https://new.test']);
+        expect(state.agentTabId).toBe(state.tabs[1].id);
+        expect(state.activeTabId).toBe(state.tabs[1].id);
+    });
+
+    it('keeps a pinned tab the agent once opened', () => {
+        const pinned = { ...makeBlankTab(), url: 'https://kept.test', origin: 'agent' as const, pinned: true };
+        const state = openUrlForBackgroundAgent({ tabs: [pinned], activeTabId: pinned.id, agentTabId: pinned.id }, 'https://new.test');
+        expect(state.tabs.map(t => t.url)).toEqual(['https://kept.test', 'https://new.test']);
+    });
+});
+
+describe('withAgentBrowsingWorkspace', () => {
+    it('moves a workspace to the most-recent end and caps the list', () => {
+        let list: string[] = [];
+        for (let i = 0; i < MAX_BACKGROUND_AGENT_BROWSERS + 2; i++) list = withAgentBrowsingWorkspace(list, `ws${i}`);
+        expect(list).toHaveLength(MAX_BACKGROUND_AGENT_BROWSERS);
+        expect(withAgentBrowsingWorkspace(['a', 'b'], 'a')).toEqual(['b', 'a']);
     });
 });

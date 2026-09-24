@@ -16,7 +16,7 @@ const browserOpenOutput = z.object({
 
 export const browserOpenTool = tool({
     description:
-        'Open a browser session and navigate to a URL. When the user has "visible agent browsing" on, the page opens in your own tab of the sidebar browser so they can watch; otherwise it runs in an isolated hidden window. The session persists across tool calls so you can interact with the page. For a local or private-network page, or to drive the page the user has open, load the browser skill and use alma iab instead.',
+        'Open a browser session and navigate to a URL. The page opens in your own tab of the sidebar browser so the user can watch you work (the sidebar opens on it; if the user is looking at another conversation, the tab loads in the background and a floating preview shows it). Without an app window it runs in a hidden window instead. The session persists across tool calls so you can interact with the page. For a local or private-network page, or to drive the page the user has open, load the browser skill and use alma iab instead.',
     inputSchema: zodSchema(browserOpenInput),
     outputSchema: zodSchema(browserOpenOutput),
     execute: async ({ url }) => {

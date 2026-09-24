@@ -3,7 +3,6 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 import { Upload, Download, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
@@ -96,17 +95,6 @@ export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps
 
     return (
         <div className="space-y-6">
-            {/* Visible Agent Browsing */}
-            <Card className="p-6">
-                <div className="flex items-start justify-between gap-4">
-                    <div className="flex-1">
-                        <h3 className="text-lg font-medium mb-1 text-left">{t('settings.webSearch.visibleBrowsing')}</h3>
-                        <p className="text-sm text-muted-foreground text-left">{t('settings.webSearch.visibleBrowsingDesc')}</p>
-                    </div>
-                    <Switch checked={settings.visibleAgentBrowsing === true} onCheckedChange={checked => onUpdate({ visibleAgentBrowsing: checked })} />
-                </div>
-            </Card>
-
             {/* Search Engine Selection */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.searchEngine')}</h3>

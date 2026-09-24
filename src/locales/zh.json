@@ -1295,8 +1295,6 @@
         },
         "webSearch": {
             "title": "网络搜索",
-            "visibleBrowsing": "可视化 Agent 浏览",
-            "visibleBrowsingDesc": "开启后，网络搜索和网页抓取会在侧边栏浏览器中以可见标签页运行，你可以实时看到 Agent 正在访问哪些网站。侧边栏浏览器关闭时，会自动回退到隐藏窗口。",
             "searchEngine": "搜索引擎",
             "selectEngine": "选择搜索引擎",
             "xiaohongshu": "小红书",

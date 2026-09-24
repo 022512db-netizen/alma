@@ -5,7 +5,7 @@ import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWS
 import { toolHooksContext } from './toolHooks';
 import { withOperationTimeout } from './operationTimeout';
 import { iabManager } from './iabManager';
-import { isVisibleAgentBrowsingEnabled } from './visibleBrowsing';
+import { getMainWindow } from '../main-window-ref';
 import { databaseService } from '../database-sqlite';
 
 const _require = createRequire(import.meta.url);
@@ -186,18 +186,37 @@ const waitForPageLoad = (wc: WebContents, maxWaitMs = 15_000): Promise<void> => 
 const pageTitle = (wc: WebContents): string => wc.getTitle();
 
 /**
- * Where a thread's Browser* tools act: the hidden off-screen window, or — with
- * "visible agent browsing" on — the agent's own tab in the sidebar browser of
- * the thread's workspace, so the user watches the agent browse.
+ * Where a thread's Browser* tools act: the agent's own tab in the sidebar
+ * browser of the thread's workspace, so the user watches the agent browse — or,
+ * where there is no sidebar (headless, no window, no workspace), a hidden
+ * off-screen window.
  */
 type BrowserTarget = { kind: 'hidden'; win: BrowserWindow } | { kind: 'sidebar'; workspaceId: string };
 
-/** The workspace of the thread running this tool, if any. */
+/**
+ * The workspace whose sidebar browser this tool's thread uses — the same rule
+ * the artifact sidebar binds with (a thread with artifacts on has its own
+ * artifact workspace), so the agent's tab lands in the sidebar the user sees
+ * for that thread.
+ */
 const currentWorkspaceId = (): string | undefined => {
     try {
         const threadId = toolHooksContext.getContext()?.threadId;
         if (!threadId) return undefined;
-        return databaseService.getThreadById(threadId)?.workspaceId ?? undefined;
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return undefined;
+        return (thread.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread.workspaceId) ?? undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+/** The thread this tool runs for, so the PIP can name it and expand into it. */
+const currentThread = (): { id: string; title?: string } | undefined => {
+    try {
+        const threadId = toolHooksContext.getContext()?.threadId;
+        if (!threadId) return undefined;
+        return { id: threadId, title: databaseService.getThreadById(threadId)?.title ?? undefined };
     } catch {
         return undefined;
     }
@@ -287,8 +306,22 @@ class BrowserManager {
         return this.liveWebContents(this.targets.get(this.currentKey())) !== null;
     }
 
-    private getTargetOrThrow(): WebContents {
-        const wc = this.liveWebContents(this.targets.get(this.currentKey()));
+    /**
+     * The page this thread's Browser* calls act on. A sidebar tab is re-created
+     * (and rebound) when the user switches threads — its page reloads in the
+     * background host — so give it a moment to come back before giving up.
+     */
+    private async getTarget(): Promise<WebContents> {
+        const target = this.targets.get(this.currentKey());
+        let wc = this.liveWebContents(target);
+        if (!wc && target?.kind === 'sidebar') {
+            const deadline = Date.now() + 15000; // rebinds on the reloaded page's dom-ready
+            while (!wc && Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, 150));
+                wc = this.liveWebContents(target);
+            }
+            if (!wc) throw new Error('The browser tab was closed. Use BrowserOpen again.');
+        }
         if (!wc) {
             throw new Error('Browser window is not open. Use BrowserOpen first.');
         }
@@ -296,18 +329,21 @@ class BrowserManager {
     }
 
     /**
-     * With visible agent browsing on, load `url` in the agent's sidebar tab
-     * (opening the sidebar browser if needed). Returns null when there is no
-     * sidebar to use — no workspace, the main window shows another workspace,
-     * or the tab could not be opened — so the caller falls back to the hidden
-     * window rather than failing the call.
+     * Load `url` in the agent's own tab in the thread's sidebar browser: the
+     * sidebar opens on it when the thread is on screen, otherwise the tab is
+     * kept alive in the background and the floating PIP shows it. Returns null
+     * only where there is no sidebar to use — headless mode, no main window, a
+     * thread without a workspace, or a tab that could not be opened — and the
+     * caller then uses a hidden window instead of failing the call.
      */
     private async navigateInSidebar(url: string): Promise<{ url: string; title: string } | null> {
-        if (process.env.ALMA_HEADLESS === '1' || !isVisibleAgentBrowsingEnabled()) return null;
+        if (process.env.ALMA_HEADLESS === '1') return null;
+        const mainWindow = getMainWindow();
+        if (!mainWindow || mainWindow.isDestroyed()) return null;
         const workspaceId = currentWorkspaceId();
         if (!workspaceId) return null;
         try {
-            await iabManager.navigate(workspaceId, url);
+            await iabManager.navigate(workspaceId, url, currentThread());
         } catch (e) {
             if (!isAbortedLoad(e) || !iabManager.hasLiveTarget(workspaceId)) {
                 console.warn('[BrowserOpen] sidebar browser unavailable, using hidden window:', e instanceof Error ? e.message : e);
@@ -352,7 +388,7 @@ class BrowserManager {
     }
 
     async click(selector: string): Promise<{ success: boolean; error?: string }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         try {
             const result = await wc.executeJavaScript(`
                 (function() {
@@ -371,7 +407,7 @@ class BrowserManager {
     }
 
     async type(selector: string, text: string, pressEnter = false): Promise<{ success: boolean; error?: string }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         try {
             const result = await wc.executeJavaScript(`
                 (function() {
@@ -424,7 +460,7 @@ class BrowserManager {
         title?: string;
         error?: string;
     }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         try {
             const image = await wc.capturePage();
             const size = image.getSize();
@@ -458,7 +494,7 @@ class BrowserManager {
     }
 
     async readContent(): Promise<{ url: string; title: string; markdown: string; truncated: boolean }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
 
         // Inject Readability on a cloned document to preserve the live DOM
         await wc.executeJavaScript(getReadabilityBundle());
@@ -497,7 +533,7 @@ class BrowserManager {
     }
 
     async goBack(): Promise<{ success: boolean; url: string; title: string }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         if (!wc.canGoBack()) {
             return { success: false, url: wc.getURL(), title: pageTitle(wc) };
         }
@@ -509,7 +545,7 @@ class BrowserManager {
     }
 
     async goForward(): Promise<{ success: boolean; url: string; title: string }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         if (!wc.canGoForward()) {
             return { success: false, url: wc.getURL(), title: pageTitle(wc) };
         }
@@ -521,7 +557,7 @@ class BrowserManager {
     }
 
     async reload(): Promise<{ url: string; title: string }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         wc.reload();
         await waitForPageLoad(wc);
         const url = wc.getURL();
@@ -530,7 +566,7 @@ class BrowserManager {
     }
 
     async readDom(): Promise<{ url: string; title: string; elements: string }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         const elements = await wc.executeJavaScript(`
             (function() {
                 const results = [];
@@ -587,7 +623,7 @@ class BrowserManager {
     }
 
     async evaluate(code: string): Promise<{ result: string; error?: string }> {
-        const wc = this.getTargetOrThrow();
+        const wc = await this.getTarget();
         try {
             const result = await wc.executeJavaScript(code);
             return { result: typeof result === 'string' ? result : JSON.stringify(result, null, 2) };

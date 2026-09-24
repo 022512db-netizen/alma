@@ -350,11 +350,6 @@ export interface AppSettings {
         engine: 'google' | 'xiaohongshu'; // Search engine to use
     };
 
-    // When on, WebFetch/WebSearch run inside the artifact sidebar's in-app
-    // browser (a visible tab) instead of a hidden off-screen window, so the user
-    // watches the agent navigate in real time. Falls back to the hidden window
-    // when no sidebar browser is open. Off by default.
-    visibleAgentBrowsing?: boolean;
     /** Show the floating Picture-in-Picture panel while the agent drives the desktop. Unset = on. */
     computerUsePipEnabled?: boolean;
     /**

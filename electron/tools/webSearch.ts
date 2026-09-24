@@ -1,12 +1,11 @@
 import { tool, zodSchema } from 'ai';
-import { BrowserWindow, screen, session, type WebContents } from 'electron';
+import { BrowserWindow, net, screen, session, type Session, type WebContents } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
 import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 import { toolHooksContext } from './toolHooks';
-import { resolveVisibleBrowsingWc } from './visibleBrowsing';
 
 type SearchEngine = 'google' | 'xiaohongshu';
 
@@ -388,6 +387,26 @@ function googleSerpExtractor(): BaseResult[] {
         }
     }
 
+    // A result's outbound link. Google now wraps results in its own redirects:
+    // `/url?q=<target>` names the target, `/goto?url=<token>` is opaque and is
+    // kept for main to resolve (see resolveGoogleRedirects). Any other Google
+    // link (maps, images, "more results") is not a result.
+    function resultUrl(href: string): string | null {
+        if (!href) return null;
+        if (!isGoogleInternalUrl(href)) return href;
+        try {
+            const parsed = new URL(href);
+            if (parsed.pathname === '/url') {
+                const target = parsed.searchParams.get('q') || parsed.searchParams.get('url') || '';
+                return /^https?:/i.test(target) && !isGoogleInternalUrl(target) ? target : null;
+            }
+            if (parsed.pathname === '/goto' && parsed.searchParams.get('url')) return href;
+        } catch {
+            // not a URL
+        }
+        return null;
+    }
+
     // Method 1: Use deepchat's proven selector - #search .MjjYud
     document.querySelectorAll('#search .MjjYud').forEach(item => {
         const titleEl = item.querySelector('h3');
@@ -396,11 +415,10 @@ function googleSerpExtractor(): BaseResult[] {
 
         if (titleEl && linkEl) {
             const title = collapse(titleEl.textContent);
-            const url = (linkEl as HTMLAnchorElement).href;
+            const url = resultUrl((linkEl as HTMLAnchorElement).href);
 
             if (!title || !url) return;
             if (seen.has(url)) return;
-            if (isGoogleInternalUrl(url)) return;
 
             seen.add(url);
             results.push({
@@ -426,11 +444,10 @@ function googleSerpExtractor(): BaseResult[] {
             if (!anchor) return;
 
             const title = collapse(titleEl.textContent);
-            const url = anchor.href;
+            const url = resultUrl(anchor.href);
 
             if (!title || !url) return;
             if (seen.has(url)) return;
-            if (isGoogleInternalUrl(url)) return;
 
             seen.add(url);
 
@@ -456,11 +473,10 @@ function googleSerpExtractor(): BaseResult[] {
             if (!anchor) return;
 
             const title = collapse(h3.textContent);
-            const url = anchor.href;
+            const url = resultUrl(anchor.href);
 
             if (!title || !url) return;
             if (seen.has(url)) return;
-            if (isGoogleInternalUrl(url)) return;
 
             seen.add(url);
             results.push({ title, url });
@@ -776,6 +792,58 @@ const extractSerpResults = async (wc: WebContents, extractorSource: string): Pro
         })()
     `);
     return sanitizeSerpResults(rawResults);
+};
+
+const isGoogleGotoUrl = (url: string): boolean => {
+    try {
+        const parsed = new URL(url);
+        return /(^|\.)google\.[a-z.]+$/i.test(parsed.hostname) && parsed.pathname === '/goto';
+    } catch {
+        return false;
+    }
+};
+
+/** Where a redirect link points, without following it; null if it does not redirect in time. */
+const redirectTarget = (url: string, ses: Session, timeoutMs = 5000): Promise<string | null> =>
+    new Promise(resolve => {
+        let settled = false;
+        const finish = (target: string | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try {
+                req.abort();
+            } catch {
+                // already finished
+            }
+            resolve(target);
+        };
+        const req = net.request({ url, session: ses, redirect: 'manual' });
+        const timer = setTimeout(() => finish(null), timeoutMs);
+        req.on('redirect', (_status, _method, redirectUrl) => finish(redirectUrl));
+        req.on('response', () => finish(null));
+        req.on('error', () => finish(null));
+        req.end();
+    });
+
+/**
+ * Google result links are now opaque `/goto?url=<token>` redirects; the page
+ * carries no readable target. Ask Google where each one points (one request
+ * each, in parallel, not followed) and drop the ones that do not resolve —
+ * a result the agent cannot open is worse than none.
+ */
+const resolveGoogleRedirects = async (results: BaseResult[], ses: Session): Promise<BaseResult[]> => {
+    if (!results.some(r => isGoogleGotoUrl(r.url))) return results;
+    const resolved = await Promise.all(
+        results.map(async r => {
+            if (!isGoogleGotoUrl(r.url)) return r;
+            const target = await redirectTarget(r.url, ses);
+            return target && /^https?:/i.test(target) && !isGoogleGotoUrl(target) ? { ...r, url: target } : null;
+        })
+    );
+    const kept = resolved.filter((r): r is BaseResult => r !== null);
+    console.log(`[WebSearch] Resolved ${kept.length}/${resolved.length} Google result links`);
+    return sanitizeSerpResults(kept);
 };
 
 const filterSerpResults = (candidates: BaseResult[], allowed: Set<string>, blocked: Set<string>): BaseResult[] => {
@@ -1274,7 +1342,7 @@ const collectSerpResults = async (
         console.log(`[WebSearch] Page loaded: "${pageTitle}" (${pageUrl})`);
 
         // Extract results
-        const results = await extractSerpResults(searchWindow.webContents, extractorSource);
+        const results = await resolveGoogleRedirects(await extractSerpResults(searchWindow.webContents, extractorSource), searchWindow.webContents.session);
 
         // If no results, log a snippet of the page content for debugging
         if (results.length === 0) {
@@ -1316,64 +1384,15 @@ const collectSerpResults = async (
     }
 };
 
-/**
- * "Visible agent browsing" SERP fetch: run the search inside the user's sidebar
- * browser tab so they watch it happen. The guest carries the imported Chrome
- * profile's real logins + UA, so a direct results-page load rarely trips the
- * 403 the hidden-window path dodges with its homepage-typing dance. If a consent
- * wall or CAPTCHA appears, it shows in the visible sidebar and the user can
- * solve it in place while this polls. Falls back to the hidden window on error
- * or empty results, so search never regresses.
- */
-const collectSerpResultsInGuest = async (
-    wc: WebContents,
-    url: string,
-    extractorSource: string,
-    waitSelector: string | undefined,
-    abortSignal?: AbortSignal
-): Promise<BaseResult[]> => {
-    if (abortSignal?.aborted || wc.isDestroyed()) return [];
-    await wc.loadURL(url);
-
-    const selector = waitSelector || 'h3';
-    const deadline = Date.now() + MAX_SERP_SELECTOR_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-        if (abortSignal?.aborted || wc.isDestroyed()) return [];
-        try {
-            const found = await wc.executeJavaScript(`!!document.querySelector(${JSON.stringify(selector)})`);
-            if (found) break;
-        } catch {
-            // Page still navigating — keep polling.
-        }
-        await new Promise(resolve => setTimeout(resolve, 800));
-    }
-    if (wc.isDestroyed()) return [];
-
-    await simulatePageScrolling(wc);
-    return extractSerpResults(wc, extractorSource);
-};
-
 const performSearch = async (
     { query, allowed_domains, blocked_domains, max_results, include_markdown }: z.infer<typeof webSearchInputSchema>,
     abortSignal?: AbortSignal,
     onCaptcha?: () => void
 ): Promise<EnrichedResult[]> => {
-    // If "visible agent browsing" is on and the sidebar browser is open for this
-    // thread's workspace, run the SERP in that visible tab (with hidden-window
-    // fallback). Resolved once and shared by every engine branch below.
-    const visible = resolveVisibleBrowsingWc();
-    const runSerp = async (url: string, extractorSource: string, selector: string): Promise<BaseResult[]> => {
-        if (visible) {
-            try {
-                const r = await collectSerpResultsInGuest(visible.wc, url, extractorSource, selector, abortSignal);
-                if (r.length > 0 || abortSignal?.aborted) return r;
-                console.warn('[WebSearch] Visible search yielded no results; falling back to hidden window');
-            } catch (e) {
-                console.warn('[WebSearch] Visible search failed; falling back to hidden window:', e);
-            }
-        }
-        return collectSerpResults(url, extractorSource, selector, abortSignal, onCaptcha);
-    };
+    // Read-only: the SERP always loads in a hidden window. Only the Browser*
+    // tools (pages the agent operates) go through the visible sidebar browser.
+    const runSerp = (url: string, extractorSource: string, selector: string): Promise<BaseResult[]> =>
+        collectSerpResults(url, extractorSource, selector, abortSignal, onCaptcha);
 
     const normalizedAllowed = new Set((allowed_domains ?? []).map(normalizeDomain).filter(Boolean));
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));

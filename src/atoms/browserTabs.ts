@@ -47,6 +47,33 @@ export interface WorkspaceBrowserState {
 /** Per-workspace browser tab state. Empty until the panel seeds a first tab. */
 export const browserTabsAtom = atom<Record<string, WorkspaceBrowserState>>({});
 
+/**
+ * Workspaces (most recent last) whose agent tab must stay alive while another
+ * workspace is on screen: an agent in a background thread browses in its own
+ * sidebar tab, which BackgroundAgentBrowsers keeps mounted (and bound to
+ * `alma iab`) until the user switches to that workspace. Capped so a long
+ * session doesn't keep a webview alive for every workspace it touched.
+ */
+export const agentBrowsingWorkspacesAtom = atom<string[]>([]);
+export const MAX_BACKGROUND_AGENT_BROWSERS = 4;
+
+export function withAgentBrowsingWorkspace(list: string[], workspaceId: string): string[] {
+    return [...list.filter(w => w !== workspaceId), workspaceId].slice(-MAX_BACKGROUND_AGENT_BROWSERS);
+}
+
+/**
+ * A background thread's agent starts browsing: its workspace gets a fresh
+ * agent tab in front (it is not on screen, so nobody is reading there). The
+ * agent's previous tab, if any, is replaced rather than piling up — only one
+ * of a workspace's tabs is ever the agent's.
+ */
+export function openUrlForBackgroundAgent(state: WorkspaceBrowserState | undefined, url: string): WorkspaceBrowserState {
+    const cur = state ?? { tabs: [], activeTabId: '' };
+    const old = cur.tabs.find(t => t.id === cur.agentTabId && t.origin === 'agent' && !t.pinned);
+    const rest = old ? { ...cur, tabs: cur.tabs.filter(t => t.id !== old.id), agentTabId: undefined } : cur;
+    return openUrlForAgent(rest, url, { userReading: false }).state;
+}
+
 let tabSeq = 0;
 /** Generate a process-unique tab id (avoids Math.random / Date.now in hot paths). */
 export function makeTabId(): string {

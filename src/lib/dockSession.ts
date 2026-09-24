@@ -97,7 +97,11 @@ export function restoreBrowserTabs(session: Pick<DockSession, 'browserTabs' | 'a
         pinned: t.pinned || undefined,
     }));
     const active = tabs[session.activeBrowserTab] ?? tabs[tabs.length - 1];
-    return { tabs, activeTabId: active.id };
+    // The agent's own tab stays the agent's: without agentTabId the agent would
+    // drive it as an unowned page, and it would not be kept alive when the user
+    // leaves the thread.
+    const agentTab = tabs.filter(t => t.origin === 'agent' && !t.pinned).pop();
+    return agentTab ? { tabs, activeTabId: active.id, agentTabId: agentTab.id } : { tabs, activeTabId: active.id };
 }
 
 export interface DockSessionStore {

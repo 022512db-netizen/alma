@@ -81,6 +81,19 @@ describe('browser tab snapshot / restore', () => {
         expect(restored?.tabs.map(t => t.url)).toEqual(['https://b.test/', 'https://c.test/']);
         expect(restored?.activeTabId).toBe('id2');
         expect(restored?.tabs.every(t => t.loading)).toBe(true);
+        // The agent's page is still the agent's tab after a restore.
+        expect(restored?.agentTabId).toBe('id1');
+    });
+
+    it('restores no agent tab when the agent had none (or only pinned ones)', () => {
+        const snap = snapshotBrowserTabs({
+            tabs: [
+                { id: 'a', url: 'https://a.test/', title: 'A', canGoBack: false, canGoForward: false, loading: false, origin: 'agent', pinned: true },
+                { id: 'b', url: 'https://b.test/', title: 'B', canGoBack: false, canGoForward: false, loading: false, origin: 'user' },
+            ],
+            activeTabId: 'b',
+        });
+        expect(restoreBrowserTabs(snap, () => 'x')?.agentTabId).toBeUndefined();
     });
 
     it('a blank active tab means no active page; nothing saved restores nothing', () => {

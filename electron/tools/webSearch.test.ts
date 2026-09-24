@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom';
 
 import { __webSearchTestUtils } from './webSearch';
 
-const { duckDuckGoSerpExtractor, sanitizeSerpResults, decodeDuckDuckGoRedirect, normalizeTimeSensitiveQuery } = __webSearchTestUtils;
+const { googleSerpExtractor, duckDuckGoSerpExtractor, sanitizeSerpResults, decodeDuckDuckGoRedirect, normalizeTimeSensitiveQuery } = __webSearchTestUtils;
 
 type AnyGlobals = typeof globalThis & {
     document?: Document;
@@ -103,6 +103,23 @@ describe('duckDuckGoSerpExtractor', () => {
         expect(results).toHaveLength(1);
         expect(results[0].title).toContain('北京天气');
         expect(results[0].snippet).toContain('天气预报');
+    });
+});
+
+describe('googleSerpExtractor', () => {
+    it('keeps results behind Google redirect links and drops other Google links', () => {
+        const html = `
+            <div id="search">
+                <div class="MjjYud"><a href="https://www.google.com/goto?url=CAESopaque"><h3>Opaque</h3></a><div class="VwiC3b">One</div></div>
+                <div class="MjjYud"><a href="https://www.google.com/url?q=https%3A%2F%2Fexample.org%2Fa&amp;sa=U"><h3>Wrapped</h3></a></div>
+                <div class="MjjYud"><a href="https://example.net/b"><h3>Direct</h3></a></div>
+                <div class="MjjYud"><a href="https://www.google.com/maps?q=x"><h3>Maps</h3></a></div>
+            </div>
+        `;
+
+        const results = withDom(html, () => googleSerpExtractor());
+        expect(results.map(r => r.url)).toEqual(['https://www.google.com/goto?url=CAESopaque', 'https://example.org/a', 'https://example.net/b']);
+        expect(results[0].snippet).toBe('One');
     });
 });
 

@@ -1297,8 +1297,6 @@
         },
         "webSearch": {
             "title": "Web Search",
-            "visibleBrowsing": "Visible agent browsing",
-            "visibleBrowsingDesc": "When on, Web Search and Web Fetch run inside the sidebar browser as a visible tab, so you watch the agent navigate in real time. When the sidebar browser is closed, they fall back to a hidden window.",
             "searchEngine": "Search Engine",
             "selectEngine": "Select Search Engine",
             "xiaohongshu": "Xiaohongshu (RED)",

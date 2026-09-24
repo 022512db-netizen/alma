@@ -18,20 +18,9 @@ import fs from 'fs';
 import path from 'path';
 import { PREVIEW_BROWSER_PARTITION } from './chromeProfileImporter';
 import { getMainWindow } from '../main-window-ref';
-import { databaseService } from '../database-sqlite';
 import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
 import { boundScreenshotSize } from './iabScreenshotBounds';
-
-/** Whether "visible agent browsing" is enabled (read inline to avoid a cycle with visibleBrowsing.ts). */
-function visibleAgentBrowsingOn(): boolean {
-    try {
-        const s = databaseService.getSettings();
-        return s?.settingsData ? JSON.parse(s.settingsData)?.visibleAgentBrowsing === true : false;
-    } catch {
-        return false;
-    }
-}
 
 export interface IabTarget {
     workspaceId: string;
@@ -305,7 +294,10 @@ export class IabManager {
         const win = getMainWindow();
         if (!win || win.isDestroyed()) return false;
         win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url });
-        const deadline = Date.now() + 6000;
+        // The tab binds on the page's dom-ready (a webview has no webContents id
+        // before it), so a slow first load delays the bind. Too short a wait sends
+        // the agent to the hidden window while its sidebar tab keeps loading.
+        const deadline = Date.now() + 15000;
         while (Date.now() < deadline) {
             await new Promise(r => setTimeout(r, 150));
             const t = this.liveTarget(workspaceId);
@@ -322,13 +314,12 @@ export class IabManager {
         }
     }
 
-    async navigate(workspaceId: string | undefined, url: string): Promise<IabPageInfo> {
-        // No browser open yet? If "visible agent browsing" is on, open a fresh
-        // agent tab in the sidebar and let it load the URL, so the user watches
-        // the agent browse rather than hitting "open the Preview panel first".
-        // A bound tab that is the USER's page gets the same treatment regardless
-        // of that setting: the agent never loads its URL over what the user is
-        // reading — it gets a tab of its own beside it.
+    async navigate(workspaceId: string | undefined, url: string, thread?: { id: string; title?: string }): Promise<IabPageInfo> {
+        // No browser open yet? Open a fresh agent tab in the sidebar and let it
+        // load the URL, so the user watches the agent browse rather than hitting
+        // "open the Preview panel first". A bound tab that is the USER's page
+        // gets the same treatment: the agent never loads its URL over what the
+        // user is reading — it gets a tab of its own beside it.
         let openedFreshTab = false;
         const current = this.liveTarget(workspaceId);
         if (current?.userOwned) {
@@ -336,7 +327,7 @@ export class IabManager {
             if (!openedFreshTab) {
                 throw new Error('The sidebar browser tab belongs to the user; could not open a tab for the agent.');
             }
-        } else if (!current && visibleAgentBrowsingOn()) {
+        } else if (!current) {
             openedFreshTab = await this.requestAgentTab(workspaceId, url);
         }
         const t = this.resolve(workspaceId);
@@ -381,20 +372,22 @@ export class IabManager {
                 }
             });
         }
-        this.maybeAutoShowPip(workspaceId);
+        this.maybeAutoShowPip(workspaceId, thread);
         return this.info(workspaceId);
     }
 
     /**
-     * Auto-show the floating PIP mirror when the agent browses but the Browser
-     * panel isn't visible to the user (Codex-style: watch it while you work
-     * elsewhere). No-op if "visible agent browsing" is off, the panel is already
-     * visible, or nothing is bound.
+     * Auto-show the floating PIP mirror when the agent browses but that
+     * workspace's Browser panel isn't visible to the user (Codex-style: watch it
+     * while you work elsewhere, or while another thread is on screen). No-op if
+     * the panel is already visible or nothing is bound.
      */
-    private maybeAutoShowPip(workspaceId: string | undefined): void {
+    private maybeAutoShowPip(workspaceId: string | undefined, thread?: { id: string; title?: string }): void {
         try {
-            if (!visibleAgentBrowsingOn() || isBrowserPanelVisible() || !this.hasLiveTarget(workspaceId)) return;
-            showPreviewPip(workspaceId ?? this.soleWorkspaceId());
+            if (!this.hasLiveTarget(workspaceId)) return;
+            const ws = workspaceId ?? this.soleWorkspaceId();
+            if (isBrowserPanelVisible(ws)) return;
+            showPreviewPip(ws, thread);
         } catch {
             // best effort — the PIP is a nicety, never block navigation
         }
@@ -1491,11 +1484,9 @@ export class IabManager {
     }
 
     // ---------------------------------------------------------------------
-    // "Visible agent browsing" support — lets WebFetch/WebSearch run inside the
-    // user-facing sidebar browser instead of a hidden off-screen window, so the
-    // user watches the agent navigate in real time (Codex-style). The tools
-    // reuse the guest's own WebContents (already logged in via the imported
-    // Chrome profile) rather than spawning a throwaway window.
+    // Direct access for the Browser* tools (browserManager), which drive the
+    // agent's sidebar tab with the guest's own WebContents (already logged in
+    // via the imported Chrome profile) instead of a throwaway window.
     // ---------------------------------------------------------------------
 
     /** True if a live in-app browser is bound for this workspace (or the sole one). */

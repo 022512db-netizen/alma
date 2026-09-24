@@ -100,7 +100,7 @@ const GUEST_MENU_ITEM = 'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 t
 // One button of the selection strip — the same segment the chat and the file
 // preview draw over a selection (SelectionReferenceToolbar / QuotePopup).
 const STRIP_BUTTON = 'flex items-center gap-1.5 px-2 py-1 transition-colors first:rounded-l-md last:rounded-r-md hover:bg-muted disabled:opacity-60';
-const PREVIEW_BROWSER_PARTITION = 'persist:alma-browser';
+export const PREVIEW_BROWSER_PARTITION = 'persist:alma-browser';
 
 // Chromium-family profile importer bridge exposed by preload (electron/preload.ts).
 interface ImportableProfile {

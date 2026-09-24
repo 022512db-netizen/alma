@@ -153,6 +153,13 @@ contextBridge.exposeInMainWorld('almaIab', {
         ipcRenderer.on('iab:open-tab', handler);
         return () => ipcRenderer.removeListener('iab:open-tab', handler);
     },
+    // Main → renderer: the PIP was expanded; show this workspace's browser in
+    // the sidebar (main has already navigated to its thread).
+    onRevealBrowser: (callback: (payload: { workspaceId: string }) => void) => {
+        const handler = (_: unknown, payload: { workspaceId: string }) => callback(payload);
+        ipcRenderer.on('iab:reveal-browser', handler);
+        return () => ipcRenderer.removeListener('iab:reveal-browser', handler);
+    },
     // Main → renderer: a preview <webview> guest asked for a popup
     // (target="_blank" / window.open). Main denied the native window; the
     // renderer opens the URL as a tab next to the opener.

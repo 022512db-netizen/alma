@@ -12,7 +12,7 @@
  * avoids circular imports: server.ts is constructed FROM main.ts, so it
  * can't import from main.ts directly.
  */
-import type { BrowserWindow } from 'electron';
+import { app, type BrowserWindow } from 'electron';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -34,9 +34,15 @@ export function getMainWindow(): BrowserWindow | null {
 export function focusMainWindowAndNavigateToThread(threadId: string): boolean {
     const win = getMainWindow();
     if (!win) return false;
+    bringMainWindowForward(win);
+    win.webContents.send('navigate-to-thread', threadId);
+    return true;
+}
+
+/** Restore, show and focus the main window — except in a hidden dev instance (ALMA_START_HIDDEN=1), which never puts a window on screen. */
+export function bringMainWindowForward(win: BrowserWindow): void {
+    if (!app.isPackaged && process.env.ALMA_START_HIDDEN === '1') return;
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-    win.webContents.send('navigate-to-thread', threadId);
-    return true;
 }

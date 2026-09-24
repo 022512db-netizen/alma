@@ -3,7 +3,7 @@ import i18n from '@/lib/i18n';
 import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
-import { atom, useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { MentionInspector } from './MentionInspector';
 import { mentionPageVisibleAtom } from '@/atoms/references';
 import {
@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { windowChromeRightPadding } from '@/lib/windowChrome';
-import { browserTabsAtom, openUrlForAgent } from '@/atoms/browserTabs';
+import { agentBrowsingWorkspacesAtom, browserTabsAtom, openUrlForAgent, openUrlForBackgroundAgent, withAgentBrowsingWorkspace } from '@/atoms/browserTabs';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -41,6 +41,7 @@ import { onLayoutReset } from '@/lib/layoutReset';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
+import { BackgroundAgentBrowsers } from './preview/BackgroundAgentBrowsers';
 import { GitPanel } from './git/GitPanel';
 import { WorkspaceDiffViewer } from './git/WorkspaceDiffViewer';
 import { ToolRunsPanel } from '@/components/tools';
@@ -140,6 +141,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // the user is reading a page there, the agent's tab lands behind it and
     // nothing on screen moves.
     const setBrowserTabs = useSetAtom(browserTabsAtom);
+    const setAgentBrowsingWorkspaces = useSetAtom(agentBrowsingWorkspacesAtom);
     // "Is the user reading the browser right now?" — only then does the agent
     // tab stay behind. A page left in a closed sidebar is not being read, and
     // a hidden browser panel never binds its tabs, so the agent would wait on
@@ -151,8 +153,14 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         const iab = (window as unknown as { almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string }) => void) => () => void } }).almaIab;
         if (!iab?.onOpenTab) return;
         return iab.onOpenTab(({ workspaceId: pushedWs, url }) => {
-            // A background thread must not hijack the sidebar the user is viewing.
-            if (pushedWs && workspaceId && pushedWs !== workspaceId) return;
+            // A background thread must not hijack the sidebar the user is
+            // viewing: its agent tab opens in that thread's own browser, kept
+            // alive off-stage by BackgroundAgentBrowsers (main shows the PIP).
+            if (pushedWs && pushedWs !== workspaceId) {
+                setBrowserTabs(prev => ({ ...prev, [pushedWs]: openUrlForBackgroundAgent(prev[pushedWs], url) }));
+                setAgentBrowsingWorkspaces(list => withAgentBrowsingWorkspace(list, pushedWs));
+                return;
+            }
             const key = workspaceId || '__none__';
             let background = false;
             setBrowserTabs(prev => {
@@ -164,7 +172,34 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             setIsOpen(true);
             setActiveTab('preview');
         });
-    }, [workspaceId, setBrowserTabs, setIsOpen, setActiveTab]);
+    }, [workspaceId, setBrowserTabs, setIsOpen, setActiveTab, setAgentBrowsingWorkspaces]);
+
+    // The floating PIP was expanded: main navigated to the agent's thread, and
+    // that thread's browser opens in the sidebar once its workspace is bound
+    // (the thread switch closes the dock first, so this waits for the bind).
+    const [revealWorkspaceId, setRevealWorkspaceId] = useState<string | null>(null);
+    useEffect(() => {
+        const iab = (window as unknown as { almaIab?: { onRevealBrowser?: (cb: (p: { workspaceId: string }) => void) => () => void } }).almaIab;
+        return iab?.onRevealBrowser?.(({ workspaceId: ws }) => setRevealWorkspaceId(ws));
+    }, []);
+    useEffect(() => {
+        if (!revealWorkspaceId || revealWorkspaceId !== workspaceId) return;
+        setRevealWorkspaceId(null);
+        setIsOpen(true);
+        setActiveTab('preview');
+    }, [revealWorkspaceId, workspaceId, setIsOpen, setActiveTab]);
+
+    // Leaving a workspace whose agent has a tab: keep that tab alive in the
+    // background so the agent's browsing survives the user switching threads.
+    const browserTabsStore = useStore();
+    const prevWorkspaceIdRef = useRef(workspaceId);
+    useEffect(() => {
+        const prev = prevWorkspaceIdRef.current;
+        prevWorkspaceIdRef.current = workspaceId;
+        if (!prev || prev === workspaceId) return;
+        if (!browserTabsStore.get(browserTabsAtom)[prev]?.agentTabId) return;
+        setAgentBrowsingWorkspaces(list => withAgentBrowsingWorkspace(list, prev));
+    }, [workspaceId, browserTabsStore, setAgentBrowsingWorkspaces]);
 
     // Whether this workspace has any live browser tabs. Derived through a
     // per-workspace selector atom so tab patches (title/loading churn while a
@@ -1303,6 +1338,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     <PreviewContainer isVisible={browserShown} />
                 </div>
             )}
+            <BackgroundAgentBrowsers currentWorkspaceId={workspaceId} width={browserRect?.width ?? 1024} height={browserRect?.height ?? 768} />
         </>
     );
 });

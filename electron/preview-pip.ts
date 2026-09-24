@@ -13,12 +13,17 @@ import { upsertPresentation, invalidatePresentation, isPipStackOpen, listPipItem
 
 const browserItemId = (workspace: string | undefined): string => `browser:${workspace ?? 'sole'}`;
 
-/** Open (or refocus) the PIP mirroring the given workspace's in-app browser. */
-export function showPreviewPip(workspace?: string): void {
+/**
+ * Open (or refocus) the PIP mirroring the given workspace's in-app browser.
+ * `thread` is the thread the agent browses for: its title tells mirrors apart,
+ * and expanding the PIP opens that thread.
+ */
+export function showPreviewPip(workspace?: string, thread?: { id: string; title?: string }): void {
     upsertPresentation({
         id: browserItemId(workspace),
         kind: 'browser',
-        label: 'Browser',
+        label: thread?.title?.trim() || 'Browser',
+        threadId: thread?.id,
         workspace,
     });
 }
@@ -32,6 +37,17 @@ export function hidePreviewPip(): void {
     // Retire only the browser presentations; a live Computer-Use mirror in the
     // same panel must survive "close the browser preview".
     for (const item of browserItems) invalidatePresentation(item.id);
+}
+
+/** Retire just one workspace's browser mirror (its panel came on screen). */
+export function hidePreviewPipFor(workspace: string): void {
+    const item = listPipItems().find(i => i.kind === 'browser' && i.id === browserItemId(workspace));
+    if (!item) return;
+    if (listPipItems().length === 1) {
+        hidePipStack();
+        return;
+    }
+    invalidatePresentation(item.id);
 }
 
 export function isPreviewPipOpen(): boolean {

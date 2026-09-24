@@ -33,6 +33,7 @@ import { BrowserWindow, screen, app } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pipStackHtml } from './pipStackHtml';
+import { getMainWindow, bringMainWindowForward, focusMainWindowAndNavigateToThread } from '../main-window-ref';
 
 export type PipItemKind = 'browser' | 'computer';
 
@@ -177,15 +178,19 @@ const FOCUS_SENTINEL = 'https://alma.pip.local/focus-main';
 const SELECT_SENTINEL = 'https://alma.pip.local/select/';
 const CLOSE_ITEM_SENTINEL = 'https://alma.pip.local/close-item/';
 
-/** Bring the main Alma window to the front (the PIP's "expand" affordance). */
+/**
+ * The PIP's "expand" affordance: bring the main Alma window to the front, on
+ * the thread the shown mirror belongs to. It must be the MAIN window — the app
+ * keeps hidden helper windows (tool browsers, overlays, menus), and "the first
+ * other window" was often one of those, so expand appeared to do nothing.
+ */
 function focusMainWindow(): void {
-    for (const w of BrowserWindow.getAllWindows()) {
-        if (w === win || w.isDestroyed()) continue;
-        if (w.isMinimized()) w.restore();
-        w.show();
-        w.focus();
-        break;
-    }
+    const item = activeItemId ? items.get(activeItemId) : undefined;
+    const main = getMainWindow();
+    if (!main || main.isDestroyed()) return;
+    if (!(item?.threadId && focusMainWindowAndNavigateToThread(item.threadId))) bringMainWindowForward(main);
+    // A browser mirror expands into that thread's sidebar browser.
+    if (item?.kind === 'browser' && item.workspace) main.webContents.send('iab:reveal-browser', { workspaceId: item.workspace });
 }
 
 function ensureWindow(): BrowserWindow {
@@ -338,7 +343,8 @@ export function upsertPresentation(args: UpsertPresentationArgs): void {
     completing.delete(args.id);
     const w = ensureWindow();
     render();
-    if (!w.isVisible()) {
+    // A hidden dev instance (ALMA_START_HIDDEN=1) keeps the panel off screen too.
+    if (!w.isVisible() && (app.isPackaged || process.env.ALMA_START_HIDDEN !== '1')) {
         // showInactive: never steal focus from what the user is doing.
         w.once('ready-to-show', () => w.showInactive());
         w.showInactive();
