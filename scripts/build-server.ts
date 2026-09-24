@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 
+const { version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')) as { version: string };
+
 const result = await esbuild.build({
     entryPoints: [path.join(root, 'electron/headless/server-entry.ts')],
     bundle: true,
@@ -119,6 +121,10 @@ const result = await esbuild.build({
             },
         },
     ],
+
+    define: {
+        __ALMA_VERSION__: JSON.stringify(version),
+    },
 
     minify: true, // reduce bundle size for faster Node.js parse time
     sourcemap: false,

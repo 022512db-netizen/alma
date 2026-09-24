@@ -46,4 +46,11 @@ describe('shouldAutoStartActivityRecorder', () => {
         expect(shouldAutoStartActivityRecorder('linux', { enabled: 'yes' })).toBe(false);
         expect(shouldAutoStartActivityRecorder('linux', { enabled: true })).toBe(true);
     });
+
+    it('never starts in the headless server, even when enabled', () => {
+        const headless = { ALMA_HEADLESS: '1' };
+        expect(shouldAutoStartActivityRecorder('darwin', undefined, headless)).toBe(false);
+        expect(shouldAutoStartActivityRecorder('darwin', { enabled: true }, headless)).toBe(false);
+        expect(shouldAutoStartActivityRecorder('linux', { enabled: true }, headless)).toBe(false);
+    });
 });

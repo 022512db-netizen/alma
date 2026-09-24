@@ -233,9 +233,6 @@ function declined(reason: UserQuestionReason): UserQuestionResult {
 export async function requestUserQuestion(input: UserQuestionRequestInput): Promise<UserQuestionResult> {
     ensureHandler();
 
-    if (process.env.ALMA_HEADLESS === '1') {
-        return declined('declined');
-    }
     if (input.metadata?.isSubagent === true) {
         // Subagents have no dedicated UI surface; treat as skipped rather than blocking.
         return declined('declined');
@@ -273,6 +270,8 @@ export async function requestUserQuestion(input: UserQuestionRequestInput): Prom
         });
         input.signal?.addEventListener('abort', onAbort, { once: true });
         if (input.signal?.aborted) onAbort();
+        // The headless server has no windows: a connected phone answers, and
+        // with no client at all the question is declined at once.
         else if (!sendRequestToWindows(request)) finalize(requestId, 'decline', [], 'no-window');
     });
 }

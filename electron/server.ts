@@ -4969,8 +4969,10 @@ export class APIServer {
         // normally served by the E2E relay responder alone, never by this
         // unauthenticated loopback server. A native phone build running against
         // a plaintext `ALMA_DEV_BASE_URL` has no relay, so opt them in here for
-        // that case only.
-        if (process.env.NODE_ENV !== 'production' && process.env.ALMA_DEV_LOCAL_HANDOFF === '1') {
+        // that case only. The headless server's web UI is exactly such a
+        // client: it answers approvals and questions on this loopback port,
+        // which on a server already grants full control.
+        if (process.env.ALMA_HEADLESS === '1' || (process.env.NODE_ENV !== 'production' && process.env.ALMA_DEV_LOCAL_HANDOFF === '1')) {
             const serve =
                 (handler: (path: string, method: string, body?: Buffer) => Response | null) => async (req: express.Request, res: express.Response) => {
                     const body = req.method === 'GET' ? undefined : Buffer.from(JSON.stringify(req.body ?? {}));
@@ -7158,6 +7160,24 @@ export class APIServer {
             console.log(`[404] Unmatched route: ${req.method} ${req.originalUrl}`);
             res.status(404).json({ error: 'Route not found', path: req.originalUrl });
         });
+
+        // The headless server's web UI (the renderer built for the browser, see
+        // web/). Only /api and /ws are the server's own; everything else is
+        // the app shell, which routes by hash.
+        const webDir = process.env.ALMA_HEADLESS === '1' ? process.env.ALMA_WEB_DIR : undefined;
+        if (webDir && fs.existsSync(path.join(webDir, 'index.html'))) {
+            this.app.use(
+                express.static(webDir, {
+                    index: 'index.html',
+                    maxAge: '7d',
+                    // Hashed assets can be cached; the shell must pick up an upgrade.
+                    setHeaders: (res, filePath) => {
+                        if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+                    },
+                })
+            );
+            console.log(`[Routes] Web UI served from ${webDir}`);
+        }
 
         console.log('[Routes] All routes registered');
     }
@@ -15046,10 +15066,9 @@ export class APIServer {
 
             if (
                 (path === HANDOFF_QUESTION_WS_PATH || path === HANDOFF_APPROVAL_WS_PATH) &&
-                process.env.NODE_ENV !== 'production' &&
-                process.env.ALMA_DEV_LOCAL_HANDOFF === '1'
+                (process.env.ALMA_HEADLESS === '1' || (process.env.NODE_ENV !== 'production' && process.env.ALMA_DEV_LOCAL_HANDOFF === '1'))
             ) {
-                // DEV ONLY mirror of the relay responder's handoff sockets (see /api/handoff/* above).
+                // Mirror of the relay responder's handoff sockets (see /api/handoff/* above).
                 const notify = (event: unknown) => {
                     try {
                         ws.send(JSON.stringify(event));
@@ -25435,9 +25454,12 @@ Never:
         // Ensure the bundled computer-use MCP server is registered before the
         // client starts — this way the first init picks it up. See
         // electron/mcp-servers/computer-use-register.ts for the rationale.
+        // The headless server has no screen to drive, so it never adds it.
         try {
-            const { registerComputerUseMCPServer } = await import('./mcp-servers/computer-use-register');
-            registerComputerUseMCPServer();
+            if (process.env.ALMA_HEADLESS !== '1') {
+                const { registerComputerUseMCPServer } = await import('./mcp-servers/computer-use-register');
+                registerComputerUseMCPServer();
+            }
         } catch (e) {
             console.error('[MCP] computer-use auto-register failed:', e);
         }
@@ -31659,7 +31681,9 @@ ${result.logs}
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const workspacePath = settings?.workspace?.path || path.join(os.homedir(), 'Library', 'Application Support', 'alma', 'workspaces', 'default');
+            // The default workspace lives under userData, which is only
+            // ~/Library/Application Support on macOS.
+            const workspacePath = settings?.workspace?.path || databaseService.getOrCreateDefaultWorkspace().path;
 
             this.threadArchiver = new ThreadArchiver(workspacePath);
             this.threadArchiver.start();

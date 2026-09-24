@@ -1,0 +1,216 @@
+#!/usr/bin/env tsx
+/**
+ * Package the headless server (`alma-server`) as a self-contained Linux
+ * tarball: the Node runtime running this script, the server/TUI bundles, the
+ * native modules they load at runtime (installed fresh for THAT Node, never
+ * the Electron-ABI builds in the repo's node_modules), the bundled tools
+ * (bun, uv, rtk, lark-cli, skills, `alma` CLI) and the web UI.
+ *
+ *   alma-server-<version>-linux-<arch>/
+ *     bin/alma-server      launcher (symlink it into PATH)
+ *     runtime/node         Node.js
+ *     lib/                 server.mjs, tui.mjs, node_modules/
+ *     resources/           laid out like Electron's Resources dir
+ *     resources/web/       browser UI
+ *
+ * Run it on the target platform (the CI runner of that arch, or a container):
+ *
+ *   pnpm build:server && pnpm build:tui && pnpm build:web && pnpm download-vendors
+ *   pnpm package:server            → dist-electron/alma-server-<version>-linux-<arch>.tar.gz
+ *
+ * Options: --out <dir> (default dist-electron), --skip-tarball (stage only).
+ */
+
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const argValue = (flag: string) => {
+    const i = args.indexOf(flag);
+    return i >= 0 ? args[i + 1] : undefined;
+};
+const outDir = path.resolve(root, argValue('--out') || 'dist-electron');
+const skipTarball = args.includes('--skip-tarball');
+
+if (process.platform !== 'linux') {
+    console.error(`alma-server packages are built on Linux (this is ${process.platform}); use a Linux runner or container.`);
+    process.exit(1);
+}
+const arch = process.arch === 'x64' || process.arch === 'arm64' ? process.arch : null;
+if (!arch) {
+    console.error(`Unsupported architecture: ${process.arch}`);
+    process.exit(1);
+}
+
+const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
+const name = `alma-server-${version}-linux-${arch}`;
+const stage = path.join(outDir, name);
+
+/** Packages the bundle imports at runtime (see the externals in scripts/build-server.ts). */
+const RUNTIME_PACKAGES = [
+    // Imported at startup: the server does not load without them.
+    'better-sqlite3',
+    'node-pty',
+    '@napi-rs/canvas',
+    'jieba-wasm',
+    'font-list',
+    // Loaded through createRequire(), which esbuild leaves unbundled.
+    'ws',
+    'turndown',
+    'turndown-plugin-gfm',
+    'discord.js',
+    // Memory vector search (resolved with require.resolve, platform package pulled in by npm).
+    'sqlite-vec',
+    // Faster WebSocket frames; `ws` falls back without them.
+    'bufferutil',
+    'utf-8-validate',
+];
+
+function requireFile(file: string, hint: string): string {
+    const full = path.join(root, file);
+    if (!fs.existsSync(full)) {
+        console.error(`Missing ${file}: run \`${hint}\` first.`);
+        process.exit(1);
+    }
+    return full;
+}
+
+function installedVersion(pkg: string): string {
+    const manifest = path.join(root, 'node_modules', pkg, 'package.json');
+    if (!fs.existsSync(manifest)) {
+        console.error(`${pkg} is not installed in the repo; run \`pnpm install\` first.`);
+        process.exit(1);
+    }
+    return (JSON.parse(fs.readFileSync(manifest, 'utf8')) as { version: string }).version;
+}
+
+function copy(from: string, to: string) {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.cpSync(from, to, { recursive: true, dereference: true, preserveTimestamps: true });
+}
+
+const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
+const tuiBundle = requireFile('bin/tui.mjs', 'pnpm build:tui');
+const webDist = requireFile('web/dist/index.html', 'pnpm build:web');
+const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
+    tool,
+    dir: requireFile(`vendor/${tool}/linux-${arch}`, 'pnpm download-vendors'),
+}));
+
+console.log(`Staging ${name} with Node ${process.version}`);
+fs.rmSync(stage, { recursive: true, force: true });
+fs.mkdirSync(stage, { recursive: true });
+
+// Runtime: the Node running this script, so the native modules installed
+// below are built for exactly the ABI that will load them.
+copy(process.execPath, path.join(stage, 'runtime', 'node'));
+fs.chmodSync(path.join(stage, 'runtime', 'node'), 0o755);
+
+// Bundles + native modules.
+const lib = path.join(stage, 'lib');
+copy(serverBundle, path.join(lib, 'server.mjs'));
+copy(tuiBundle, path.join(lib, 'tui.mjs'));
+const dependencies = Object.fromEntries(RUNTIME_PACKAGES.map(pkg => [pkg, installedVersion(pkg)]));
+fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
+const npmCli = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+const npm = fs.existsSync(npmCli) ? [process.execPath, npmCli] : ['npm'];
+console.log(
+    `Installing runtime packages: ${Object.entries(dependencies)
+        .map(([pkg, v]) => `${pkg}@${v}`)
+        .join(', ')}`
+);
+execFileSync(npm[0], [...npm.slice(1), 'install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', '--loglevel=error'], {
+    cwd: lib,
+    stdio: 'inherit',
+});
+fs.rmSync(path.join(lib, 'package.json'));
+
+// Prove the natives load under the bundled runtime before shipping them.
+execFileSync(
+    path.join(stage, 'runtime', 'node'),
+    [
+        '-e',
+        "const D=require('better-sqlite3');new D(':memory:').prepare('select 1').get();require('node-pty');require('@napi-rs/canvas');require('sqlite-vec').getLoadablePath();",
+    ],
+    { cwd: lib, stdio: 'inherit' }
+);
+
+// Resources, laid out like the desktop app's Resources dir.
+const resources = path.join(stage, 'resources');
+copy(path.join(root, 'electron/skills/bundled'), path.join(resources, 'bundled-skills'));
+copy(path.join(root, 'bin/alma'), path.join(resources, 'cli', 'alma'));
+copy(path.join(root, 'electron/tts'), path.join(resources, 'tts'));
+for (const { tool, dir } of vendorTools) copy(dir, path.join(resources, tool));
+copy(path.dirname(webDist), path.join(resources, 'web'));
+
+// Launcher: resolves symlinks so `ln -s …/bin/alma-server /usr/local/bin/` works.
+const launcher = path.join(stage, 'bin', 'alma-server');
+fs.mkdirSync(path.dirname(launcher), { recursive: true });
+fs.writeFileSync(
+    launcher,
+    `#!/bin/sh
+set -e
+self=$(readlink -f "$0")
+root=$(dirname "$(dirname "$self")")
+exec "$root/runtime/node" "$root/lib/server.mjs" "$@"
+`,
+    { mode: 0o755 }
+);
+
+copy(path.join(root, 'electron/headless/README.server.md'), path.join(stage, 'README.md'));
+fs.writeFileSync(path.join(stage, 'VERSION'), `${version}\n`);
+
+// Boot the packaged server once (fresh data dir, spare port) and require the
+// web UI and a health answer: a missing runtime package only shows up here.
+await smokeTest();
+
+if (!skipTarball) {
+    const tarball = path.join(outDir, `${name}.tar.gz`);
+    fs.rmSync(tarball, { force: true });
+    execFileSync('tar', ['-czf', tarball, '-C', outDir, name], { stdio: 'inherit' });
+    const size = fs.statSync(tarball).size;
+    console.log(`✅ ${path.relative(root, tarball)} (${(size / 1024 / 1024).toFixed(1)} MB)`);
+} else {
+    console.log(`✅ Staged ${path.relative(root, stage)}`);
+}
+
+async function smokeTest() {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-server-smoke-'));
+    const port = 40000 + Math.floor(Math.random() * 20000);
+    const child = spawn(launcher, ['--port', String(port), '--data-dir', dataDir], {
+        env: { ...process.env, HOME: dataDir, ALMA_PORT: undefined, ALMA_DATA_DIR: undefined },
+        stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', chunk => (output += chunk));
+    child.stderr.on('data', chunk => (output += chunk));
+    const exited = new Promise<number | null>(resolve => child.on('exit', code => resolve(code)));
+    try {
+        const deadline = Date.now() + 90_000;
+        for (;;) {
+            if (child.exitCode !== null) throw new Error(`the server exited with ${child.exitCode}`);
+            if (Date.now() > deadline) throw new Error('the server did not answer within 90s');
+            try {
+                const health = await fetch(`http://127.0.0.1:${port}/api/health`);
+                const page = await fetch(`http://127.0.0.1:${port}/`);
+                if (health.ok && page.ok && (await page.text()).includes('<div id="root">')) break;
+            } catch {
+                // Not listening yet.
+            }
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        console.log('Smoke test: the packaged server started and served the web UI');
+    } catch (error) {
+        console.error(`Smoke test failed: ${error instanceof Error ? error.message : String(error)}\n${output}`);
+        process.exitCode = 1;
+        throw error;
+    } finally {
+        child.kill('SIGTERM');
+        await exited;
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+}

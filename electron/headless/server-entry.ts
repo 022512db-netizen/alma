@@ -1,26 +1,70 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/no-explicit-any, prettier/prettier */
 /**
- * Alma Headless Server Entry Point
+ * Alma Headless Server Entry Point (`alma-server`, see ./cli.ts for commands)
  *
  * Environment variables:
- *   ALMA_HEADLESS   - Auto-set to '1' (do not change)
- *   ALMA_PORT       - Server listen port (default: 23001)
- *   ALMA_DATA_DIR   - Override user data directory
- *   ALMA_APP_PATH   - Override app path (for finding bundled resources)
+ *   ALMA_HEADLESS       - Auto-set to '1' (do not change)
+ *   ALMA_PORT           - Server listen port (default: 23001)
+ *   ALMA_DATA_DIR       - Override user data directory
+ *   ALMA_APP_PATH       - Override app path (for finding bundled resources)
+ *   ALMA_RESOURCES_PATH - Bundled resources (skills, bun, uv, web UI); the
+ *                         release package sets it, and <package>/resources is
+ *                         found on its own
+ *   ALMA_TOOL_APPROVAL  - auto | ask | deny (see electron/tool-approval.ts)
  */
+
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, type CliOptions } from './cli';
 
 // Mark as headless BEFORE any other imports
 process.env.ALMA_HEADLESS = '1';
 
-const port = parseInt(process.env.ALMA_PORT || '23001', 10);
+declare const __ALMA_VERSION__: string | undefined;
+const version = typeof __ALMA_VERSION__ === 'string' ? __ALMA_VERSION__ : process.env.ALMA_VERSION || '0.0.0-dev';
+if (!process.env.ALMA_VERSION) process.env.ALMA_VERSION = version;
 
-async function main() {
+/**
+ * Point the server at the bundled resources (<package>/resources, laid out
+ * like Electron's Resources dir) so skills, the `alma` CLI, bun and uv are
+ * found the same way the desktop app finds them.
+ */
+function locateResources(): void {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const resources = process.env.ALMA_RESOURCES_PATH || path.join(here, '..', 'resources');
+    if (!existsSync(resources)) return;
+    try {
+        (process as any).resourcesPath = resources;
+    } catch (error) {
+        // Read-only in some runtimes; the dev fallbacks under the app path still apply.
+        console.warn('[alma-server] Could not set resourcesPath:', error);
+    }
+    if (!process.env.ALMA_WEB_DIR && existsSync(path.join(resources, 'web', 'index.html'))) {
+        process.env.ALMA_WEB_DIR = path.join(resources, 'web');
+    }
+}
+
+async function serve(options: CliOptions) {
+    if (options.dataDir) process.env.ALMA_DATA_DIR = path.resolve(options.dataDir);
+    locateResources();
     try {
         const { APIServer } = await import('../server.js');
-        const server = new APIServer(port);
+        const server = new APIServer(options.port);
         const actualPort = await server.start();
-        console.log(`[alma-server] Ready on http://localhost:${actualPort}`);
+        console.log(`[alma-server] Alma ${version} ready on http://127.0.0.1:${actualPort}`);
+        if (actualPort !== options.port) {
+            console.warn(
+                `[alma-server] Port ${options.port} was taken, so the server is on ${actualPort}. ` +
+                `Pass --port ${actualPort} to \`alma-server pair\`, \`status\` and \`chat\`.`
+            );
+        }
+        if (process.env.ALMA_WEB_DIR) {
+            console.log(`[alma-server] Web UI: http://127.0.0.1:${actualPort} (over SSH: ssh -N -L ${actualPort}:127.0.0.1:${actualPort} <this host>)`);
+        }
+        console.log('[alma-server] To chat from your phone, run `alma-server pair` in another shell.');
 
         // Notify TUI with the ACTUAL port (may differ from requested if port was in use)
         if (process.send) {
@@ -48,6 +92,58 @@ async function main() {
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
+}
+
+/** Terminal chat: the bundled TUI, attached to the running server. */
+function chat(options: CliOptions): Promise<number> {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const tui = path.join(here, 'tui.mjs');
+    if (!existsSync(tui)) {
+        console.error(`The terminal UI is missing (${tui}).`);
+        return Promise.resolve(1);
+    }
+    return new Promise(resolve => {
+        const child = spawn(process.execPath, [tui, '--no-serve'], {
+            stdio: 'inherit',
+            env: { ...process.env, ALMA_API_URL: `http://127.0.0.1:${options.port}` },
+        });
+        child.on('exit', code => resolve(code ?? 0));
+        child.on('error', error => {
+            console.error(`Could not start the terminal UI: ${error.message}`);
+            resolve(1);
+        });
+    });
+}
+
+async function main() {
+    const options = parseArgs(process.argv.slice(2));
+    if (options.error) {
+        console.error(`${options.error}\n\nRun \`alma-server --help\` for usage.`);
+        process.exit(2);
+    }
+    switch (options.command) {
+        case 'help':
+            console.log(HELP_TEXT);
+            return;
+        case 'version':
+            console.log(version);
+            return;
+        case 'pair':
+            process.exit(await runPair(options));
+            return;
+        case 'unpair':
+            process.exit(await runUnpair(options));
+            return;
+        case 'status':
+            process.exit(await runStatus(options));
+            return;
+        case 'chat':
+            process.exit(await chat(options));
+            return;
+        case 'serve':
+            await serve(options);
+            return;
+    }
 }
 
 main();

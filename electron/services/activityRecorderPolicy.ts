@@ -32,9 +32,17 @@ export function screenCaptureWouldPrompt(platform: NodeJS.Platform = process.pla
  * macOS/Windows keep the historical default-on behavior (only an explicit
  * `enabled: false` opts out). Linux is opt-in: screen grabs either prompt on
  * every capture (Wayland) or silently record the whole desktop (X11), so the
- * user must explicitly turn the recorder on in settings.
+ * user must explicitly turn the recorder on in settings. The headless server
+ * never starts it.
  */
-export function shouldAutoStartActivityRecorder(platform: NodeJS.Platform, arConfig: { enabled?: unknown } | null | undefined): boolean {
+export function shouldAutoStartActivityRecorder(
+    platform: NodeJS.Platform,
+    arConfig: { enabled?: unknown } | null | undefined,
+    env: Record<string, string | undefined> = process.env
+): boolean {
+    // The headless server has no desktop of its own to record: whatever screen
+    // or keyboard it could reach belongs to whoever else is using the machine.
+    if (env.ALMA_HEADLESS === '1') return false;
     if (platform === 'linux') return arConfig?.enabled === true;
     return !(arConfig && arConfig.enabled === false);
 }

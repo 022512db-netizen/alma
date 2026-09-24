@@ -336,9 +336,12 @@ function shouldSkipApprovalGlobally(): boolean {
 }
 
 export async function requestToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
-    // In headless mode, use ALMA_TOOL_APPROVAL env var to auto-decide
-    if (process.env.ALMA_HEADLESS === '1') {
-        const policy = process.env.ALMA_TOOL_APPROVAL || 'auto';
+    // In headless mode ALMA_TOOL_APPROVAL decides: 'auto' (default) approves,
+    // 'deny' refuses, and 'ask' falls through to the normal flow, which asks
+    // the paired phone and denies when no client is connected to answer.
+    const headlessPolicy = process.env.ALMA_HEADLESS === '1' ? process.env.ALMA_TOOL_APPROVAL || 'auto' : null;
+    if (headlessPolicy !== null && headlessPolicy !== 'ask') {
+        const policy = headlessPolicy;
         const approved = policy !== 'deny';
         return {
             requestId: createRequestId(),

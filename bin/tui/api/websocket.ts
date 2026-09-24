@@ -389,6 +389,13 @@ export class AlmaWebSocket extends EventEmitter {
                     type: 'message_added',
                     data,
                 } as StreamEvent);
+                // The streaming assistant message is added with the parts it
+                // already has (often the first text chunk); later ones come as
+                // message_delta and index into these.
+                const added = data.message as { role?: string; parts?: PartAddDelta['part'][] } | undefined;
+                if (added?.role === 'assistant' && !data.parentToolCallId && this.serverParts.length === 0 && Array.isArray(added.parts)) {
+                    for (const part of added.parts) this.addServerPart(part);
+                }
                 break;
             }
 
@@ -450,6 +457,30 @@ export class AlmaWebSocket extends EventEmitter {
         }
     }
 
+    /** A part the server added to the streaming assistant message (from part_add or message_added). */
+    private addServerPart(part: PartAddDelta['part']): void {
+        // Track every part in serverParts for partIndex resolution
+        const toolCallId = part.toolCallId || (part.type.startsWith('tool') ? `tool-${Date.now()}-${this.serverParts.length}` : undefined);
+        this.serverParts.push({ type: part.type, toolCallId });
+        // A new text/reasoning part arrives with its first chunk already in
+        // it; later chunks come as text_append.
+        if ((part.type === 'text' || part.type === 'reasoning') && typeof part.text === 'string' && part.text) {
+            this.emit('stream', { type: part.type === 'reasoning' ? 'reasoning_delta' : 'text_delta', data: part.text } as StreamEvent);
+        }
+        // Tool invocations — the type may be 'tool-invocation' or
+        // something like 'tool-plugin--nowledge-mem--nowledge_mem_query'
+        if (part.type.startsWith('tool')) {
+            this.emit('stream', {
+                type: 'tool_start',
+                data: {
+                    toolName: part.toolName || part.type.replace(/^tool-/, ''),
+                    toolCallId: toolCallId!,
+                    args: part.args,
+                },
+            } as StreamEvent);
+        }
+    }
+
     private handleMessageDelta(data: Record<string, unknown>): void {
         if (!this.isActiveThread(data.threadId as string)) return;
 
@@ -478,25 +509,9 @@ export class AlmaWebSocket extends EventEmitter {
                     break;
                 }
 
-                case 'part_add': {
-                    const d = delta as PartAddDelta;
-                    // Track every part in serverParts for partIndex resolution
-                    const toolCallId = d.part.toolCallId || (d.part.type.startsWith('tool') ? `tool-${Date.now()}-${this.serverParts.length}` : undefined);
-                    this.serverParts.push({ type: d.part.type, toolCallId });
-                    // Tool invocations — the type may be 'tool-invocation' or
-                    // something like 'tool-plugin--nowledge-mem--nowledge_mem_query'
-                    if (d.part.type.startsWith('tool')) {
-                        this.emit('stream', {
-                            type: 'tool_start',
-                            data: {
-                                toolName: d.part.toolName || d.part.type.replace(/^tool-/, ''),
-                                toolCallId: toolCallId!,
-                                args: d.part.args,
-                            },
-                        } as StreamEvent);
-                    }
+                case 'part_add':
+                    this.addServerPart((delta as PartAddDelta).part);
                     break;
-                }
 
                 case 'tool_output_set': {
                     const d = delta as ToolOutputSetDelta;
