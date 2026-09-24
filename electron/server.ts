@@ -379,6 +379,7 @@ import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/hand
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
 import { subscribeUserQuestions } from './user-question';
 import { subscribeToolApprovals } from './tool-approval';
+import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -6448,6 +6449,26 @@ export class APIServer {
         this.app.delete('/api/remote-hosts/:id', this.deleteRemoteHost.bind(this));
         this.app.post('/api/remote-hosts/:id/test', this.testRemoteHost.bind(this));
         this.app.get('/api/remote-hosts/:id/browse', this.browseRemoteHost.bind(this));
+
+        // Installed apps, for picking one's icon as a project icon
+        this.app.get('/api/system/installed-apps', async (_req, res) => {
+            try {
+                res.json({ supported: installedAppsSupported(), apps: await listInstalledApps() });
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+        this.app.get('/api/system/installed-apps/icon', async (req, res) => {
+            try {
+                const png = typeof req.query.path === 'string' ? await installedAppIcon(req.query.path) : null;
+                if (!png) return res.status(404).end();
+                res.setHeader('Content-Type', 'image/png');
+                res.setHeader('Cache-Control', 'private, max-age=3600');
+                res.end(png);
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
 
         // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
@@ -27661,11 +27682,19 @@ Never:
                 if (!name) return res.status(400).json({ error: 'Project name cannot be empty' });
                 updates.name = name;
             }
-            // The icon is one emoji (null restores the letter); a short cap
-            // still fits ZWJ sequences and flags.
+            // The icon is one emoji (null restores the letter), where a short cap
+            // still fits ZWJ sequences and flags, or a small PNG data URL (an
+            // installed app's icon, 64px, a few KB).
             if ('icon' in updates) {
                 const icon = typeof updates.icon === 'string' ? updates.icon.trim() : '';
-                updates.icon = icon ? icon.slice(0, 32) : null;
+                if (icon.startsWith('data:')) {
+                    if (!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(icon) || icon.length > 200_000) {
+                        return res.status(400).json({ error: 'Project icon must be an emoji or a small PNG' });
+                    }
+                    updates.icon = icon;
+                } else {
+                    updates.icon = icon ? icon.slice(0, 32) : null;
+                }
             }
 
             const workspace = databaseService.updateWorkspace(id, updates);

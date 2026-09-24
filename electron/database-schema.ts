@@ -395,7 +395,7 @@ export const workspaces = sqliteTable('workspaces', {
     id: text('id').primaryKey(),
     path: text('path').notNull(), // Actual filesystem path
     name: text('name').notNull(), // Display name
-    icon: text('icon'), // User-picked emoji shown instead of the name's first letter (null = letter)
+    icon: text('icon'), // User-picked emoji, or an installed app's icon as a PNG data URL, shown instead of the name's first letter (null = letter)
     remoteHostId: text('remote_host_id'), // Set when the path lives on a remote_hosts row (null = local)
     isTemporary: integer('is_temporary', { mode: 'boolean' }).default(false).notNull(), // Whether this is an auto-created temp workspace
     showInList: integer('show_in_list', { mode: 'boolean' }).default(true).notNull(), // Whether to show in workspace selector (for hiding temp workspaces)

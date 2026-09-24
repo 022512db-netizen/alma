@@ -169,6 +169,11 @@ export interface RemoteBrowseResult {
     entries: RemoteDirEntry[];
 }
 
+export interface InstalledApp {
+    name: string;
+    path: string;
+}
+
 export interface UpdateWorkspaceInput {
     name?: string;
     icon?: string | null;
@@ -297,6 +302,19 @@ class WorkspaceAPIClient {
             method: 'PUT',
             body: JSON.stringify(data),
         });
+    }
+
+    /** Apps installed on this computer, for picking one's icon as a project icon. */
+    async getInstalledApps(): Promise<{ supported: boolean; apps: InstalledApp[] }> {
+        return this.request<{ supported: boolean; apps: InstalledApp[] }>('/api/system/installed-apps', {}, 30_000);
+    }
+
+    /** URL of an installed app's icon (64px PNG); pass an app path from getInstalledApps. */
+    async getInstalledAppIconUrl(appPath: string): Promise<string> {
+        if (!this.baseURL) {
+            await this.initialize();
+        }
+        return `${this.baseURL}/api/system/installed-apps/icon?path=${encodeURIComponent(appPath)}`;
     }
 
     async deleteWorkspace(id: string): Promise<void> {

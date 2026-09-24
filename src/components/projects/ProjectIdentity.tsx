@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import EmojiPicker, { EmojiStyle, Theme } from 'emoji-picker-react';
-import { Pencil } from 'lucide-react';
+import useSWR from 'swr';
+import { AppWindow, Pencil } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { workspaceApiClient, type Workspace } from '@/services';
 import { projectGlyph } from '@/lib/workspaceDisplay';
 import { cn } from '@/lib/utils';
+import { AppIconPicker } from './AppIconPicker';
 
 /**
- * The project card's title row: the icon opens an emoji picker, the name
+ * The project card's title row: the icon opens an emoji picker (or, on its
+ * second page, the icons of the apps on this computer), the name
  * edits in place. Only the display name changes — the folder and its path
  * stay as they are.
  */
@@ -21,6 +24,12 @@ export function ProjectIdentity({ workspace }: { workspace: Workspace }) {
     useEffect(() => setName(workspace.name), [workspace.name]);
 
     const [pickerOpen, setPickerOpen] = useState(false);
+    const [pickerView, setPickerView] = useState<'emoji' | 'apps'>('emoji');
+    // Fetched while the picker is open, so the apps page opens already filled and the entry only shows where supported.
+    const { data: installed } = useSWR(pickerOpen ? ['installed-apps'] : null, () => workspaceApiClient.getInstalledApps(), {
+        revalidateOnFocus: false,
+        dedupingInterval: 60_000,
+    });
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState('');
     const inputRef = useRef<HTMLInputElement>(null);
@@ -69,49 +78,73 @@ export function ProjectIdentity({ workspace }: { workspace: Workspace }) {
 
     return (
         <div className="flex min-w-0 items-center gap-2.5">
-            <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+            <Popover
+                open={pickerOpen}
+                onOpenChange={open => {
+                    setPickerOpen(open);
+                    if (open) setPickerView('emoji');
+                }}
+            >
                 <PopoverTrigger asChild>
                     <button
                         type="button"
                         title={t('projectCard.changeIcon')}
                         className={cn(
-                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.04] transition-colors hover:bg-foreground/[0.08]',
+                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] transition-colors',
+                            // An app icon carries its own shape, so it goes without the tile.
+                            glyph.image ? 'hover:opacity-80' : 'border border-foreground/[0.08] bg-foreground/[0.04] hover:bg-foreground/[0.08]',
                             glyph.isEmoji ? 'text-[15px] leading-none' : 'text-[12px] font-semibold text-muted-foreground/80'
                         )}
                     >
-                        {glyph.text}
+                        {glyph.image ? <img src={glyph.image} alt="" draggable={false} className="h-7 w-7 object-contain" /> : glyph.text}
                     </button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto overflow-hidden p-0" align="start" sideOffset={6}>
-                    <EmojiPicker
-                        emojiStyle={EmojiStyle.NATIVE}
-                        theme={isDark ? Theme.DARK : Theme.LIGHT}
-                        onEmojiClick={emoji => void saveIcon(emoji.emoji)}
-                        width={320}
-                        height={360}
-                        lazyLoadEmojis
-                        skinTonesDisabled
-                        previewConfig={{ showPreview: false }}
-                        searchPlaceHolder={t('projectCard.searchEmoji')}
-                        // The popover already draws the frame, so the picker's border goes invisible (not
-                        // removed: its column count is measured with that border in place).
-                        style={{
-                            borderColor: 'transparent',
-                            borderRadius: 0,
-                            ['--epr-bg-color' as string]: 'var(--popover)',
-                            ['--epr-category-label-bg-color' as string]: 'var(--popover)',
-                        }}
-                    />
-                    {icon && (
-                        <div className="border-t border-border/60 px-2 py-1.5">
-                            <button
-                                type="button"
-                                onClick={() => void saveIcon(null)}
-                                className="w-full rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                            >
-                                {t('projectCard.useLetterIcon')}
-                            </button>
-                        </div>
+                    {pickerView === 'apps' ? (
+                        <AppIconPicker apps={installed?.apps} onBack={() => setPickerView('emoji')} onPick={dataUrl => void saveIcon(dataUrl)} />
+                    ) : (
+                        <>
+                            <EmojiPicker
+                                emojiStyle={EmojiStyle.NATIVE}
+                                theme={isDark ? Theme.DARK : Theme.LIGHT}
+                                onEmojiClick={emoji => void saveIcon(emoji.emoji)}
+                                width={320}
+                                height={360}
+                                lazyLoadEmojis
+                                skinTonesDisabled
+                                previewConfig={{ showPreview: false }}
+                                searchPlaceHolder={t('projectCard.searchEmoji')}
+                                // The popover already draws the frame, so the picker's border goes invisible (not
+                                // removed: its column count is measured with that border in place).
+                                style={{
+                                    borderColor: 'transparent',
+                                    borderRadius: 0,
+                                    ['--epr-bg-color' as string]: 'var(--popover)',
+                                    ['--epr-category-label-bg-color' as string]: 'var(--popover)',
+                                }}
+                            />
+                            <div className="flex flex-col border-t border-border/60 px-2 py-1.5">
+                                {installed?.supported && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPickerView('apps')}
+                                        className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    >
+                                        <AppWindow size={13} className="shrink-0" />
+                                        <span className="flex-1 truncate text-left">{t('projectCard.fromApp')}</span>
+                                    </button>
+                                )}
+                                {icon && (
+                                    <button
+                                        type="button"
+                                        onClick={() => void saveIcon(null)}
+                                        className="w-full rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    >
+                                        {t('projectCard.useLetterIcon')}
+                                    </button>
+                                )}
+                            </div>
+                        </>
                     )}
                 </PopoverContent>
             </Popover>

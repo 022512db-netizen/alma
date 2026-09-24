@@ -1465,6 +1465,9 @@ export function ProjectSidebar({
                     />
                     {isWin98Theme ? (
                         <Folder98 open={!isGroupCollapsed} />
+                    ) : workspaceGlyph.image ? (
+                        // An app icon carries its own shape, so it goes without the tile.
+                        <img src={workspaceGlyph.image} alt="" draggable={false} className="h-[18px] w-[18px] flex-shrink-0 object-contain" />
                     ) : (
                         <div
                             className={cn(

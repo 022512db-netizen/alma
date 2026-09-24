@@ -22,6 +22,7 @@ export {
     type Workspace,
     type CreateWorkspaceInput,
     type UpdateWorkspaceInput,
+    type InstalledApp,
     type RemoteHost,
     type RemoteHostStatus,
     type SshConfigHost,

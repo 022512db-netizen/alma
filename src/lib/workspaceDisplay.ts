@@ -21,11 +21,14 @@ export function workspaceDisplayName(workspace: { name?: string | null; path?: s
     return name;
 }
 
-/** The glyph a project shows: the user's emoji, else its name's first letter. */
+/** The glyph a project shows: an installed app's icon (PNG data URL), the user's emoji, else its name's first letter. */
 export function projectGlyph(workspace: { name?: string | null; path?: string | null; isSession?: boolean | null; icon?: string | null }): {
     text: string;
     isEmoji: boolean;
+    /** Image source when the icon is a picture rather than text. */
+    image?: string;
 } {
+    if (workspace.icon?.startsWith('data:image/')) return { text: '', isEmoji: false, image: workspace.icon };
     if (workspace.icon) return { text: workspace.icon, isEmoji: true };
     return { text: workspaceDisplayName(workspace).charAt(0).toUpperCase(), isEmoji: false };
 }
