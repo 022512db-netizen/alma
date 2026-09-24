@@ -222,7 +222,12 @@ import {
 } from './model-capabilities';
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
 import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
-import { composePluginModelCapabilities, resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
+import {
+    composePluginModelCapabilities,
+    resolveModelCapabilities,
+    resolveModelCapabilitiesFromString,
+    resolveModelCapabilitiesSync,
+} from './resolve-model-capabilities';
 import {
     getPluginProviderCapabilityOverrides,
     getPluginProviderCapabilityOverridesKey,
@@ -8060,7 +8065,10 @@ export class APIServer {
                                     streaming: fullModelInfo?.capabilities?.streaming ?? true,
                                     reasoning: fullModelInfo?.capabilities?.reasoning ?? false,
                                     functionCalling: fullModelInfo?.capabilities?.functionCalling ?? false,
-                                    vision: fullModelInfo?.capabilities?.vision ?? false,
+                                    // Plugins rarely declare vision; fall back to the canonical resolver
+                                    // (models.dev + the user's overrides) so this list agrees with
+                                    // /api/providers and with what the chat path enforces.
+                                    vision: fullModelInfo?.capabilities?.vision ?? resolveModelCapabilitiesSync(info.id, enabledModelId).vision ?? false,
                                     // Per-model thinking levels (e.g. gpt-5.6-* expose max/ultra)
                                     // so the composer can render a model-aware effort selector.
                                     reasoningLevels: (fullModelInfo?.capabilities as Record<string, unknown> | undefined)?.reasoningLevels,
@@ -20275,7 +20283,9 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         mainProviderType: visionProviderType,
                         mainModelString: model,
                         mainCapabilityOverrides: enabledModel?.capabilityOverrides,
-                        mainAutoCapabilities: enabledModel?.capabilities,
+                        // Plugin models have no DB row; their effective caps (plugin catalog +
+                        // settings-stored overrides) come from the canonical resolver.
+                        mainAutoCapabilities: isPluginProvider ? await resolveModelCapabilities(providerId, modelId) : enabledModel?.capabilities,
                     });
                 }
 
@@ -21108,15 +21118,21 @@ Never:
                 // For plugin providers, use undefined (plugin handles this internally)
                 const runtimeStoredCaps = enabledModel?.capabilities;
                 const runtimeHasStoredCaps = runtimeStoredCaps && Object.keys(runtimeStoredCaps).length > 0;
-                const mergedModelCapabilities = provider
-                    ? await getModelCapabilitiesWithOverrides(modelId, effectiveProviderType || provider.type, {
-                          userCapabilities: enabledModel?.capabilityOverrides,
-                          forApiResponse: false,
-                          autoCapabilities: runtimeHasStoredCaps ? runtimeStoredCaps : undefined,
-                      })
-                    : enabledModel
-                      ? { ...(enabledModel.capabilities ?? {}), ...(enabledModel.capabilityOverrides ?? {}) }
-                      : undefined;
+                // Plugin providers have no DB row (provider/enabledModel are null), so they go
+                // through the canonical resolver: plugin catalog + the user's settings-stored
+                // overrides. Leaving them undefined made visionInput unknown, and the vision
+                // gate refused Read/screenshots on every plugin model (Codex, Claude sub, …).
+                const mergedModelCapabilities = isPluginProvider
+                    ? await resolveModelCapabilities(providerId, modelId)
+                    : provider
+                      ? await getModelCapabilitiesWithOverrides(modelId, effectiveProviderType || provider.type, {
+                            userCapabilities: enabledModel?.capabilityOverrides,
+                            forApiResponse: false,
+                            autoCapabilities: runtimeHasStoredCaps ? runtimeStoredCaps : undefined,
+                        })
+                      : enabledModel
+                        ? { ...(enabledModel.capabilities ?? {}), ...(enabledModel.capabilityOverrides ?? {}) }
+                        : undefined;
                 // Only explicitly set maxOutputTokens for providers that require it
                 // (Anthropic needs explicit max_tokens, others can manage it themselves)
                 // For other providers, setting maxOutputTokens can cause "exceeds model's maximum" errors
