@@ -426,7 +426,12 @@ final class AppModel {
         case "sync_connected":
             Log.app.info("sync_connected; resyncing \(self.threadModels.count) open threads")
             status = .online
-            Task { await refreshThreads() }
+            // A first load that failed (the phone had no network yet, as on
+            // the first launch after an update) is redone in full: refreshing
+            // the list alone left it on skeletons with no models, and with
+            // the status online the banner's Retry was gone too, so only a
+            // relaunch recovered (Been: "更新以后第一次连不上…不重启就不显示内容").
+            Task { if threadsLoaded { await refreshThreads() } else { await bootstrap() } }
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
             if status == .online { status = .offline("Reconnecting…") }
