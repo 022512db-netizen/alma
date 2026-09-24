@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import { MailIcon, PlusIcon, Trash2Icon, RefreshCwIcon, Loader2Icon, SendIcon, XIcon, InboxIcon, PaperclipIcon } from 'lucide-react';
+import { BellIcon, BellOffIcon, MailIcon, PlusIcon, Trash2Icon, RefreshCwIcon, Loader2Icon, SendIcon, XIcon, InboxIcon, PaperclipIcon } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { emailApiClient, type EmailAccountPublic, type InboxItemDetail, type InboxListItem } from '@/services/emailApiClient';
@@ -259,6 +259,16 @@ export function EmailChannelSettings() {
                                         {account.statusError ? ` · ${account.statusError}` : ''}
                                     </p>
                                 </div>
+                                <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    className={account.notify ? '' : 'text-muted-foreground'}
+                                    aria-pressed={account.notify}
+                                    onClick={() => emailApiClient.updateAccount(account.id, { notify: !account.notify }).then(() => mutateAccounts())}
+                                    title={account.notify ? t('channels.email.notifyOn') : t('channels.email.notifyOff')}
+                                >
+                                    {account.notify ? <BellIcon size={15} /> : <BellOffIcon size={15} />}
+                                </Button>
                                 <Button
                                     size="icon"
                                     variant="ghost"

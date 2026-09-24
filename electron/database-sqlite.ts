@@ -733,6 +733,7 @@ export class DatabaseService {
                 username TEXT NOT NULL,
                 password TEXT NOT NULL,
                 enabled INTEGER NOT NULL DEFAULT 1,
+                notify INTEGER NOT NULL DEFAULT 1,
                 last_uid INTEGER NOT NULL DEFAULT 0,
                 uid_validity TEXT,
                 last_checked_at TEXT,
@@ -2037,6 +2038,10 @@ export class DatabaseService {
         // Migration: user-picked project icon (emoji)
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN icon TEXT');
+        } catch {} // column already exists
+        // Migration: per-mailbox new-mail notification (on unless turned off)
+        try {
+            this.sqlite.exec('ALTER TABLE email_accounts ADD COLUMN notify INTEGER NOT NULL DEFAULT 1');
         } catch {} // column already exists
     }
 

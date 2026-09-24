@@ -19,6 +19,8 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser, type AddressObject } from 'mailparser';
 import nodemailer from 'nodemailer';
 import { databaseService, type EmailAccount, type InboxItem } from '../database-sqlite';
+import { getNotificationsManager, hasNotificationsManager } from '../notifications-manager';
+import { openSettingsTab } from '../main-window-ref';
 
 export interface InboxAttachment {
     filename: string;
@@ -189,12 +191,14 @@ class EmailAccountRunner {
 
         let maxSeen = sinceUid;
         let ingested = 0;
+        const arrived: NewMail[] = [];
         for await (const msg of client.fetch(`${sinceUid + 1}:*`, { uid: true, source: true }, { uid: true })) {
             if (msg.uid <= sinceUid) continue; // some servers echo the anchor
             maxSeen = Math.max(maxSeen, msg.uid);
             try {
                 if (msg.source) {
-                    await this.storeMessage(account, msg.uid, msg.source);
+                    const item = await this.storeMessage(account, msg.uid, msg.source);
+                    if (item) arrived.push({ from: item.fromAddr, subject: item.subject });
                     ingested++;
                 }
             } catch (err) {
@@ -208,13 +212,15 @@ class EmailAccountRunner {
                 lastCheckedAt: new Date().toISOString(),
             });
         }
+        if (arrived.length > 0 && account.notify) notifyNewMail(account, arrived);
         return ingested;
     }
 
-    private async storeMessage(account: EmailAccount, uid: number, source: Buffer): Promise<void> {
+    /** Returns the new inbox item, or null when this message was already ingested. */
+    private async storeMessage(account: EmailAccount, uid: number, source: Buffer): Promise<InboxItem | null> {
         const parsed = await simpleParser(source);
         const messageId = parsed.messageId ?? `uid-${uid}@${account.imapHost}`;
-        if (databaseService.hasInboxItemByMessageId(account.id, messageId)) return;
+        if (databaseService.hasInboxItemByMessageId(account.id, messageId)) return null;
 
         // Attachments to disk: userData/email-attachments/<account>/<uid>/
         const attachments: InboxAttachment[] = [];
@@ -258,6 +264,73 @@ class EmailAccountRunner {
             from: item.fromAddr,
             attachmentCount: attachments.length,
         });
+        return item;
+    }
+}
+
+export interface NewMail {
+    from: string | null;
+    subject: string | null;
+}
+
+/** `Name <addr>` → `Name`; a bare address stays as is. */
+function senderName(from: string | null): string {
+    if (!from) return '';
+    const m = /^(.*?)\s*<[^>]+>$/.exec(from);
+    return (m?.[1] || from).replace(/^"|"$/g, '').trim();
+}
+
+/**
+ * Notification copy for one ingest batch: the sender and subject for a single
+ * mail, a count for several (a reconnect after a night offline delivers them
+ * together, and a toast per mail would bury the screen).
+ */
+export function newMailNotificationCopy(locale: string, accountName: string, mails: NewMail[]): { title: string; message: string; cta: string } {
+    const lang = locale.toLowerCase().startsWith('zh') ? 'zh' : locale.toLowerCase().startsWith('ja') ? 'ja' : 'en';
+    const cta = { zh: '在设置中查看', ja: '設定で表示', en: 'View in Settings' }[lang];
+    if (mails.length === 1) {
+        const [mail] = mails;
+        const noSubject = { zh: '(无主题)', ja: '(件名なし)', en: '(no subject)' }[lang];
+        const from = senderName(mail.from);
+        return {
+            title: accountName,
+            message: from ? `${from}: ${mail.subject || noSubject}` : mail.subject || noSubject,
+            cta,
+        };
+    }
+    const latest = senderName(mails[mails.length - 1].from);
+    const count = mails.length;
+    const message = {
+        zh: `${count} 封新邮件${latest ? `，最新来自 ${latest}` : ''}`,
+        ja: `新着メール ${count} 件${latest ? `(最新: ${latest})` : ''}`,
+        en: `${count} new emails${latest ? `, latest from ${latest}` : ''}`,
+    }[lang];
+    return { title: accountName, message, cta };
+}
+
+function uiLocale(): string {
+    try {
+        const raw = databaseService.getSettings();
+        const language = raw ? (JSON.parse(raw.settingsData)?.general?.language as string | undefined) : undefined;
+        if (language) return language;
+    } catch {
+        // Unreadable settings: fall back to the OS locale below.
+    }
+    return app.getLocale();
+}
+
+/** Tell the user new mail is waiting: a mailbox left to Alma is otherwise silent until someone opens Settings. */
+function notifyNewMail(account: EmailAccount, mails: NewMail[]): void {
+    // Headless has no notifications panel; the web UI and phone see the inbox_item_new broadcast.
+    if (!hasNotificationsManager()) return;
+    try {
+        getNotificationsManager().notify({
+            ...newMailNotificationCopy(uiLocale(), account.name, mails),
+            onClick: () => openSettingsTab('channels#email'),
+        });
+    } catch (err) {
+        // The mail is already stored; a failed toast must not fail the ingest.
+        console.warn('[Email] new-mail notification failed', err);
     }
 }
 

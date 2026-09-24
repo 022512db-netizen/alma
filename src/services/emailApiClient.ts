@@ -13,6 +13,8 @@ export interface EmailAccountPublic {
     smtpSecure: boolean;
     username: string;
     enabled: boolean;
+    /** Notify when new mail lands in the inbox. */
+    notify: boolean;
     status: 'unknown' | 'connected' | 'error';
     statusError: string | null;
     lastCheckedAt: string | null;
@@ -98,7 +100,7 @@ class EmailAPIClient {
         return this.request('/api/email/accounts', { method: 'POST', body: JSON.stringify(input) });
     }
 
-    updateAccount(id: string, updates: Partial<CreateEmailAccountInput> & { enabled?: boolean }): Promise<EmailAccountPublic> {
+    updateAccount(id: string, updates: Partial<CreateEmailAccountInput> & { enabled?: boolean; notify?: boolean }): Promise<EmailAccountPublic> {
         return this.request(`/api/email/accounts/${id}`, { method: 'PUT', body: JSON.stringify(updates) });
     }
 

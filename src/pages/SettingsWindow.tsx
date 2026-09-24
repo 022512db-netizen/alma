@@ -23,6 +23,7 @@ import { PluginsSettings } from '@/components/settings/PluginsSettings';
 import { HooksSettings } from '@/components/settings/HooksSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { ChannelsSettings } from '@/components/settings/ChannelsSettings';
+import { routeChannelAnchor } from '@/lib/settingsChannelTab';
 import { PeopleSettings } from '@/components/settings/PeopleSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { ImageGenSettings } from '@/components/settings/ImageGenSettings';
@@ -456,7 +457,7 @@ export function SettingsWindow() {
                     // Deep link straight into a phone section (e.g.
                     // "Configure Provider" → providers).
                     if (isIOS) setIosRequestedTab(tab);
-                    if (anchor) scrollToAnchor(anchor);
+                    if (anchor && !routeChannelAnchor(tab, anchor)) scrollToAnchor(anchor);
                 }
             }
         };
@@ -470,7 +471,7 @@ export function SettingsWindow() {
             const unsubscribe = window.settingsWindow.onTabChange((raw: string) => {
                 const { tab, anchor } = parseTabAnchor(raw);
                 setActiveTab(tab);
-                if (anchor) scrollToAnchor(anchor);
+                if (anchor && !routeChannelAnchor(tab, anchor)) scrollToAnchor(anchor);
             });
 
             return unsubscribe;

@@ -65,7 +65,7 @@ import { applyProxyToSession, TOOL_BROWSER_PARTITION } from './network';
 import { pluginHooks } from './plugins/hooks';
 import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
 import { initNotificationsManager } from './notifications-manager';
-import { setMainWindow } from './main-window-ref';
+import { setMainWindow, setSettingsOpener } from './main-window-ref';
 import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
 import { registerWindowCaptureIpc } from './services/windowCaptureService';
 import { prewarmShutterSound } from './services/appshotSound';
@@ -106,9 +106,10 @@ if (process.env.ELECTRON_RENDERER_URL) {
         }
         return start;
     };
-    const debugPort = pickFreePort(9222);
+    // ALMA_DEBUG_PORT pins the port, so a second dev instance can stay clear of 9222.
+    const debugPort = Number(process.env.ALMA_DEBUG_PORT) || pickFreePort(9222);
     app.commandLine.appendSwitch('remote-debugging-port', String(debugPort));
-    if (debugPort !== 9222) {
+    if (debugPort !== 9222 && !process.env.ALMA_DEBUG_PORT) {
         console.log(`[Startup] Remote debugging port 9222 in use, falling back to ${debugPort}`);
     }
 }
@@ -2078,6 +2079,8 @@ ipcMain.handle('app-quit-and-install', () => {
 ipcMain.handle('remote-handoff-open', (_event, pairingLink: string) =>
     openRemoteHandoffWindow(pairingLink, path.join(__dirname, '../renderer'), process.env.ELECTRON_RENDERER_URL)
 );
+
+setSettingsOpener(openSettingsWindow);
 
 ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     return openSettingsWindow(initialTab);

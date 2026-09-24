@@ -350,6 +350,8 @@ export const emailAccounts = sqliteTable('email_accounts', {
     username: text('username').notNull(),
     password: text('password').notNull(),
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
+    // Show a notification when new mail lands in the inbox
+    notify: integer('notify', { mode: 'boolean' }).default(true).notNull(),
     // Highest IMAP UID already ingested (per-account cursor; UIDVALIDITY resets it)
     lastUid: integer('last_uid').default(0).notNull(),
     uidValidity: text('uid_validity'),

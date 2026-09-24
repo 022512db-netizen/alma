@@ -15,6 +15,7 @@
 import { app, type BrowserWindow } from 'electron';
 
 let mainWindow: BrowserWindow | null = null;
+let settingsOpener: ((tab?: string) => unknown) | null = null;
 
 export function setMainWindow(w: BrowserWindow | null): void {
     mainWindow = w;
@@ -45,4 +46,16 @@ export function bringMainWindowForward(win: BrowserWindow): void {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+}
+
+/** main.ts registers its Settings window opener here, so server-side code (e.g. a notification's click) can open a Settings tab. */
+export function setSettingsOpener(opener: ((tab?: string) => unknown) | null): void {
+    settingsOpener = opener;
+}
+
+/** Open Settings at `tab` (`tab#anchor` is understood too). False when no opener is registered (headless). */
+export function openSettingsTab(tab?: string): boolean {
+    if (!settingsOpener) return false;
+    void settingsOpener(tab);
+    return true;
 }

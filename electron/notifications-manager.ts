@@ -202,6 +202,13 @@ class NotificationsManager {
             onPresented?: () => void;
         }
     ): string {
+        // A hidden dev instance (ALMA_START_HIDDEN=1) never puts a window on
+        // screen, and the toast panel is one: log what would have shown instead.
+        if (!app.isPackaged && process.env.ALMA_START_HIDDEN === '1') {
+            const id = input.id ?? randomUUID();
+            console.info('[Notifications] hidden dev instance, not shown:', JSON.stringify({ id, title: input.title, message: input.message, cta: input.cta }));
+            return id;
+        }
         if (this.nativeImpl) {
             return this.nativeImpl.notify(input);
         }

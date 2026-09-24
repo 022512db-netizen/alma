@@ -4225,6 +4225,8 @@
             "testFailed": "Connection failed",
             "noAccounts": "No email accounts connected yet.",
             "checkNow": "Check for new mail now",
+            "notifyOn": "New-mail notifications on (click to turn off)",
+            "notifyOff": "New-mail notifications off (click to turn on)",
             "pendingBadge": "{{count}} pending",
             "inboxTitle": "Inbox (raw material)",
             "inboxHint": "New mail lands here as inbox items. Reference one in chat with @mail to process it (classify, extract attachments, draft replies) — drafts come back here for your confirmation before anything is sent.",
