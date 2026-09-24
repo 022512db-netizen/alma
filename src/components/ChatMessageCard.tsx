@@ -1625,7 +1625,9 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-primary underline hover:no-underline"
+                    // The bubble's own text color: the light theme fills the
+                    // bubble with --primary, so text-primary vanished into it.
+                    className="text-current underline decoration-current/50 underline-offset-2 transition-colors hover:decoration-current"
                     onClick={e => {
                         if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
                             e.preventDefault();
