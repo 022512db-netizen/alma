@@ -109,10 +109,9 @@ interface HeapWatcherOpts {
     /** Minimum time between completed snapshot attempts. Default 30 minutes. */
     snapshotCooldownMs?: number;
     /**
-     * Maximum estimated total .heapsnapshot bytes under userData. Automatic or
-     * emergency captures are refused when existing files plus the incoming
-     * heap would reach it. This is a write admission limit, not a cleanup
-     * policy: existing diagnostics are never deleted. Default 4GB.
+     * Maximum total .heapsnapshot bytes under userData. The oldest files are
+     * deleted to make room (at startup and before each capture); a capture
+     * whose own estimated size does not fit is refused. Default 2GB.
      */
     snapshotDiskBudgetBytes?: number;
     /**
@@ -174,6 +173,30 @@ export function isHeapSnapshotDiskBudgetAvailable(snapshotSizes: number[], budge
     return used + Math.max(0, incomingBytes) < budgetBytes;
 }
 
+export interface HeapSnapshotFile {
+    name: string;
+    size: number;
+    mtimeMs: number;
+}
+
+/**
+ * Which snapshot files to delete so the directory plus the next capture fits
+ * the budget: the newest files are kept, the oldest go first. Before this the
+ * budget only refused new captures and kept every old file, so a dev machine
+ * piled up 364 snapshots (45 GB) that nothing ever removed.
+ */
+export function planHeapSnapshotPrune(files: HeapSnapshotFile[], budgetBytes: number, incomingBytes = 0): string[] {
+    const newestFirst = [...files].sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const remove: string[] = [];
+    let kept = Math.max(0, incomingBytes);
+    for (const file of newestFirst) {
+        const size = Math.max(0, file.size);
+        if (kept + size < budgetBytes) kept += size;
+        else remove.push(file.name);
+    }
+    return remove;
+}
+
 function fmt(bytes: number): string {
     return (bytes / 1024 / 1024).toFixed(0) + ' MB';
 }
@@ -186,7 +209,7 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
     const maxSnapshots = opts.maxSnapshots ?? 1;
     const snapshotCooldownMs = opts.snapshotCooldownMs ?? 30 * 60 * 1000;
     const autoSnapshot = opts.autoSnapshot ?? true;
-    const snapshotDiskBudgetBytes = opts.snapshotDiskBudgetBytes ?? 4 * 1024 * 1024 * 1024;
+    const snapshotDiskBudgetBytes = opts.snapshotDiskBudgetBytes ?? 2 * 1024 * 1024 * 1024;
 
     const snapshotGuard = new HeapSnapshotGuard({ maxSnapshots, cooldownMs: snapshotCooldownMs });
     let prevUsed = 0;
@@ -246,16 +269,54 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
         /* tolerate */
     }
 
+    const listSnapshotFiles = (): HeapSnapshotFile[] =>
+        fs
+            .readdirSync(snapDir, { withFileTypes: true })
+            .filter(entry => entry.isFile() && entry.name.endsWith('.heapsnapshot'))
+            .map(entry => {
+                const stat = fs.statSync(path.join(snapDir, entry.name));
+                return { name: entry.name, size: stat.size, mtimeMs: stat.mtimeMs };
+            });
+
+    // Oldest-first pruning keeps the directory inside the budget; it runs
+    // before every capture and once shortly after startup.
+    const pruneSnapshots = (incomingBytes: number): HeapSnapshotFile[] => {
+        const files = listSnapshotFiles();
+        const remove = new Set(planHeapSnapshotPrune(files, snapshotDiskBudgetBytes, incomingBytes));
+        if (remove.size === 0) return files;
+        let freed = 0;
+        const left: HeapSnapshotFile[] = [];
+        for (const file of files) {
+            if (!remove.has(file.name)) {
+                left.push(file);
+                continue;
+            }
+            try {
+                fs.unlinkSync(path.join(snapDir, file.name));
+                freed += file.size;
+            } catch {
+                left.push(file);
+            }
+        }
+        writeLine(`[heap] pruned ${remove.size} old heap snapshot(s), freed ${fmt(freed)} (budget ${fmt(snapshotDiskBudgetBytes)})\n`);
+        return left;
+    };
+
+    setTimeout(() => {
+        try {
+            pruneSnapshots(0);
+        } catch (error) {
+            writeLine(`[heap] snapshot prune failed: ${String(error)}\n`);
+        }
+    }, 5 * 60_000).unref();
+
     const hasSnapshotDiskBudget = (incomingBytes: number): boolean => {
         try {
-            const snapshotSizes = fs
-                .readdirSync(snapDir, { withFileTypes: true })
-                .filter(entry => entry.isFile() && entry.name.endsWith('.heapsnapshot'))
-                .map(entry => fs.statSync(path.join(snapDir, entry.name)).size);
+            const snapshotSizes = pruneSnapshots(incomingBytes).map(file => file.size);
             if (!isHeapSnapshotDiskBudgetAvailable(snapshotSizes, snapshotDiskBudgetBytes, incomingBytes)) {
                 const used = snapshotSizes.reduce((sum, size) => sum + size, 0);
                 writeLine(
-                    `[heap] snapshot disk budget exhausted (${fmt(used)} existing + ${fmt(incomingBytes)} estimated >= ${fmt(snapshotDiskBudgetBytes)}); capture skipped, existing files retained\n`
+                    `[heap] snapshot disk budget exhausted (${fmt(used)} existing + ${fmt(incomingBytes)} estimated >= ${fmt(snapshotDiskBudgetBytes)}); capture skipped\n`
                 );
                 return false;
             }

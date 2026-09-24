@@ -5759,16 +5759,59 @@ app.whenReady().then(async () => {
 // missed .catch() makes the whole app vanish (user-visible "闪退") with no
 // trace. Log to console + a userData crash log + Sentry, and keep running —
 // for a long-lived desktop app staying alive beats dying silently.
+//
+// A dead stdout/stderr (the launching terminal went away) turns this guard into
+// a loop: console.error throws EIO/EPIPE as an uncaughtException, which lands
+// here and calls console.error again. One dev instance wrote 209,634 "write
+// EIO" entries (213 MB) to main-crash.log in a single minute. So a broken
+// console is never written to again, repeats of one error are counted instead
+// of logged, and the file is capped.
+const MAIN_CRASH_LOG_MAX_BYTES = 5 * 1024 * 1024;
+let mainGuardConsoleBroken = false;
+let lastMainGuardDetail = '';
+let lastMainGuardRepeats = 0;
+const isBrokenConsoleError = (err: unknown): boolean => {
+    const code = (err as { code?: unknown } | null)?.code;
+    return (code === 'EIO' || code === 'EPIPE') && err instanceof Error && /stream_base_commons|afterWriteDispatched/.test(err.stack ?? '');
+};
 const logMainGuard = (kind: string, err: unknown) => {
     const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
-    console.error(`[MainGuard] ${kind}:`, detail);
+    if (isBrokenConsoleError(err)) mainGuardConsoleBroken = true;
+    if (detail === lastMainGuardDetail) {
+        lastMainGuardRepeats += 1;
+        return;
+    }
+    const repeats = lastMainGuardRepeats;
+    lastMainGuardDetail = detail;
+    lastMainGuardRepeats = 0;
+    if (!mainGuardConsoleBroken) {
+        try {
+            console.error(`[MainGuard] ${kind}:`, detail);
+        } catch {
+            mainGuardConsoleBroken = true;
+        }
+    }
     try {
-        fs.appendFileSync(path.join(app.getPath('userData'), 'main-crash.log'), `${new Date().toISOString()} ${kind}: ${detail}\n`);
+        const logPath = path.join(app.getPath('userData'), 'main-crash.log');
+        try {
+            if (fs.statSync(logPath).size > MAIN_CRASH_LOG_MAX_BYTES) fs.renameSync(logPath, `${logPath}.1`);
+        } catch {
+            /* no file yet */
+        }
+        const repeatNote = repeats > 0 ? `${new Date().toISOString()} (previous entry repeated ${repeats} more times)\n` : '';
+        fs.appendFileSync(logPath, `${repeatNote}${new Date().toISOString()} ${kind}: ${detail}\n`);
     } catch {
         /* best-effort */
     }
     captureError(err, `[MainGuard] ${kind}`);
 };
+// Without an 'error' listener a write to a closed terminal surfaces as an
+// uncaughtException on every later console call.
+for (const stream of [process.stdout, process.stderr]) {
+    stream?.on?.('error', (err: NodeJS.ErrnoException) => {
+        if (err?.code === 'EIO' || err?.code === 'EPIPE') mainGuardConsoleBroken = true;
+    });
+}
 process.on('unhandledRejection', reason => logMainGuard('unhandledRejection', reason));
 process.on('uncaughtException', err => logMainGuard('uncaughtException', err));
 

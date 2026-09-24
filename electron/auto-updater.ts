@@ -51,8 +51,25 @@ function appendAutoUpdateLog(level: string, message: string) {
     }
 }
 
+// electron-updater's debug channel prints one line per blockmap entry it
+// finds twice (2,000+ in one burst) and one per range request (about five a
+// second for a whole differential download). Each became a synchronous
+// append on the main process. Keep them out of the file and leave a count.
+let droppedDebugLines = 0;
+function isNoisyUpdaterDebugLine(message: string): boolean {
+    return message.includes('duplicated in blockmap') || message.startsWith('download range:');
+}
+
 const AUTO_UPDATE_LOGGER = {
     log: (message: string) => {
+        if (isNoisyUpdaterDebugLine(message)) {
+            droppedDebugLines += 1;
+            return;
+        }
+        if (droppedDebugLines > 0) {
+            appendAutoUpdateLog('D', `(${droppedDebugLines} blockmap/range debug lines omitted)`);
+            droppedDebugLines = 0;
+        }
         console.log('[auto-update]', message);
         appendAutoUpdateLog('D', message);
     },
@@ -203,10 +220,16 @@ function registerAutoUpdaterListeners() {
         broadcastStatus({ status: 'update-not-available', triggeredByUser: manualCheckInProgress });
     });
 
+    let lastProgressLogAt = 0;
     updater.on('download-progress', progress => {
-        AUTO_UPDATE_LOGGER.info(
-            `Download progress: ${progress.percent.toFixed(2)}% (${progress.transferred}/${progress.total}) @ ${progress.bytesPerSecond} B/s`
-        );
+        // Fires several times a second; one line every 10s is enough trail.
+        const now = Date.now();
+        if (now - lastProgressLogAt >= 10_000 || progress.percent >= 100) {
+            lastProgressLogAt = now;
+            AUTO_UPDATE_LOGGER.info(
+                `Download progress: ${progress.percent.toFixed(2)}% (${progress.transferred}/${progress.total}) @ ${progress.bytesPerSecond} B/s`
+            );
+        }
         // Detect differential: when electron-updater's diff downloader is
         // active, `progress.total` is the sum of bytes that actually need to
         // transfer (changed blocks), which is much smaller than the full
