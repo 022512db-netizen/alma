@@ -176,16 +176,13 @@ linux:
   # (Fedora's rpm tolerates it, which is why it only reproduced on SUSE.)
   # A separate source file keeps the desktop icon as an independent payload entry.
   icon: build/icon.png
+  # No per-target arch list: a config arch overrides the CLI flag, and each
+  # Linux arch is built natively on its own runner (`make -- --x64` on
+  # ubuntu-latest, `--arm64` on ubuntu-24.04-arm) so native modules match.
   target:
-    - target: deb
-      arch:
-        - x64
-    - target: rpm
-      arch:
-        - x64
-    - target: AppImage
-      arch:
-        - x64
+    - deb
+    - rpm
+    - AppImage
   artifactName: '${name}-${version}-${os}-${arch}.${ext}'
   category: Utility
 publish:

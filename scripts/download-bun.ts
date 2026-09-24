@@ -37,6 +37,12 @@ const BINARIES: BunBinary[] = [
         filename: 'bun',
     },
     {
+        platform: 'linux',
+        arch: 'arm64',
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-aarch64.zip`,
+        filename: 'bun',
+    },
+    {
         platform: 'win32',
         arch: 'x64',
         url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-windows-x64.zip`,

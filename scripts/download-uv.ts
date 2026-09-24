@@ -44,6 +44,13 @@ const BINARIES: UvBinary[] = [
         archiveName: `uv-x86_64-unknown-linux-gnu`,
     },
     {
+        platform: 'linux',
+        arch: 'arm64',
+        url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-aarch64-unknown-linux-gnu.tar.gz`,
+        filename: 'uv',
+        archiveName: `uv-aarch64-unknown-linux-gnu`,
+    },
+    {
         platform: 'win32',
         arch: 'x64',
         url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-pc-windows-msvc.zip`,
