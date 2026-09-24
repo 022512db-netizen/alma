@@ -24,6 +24,7 @@ export function ChromeRelaySettings(_props: ChromeRelaySettingsProps) {
     const [regenerating, setRegenerating] = useState(false);
     const [launching, setLaunching] = useState(false);
     const [showManualInstall, setShowManualInstall] = useState(false);
+    const [launchError, setLaunchError] = useState<string | null>(null);
 
     useEffect(() => {
         window.apiServer?.getInfo().then((info: APIServerInfo) => {
@@ -79,10 +80,24 @@ export function ChromeRelaySettings(_props: ChromeRelaySettingsProps) {
     const handleLaunchChrome = async () => {
         if (!baseURL) return;
         setLaunching(true);
+        setLaunchError(null);
         try {
-            await fetch(`${baseURL}/api/chrome-relay/launch-chrome`, { method: 'POST' });
+            const res = await fetch(`${baseURL}/api/chrome-relay/launch-chrome`, { method: 'POST' });
+            if (!res.ok) {
+                const body = (await res.json().catch(() => ({}))) as { code?: string };
+                if (body.code === 'LOAD_EXTENSION_UNSUPPORTED') {
+                    setLaunchError(i18n.t('settings.chromeRelay.launchUnsupported'));
+                } else if (body.code === 'CHROME_NOT_FOUND') {
+                    setLaunchError(i18n.t('settings.chromeRelay.launchNotFound'));
+                } else {
+                    setLaunchError(i18n.t('settings.chromeRelay.launchFailed'));
+                }
+                // Load unpacked is the way that always works; show it right away.
+                setShowManualInstall(true);
+            }
         } catch {
-            // ignore
+            // The API server is unreachable; say so instead of doing nothing.
+            setLaunchError(i18n.t('settings.chromeRelay.launchFailed'));
         }
         setLaunching(false);
     };
@@ -177,6 +192,7 @@ export function ChromeRelaySettings(_props: ChromeRelaySettingsProps) {
                             </>
                         )}
                     </Button>
+                    {launchError && <p className="text-xs text-destructive">{launchError}</p>}
                 </div>
             </Card>
 

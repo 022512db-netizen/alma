@@ -3970,7 +3970,7 @@ export class APIServer {
                 await chromeRelayManager.launchChromeWithExtension();
                 res.json({ success: true });
             } catch (error: any) {
-                res.status(500).json({ error: error.message || 'Failed to launch Chrome' });
+                res.status(500).json({ error: error.message || 'Failed to launch Chrome', code: error.code });
             }
         });
         this.app.get('/api/chrome-relay/extension-path', (_req, res) => {

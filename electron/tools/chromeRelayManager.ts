@@ -1545,67 +1545,63 @@ class ChromeRelayManager {
         return stablePath;
     }
 
+    /**
+     * Launch a browser with the relay extension preloaded. Branded Google
+     * Chrome ignores `--load-extension` since Chrome 137, and a Chrome that
+     * is already running hands the launch to the open instance without its
+     * flags, so the old "launch Chrome" silently did nothing (Discord:
+     * ydzh, '点击"launch chrome with extensions"没有任何反应'). Only builds
+     * that still honor the switch are launched — Chromium and Chrome for
+     * Testing. With only branded Chrome installed, fail with
+     * LOAD_EXTENSION_UNSUPPORTED so settings can steer to Load unpacked.
+     */
     launchChromeWithExtension(): Promise<void> {
         return new Promise((resolve, reject) => {
-            const extensionPath = this.copyExtensionToStablePath(23001);
-
-            let chromePath: string | null = null;
-
+            const home = os.homedir();
+            let loadable: string[] = [];
+            let branded: string[] = [];
             if (process.platform === 'darwin') {
-                const candidates = [
+                loadable = [
+                    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+                    path.join(home, 'Applications', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
+                    '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+                    path.join(home, 'Applications', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+                ];
+                branded = [
                     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
                     '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
-                    path.join(os.homedir(), 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
+                    path.join(home, 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
                 ];
-                for (const candidate of candidates) {
-                    if (existsSync(candidate)) {
-                        chromePath = candidate;
-                        break;
-                    }
-                }
             } else if (process.platform === 'win32') {
-                const candidates = [
+                const local = process.env['LOCALAPPDATA'] || '';
+                loadable = [path.join(local, 'Chromium', 'Application', 'chrome.exe')];
+                branded = [
                     path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
                     path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-                    path.join(process.env['LOCALAPPDATA'] || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+                    path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'),
                 ];
-                for (const candidate of candidates) {
-                    if (existsSync(candidate)) {
-                        chromePath = candidate;
-                        break;
-                    }
-                }
             } else {
-                // Linux
-                const candidates = [
-                    '/usr/bin/google-chrome',
-                    '/usr/bin/google-chrome-stable',
-                    '/usr/bin/chromium',
-                    '/usr/bin/chromium-browser',
-                    '/snap/bin/chromium',
-                ];
-                for (const candidate of candidates) {
-                    if (existsSync(candidate)) {
-                        chromePath = candidate;
-                        break;
-                    }
-                }
+                loadable = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium'];
+                branded = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'];
             }
 
-            if (!chromePath) {
-                reject(new Error('Could not find Chrome installation'));
+            const browserPath = loadable.find(candidate => existsSync(candidate));
+            if (!browserPath) {
+                const error = new Error(
+                    branded.some(candidate => existsSync(candidate))
+                        ? 'Google Chrome no longer loads extensions from the command line; install it with Load unpacked'
+                        : 'Could not find Chrome installation'
+                ) as Error & { code?: string };
+                error.code = branded.some(candidate => existsSync(candidate)) ? 'LOAD_EXTENSION_UNSUPPORTED' : 'CHROME_NOT_FOUND';
+                reject(error);
                 return;
             }
 
-            const args = [`--load-extension=${extensionPath}`];
-
-            // Use spawn-like behavior: resolve immediately since Chrome runs independently
-            const child = execFile(chromePath, args, () => {
-                // Chrome process exited - nothing to do
+            const extensionPath = this.copyExtensionToStablePath(23001);
+            const child = execFile(browserPath, [`--load-extension=${extensionPath}`], () => {
+                // The browser runs on its own; its exit is not ours to handle.
             });
             child.unref?.();
-
-            // Resolve immediately since Chrome will run independently
             resolve();
         });
     }
