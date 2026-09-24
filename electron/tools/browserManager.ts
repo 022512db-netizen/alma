@@ -1,8 +1,12 @@
-import { app, BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, session, type WebContents } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 import { toolHooksContext } from './toolHooks';
+import { withOperationTimeout } from './operationTimeout';
+import { iabManager } from './iabManager';
+import { isVisibleAgentBrowsingEnabled } from './visibleBrowsing';
+import { databaseService } from '../database-sqlite';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -71,56 +75,91 @@ const htmlToMarkdown = (html: string): string => {
 };
 
 /**
- * Wait for page to be fully loaded by tracking network requests and DOM stability.
- * Reuses the proven pattern from webFetch.ts.
+ * Network-activity fan-out for one session. Electron allows a single listener
+ * per webRequest event per session, and the tool partition is shared (hidden
+ * windows of every thread + the sidebar browser), so waits subscribe here
+ * instead of each installing — and on cleanup removing — the session listener.
  */
-const waitForPageLoad = (win: BrowserWindow, maxWaitMs = 15_000): Promise<void> => {
+type NetworkEvent = { webContentsId?: number; id: number; phase: 'start' | 'end' };
+const networkSubscribers = new Map<Electron.Session, Set<(e: NetworkEvent) => void>>();
+
+const subscribeNetwork = (ses: Electron.Session, fn: (e: NetworkEvent) => void): (() => void) => {
+    let subs = networkSubscribers.get(ses);
+    if (!subs) {
+        const set = new Set<(e: NetworkEvent) => void>();
+        subs = set;
+        networkSubscribers.set(ses, set);
+        const emit = (e: NetworkEvent) => set.forEach(sub => sub(e));
+        // onBeforeRequest MUST answer its callback, or every request in the
+        // session hangs until the listener is removed (this froze BrowserOpen
+        // for good once a page re-navigated during the wait).
+        ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
+            callback({});
+            emit({ webContentsId: details.webContentsId, id: details.id, phase: 'start' });
+        });
+        ses.webRequest.onCompleted({ urls: ['*://*/*'] }, details => emit({ webContentsId: details.webContentsId, id: details.id, phase: 'end' }));
+        ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, details => emit({ webContentsId: details.webContentsId, id: details.id, phase: 'end' }));
+    }
+    subs.add(fn);
+    return () => {
+        const set = networkSubscribers.get(ses);
+        if (!set) return;
+        set.delete(fn);
+        if (set.size > 0) return;
+        networkSubscribers.delete(ses);
+        ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, null);
+        ses.webRequest.onCompleted({ urls: ['*://*/*'] }, null);
+        ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, null);
+    };
+};
+
+const PAGE_JS_TIMEOUT_MS = 5_000;
+
+/**
+ * Wait for page to be fully loaded by tracking network requests and DOM stability.
+ * Always resolves by `maxWaitMs`: every probe into the page is itself bounded, so a
+ * page that never settles (or a wedged renderer) can't hold the tool call open.
+ */
+const waitForPageLoad = (wc: WebContents, maxWaitMs = 15_000): Promise<void> => {
     return new Promise(resolve => {
-        const startTime = Date.now();
         const networkIdleThreshold = 2000;
         const domStableThreshold = 1500;
         const checkInterval = 300;
 
-        let pendingRequests = 0;
+        const pending = new Set<number>();
         let lastNetworkActivity = Date.now();
         let lastDomSize = 0;
         let domStableSince = 0;
 
-        const onBeforeRequest = () => {
-            pendingRequests++;
+        const unsubscribe = subscribeNetwork(wc.session, e => {
+            if (e.webContentsId !== wc.id) return;
+            if (e.phase === 'start') pending.add(e.id);
+            else pending.delete(e.id);
             lastNetworkActivity = Date.now();
-        };
-        const onCompleted = () => {
-            pendingRequests = Math.max(0, pendingRequests - 1);
-            lastNetworkActivity = Date.now();
-        };
-        const onErrorOccurred = () => {
-            pendingRequests = Math.max(0, pendingRequests - 1);
-            lastNetworkActivity = Date.now();
-        };
+        });
 
-        const ses = win.webContents.session;
-        ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, onBeforeRequest);
-        ses.webRequest.onCompleted({ urls: ['*://*/*'] }, onCompleted);
-        ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, onErrorOccurred);
-
-        const cleanup = () => {
-            ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, null);
-            ses.webRequest.onCompleted({ urls: ['*://*/*'] }, null);
-            ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, null);
+        let finished = false;
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(deadline);
+            unsubscribe();
+            resolve();
         };
+        const deadline = setTimeout(finish, maxWaitMs);
 
         const checkStability = async () => {
-            if (Date.now() - startTime >= maxWaitMs) {
-                cleanup();
-                resolve();
-                return;
-            }
+            if (finished) return;
+            if (wc.isDestroyed()) return finish();
 
             try {
-                const domSize = await win.webContents.executeJavaScript('document.body ? document.body.innerHTML.length : 0');
+                const domSize = await withOperationTimeout(
+                    wc.executeJavaScript('document.body ? document.body.innerHTML.length : 0'),
+                    PAGE_JS_TIMEOUT_MS,
+                    'Page probe'
+                );
                 const now = Date.now();
-                const networkIdle = pendingRequests === 0 && now - lastNetworkActivity >= networkIdleThreshold;
+                const networkIdle = pending.size === 0 && now - lastNetworkActivity >= networkIdleThreshold;
 
                 if (domSize === lastDomSize) {
                     if (domStableSince === 0) domStableSince = now;
@@ -131,11 +170,7 @@ const waitForPageLoad = (win: BrowserWindow, maxWaitMs = 15_000): Promise<void> 
 
                 const domStable = domStableSince > 0 && now - domStableSince >= domStableThreshold;
 
-                if (networkIdle && domStable) {
-                    cleanup();
-                    resolve();
-                    return;
-                }
+                if (networkIdle && domStable) return finish();
             } catch {
                 // Page might be navigating, continue waiting
             }
@@ -147,15 +182,47 @@ const waitForPageLoad = (win: BrowserWindow, maxWaitMs = 15_000): Promise<void> 
     });
 };
 
-class BrowserManager {
-    // One hidden window PER thread, so two concurrent turns (or a subagent + its
-    // parent) don't fight over the same window's navigation. Keyed by threadId;
-    // ad-hoc/CLI calls with no thread context share a 'default' window.
-    private windows = new Map<string, BrowserWindow>();
+/** document.title without a round-trip into the page (never hangs). */
+const pageTitle = (wc: WebContents): string => wc.getTitle();
 
-    /** The window key for the current tool-execution thread (or 'default'). */
+/**
+ * Where a thread's Browser* tools act: the hidden off-screen window, or — with
+ * "visible agent browsing" on — the agent's own tab in the sidebar browser of
+ * the thread's workspace, so the user watches the agent browse.
+ */
+type BrowserTarget = { kind: 'hidden'; win: BrowserWindow } | { kind: 'sidebar'; workspaceId: string };
+
+/** The workspace of the thread running this tool, if any. */
+const currentWorkspaceId = (): string | undefined => {
+    try {
+        const threadId = toolHooksContext.getContext()?.threadId;
+        if (!threadId) return undefined;
+        return databaseService.getThreadById(threadId)?.workspaceId ?? undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+/** A navigation superseded by a redirect/re-navigation is not a failure. */
+const isAbortedLoad = (e: unknown): boolean => e instanceof Error && /ERR_ABORTED|\(-3\)/.test(e.message);
+
+class BrowserManager {
+    // One target PER thread, so two concurrent turns (or a subagent + its
+    // parent) don't fight over the same page's navigation. Keyed by threadId;
+    // ad-hoc/CLI calls with no thread context share a 'default' target.
+    private targets = new Map<string, BrowserTarget>();
+
+    /** The target key for the current tool-execution thread (or 'default'). */
     private currentKey(): string {
         return toolHooksContext.getContext()?.threadId || 'default';
+    }
+
+    private liveWebContents(target: BrowserTarget | undefined): WebContents | null {
+        if (!target) return null;
+        if (target.kind === 'hidden') return target.win.isDestroyed() ? null : target.win.webContents;
+        // The sidebar tab may have been closed by the user since.
+        const wc = iabManager.toolWebContents(target.workspaceId);
+        return wc && !wc.isDestroyed() ? wc : null;
     }
 
     async ensureWindow(): Promise<BrowserWindow> {
@@ -166,9 +233,9 @@ class BrowserManager {
         await app.whenReady();
 
         const key = this.currentKey();
-        const existing = this.windows.get(key);
-        if (existing && !existing.isDestroyed()) {
-            return existing;
+        const existing = this.targets.get(key);
+        if (existing?.kind === 'hidden' && !existing.win.isDestroyed()) {
+            return existing.win;
         }
 
         // Shared tool partition — inherits the sidebar browser's imported Chrome
@@ -193,7 +260,8 @@ class BrowserManager {
                 session: browserSession,
             },
         });
-        this.windows.set(key, win);
+        const target: BrowserTarget = { kind: 'hidden', win };
+        this.targets.set(key, target);
 
         setupProxyAuth(win.webContents);
         // Per-webContents UA spoof — scoped to this window, never leaks onto the
@@ -209,49 +277,84 @@ class BrowserManager {
         });
 
         win.on('closed', () => {
-            if (this.windows.get(key) === win) this.windows.delete(key);
+            if (this.targets.get(key) === target) this.targets.delete(key);
         });
 
         return win;
     }
 
     isOpen(): boolean {
-        const win = this.windows.get(this.currentKey());
-        return win !== undefined && !win.isDestroyed();
+        return this.liveWebContents(this.targets.get(this.currentKey())) !== null;
     }
 
-    private getWindowOrThrow(): BrowserWindow {
-        const win = this.windows.get(this.currentKey());
-        if (!win || win.isDestroyed()) {
+    private getTargetOrThrow(): WebContents {
+        const wc = this.liveWebContents(this.targets.get(this.currentKey()));
+        if (!wc) {
             throw new Error('Browser window is not open. Use BrowserOpen first.');
         }
-        return win;
+        return wc;
+    }
+
+    /**
+     * With visible agent browsing on, load `url` in the agent's sidebar tab
+     * (opening the sidebar browser if needed). Returns null when there is no
+     * sidebar to use — no workspace, the main window shows another workspace,
+     * or the tab could not be opened — so the caller falls back to the hidden
+     * window rather than failing the call.
+     */
+    private async navigateInSidebar(url: string): Promise<{ url: string; title: string } | null> {
+        if (process.env.ALMA_HEADLESS === '1' || !isVisibleAgentBrowsingEnabled()) return null;
+        const workspaceId = currentWorkspaceId();
+        if (!workspaceId) return null;
+        try {
+            await iabManager.navigate(workspaceId, url);
+        } catch (e) {
+            if (!isAbortedLoad(e) || !iabManager.hasLiveTarget(workspaceId)) {
+                console.warn('[BrowserOpen] sidebar browser unavailable, using hidden window:', e instanceof Error ? e.message : e);
+                return null;
+            }
+        }
+        const target: BrowserTarget = { kind: 'sidebar', workspaceId };
+        const wc = this.liveWebContents(target);
+        if (!wc) return null;
+        const key = this.currentKey();
+        const previous = this.targets.get(key);
+        if (previous?.kind === 'hidden' && !previous.win.isDestroyed()) previous.win.destroy();
+        this.targets.set(key, target);
+        await waitForPageLoad(wc);
+        return { url: wc.getURL(), title: pageTitle(wc) };
     }
 
     async navigate(url: string): Promise<{ url: string; title: string }> {
+        const visible = await this.navigateInSidebar(url);
+        if (visible) return visible;
+
         const win = await this.ensureWindow();
+        const wc = win.webContents;
 
         const loadTimeout = setTimeout(() => {
-            if (!win.isDestroyed()) win.webContents.stop();
+            if (!win.isDestroyed()) wc.stop();
         }, MAX_NAV_TIMEOUT_MS);
 
         try {
             await win.loadURL(url);
+        } catch (e) {
+            // Pages that re-navigate while loading (Google search appends `sei=`)
+            // reject the first load with ERR_ABORTED; the page still arrives.
+            if (!isAbortedLoad(e) || win.isDestroyed()) throw e;
         } finally {
             clearTimeout(loadTimeout);
         }
 
-        await waitForPageLoad(win);
+        await waitForPageLoad(wc);
 
-        const title = await win.webContents.executeJavaScript('document.title');
-        const currentUrl = win.webContents.getURL();
-        return { url: currentUrl, title };
+        return { url: wc.getURL(), title: pageTitle(wc) };
     }
 
     async click(selector: string): Promise<{ success: boolean; error?: string }> {
-        const win = this.getWindowOrThrow();
+        const wc = this.getTargetOrThrow();
         try {
-            const result = await win.webContents.executeJavaScript(`
+            const result = await wc.executeJavaScript(`
                 (function() {
                     const el = document.querySelector(${JSON.stringify(selector)});
                     if (!el) return { success: false, error: 'Element not found: ' + ${JSON.stringify(selector)} };
@@ -268,9 +371,9 @@ class BrowserManager {
     }
 
     async type(selector: string, text: string, pressEnter = false): Promise<{ success: boolean; error?: string }> {
-        const win = this.getWindowOrThrow();
+        const wc = this.getTargetOrThrow();
         try {
-            const result = await win.webContents.executeJavaScript(`
+            const result = await wc.executeJavaScript(`
                 (function() {
                     const el = document.querySelector(${JSON.stringify(selector)});
                     if (!el) return { success: false, error: 'Element not found: ' + ${JSON.stringify(selector)} };
@@ -282,7 +385,7 @@ class BrowserManager {
                 })()
             `);
             if (pressEnter && result.success) {
-                await win.webContents.executeJavaScript(`
+                await wc.executeJavaScript(`
                     document.querySelector(${JSON.stringify(selector)}).dispatchEvent(
                         new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
                     );
@@ -294,7 +397,7 @@ class BrowserManager {
                     );
                 `);
                 // Also submit the form if the element is inside one
-                await win.webContents
+                await wc
                     .executeJavaScript(
                         `
                     (function() {
@@ -321,9 +424,9 @@ class BrowserManager {
         title?: string;
         error?: string;
     }> {
-        const win = this.getWindowOrThrow();
+        const wc = this.getTargetOrThrow();
         try {
-            const image = await win.webContents.capturePage();
+            const image = await wc.capturePage();
             const size = image.getSize();
 
             let imageBuffer: Buffer;
@@ -338,8 +441,8 @@ class BrowserManager {
                 imageBuffer = image.toJPEG(80);
             }
 
-            const url = win.webContents.getURL();
-            const title = await win.webContents.executeJavaScript('document.title');
+            const url = wc.getURL();
+            const title = pageTitle(wc);
 
             return {
                 success: true,
@@ -355,12 +458,12 @@ class BrowserManager {
     }
 
     async readContent(): Promise<{ url: string; title: string; markdown: string; truncated: boolean }> {
-        const win = this.getWindowOrThrow();
+        const wc = this.getTargetOrThrow();
 
         // Inject Readability on a cloned document to preserve the live DOM
-        await win.webContents.executeJavaScript(getReadabilityBundle());
+        await wc.executeJavaScript(getReadabilityBundle());
 
-        const article = await win.webContents.executeJavaScript(`
+        const article = await wc.executeJavaScript(`
             (function() {
                 const Readability = window.Readability;
                 if (typeof Readability !== 'function') return null;
@@ -373,7 +476,7 @@ class BrowserManager {
 
         const html =
             article?.content ??
-            (await win.webContents.executeJavaScript(`
+            (await wc.executeJavaScript(`
                 (function() {
                     const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
                     for (const sel of selectors) {
@@ -387,48 +490,48 @@ class BrowserManager {
         const markdown = htmlToMarkdown(html);
         const truncated = markdown.length > MAX_MARKDOWN_CHARS;
         const sliced = truncated ? markdown.slice(0, MAX_MARKDOWN_CHARS) + '\n...' : markdown;
-        const title = article?.title ?? (await win.webContents.executeJavaScript('document.title'));
-        const url = win.webContents.getURL();
+        const title = article?.title ?? pageTitle(wc);
+        const url = wc.getURL();
 
         return { url, title, markdown: sliced, truncated };
     }
 
     async goBack(): Promise<{ success: boolean; url: string; title: string }> {
-        const win = this.getWindowOrThrow();
-        if (!win.webContents.canGoBack()) {
-            return { success: false, url: win.webContents.getURL(), title: await win.webContents.executeJavaScript('document.title') };
+        const wc = this.getTargetOrThrow();
+        if (!wc.canGoBack()) {
+            return { success: false, url: wc.getURL(), title: pageTitle(wc) };
         }
-        win.webContents.goBack();
-        await waitForPageLoad(win);
-        const url = win.webContents.getURL();
-        const title = await win.webContents.executeJavaScript('document.title');
+        wc.goBack();
+        await waitForPageLoad(wc);
+        const url = wc.getURL();
+        const title = pageTitle(wc);
         return { success: true, url, title };
     }
 
     async goForward(): Promise<{ success: boolean; url: string; title: string }> {
-        const win = this.getWindowOrThrow();
-        if (!win.webContents.canGoForward()) {
-            return { success: false, url: win.webContents.getURL(), title: await win.webContents.executeJavaScript('document.title') };
+        const wc = this.getTargetOrThrow();
+        if (!wc.canGoForward()) {
+            return { success: false, url: wc.getURL(), title: pageTitle(wc) };
         }
-        win.webContents.goForward();
-        await waitForPageLoad(win);
-        const url = win.webContents.getURL();
-        const title = await win.webContents.executeJavaScript('document.title');
+        wc.goForward();
+        await waitForPageLoad(wc);
+        const url = wc.getURL();
+        const title = pageTitle(wc);
         return { success: true, url, title };
     }
 
     async reload(): Promise<{ url: string; title: string }> {
-        const win = this.getWindowOrThrow();
-        win.webContents.reload();
-        await waitForPageLoad(win);
-        const url = win.webContents.getURL();
-        const title = await win.webContents.executeJavaScript('document.title');
+        const wc = this.getTargetOrThrow();
+        wc.reload();
+        await waitForPageLoad(wc);
+        const url = wc.getURL();
+        const title = pageTitle(wc);
         return { url, title };
     }
 
     async readDom(): Promise<{ url: string; title: string; elements: string }> {
-        const win = this.getWindowOrThrow();
-        const elements = await win.webContents.executeJavaScript(`
+        const wc = this.getTargetOrThrow();
+        const elements = await wc.executeJavaScript(`
             (function() {
                 const results = [];
                 const interactiveSelectors = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [onclick], [contenteditable="true"]';
@@ -478,15 +581,15 @@ class BrowserManager {
                 return JSON.stringify(results, null, 2);
             })()
         `);
-        const url = win.webContents.getURL();
-        const title = await win.webContents.executeJavaScript('document.title');
+        const url = wc.getURL();
+        const title = pageTitle(wc);
         return { url, title, elements };
     }
 
     async evaluate(code: string): Promise<{ result: string; error?: string }> {
-        const win = this.getWindowOrThrow();
+        const wc = this.getTargetOrThrow();
         try {
-            const result = await win.webContents.executeJavaScript(code);
+            const result = await wc.executeJavaScript(code);
             return { result: typeof result === 'string' ? result : JSON.stringify(result, null, 2) };
         } catch (e) {
             return { result: '', error: e instanceof Error ? e.message : String(e) };
@@ -495,11 +598,12 @@ class BrowserManager {
 
     close(): void {
         const key = this.currentKey();
-        const win = this.windows.get(key);
-        if (win && !win.isDestroyed()) {
-            win.destroy();
+        const target = this.targets.get(key);
+        // A sidebar tab is left for the user; only the hidden window is ours to destroy.
+        if (target?.kind === 'hidden' && !target.win.isDestroyed()) {
+            target.win.destroy();
         }
-        this.windows.delete(key);
+        this.targets.delete(key);
     }
 }
 
