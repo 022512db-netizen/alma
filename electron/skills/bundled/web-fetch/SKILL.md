@@ -18,9 +18,31 @@ allowed-tools:
 
 Fetch web content using the best available method, in priority order:
 
-## 1. Chrome Relay (Primary — always try this first)
+## 1. WebFetch Tool (Primary — public pages)
 
-Use **Chrome Relay** tools for all web fetching. Chrome Relay controls the user's real Chrome browser with existing sessions, cookies, and logins — critical for sites that require authentication (Twitter/X, GitHub, email, etc.).
+```
+WebFetch(url="https://example.com/article", prompt="Extract the main content")
+```
+
+- Renders pages in a hidden Electron window with JavaScript
+- Good for public articles, docs, APIs, SPAs
+- No login of its own
+
+## 2. Sidebar browser (logged-in pages)
+
+For pages behind a login (Twitter/X, GitHub, email, internal tools), read them through Alma's sidebar browser session, which keeps its cookies (and any the user imported from Chrome/Edge/Arc via the Preview toolbar's key button):
+
+```bash
+alma iab fetch "https://x.com/notifications"          # hidden, same logged-in session; doesn't disturb the user
+alma iab goto "https://x.com/notifications"           # or open it visibly in the sidebar
+alma iab read                                          # then read the visible page
+```
+
+If the page shows a login wall, ask the user to log in inside the sidebar browser or import their browser cookies — see the browser skill.
+
+## 3. Chrome Relay (Last resort — the user's real Chrome)
+
+Only when the sidebar browser can't get in (no login and the user can't import one), when the page is a tab the user already has open in Chrome, or when the user asks for their Chrome. It opens tabs in the user's own Chrome window, which interrupts them, so tell them why first.
 
 ```
 # List open tabs
@@ -45,27 +67,9 @@ ChromeRelayClick(tabId=<id>, selector="button.load-more")
 ChromeRelayScroll(tabId=<id>, direction="down")
 ```
 
-**Always start with Chrome Relay.** It handles:
-- Authenticated pages (Twitter/X, GitHub, Google, etc.)
-- JavaScript-rendered SPAs
-- Anti-bot protections (using real Chrome fingerprint)
-- Pages behind login walls
-
-## 2. WebFetch Tool (Fallback for simple/public pages)
-
-If Chrome Relay is not connected or the page is simple public content, fall back to **WebFetch**:
-
-```
-WebFetch(url="https://example.com/article", prompt="Extract the main content")
-```
-
-- Renders pages in Electron BrowserWindow with JavaScript
-- Good for public articles, docs, APIs
-- No authentication/login capability
 
 ## Tips
 
-- **Chrome Relay first, always.** It has the user's real login sessions.
-- WebFetch only for public pages when Chrome Relay is unavailable.
-- For Twitter/X: ALWAYS use Chrome Relay — WebFetch cannot access authenticated Twitter content.
-- Check `ChromeRelayListTabs()` first to see if Chrome is connected and find existing tabs.
+- **WebFetch first** for public pages; **sidebar browser** (`alma iab fetch` / `alma iab goto`) for logged-in pages.
+- **Chrome Relay last.** It takes over the user's own Chrome; use it only when the sidebar browser can't get in or the user asks for it.
+- For Twitter/X: WebFetch can't see authenticated content — use `alma iab fetch` (sidebar session) and fall back to Chrome Relay only if the sidebar isn't logged in and can't be.

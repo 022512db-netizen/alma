@@ -1,6 +1,6 @@
 ---
 name: browser
-description: Browser automation for AI agents. Use when the user needs to interact with websites or test/verify a web app — navigating, filling forms, clicking buttons, extracting data, taking screenshots, responsive/mobile testing, or automating any browser task. In-App Browser (iab) drives Alma's artifact Preview panel for localhost/local-app testing the user can watch; PinchTab for fresh public-web automation; Chrome Relay for the user's existing browser tabs.
+description: Browser automation for AI agents. Use when the user needs to interact with websites or test/verify a web app — navigating, filling forms, clicking buttons, extracting data, taking screenshots, responsive/mobile testing, or automating any browser task. The In-App Browser (iab) — Alma's sidebar browser the user watches — is the default for every page, public or local; PinchTab and Chrome Relay (the user's real Chrome) are fallbacks for when the sidebar browser cannot do the job.
 allowed-tools:
   - Bash
   - Read
@@ -8,21 +8,23 @@ allowed-tools:
 
 # Browser Skill
 
-Three engines, pick the right one:
+Three engines, in priority order:
 
 | Engine | When to Use | How |
 |--------|-------------|-----|
-| **In-App Browser (iab)** | Driving the browser in Alma's artifact **Preview** panel — localhost/private-LAN apps, generated HTML, side-by-side preview, or whenever the user explicitly asks for the sidebar browser. The user sees exactly what you drive. | `alma iab` CLI |
-| **PinchTab** | Fresh automation, scraping, form filling, stealth browsing, any task on the public web that doesn't need the user's existing login | `pinchtab` CLI |
-| **Chrome Relay** | Reading/interacting with tabs the user already has open, using their existing cookies/logins | `alma browser` CLI |
+| **In-App Browser (iab)** — **default** | Opening and operating ANY web page: public sites, logins, forms, scraping, localhost/private-LAN apps, generated HTML. It is Alma's sidebar browser, so the user watches you work without leaving Alma. | `alma iab` CLI (or the `BrowserOpen`/`Browser*` tools) |
+| **PinchTab** — fallback | Only when the sidebar browser can't do the job: parallel isolated sessions, stealth against bot detection that blocks the sidebar browser, or no Alma window to show a sidebar | `pinchtab` CLI |
+| **Chrome Relay** — last resort | Only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or a login the sidebar browser lacks and cannot get | `alma browser` CLI |
 
-**Default for "test/check/verify my app", "open localhost:XXXX", a private-LAN URL, or an explicit request to use the sidebar browser:** use the In-App Browser. It IS the Preview panel the user is looking at, so navigating and clicking there shows them the interaction live. Prefer it over PinchTab/Chrome Relay whenever the target is a local/private URL (`localhost`, `127.0.0.1`, `::1`, `file://`, RFC1918 addresses such as `192.168.x.x`/`10.x.x.x`) or the current Preview tab.
+**Always start with the In-App Browser.** When the user says "open X in the browser", or you decide a page needs a browser, use it — whether or not Chrome Relay is connected. Chrome Relay takes over the user's own Chrome: tabs appear in the window they are working in, and they are interrupted. PinchTab's Chrome runs outside Alma, where the user can't watch. Before falling back, tell the user in one sentence why the sidebar browser was not enough (e.g. "the sidebar browser isn't logged into Jira, so I'll use your Chrome").
+
+**A login the sidebar browser doesn't have is not by itself a reason to switch.** First check whether the page is already logged in (the sidebar browser keeps its cookies across sessions). If not, the user can import their Chrome/Edge/Arc cookies with the key button in the Preview toolbar (see "Reuse a browser login" below), or log in right there in the sidebar. Fall back to Chrome Relay only if that is not possible or the user prefers it.
 
 ## In-App Browser (iab — Preview panel)
 
 The in-app browser is the Electron `<webview>` in Alma's artifact Preview panel, driven directly via the Chrome DevTools Protocol. The user can watch (and take over) the same page. There is normally one Preview panel open; if more than one, pass `--workspace <id>` (get ids from `alma iab status`).
 
-The Preview panel must be open and showing a page (Start a preview server or enter a URL). If `alma iab status` lists nothing, ask the user to open the Preview panel, or navigate it with `alma iab goto <url>`.
+You don't need the panel open first: `alma iab goto <url>` (or the `BrowserOpen` tool) opens the sidebar browser with a tab of your own and loads the page there. If the user already has their own page open in the sidebar, you get a separate tab beside it; never load over the page they are reading.
 
 ### Core workflow: Navigate → inspect → interact → re-check
 
@@ -195,7 +197,9 @@ alma iab cdp Emulation.setEmulatedMedia '{"media":"screen","features":[{"name":"
 
 The In-App Browser drives real pages, so follow the same confirmation rules as any browser action: confirm before submitting forms with external side effects, purchases, deletions, sending messages, or transmitting sensitive data. Local dev pages and read-only navigation do not need confirmation.
 
-## PinchTab (Primary Engine)
+## PinchTab (Fallback Engine)
+
+Use only when the In-App Browser can't do the job (see the table at the top).
 
 PinchTab is a standalone HTTP server that controls Chrome via accessibility tree refs. 12MB Go binary, zero dependencies, token-efficient.
 
@@ -320,9 +324,9 @@ pinchtab stealth-status
 pinchtab action --batch '[{"kind":"fill","ref":"e1","value":"user@example.com"},{"kind":"fill","ref":"e2","value":"pass123"},{"kind":"click","ref":"e3"}]'
 ```
 
-## Chrome Relay (Fallback — User's Real Browser)
+## Chrome Relay (Last Resort — User's Real Browser)
 
-Use when you need the user's existing Chrome tabs, cookies, and login sessions.
+Use only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or a login the In-App Browser lacks and cannot get. It drives the user's own Chrome window, which interrupts them, so say why before you switch.
 
 ```bash
 # Check connection
@@ -349,9 +353,9 @@ alma browser forward <tabId>
 
 ## Decision Guide
 
-- Need to scrape/automate a site from scratch? → PinchTab
-- Need stealth to avoid bot detection? → PinchTab
-- Need to read what the user is currently looking at? → Chrome Relay
-- Need the user's existing login session? → Chrome Relay (or PinchTab with saved profile if you've logged in before)
-- Need parallel sessions? → PinchTab (multi-instance)
-- Need token efficiency? → PinchTab (text extraction ~800 tokens vs screenshots ~10k tokens)
+- Open a page, fill a form, click through a site, scrape, test an app? → In-App Browser (`alma iab`)
+- Need a page behind a login? → In-App Browser first (it may already be logged in; otherwise import cookies or log in in the sidebar) → Chrome Relay if that fails
+- Need several logged-in pages read without disturbing the view? → `alma iab fetch`
+- Need to read a tab the user already has open in Chrome, or the user says "use my Chrome"? → Chrome Relay
+- Blocked by bot detection in the sidebar browser, or need parallel isolated sessions? → PinchTab
+- Need token efficiency? → `alma iab read` / `read-dom` (text), not screenshots

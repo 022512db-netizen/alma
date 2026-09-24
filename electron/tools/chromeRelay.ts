@@ -48,7 +48,7 @@ const chromeRelayNavigateOutput = z.object({
 
 export const chromeRelayNavigateTool = tool({
     description:
-        "Navigate a tab in the user's Chrome browser to a URL. If tabId is omitted, creates a new tab. Use ChromeRelayListTabs first to see available tabs.",
+        "Navigate a tab in the user's real Chrome browser to a URL. If tabId is omitted, creates a new tab. This takes over the user's own browser, so it is a fallback: open and operate pages in the sidebar browser (BrowserOpen) first, and use this only when the user asks for their Chrome, the task is about a tab already open there, or the sidebar browser cannot do the job (e.g. it lacks a login). Use ChromeRelayListTabs first to see available tabs.",
     inputSchema: zodSchema(chromeRelayNavigateInput),
     outputSchema: zodSchema(chromeRelayNavigateOutput),
     execute: async ({ tabId, url }) => {

@@ -39,10 +39,11 @@ const TOOL_DESCRIPTIONS = {
     Skill: 'Invoke saved skills or workflows - the primary way to access extended capabilities like web search, memory, voice, reactions, notebooks, todos, and more',
     SlashCommand: 'Execute custom slash commands - useful when user types slash commands',
 
-    // Browser Interaction Tools (built-in clean browser, no user sessions)
-    // NOTE: When Chrome Relay is connected, prefer ChromeRelay tools instead
+    // Browser Interaction Tools (the sidebar browser the user watches) — the
+    // default for opening and operating any web page. Chrome Relay is the
+    // fallback: driving the user's real Chrome interrupts them.
     BrowserOpen:
-        'Open a built-in browser window (clean, no user sessions). If Chrome Relay is connected, prefer ChromeRelay tools instead for access to user sessions and cookies',
+        "Open a web page in Alma's sidebar browser, where the user watches the agent work. The DEFAULT for opening or operating any web page, whether or not Chrome Relay is connected",
     BrowserClick: 'Click an element in the built-in browser by CSS selector',
     BrowserType: 'Type text into input fields in the built-in browser',
     BrowserScreenshot: 'Take a screenshot of the built-in browser window',
@@ -54,10 +55,11 @@ const TOOL_DESCRIPTIONS = {
     BrowserEval: 'Execute JavaScript in the built-in browser page context',
     BrowserClose: 'Close the built-in browser window when done browsing',
 
-    // Chrome Relay Tools (control user's real Chrome browser with sessions/cookies intact)
+    // Chrome Relay Tools (control user's real Chrome browser with sessions/cookies intact).
+    // Fallback only: they take over the user's own browser.
     ChromeRelayListTabs:
-        "List all open tabs in the user's real Chrome browser - use when the user wants to interact with their actual Chrome browser with existing sessions, cookies, and logins",
-    ChromeRelayNavigate: "Navigate a tab in the user's Chrome browser to a URL",
+        "List all open tabs in the user's real Chrome browser - use when the task is about tabs the user already has open in Chrome, the user explicitly asks for their Chrome, or the sidebar browser cannot do the job (e.g. a login it does not have)",
+    ChromeRelayNavigate: "Navigate a tab in the user's Chrome browser to a URL (fallback only - opening pages belongs in the sidebar browser via BrowserOpen)",
     ChromeRelayClick: 'Click an element in a Chrome browser tab by CSS selector',
     ChromeRelayType: 'Type text into input fields in a Chrome browser tab',
     ChromeRelayScreenshot:
@@ -259,9 +261,9 @@ Guidelines:
 10. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
 11. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
 12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput
-13. For interactive web tasks (filling forms, logging in, clicking buttons, navigating multi-page flows), prefer ChromeRelay tools if Chrome Relay is connected (see status below), otherwise use Browser tools. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
+13. For interactive web tasks and any request to open a page in a browser (filling forms, logging in, clicking buttons, navigating multi-page flows), use the Browser tools: they drive Alma's sidebar browser, where the user watches without leaving Alma. ChromeRelay tools take over the user's real Chrome, which interrupts them; select them only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or as a fallback next to the Browser tools when the task likely needs a login the sidebar browser may lack. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
 
-IMPORTANT - Chrome Relay Status: ${chromeRelayConnected ? "CONNECTED - Chrome Relay is currently connected to the user's real Chrome browser. For ALL browser interaction tasks (navigating, clicking, typing, reading pages, screenshots), you MUST prefer ChromeRelay tools (ChromeRelayListTabs, ChromeRelayNavigate, ChromeRelayClick, ChromeRelayType, ChromeRelayScreenshot, ChromeRelayRead, ChromeRelayReadDom, ChromeRelayEval, ChromeRelayScroll, ChromeRelayBack, ChromeRelayForward, ChromeRelayUpload) over the built-in Browser tools. ChromeRelay tools give access to the user's existing sessions, cookies, and logins. Only use built-in Browser tools if the user explicitly asks for a clean browser without their sessions." : 'NOT CONNECTED - Chrome Relay is not connected. Use built-in Browser tools (BrowserOpen, BrowserClick, etc.) for interactive web tasks.'}
+IMPORTANT - Chrome Relay Status: ${chromeRelayConnected ? "CONNECTED - Chrome Relay can reach the user's real Chrome, but it is still the fallback. Browser tools (the sidebar browser) come first for every browsing task. Add ChromeRelay tools only when the request is about the user's existing Chrome tabs, the user asks for their Chrome, or the task needs a login the sidebar browser probably lacks - and then select them alongside the Browser tools so the agent can try the sidebar first." : 'NOT CONNECTED - Chrome Relay is not connected. Use built-in Browser tools (BrowserOpen, BrowserClick, etc.) for interactive web tasks.'}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
@@ -289,12 +291,13 @@ Example responses:
 - User asks "What keyboard shortcuts are available?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma shortcuts require Task agent with alma-guide subagent"}${
         chromeRelayConnected
             ? `
-- User asks "Log into my Jira and create a ticket": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - use ChromeRelay tools for interactive web tasks with user sessions"}
-- User asks "Fill out the registration form on example.com": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - prefer ChromeRelay for form interaction with user sessions"}
-- User asks "Open google.com and search for something": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - use ChromeRelay for browsing with user sessions"}
-- User asks "Help me navigate this website": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - use ChromeRelay for website navigation with user sessions"}
-- User asks "Read the content of my browser tab": {"tools": ["ChromeRelayListTabs", "ChromeRelayRead"], "reasoning": "Chrome Relay is connected - use ChromeRelayRead to extract text content from user's Chrome tab"}
-- User asks "What's on my current browser page?": {"tools": ["ChromeRelayListTabs", "ChromeRelayRead"], "reasoning": "Chrome Relay is connected - reading page content prefers ChromeRelayRead over screenshot"}`
+- User asks "Log into my Jira and create a ticket": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose", "ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Try the sidebar browser first; Chrome Relay is the fallback if the sidebar browser lacks the Jira login"}
+- User asks "Fill out the registration form on example.com": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Form interaction happens in the sidebar browser, where the user can watch; no need to take over their Chrome"}
+- User asks "Open google.com and search for something": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Opening a page belongs in the sidebar browser even though Chrome Relay is connected"}
+- User asks "Help me navigate this website": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Website navigation uses the sidebar browser"}
+- User asks "Use my Chrome to open example.com": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "The user explicitly asked for their own Chrome"}
+- User asks "Read the content of my browser tab": {"tools": ["ChromeRelayListTabs", "ChromeRelayRead"], "reasoning": "The user means a tab already open in their Chrome - only Chrome Relay can read it"}
+- User asks "What's on my current browser page?": {"tools": ["ChromeRelayListTabs", "ChromeRelayRead"], "reasoning": "The user means a tab already open in their Chrome - reading it prefers ChromeRelayRead over screenshot"}`
             : `
 - User asks "Log into my Jira and create a ticket": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Interactive web form filling requires browser tools"}
 - User asks "Fill out the registration form on example.com": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Form interaction requires browser tools"}

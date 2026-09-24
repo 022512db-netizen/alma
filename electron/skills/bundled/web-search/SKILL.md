@@ -39,14 +39,14 @@ WebFetch(url="https://example.com/article", prompt="Extract the main content")
 If WebSearch or WebFetch fail (e.g., page requires login, CAPTCHA, or multi-step navigation), fall back to the Browser Skill:
 
 ```bash
-# Open URL in a real Chrome browser tab
-alma browser open "https://example.com"
+# Open the URL in Alma's sidebar browser (the user watches; keeps its logins)
+alma iab goto "https://example.com"
 
-# Read the page content as markdown
-alma browser read <tabId>
+# Read the page content
+alma iab read
 ```
 
-The Browser Skill uses Chrome Relay to control the user's real Chrome browser with existing sessions, cookies, and logins.
+The sidebar browser is the default. Only if it can't get in (e.g. a login it lacks and the user can't provide) fall back to Chrome Relay (`alma browser open` / `alma browser read <tabId>`), which drives the user's real Chrome and interrupts them.
 
 ## Tips
 
