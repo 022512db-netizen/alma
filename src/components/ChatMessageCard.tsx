@@ -98,6 +98,10 @@ import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+// Streamdown only loads KaTeX's stylesheet once it renders math itself, so a
+// prompt bubble with math in a thread whose replies had none showed every
+// formula twice (the glyphs plus the unhidden MathML text: "𝑛n").
+import 'katex/dist/katex.min.css';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { resolveSkillNames } from '@/lib/skillNames';
 import { useI18n, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
