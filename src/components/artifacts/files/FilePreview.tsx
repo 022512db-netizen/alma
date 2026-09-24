@@ -19,6 +19,7 @@ import {
     FolderOpen,
     LocateFixed,
     Globe,
+    WrapText,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme, useSettings } from '@/hooks';
@@ -199,6 +200,16 @@ export const FilePreview = memo(function FilePreview({
 
     // State for markdown preview mode
     const [showMarkdownPreview, setShowMarkdownPreview] = useState(true);
+    // Soft wrap for the source view (Margma: 右侧栏看文件怎么自动换行). A
+    // per-viewer habit like VS Code's Alt+Z, remembered across files and
+    // launches; off by default so long lines keep their shape.
+    const [wordWrap, setWordWrap] = useState(readFileWordWrap);
+    const toggleWordWrap = useCallback(() => {
+        setWordWrap(prev => {
+            writeFileWordWrap(!prev);
+            return !prev;
+        });
+    }, []);
     // Edit mode for markdown Alma wrote: a document you are reading is a
     // document you should be able to correct in place, without going back
     // through the model or opening another editor.
@@ -320,6 +331,14 @@ export const FilePreview = memo(function FilePreview({
     const isEmptyTextFile = !isLoadingTextFile && !isTooLargeTextFile && !needsBinaryPreview && !displayContent && !streamingFile;
 
     const isDark = effectiveTheme === 'dark';
+    // The wrap toggle only means something while the highlighted source is on screen.
+    const showsSource =
+        !isLoadingTextFile &&
+        !isTooLargeTextFile &&
+        !isEmptyTextFile &&
+        !isEditing &&
+        !(isMarkdown && showMarkdownPreview && !isStreaming) &&
+        (!needsBinaryPreview || fileTypeInfo?.type === 'text');
 
     // Render appropriate preview based on file type
     const renderPreview = () => {
@@ -332,6 +351,8 @@ export const FilePreview = memo(function FilePreview({
                     isDark={isDark}
                     isStreaming={isStreaming}
                     filePath={selectedFilePath || ''}
+                    wordWrap={wordWrap}
+                    onToggleWordWrap={toggleWordWrap}
                 />
             );
         }
@@ -378,6 +399,8 @@ export const FilePreview = memo(function FilePreview({
                         isDark={isDark}
                         isStreaming={isStreaming}
                         filePath={selectedFilePath || ''}
+                        wordWrap={wordWrap}
+                        onToggleWordWrap={toggleWordWrap}
                     />
                 );
         }
@@ -507,6 +530,20 @@ export const FilePreview = memo(function FilePreview({
                         <LocateFixed className="size-3.5" />
                     </button>
                 )}
+                {showsSource && (
+                    <button
+                        type="button"
+                        onClick={toggleWordWrap}
+                        aria-pressed={wordWrap}
+                        title={`${i18n.t('settings.ui.wordWrap')} (${platform === 'darwin' ? '⌥Z' : 'Alt+Z'})`}
+                        className={cn(
+                            'flex size-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-muted hover:text-foreground',
+                            wordWrap ? 'bg-muted text-foreground' : 'text-muted-foreground'
+                        )}
+                    >
+                        <WrapText className="size-3.5" />
+                    </button>
+                )}
                 {/* A page Alma wrote is meant to be looked at, not read as
                     source: serve its folder and open it in the dock browser. */}
                 {selectedFilePath && !isExternalFile && workspaceId && /\.html?$/i.test(selectedFilePath) && !isStreaming && !isEditing && (
@@ -601,6 +638,25 @@ export const FilePreview = memo(function FilePreview({
 });
 
 const LINE_HEIGHT = 19.5; // line-height: 1.5 * font-size: 13px
+
+const FILE_WORD_WRAP_KEY = 'alma.filePreview.wordWrap';
+
+function readFileWordWrap(): boolean {
+    try {
+        return localStorage.getItem(FILE_WORD_WRAP_KEY) === '1';
+    } catch {
+        // Storage unavailable: fall back to the unwrapped default.
+        return false;
+    }
+}
+
+function writeFileWordWrap(on: boolean) {
+    try {
+        localStorage.setItem(FILE_WORD_WRAP_KEY, on ? '1' : '0');
+    } catch {
+        // Storage unavailable: the toggle still works for this session.
+    }
+}
 
 // Selection popup state
 interface SelectionPopup {
@@ -931,6 +987,8 @@ interface ShikiHighlighterProps {
     isDark: boolean;
     isStreaming?: boolean;
     filePath?: string;
+    wordWrap?: boolean;
+    onToggleWordWrap?: () => void;
 }
 
 // Parse Shiki HTML output to extract individual line HTML
@@ -972,7 +1030,7 @@ function parseShikiLines(html: string): string[] {
 const HIGHLIGHT_THROTTLE_MS = 300; // Throttle interval for streaming highlighting
 
 const ShikiHighlighter = memo(
-    function ShikiHighlighter({ content, language, isDark, isStreaming, filePath }: ShikiHighlighterProps) {
+    function ShikiHighlighter({ content, language, isDark, isStreaming, filePath, wordWrap = false, onToggleWordWrap }: ShikiHighlighterProps) {
         const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
         const [highlightedContent, setHighlightedContent] = useState<string>(''); // Track which content was highlighted
         const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1112,20 +1170,30 @@ const ShikiHighlighter = memo(
         // handler below substitutes the full file text so the clipboard still gets everything.
         const selectAllActiveRef = useRef(false);
 
-        const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-            const isSelectAll = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'a' || e.key === 'A');
-            if (!isSelectAll) return;
-            const wrapper = contentWrapperRef.current;
-            const selection = window.getSelection();
-            if (!wrapper || !selection) return;
-            e.preventDefault();
-            const range = document.createRange();
-            range.selectNodeContents(wrapper);
-            selection.removeAllRanges();
-            selection.addRange(range);
-            selectAllActiveRef.current = true;
-            setSelectionPopup(null);
-        }, []);
+        const handleKeyDown = useCallback(
+            (e: React.KeyboardEvent) => {
+                // Alt+Z toggles soft wrap, as in VS Code. Matched on e.code: on macOS
+                // Option+Z types 'Ω', so e.key never says 'z'.
+                if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyZ' && onToggleWordWrap) {
+                    e.preventDefault();
+                    onToggleWordWrap();
+                    return;
+                }
+                const isSelectAll = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'a' || e.key === 'A');
+                if (!isSelectAll) return;
+                const wrapper = contentWrapperRef.current;
+                const selection = window.getSelection();
+                if (!wrapper || !selection) return;
+                e.preventDefault();
+                const range = document.createRange();
+                range.selectNodeContents(wrapper);
+                selection.removeAllRanges();
+                selection.addRange(range);
+                selectAllActiveRef.current = true;
+                setSelectionPopup(null);
+            },
+            [onToggleWordWrap]
+        );
 
         const handleCopy = useCallback(
             (e: React.ClipboardEvent) => {
@@ -1257,6 +1325,12 @@ const ShikiHighlighter = memo(
             overscan: 10,
         });
 
+        // Wrapped rows have their own heights; drop the cached sizes whenever
+        // wrapping flips so rows are measured (or snap back to one line) at once.
+        useLayoutEffect(() => {
+            rowVirtualizer.measure();
+        }, [wordWrap, rowVirtualizer]);
+
         if (rawLines.length === 0) {
             return null;
         }
@@ -1281,7 +1355,7 @@ const ShikiHighlighter = memo(
                         height: `${rowVirtualizer.getTotalSize()}px`,
                         position: 'relative',
                     }}
-                    className="w-max min-w-full"
+                    className={wordWrap ? 'w-full' : 'w-max min-w-full'}
                 >
                     {rowVirtualizer.getVirtualItems().map(virtualItem => {
                         const lineIndex = virtualItem.index;
@@ -1293,9 +1367,16 @@ const ShikiHighlighter = memo(
                             <div
                                 key={virtualItem.key}
                                 data-line={lineIndex + 1}
-                                className="absolute left-0 flex w-full font-mono text-[0.8125rem] leading-[1.5] whitespace-pre"
+                                data-index={lineIndex}
+                                ref={wordWrap ? rowVirtualizer.measureElement : undefined}
+                                className={cn(
+                                    'absolute left-0 flex w-full font-mono text-[0.8125rem] leading-[1.5]',
+                                    wordWrap ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre'
+                                )}
                                 style={{
-                                    height: `${virtualItem.size}px`,
+                                    height: wordWrap ? undefined : `${virtualItem.size}px`,
+                                    // Continuation lines keep the unwrapped rows' pitch.
+                                    lineHeight: wordWrap ? `${LINE_HEIGHT}px` : undefined,
                                     transform: `translateY(${virtualItem.start}px)`,
                                 }}
                             >
@@ -1305,7 +1386,7 @@ const ShikiHighlighter = memo(
                                 >
                                     {lineIndex + 1}
                                 </span>
-                                <span className="flex-1 pl-2 pr-4">
+                                <span className={cn('flex-1 pl-2 pr-4', wordWrap && 'min-w-0')}>
                                     {hasHighlight ? (
                                         <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
                                     ) : (
@@ -1329,14 +1410,16 @@ const ShikiHighlighter = memo(
     (prevProps, nextProps) => {
         // During streaming, only compare isStreaming flag to avoid expensive re-renders
         if (prevProps.isStreaming && nextProps.isStreaming) {
-            return prevProps.content === nextProps.content && prevProps.filePath === nextProps.filePath;
+            return prevProps.content === nextProps.content && prevProps.filePath === nextProps.filePath && prevProps.wordWrap === nextProps.wordWrap;
         }
         return (
             prevProps.content === nextProps.content &&
             prevProps.language === nextProps.language &&
             prevProps.isDark === nextProps.isDark &&
             prevProps.isStreaming === nextProps.isStreaming &&
-            prevProps.filePath === nextProps.filePath
+            prevProps.filePath === nextProps.filePath &&
+            prevProps.wordWrap === nextProps.wordWrap &&
+            prevProps.onToggleWordWrap === nextProps.onToggleWordWrap
         );
     }
 );
