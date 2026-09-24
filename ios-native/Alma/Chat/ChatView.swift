@@ -283,6 +283,20 @@ struct ChatView: View {
                         // without them), and never while the keyboard is up.
                         if v[1] > 0, v[0] > readingArea { readingArea = v[0] }
                         logLayout("viewport")
+                        // A reader at the end stays at the end when the
+                        // keyboard comes or goes. Left alone, the lazy stack
+                        // re-resolved its offset against estimated row
+                        // heights and the page jumped to the first message
+                        // (Tom: "滑到最底部…点一下屏幕或者在聊天框里面输入文字，
+                        // 聊天界面从底部会向上滚动"). Again once the rows have
+                        // re-measured.
+                        if follow, !dragging {
+                            pin(proxy)
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(350))
+                                if follow, !dragging { pin(proxy) }
+                            }
+                        }
                     }
                 }
                 .onChange(of: model.streamTick) { _, _ in
