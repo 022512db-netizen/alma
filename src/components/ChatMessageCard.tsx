@@ -126,6 +126,7 @@ import { isGenerativeUITool } from '@/components/generative-ui';
 import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
 import { collectTaskSubagentMessages } from '@/lib/subagentMessageUtils';
 import { areToolPartsRenderEqual, shallowEqualObjectValues } from '@/lib/toolPartRenderEquality';
+import { GFM_OPTIONS } from '@/lib/markdownGfm';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -1610,7 +1611,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
     // LaTeX source. Honors the same singleDollarTextMath setting as <Response>.
     const singleDollarTextMath = settings?.chat?.singleDollarTextMath ?? false;
     const userRemarkPlugins = useMemo(
-        () => [remarkGfm, remarkBreaks, [remarkMath, { singleDollarTextMath }]] as ComponentProps<typeof ReactMarkdown>['remarkPlugins'],
+        () => [[remarkGfm, GFM_OPTIONS], remarkBreaks, [remarkMath, { singleDollarTextMath }]] as ComponentProps<typeof ReactMarkdown>['remarkPlugins'],
         [singleDollarTextMath]
     );
     const userRehypePlugins = useMemo(() => [rehypeKatex] as ComponentProps<typeof ReactMarkdown>['rehypePlugins'], []);

@@ -21,6 +21,7 @@ import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { fadeComponents } from './fadeText';
+import { withGfmOptions } from '@/lib/markdownGfm';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -354,7 +355,7 @@ export const ResponseWithCitations = memo(
                 if (key === 'math') {
                     return [remarkMath, { singleDollarTextMath }] as const;
                 }
-                return plugin;
+                return withGfmOptions(key, plugin);
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 

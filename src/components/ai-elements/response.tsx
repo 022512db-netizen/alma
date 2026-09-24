@@ -28,6 +28,7 @@ import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef
 import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 import { Wand2 } from 'lucide-react';
 import { useI18n } from '@/hooks/useI18n';
+import { withGfmOptions } from '@/lib/markdownGfm';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -597,7 +598,7 @@ export const Response = memo(
                 if (key === 'math') {
                     return [remarkMath, { singleDollarTextMath }] as const;
                 }
-                return plugin;
+                return withGfmOptions(key, plugin);
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 

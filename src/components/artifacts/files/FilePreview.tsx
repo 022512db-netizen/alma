@@ -40,6 +40,7 @@ import { Streamdown, defaultRemarkPlugins } from 'streamdown';
 import remarkMath from 'remark-math';
 import { normalizeMarkdownMath } from '@/lib/markdownMath';
 import { offersTranslation, useInlineTranslate } from '@/hooks/useInlineTranslate';
+import { withGfmOptions } from '@/lib/markdownGfm';
 
 // Lazy load preview components for binary files
 const ImagePreview = lazy(() => import('./previews/ImagePreview').then(m => ({ default: m.ImagePreview })));
@@ -851,7 +852,7 @@ function locateMarkdownSelection(source: string, selected: string): { startLine?
 // (as in Typora, Obsidian, VS Code) — unlike chat, where it is a user setting because
 // prose there mentions prices — and no "incomplete stream" repair should run on it.
 const documentRemarkPlugins = Object.entries(defaultRemarkPlugins).map(([key, plugin]) =>
-    key === 'math' ? ([remarkMath, { singleDollarTextMath: true }] as const) : plugin
+    key === 'math' ? ([remarkMath, { singleDollarTextMath: true }] as const) : withGfmOptions(key, plugin)
 ) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
 
 // Rendered markdown with the same select-to-quote affordance as the code viewer. The

@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { remarkCjkStrong } from './cjkStrongFallback';
+import { GFM_OPTIONS } from '@/lib/markdownGfm';
 
 let cachedBase: string | null = null;
 async function apiBase(): Promise<string> {
@@ -261,7 +262,7 @@ export function SupportDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                                            usually a list of steps, and a tinted box around it reads as a wall. */
                                                 <div key={i} className="support-md text-sm leading-relaxed text-foreground/90">
                                                     {item.text ? (
-                                                        <Markdown remarkPlugins={[remarkGfm, remarkCjkStrong]}>{item.text}</Markdown>
+                                                        <Markdown remarkPlugins={[[remarkGfm, GFM_OPTIONS], remarkCjkStrong]}>{item.text}</Markdown>
                                                     ) : isStreaming && i === items.length - 1 ? (
                                                         <span className="inline-block size-1.5 animate-pulse rounded-full bg-muted-foreground/60 align-middle" />
                                                     ) : null}

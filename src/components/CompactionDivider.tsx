@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { ChevronDown, FoldVertical } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
+import { GFM_OPTIONS } from '@/lib/markdownGfm';
 
 interface CompactionDividerProps {
     compactedCount: number;
@@ -49,7 +50,7 @@ export function CompactionDivider({ compactedCount, savedTokens, summary }: Comp
             {expanded && hasSummary && (
                 <div className="mt-2 w-full max-w-2xl rounded-lg border border-border/50 bg-muted/20 px-4 py-3 max-h-80 overflow-y-auto text-left">
                     <div className="prose prose-xs dark:prose-invert prose-headings:text-sm prose-headings:font-semibold prose-headings:mt-2 prose-headings:mb-1 prose-p:my-1 prose-ul:my-1 prose-li:my-0.5 max-w-none">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{summary}</ReactMarkdown>
+                        <ReactMarkdown remarkPlugins={[[remarkGfm, GFM_OPTIONS]]}>{summary}</ReactMarkdown>
                     </div>
                 </div>
             )}
