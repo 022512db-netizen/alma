@@ -8,6 +8,80 @@ import ScreenCaptureKit
 /// We capture *a single window* by its CGWindowID — this means we don't need to
 /// raise the window to the front and don't leak other desktop content. The
 /// CGWindowID comes from `_AXUIElementGetWindow` on the AX window element.
+/// Memoizes `SCShareableContent.current`.
+///
+/// Every call enumerates every window and display on the system through
+/// replayd/WindowServer and logs to the unified log. The Activity Recorder
+/// (every few seconds) and the Computer Use PIP pump (3 fps) used to do that
+/// for every single frame, which kept the whole machine busy for a lookup whose
+/// answer almost never changes. Displays are reused for `displayTTL`; window
+/// lookups reuse the list for `windowTTL` and re-enumerate once on a miss (a
+/// window opened after the last enumeration). Failed captures invalidate.
+actor ShareableContentCache {
+    static let shared = ShareableContentCache()
+
+    private let displayTTL: TimeInterval = 30
+    private let windowTTL: TimeInterval = 2
+    private var content: SCShareableContent?
+    private var fetchedAt: Date = .distantPast
+    private var inFlight: Task<SCShareableContent, Error>?
+
+    /// Last time an enumeration succeeded; the permission probe reuses it.
+    private(set) var lastSuccess: Date = .distantPast
+
+    func invalidate() {
+        content = nil
+        fetchedAt = .distantPast
+    }
+
+    private func fresh(maxAge: TimeInterval) async throws -> SCShareableContent {
+        if let c = content, Date().timeIntervalSince(fetchedAt) < maxAge { return c }
+        // Coalesce concurrent callers onto one enumeration.
+        if let t = inFlight { return try await t.value }
+        let t = Task { try await SCShareableContent.current }
+        inFlight = t
+        defer { inFlight = nil }
+        do {
+            let c = try await t.value
+            content = c
+            fetchedAt = Date()
+            lastSuccess = fetchedAt
+            return c
+        } catch {
+            invalidate()
+            // The most common failure here is a missing Screen Recording
+            // permission; surface it as our structured error.
+            throw CUError.scDenied()
+        }
+    }
+
+    func display(id: CGDirectDisplayID?) async throws -> SCDisplay {
+        func pick(_ c: SCShareableContent) -> SCDisplay? {
+            if let did = id, let found = c.displays.first(where: { $0.displayID == did }) { return found }
+            return id == nil ? c.displays.first : nil
+        }
+        if let d = pick(try await fresh(maxAge: displayTTL)) { return d }
+        // Asked-for display missing from the cached list: it may be new.
+        invalidate()
+        let c = try await fresh(maxAge: displayTTL)
+        if let d = pick(c) ?? c.displays.first { return d }
+        throw CUError.internalError("No shareable display available")
+    }
+
+    func window(id: CGWindowID) async throws -> SCWindow? {
+        if let w = try await fresh(maxAge: windowTTL).windows.first(where: { $0.windowID == id }) { return w }
+        invalidate()
+        return try await fresh(maxAge: windowTTL).windows.first(where: { $0.windowID == id })
+    }
+
+    /// Screen Recording granted? Reuses a recent successful enumeration
+    /// instead of enumerating again just to answer a yes/no question.
+    func permissionGranted() async -> Bool {
+        if Date().timeIntervalSince(lastSuccess) < displayTTL { return true }
+        do { _ = try await fresh(maxAge: displayTTL); return true } catch { return false }
+    }
+}
+
 enum Capture {
 
     struct Result {
@@ -72,15 +146,7 @@ enum Capture {
     }
 
     static func captureWindow(windowId: CGWindowID, outputPath: String, maxWidth: Int?) async throws -> Result {
-        let content: SCShareableContent
-        do {
-            content = try await SCShareableContent.current
-        } catch {
-            // The most common failure here is a missing Screen Recording
-            // permission; surface it as our structured error.
-            throw CUError.scDenied()
-        }
-        guard let target = content.windows.first(where: { $0.windowID == windowId }) else {
+        guard let target = try await ShareableContentCache.shared.window(id: windowId) else {
             throw CUError.internalError("No SCWindow with id \(windowId) (was the window closed?)")
         }
 
@@ -128,20 +194,7 @@ enum Capture {
     /// jank). Captures the whole display; downscales the long edge to `maxWidth`
     /// and encodes at the given JPEG `quality` (0.0–1.0).
     static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) async throws -> Result {
-        let content: SCShareableContent
-        do {
-            content = try await SCShareableContent.current
-        } catch {
-            throw CUError.scDenied()
-        }
-        let display: SCDisplay
-        if let did = displayID, let found = content.displays.first(where: { $0.displayID == did }) {
-            display = found
-        } else if let first = content.displays.first {
-            display = first
-        } else {
-            throw CUError.internalError("No shareable display available")
-        }
+        let display = try await ShareableContentCache.shared.display(id: displayID)
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let config = SCStreamConfiguration()
@@ -162,10 +215,17 @@ enum Capture {
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
 
         let image: CGImage
-        if #available(macOS 14.0, *) {
-            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        } else {
-            image = try await captureImageFallback(filter: filter, config: config)
+        do {
+            if #available(macOS 14.0, *) {
+                image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            } else {
+                image = try await captureImageFallback(filter: filter, config: config)
+            }
+        } catch {
+            // A cached SCDisplay can go stale (display unplugged, permission
+            // revoked); drop it so the next capture enumerates afresh.
+            await ShareableContentCache.shared.invalidate()
+            throw error
         }
 
         try writeJPEG(image, to: outputPath, quality: quality)

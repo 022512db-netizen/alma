@@ -56,10 +56,7 @@ final class PIPManager {
 
         // SCShareableContent lookup happens off-main; hop back after.
         let scWindow = try runAsync { () async throws -> SCWindow in
-            let content: SCShareableContent
-            do { content = try await SCShareableContent.current }
-            catch { throw CUError.scDenied() }
-            guard let w = content.windows.first(where: { $0.windowID == windowId }) else {
+            guard let w = try await ShareableContentCache.shared.window(id: windowId) else {
                 throw CUError.internalError(
                     "No SCWindow with id \(windowId) (window closed or off-screen?)"
                 )

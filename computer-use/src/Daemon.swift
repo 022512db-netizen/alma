@@ -1736,19 +1736,14 @@ func runAsync<T>(_ body: @escaping () async throws -> T) throws -> T {
 }
 
 /// Probe Screen Recording permission without stealing focus. Cheapest reliable
-/// signal: ask SCShareableContent for the current list of windows; failure
-/// means not authorized.
+/// signal: a SCShareableContent enumeration succeeded (recently, via the
+/// shared cache); failure means not authorized.
 enum SCPermissionProbe {
     static func check() -> Bool {
         var ok = false
         let sem = DispatchSemaphore(value: 0)
         Task {
-            do {
-                _ = try await SCShareableContent.current
-                ok = true
-            } catch {
-                ok = false
-            }
+            ok = await ShareableContentCache.shared.permissionGranted()
             sem.signal()
         }
         sem.wait()
