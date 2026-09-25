@@ -448,6 +448,9 @@ final class AppModel {
                 if e.type == "thread_created" && (e.data["metadata"]?["teamChannel"] != nil) { break }
                 upsert(t)
             }
+        case "thread_workspace_set":
+            if let id = e.data["id"]?.string, let ws = e.data["workspaceId"]?.string, !ws.isEmpty,
+               let i = threads.firstIndex(where: { $0.id == id }) { threads[i].workspaceId = ws }
         case "thread_deleted":
             if let id = e.data["id"]?.string { threads.removeAll { $0.id == id }; threadModels[id] = nil }
         case "title_generated":

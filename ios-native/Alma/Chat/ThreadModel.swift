@@ -422,7 +422,7 @@ final class ThreadModel {
             Log.chat.info("\(e.type) \(role) …\(id.suffix(6)) parts=\(parts) known=\(messages.contains { $0.id == id }) messages=\(messages.count) generating=\(isGenerating)")
         case "thread_generating":
             Log.chat.info("thread_generating \(isGenerating) reason=\(e.data["reason"]?.string ?? "-") messages=\(messages.count)")
-        case "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_updated", "title_generated":
+        case "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_updated", "thread_workspace_set", "title_generated":
             Log.chat.info("\(e.type) messages=\(messages.count)\(e.type == "generation_error" ? " error=\(lastError ?? "")" : "")")
         default:
             break
@@ -498,6 +498,14 @@ final class ThreadModel {
                 thread = t
                 let live = Set(messages.map(\.id))
                 activePath = t.activePath + activePath.filter { !t.activePath.contains($0) && live.contains($0) }
+            }
+        case "thread_workspace_set":
+            // A workspace assigned mid-turn (a fresh thread's first turn
+            // provisions one). The desktop patches its cached thread from
+            // this event too; without it the folder button only appears
+            // on the next fetch, i.e. after leaving and re-entering.
+            if e.data["id"]?.string == threadId, let ws = e.data["workspaceId"]?.string, !ws.isEmpty {
+                thread?.workspaceId = ws
             }
         case "generation_error":
             lastError = e.data["error"]?.string
