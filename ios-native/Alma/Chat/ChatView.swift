@@ -150,21 +150,27 @@ struct ChatView: View {
                     // realizes no row at all — a blank page that only a
                     // fresh view could cure. Both are container-relative
                     // frames now (the scroll view's own length, resolved in
-                    // the same layout pass), and the newest exchange is a
-                    // plain stack that lays out whether or not it is visible.
+                    // the same layout pass). With nothing sized from a
+                    // measurement, the bottom anchor keeps the end, and so
+                    // the newest exchange, in the reading area.
                     ZStack(alignment: .top) {
                         // A conversation shorter than the reading area starts
                         // at the top like any page, instead of being pushed
                         // down against the composer by the bottom anchor.
                         Color.clear.containerRelativeFrame(.vertical) { length, _ in max(0, length - 16) }
-                        VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                            if !head.isEmpty {
-                                LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                    ForEach(head) { m in
-                                        MessageRow(message: m, isLast: false, generating: model.isGenerating)
-                                            .id(m.id)
-                                    }
-                                }
+                        // One lazy stack places every row, the newest exchange
+                        // and the end marker included. The exchange used to be
+                        // a plain stack after the lazy one, placed at the
+                        // height the lazy stack reported; on iOS 27 that
+                        // height lags where its rows actually draw (the
+                        // keyboard resizing the page, rows re-measuring), and
+                        // the newest reply was drawn over the one before it
+                        // (Been, 1.26: "再次出现重叠"). Rows of one stack cannot
+                        // overlap each other.
+                        LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
+                            ForEach(head) { m in
+                                MessageRow(message: m, isLast: false, generating: model.isGenerating)
+                                    .id(m.id)
                             }
                             ZStack(alignment: .top) {
                                 // The hold: while the newest exchange is
@@ -201,9 +207,6 @@ struct ChatView: View {
                                     tailHeight = h
                                 }
                             }
-                            // The end marker lives outside the lazy stack, so
-                            // a pin to it resolves even when the stack has
-                            // realized no row.
                             Color.clear.frame(height: 1).id("bottom")
                         }
                         // Where the conversation sits in the reading area —
