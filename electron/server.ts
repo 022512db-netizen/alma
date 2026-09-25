@@ -12494,11 +12494,16 @@ export class APIServer {
             this.activeGenerations.delete(id);
         }
 
+        const workspaceId = databaseService.getThreadById(id)?.workspaceId ?? null;
         const success = databaseService.deleteThread(id);
         if (!success) return false;
 
         // Clean up diff stats cache from database
         databaseService.deleteThreadDiffStatsCache(id);
+
+        // The chat's own folder (session workspace / incognito temp dir) goes with
+        // it: deleted chats used to leave their files behind (Discord, 2026-09-25).
+        if (workspaceId) void this.trashOrphanedChatWorkspace(workspaceId);
 
         // Clean up any ACP sessions associated with this thread
         acpSessionManager.cleanupSession(id).catch(error => {
@@ -12511,6 +12516,26 @@ export class APIServer {
         // Notify thread sync clients
         this.broadcastThreadSync('thread_deleted', { id });
         return true;
+    }
+
+    /**
+     * Moves a chat-only workspace folder nobody uses any more to the system Trash
+     * (recoverable: a session's outputs/ can hold deliverables) and drops its row.
+     * When the Trash is unavailable the folder and row stay as they were.
+     */
+    private async trashOrphanedChatWorkspace(workspaceId: string): Promise<void> {
+        const workspace = databaseService.orphanedChatWorkspace(workspaceId);
+        if (!workspace) return;
+        try {
+            if (fs.existsSync(workspace.path)) {
+                const { shell } = await import('electron');
+                await shell.trashItem(workspace.path);
+            }
+            databaseService.deleteWorkspace(workspace.id);
+        } catch (error) {
+            // No Trash (headless Linux) or the folder is locked: leave it rather than rm -rf a user's files.
+            console.warn('[DeleteThread] Could not move chat workspace to Trash:', workspace.path, error);
+        }
     }
 
     private deleteThread(req: express.Request, res: express.Response) {

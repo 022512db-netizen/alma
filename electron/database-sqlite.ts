@@ -7614,6 +7614,30 @@ export class DatabaseService {
         return result.length;
     }
 
+    /**
+     * The folder of a workspace that existed only for chats (a per-chat session
+     * workspace or an incognito temp dir), once no thread uses it any more; null
+     * for anything else. Projects the user added, and folders outside Alma's own
+     * roots, are never returned: the caller moves the result to the Trash.
+     */
+    orphanedChatWorkspace(workspaceId: string): Workspace | null {
+        if (!this.db) throw new Error('Database not initialized');
+        const workspace = this.getWorkspaceById(workspaceId);
+        if (!workspace?.path || workspace.showInList || workspace.isWorktree) return null;
+        if (!workspace.isSession && !workspace.isTemporary) return null;
+        const users = this.db
+            .select({ id: chatThreads.id })
+            .from(chatThreads)
+            .where(or(eq(chatThreads.workspaceId, workspaceId), eq(chatThreads.artifactWorkspaceId, workspaceId)))
+            .all();
+        if (users.length > 0) return null;
+        const userData = app?.getPath ? app.getPath('userData') : process.cwd();
+        const documents = app?.getPath ? app.getPath('documents') : path.join(os.homedir(), 'Documents');
+        const roots = workspace.isSession ? [this.getSessionWorkspaceRoot(), path.join(documents, 'Alma')] : [path.join(userData, 'workspaces')];
+        const resolved = path.resolve(workspace.path);
+        return roots.some(root => resolved.startsWith(path.resolve(root) + path.sep)) ? workspace : null;
+    }
+
     getThreadsByWorkspaceId(workspaceId: string): ChatThread[] {
         if (!this.db) {
             throw new Error('Database not initialized');
