@@ -428,6 +428,9 @@ export class IabManager {
         } else if (!current) {
             openedFreshTab = await this.requestAgentTab(workspaceId, url, undefined, thread?.id);
         }
+        // A fresh tab never opens the dock; with the dock closed the PIP is the
+        // only place the user sees the page, so show it while the page loads.
+        if (openedFreshTab) this.maybeAutoShowPip(workspaceId, thread);
         // The renderer can re-create the guest under a navigation: it moves the
         // agent's tab from the background host (the thread was not on screen, or
         // its workspace binding was still catching up) into the sidebar, and the

@@ -136,10 +136,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // starts browsing with no in-app browser open, or when the bound tab is the
     // user's own page. We add an agent tab that loads the URL (its <webview>
     // mounting rebinds it to CDP, which is what unblocks the agent's pending
-    // navigate in the main process). With nothing to protect we also open the
-    // sidebar on the Browser tab so the user watches the agent browse; when
-    // the user is reading a page there, the agent's tab lands behind it and
-    // nothing on screen moves.
+    // navigate in the main process). The dock is never opened for it: with the
+    // dock closed the page shows in the floating PIP, with the dock open on
+    // another tab it switches to the Browser; when the user is reading a page
+    // there, the agent's tab lands behind it and nothing on screen moves.
     const setBrowserTabs = useSetAtom(browserTabsAtom);
     const setAgentBrowsingWorkspaces = useSetAtom(agentBrowsingWorkspacesAtom);
     // "Is the user reading the browser right now?" — only then does the agent
@@ -149,6 +149,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // every open/close.
     const browserReadingRef = useRef(false);
     browserReadingRef.current = isOpen && activeTab === 'preview';
+    const isOpenRef = useRef(isOpen);
+    isOpenRef.current = isOpen;
+    const ensureWorkspaceBoundRef = useRef<() => Promise<void>>(async () => {});
     useEffect(() => {
         const iab = (
             window as unknown as {
@@ -179,10 +182,19 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 return { ...prev, [key]: next.state };
             });
             if (background) return;
-            setIsOpen(true);
+            // A closed dock stays closed: the tab loads in the keep-alive host
+            // and main shows the floating PIP; the user opens the browser by
+            // expanding the PIP or opening the dock. Only a dock already open
+            // on another tab switches to the Browser.
+            if (!isOpenRef.current) {
+                // The host mounts once the thread's workspace is bound; don't
+                // leave that to the dock opening.
+                if (key !== workspaceId) void ensureWorkspaceBoundRef.current();
+                return;
+            }
             setActiveTab('preview');
         });
-    }, [workspaceId, urlThreadId, setBrowserTabs, setIsOpen, setActiveTab, setAgentBrowsingWorkspaces]);
+    }, [workspaceId, urlThreadId, setBrowserTabs, setActiveTab, setAgentBrowsingWorkspaces]);
 
     // The floating PIP was expanded: main navigated to the agent's thread, and
     // that thread's browser opens in the sidebar once its workspace is bound
@@ -540,6 +552,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             bindInFlightRef.current = false;
         }
     }, [urlThreadId, workspaceId, threadId, initWorkspace]);
+    ensureWorkspaceBoundRef.current = ensureWorkspaceBound;
 
     useEffect(() => {
         if (!isOpen || workspaceReady || !urlThreadId) return;
