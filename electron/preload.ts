@@ -171,6 +171,17 @@ contextBridge.exposeInMainWorld('almaIab', {
     // Renderer → main: report whether the sidebar Browser panel is currently
     // visible, so main can auto-suppress the PIP when the user can already see it.
     reportBrowserVisible: (workspaceId: string, visible: boolean) => ipcRenderer.send('iab:browser-visible', workspaceId, visible),
+    // Main → renderer: draw this guest's <webview> element `factor` times
+    // larger (scaled back down with a CSS transform) so it holds 2x the
+    // pixels for a phone on video; factor 1 puts it back.
+    onHdRender: (callback: (payload: { webContentsId: number; factor: number }) => void) => {
+        const handler = (_: unknown, payload: { webContentsId: number; factor: number }) => callback(payload);
+        ipcRenderer.on('iab:hd-render', handler);
+        return () => ipcRenderer.removeListener('iab:hd-render', handler);
+    },
+    // Renderer → main: the enlarged element's CSS box before enlargement (the
+    // page's viewport), on enlargement and on every resize.
+    reportHdViewport: (webContentsId: number, width: number, height: number) => ipcRenderer.send('iab:hd-viewport', webContentsId, width, height),
 });
 
 // Expose browser-profile import API. Lists Chromium-family profiles on disk and

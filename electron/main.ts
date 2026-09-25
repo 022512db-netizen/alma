@@ -1966,6 +1966,13 @@ ipcMain.handle('iab:unregister', (_event, workspaceId: string) => {
     iabManager.unbindGuest(workspaceId);
     return { success: true };
 });
+// Renderer → main: the CSS box of a <webview> the main process asked to be
+// drawn enlarged (iab:hd-render), so the guest can be told its viewport.
+ipcMain.on('iab:hd-viewport', (_event, webContentsId: number, width: number, height: number) => {
+    if (typeof webContentsId === 'number' && typeof width === 'number' && typeof height === 'number') {
+        iabManager.setHdViewport(webContentsId, width, height);
+    }
+});
 // Inspect mode (review mode): the renderer toggles a picker overlay in the
 // preview <webview>; the user marks one or more elements, describing a change
 // for each in an in-page panel. On Send the enriched batch payload

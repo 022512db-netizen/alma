@@ -1,6 +1,15 @@
-import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { BrowserTab } from '@/atoms/browserTabs';
 import { createLoadingWatchdog } from '@/lib/loadingWatchdog';
+
+// Main asks a tab to draw its <webview> larger than its box (scaled back down
+// with a transform) while a phone watches it on video, so the guest holds 2x
+// the pixels on a 1x display; see IabManager.setHdRender.
+interface HdRenderBridge {
+    onHdRender?: (cb: (p: { webContentsId: number; factor: number }) => void) => () => void;
+    reportHdViewport?: (webContentsId: number, width: number, height: number) => void;
+}
+const hdRenderBridge = (): HdRenderBridge | undefined => (window as unknown as { almaIab?: HdRenderBridge }).almaIab;
 
 // Electron <webview> element surface we use.
 interface WebviewElement extends HTMLElement {
@@ -234,6 +243,64 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
         };
     }, []);
 
+    // HD render: how many times larger than its box the element is drawn.
+    const [hdFactor, setHdFactor] = useState(1);
+    useEffect(() => {
+        const bridge = hdRenderBridge();
+        if (!bridge?.onHdRender) return;
+        return bridge.onHdRender(({ webContentsId, factor }) => {
+            let own: number | null = null;
+            try {
+                own = webviewRef.current?.getWebContentsId() ?? null;
+            } catch {
+                // not attached yet
+            }
+            if (own !== webContentsId) return;
+            setHdFactor(factor > 1 ? factor : 1);
+        });
+    }, []);
+    // While enlarged, the page must keep laying out at the box's own size:
+    // report it (and every resize of the sidebar) to main.
+    const wasHdRef = useRef(false);
+    useEffect(() => {
+        const webview = webviewRef.current;
+        const box = webview?.parentElement;
+        const bridge = hdRenderBridge();
+        if (!webview || !box || !bridge?.reportHdViewport) return;
+        if (hdFactor <= 1) {
+            // Back to normal: tell main once the shrunk element has painted,
+            // so it can drop the metrics override (a clear sent before the
+            // shrink lands is swallowed by the guest).
+            if (!wasHdRef.current) return;
+            wasHdRef.current = false;
+            let raf = requestAnimationFrame(() => {
+                raf = requestAnimationFrame(() => {
+                    try {
+                        bridge.reportHdViewport!(webview.getWebContentsId(), 0, 0);
+                    } catch {
+                        // detached
+                    }
+                });
+            });
+            return () => cancelAnimationFrame(raf);
+        }
+        wasHdRef.current = true;
+        const report = () => {
+            let id: number | null = null;
+            try {
+                id = webview.getWebContentsId();
+            } catch {
+                return;
+            }
+            const rect = box.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) bridge.reportHdViewport!(id, rect.width, rect.height);
+        };
+        report();
+        const observer = new ResizeObserver(report);
+        observer.observe(box);
+        return () => observer.disconnect();
+    }, [hdFactor]);
+
     // A blank "new tab" has never navigated — render nothing; the parent shows the idle state.
     if (!initialSrcRef.current) return null;
 
@@ -247,8 +314,10 @@ export const BrowserTabView = forwardRef<BrowserTabHandle, BrowserTabViewProps>(
             style={{
                 position: 'absolute',
                 inset: 0,
-                width: '100%',
-                height: '100%',
+                width: hdFactor > 1 ? `${hdFactor * 100}%` : '100%',
+                height: hdFactor > 1 ? `${hdFactor * 100}%` : '100%',
+                transform: hdFactor > 1 ? `scale(${1 / hdFactor})` : undefined,
+                transformOrigin: '0 0',
                 border: 'none',
                 display: active || keepPainting ? 'flex' : 'none',
                 opacity: active ? 1 : 0,

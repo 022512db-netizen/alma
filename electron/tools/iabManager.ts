@@ -11,7 +11,16 @@
 // `<webview>.getWebContentsId()` once the guest is ready; we resolve that id to a
 // WebContents, attach the debugger, and keep a per-workspace mapping.
 
-import { webContents as electronWebContents, clipboard as electronClipboard, nativeImage, BrowserWindow, app, type WebContents, type Debugger } from 'electron';
+import {
+    webContents as electronWebContents,
+    clipboard as electronClipboard,
+    nativeImage,
+    BrowserWindow,
+    app,
+    screen,
+    type WebContents,
+    type Debugger,
+} from 'electron';
 import { withOperationTimeout } from './operationTimeout';
 import { IAB_CDP_TIMEOUT_MS, sendDebuggerCommandWithTimeout } from './debuggerCommand';
 import fs from 'fs';
@@ -46,6 +55,33 @@ export interface IabTarget {
     screencast?: IabScreencastSession;
     // Live bottom-edge pointer tracking for the focus-mode composer, if any.
     revealSession?: IabRevealSession;
+    // The guest is being rendered at 2x for the HD viewers (see setHdRender).
+    hdRender?: IabHdRender;
+    // The agent is emulating a device (setViewport); the HD render stays out
+    // of the way until it is cleared.
+    viewportOverride?: boolean;
+    // The agent's override as sent, so it can be re-asserted (see settleMetrics).
+    viewportParams?: { width: number; height: number; deviceScaleFactor: number; mobile: boolean; screenWidth: number; screenHeight: number };
+    hdShrinkWaiters?: Array<() => void>;
+    metricsGen?: number;
+    /** Page.captureScreenshot calls in flight (see sendCommand's metrics fence). */
+    captureInflight?: Set<Promise<unknown>>;
+    /** > 0 while a metrics override is being applied: HD captures wait. */
+    metricsHold?: number;
+}
+
+interface IabHdRender {
+    // How much larger the renderer draws the <webview> element (2 on a 1x
+    // display, 1.33 on a 1.5x one), scaled back down with a CSS transform.
+    factor: number;
+    // The display's own scale factor the element started from.
+    displayScale: number;
+    // The device scale factor the guest is told to lay out at (always 2).
+    dsf: number;
+    // The element's CSS box before enlargement: the page's viewport size,
+    // reported by the renderer and kept current as the sidebar resizes.
+    width: number;
+    height: number;
 }
 
 interface IabRevealSession {
@@ -259,11 +295,17 @@ export class IabManager {
     }
 
     /** List bound workspaces (for `alma iab status`). */
-    listTargets(): Array<{ workspaceId: string; webContentsId: number; url: string }> {
-        const out: Array<{ workspaceId: string; webContentsId: number; url: string }> = [];
+    listTargets(): Array<{ workspaceId: string; webContentsId: number; url: string; hdRender?: IabHdRender; viewportOverride?: boolean }> {
+        const out: Array<{ workspaceId: string; webContentsId: number; url: string; hdRender?: IabHdRender; viewportOverride?: boolean }> = [];
         for (const t of this.targets.values()) {
             if (t.wc.isDestroyed()) continue;
-            out.push({ workspaceId: t.workspaceId, webContentsId: t.webContentsId, url: safeUrl(t.wc) });
+            out.push({
+                workspaceId: t.workspaceId,
+                webContentsId: t.webContentsId,
+                url: safeUrl(t.wc),
+                ...(t.hdRender ? { hdRender: { ...t.hdRender } } : {}),
+                ...(t.viewportOverride ? { viewportOverride: true } : {}),
+            });
         }
         return out;
     }
@@ -295,7 +337,42 @@ export class IabManager {
     // Keep every user-facing CDP round-trip bounded at this single choke point.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private sendCommand(t: IabTarget, method: string, params: any = {}, timeoutMs = IAB_CDP_TIMEOUT_MS): Promise<any> {
+        // Page.captureScreenshot snapshots the emulation params when it
+        // starts and puts them back when it completes, so a metrics override
+        // sent while a capture is in flight is undone by that capture; with
+        // the HD capture running per paint (and each restore painting), one
+        // such collision left the page stuck on the old metrics until the
+        // phone detached (measured: clear, a different set and a neutral
+        // set all had no effect). Fence the two: an override waits for
+        // in-flight captures and holds new HD captures until it has landed.
+        if (method === 'Page.captureScreenshot') {
+            const inflight = (t.captureInflight ??= new Set());
+            const p = sendDebuggerCommandWithTimeout(t.dbg, method, params, timeoutMs);
+            inflight.add(p);
+            void p.catch(() => {}).finally(() => inflight.delete(p));
+            return p;
+        }
+        if (method === 'Emulation.setDeviceMetricsOverride' || method === 'Emulation.clearDeviceMetricsOverride') {
+            return this.withMetricsHold(t, async () => {
+                while (t.captureInflight?.size) await Promise.allSettled([...t.captureInflight]);
+                return sendDebuggerCommandWithTimeout(t.dbg, method, params, timeoutMs);
+            });
+        }
         return sendDebuggerCommandWithTimeout(t.dbg, method, params, timeoutMs);
+    }
+
+    private async withMetricsHold<T>(t: IabTarget, fn: () => Promise<T>): Promise<T> {
+        t.metricsHold = (t.metricsHold ?? 0) + 1;
+        try {
+            return await fn();
+        } finally {
+            t.metricsHold = (t.metricsHold ?? 1) - 1;
+            if (t.metricsHold <= 0) {
+                t.metricsHold = 0;
+                // A paint deferred by the hold gets its capture now.
+                if (t.screencast?.hdDirty) this.captureHdFrame(t);
+            }
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -546,13 +623,17 @@ export class IabManager {
         const t = this.resolve(workspaceId);
         const metrics = await this.sendCommand(t, 'Page.getLayoutMetrics');
         const source = opts?.fullPage ? metrics.cssContentSize || metrics.contentSize : metrics.cssVisualViewport || metrics.visualViewport;
-        const dimensions = boundScreenshotSize(source?.width ?? 1280, source?.height ?? 720);
+        // Content sizes carry width/height, viewports clientWidth/clientHeight.
+        const dimensions = boundScreenshotSize(source?.width ?? source?.clientWidth ?? 1280, source?.height ?? source?.clientHeight ?? 720);
+        // The HD render (a phone on video) lays the page out at 2x; the agent
+        // keeps getting the picture it would get from the display itself.
+        const hdScale = t.hdRender ? t.hdRender.displayScale / t.hdRender.dsf : 1;
         const clip = {
             x: opts?.fullPage ? 0 : (source?.pageX ?? 0),
             y: opts?.fullPage ? 0 : (source?.pageY ?? 0),
             width: dimensions.sourceWidth,
             height: dimensions.sourceHeight,
-            scale: dimensions.scale,
+            scale: dimensions.scale * hdScale,
         };
         const shot = await this.sendCommand(t, 'Page.captureScreenshot', {
             format: 'png',
@@ -641,14 +722,25 @@ export class IabManager {
     ): Promise<IabActionResult> {
         try {
             const t = this.resolve(workspaceId);
-            await this.sendCommand(t, 'Emulation.setDeviceMetricsOverride', {
+            // The agent's emulation owns the metrics override from here on.
+            // Emulation applied on top of the HD render's enlarged element
+            // ends up with the wrong input scale (measured), so the HD render
+            // is fully torn down first and the agent's params go onto the
+            // plain widget, the same way they do with no phone attached.
+            t.viewportOverride = true;
+            t.viewportParams = undefined;
+            await this.setHdRender(t, false);
+            await this.settleNow(t);
+            t.viewportParams = {
                 width: opts.width,
                 height: opts.height,
                 deviceScaleFactor: opts.deviceScaleFactor ?? (opts.mobile ? 3 : 1),
                 mobile: opts.mobile ?? false,
                 screenWidth: opts.width,
                 screenHeight: opts.height,
-            });
+            };
+            await this.sendCommand(t, 'Emulation.setDeviceMetricsOverride', t.viewportParams);
+            this.settleMetrics(t);
             if (opts.mobile) {
                 await this.sendCommand(t, 'Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
             }
@@ -666,6 +758,13 @@ export class IabManager {
             const t = this.resolve(workspaceId);
             await this.sendCommand(t, 'Emulation.clearDeviceMetricsOverride');
             await this.sendCommand(t, 'Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
+            t.viewportOverride = false;
+            t.viewportParams = undefined;
+            // Enlarging the element while the emulation is still unwinding
+            // leaves the page stuck on it (measured), so wait for the native
+            // state before a phone still on video gets its HD render back.
+            await this.settleNow(t);
+            this.applyScreencastDetail(t);
             return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1510,7 +1609,24 @@ export class IabManager {
             if (t.screencast?.latest) {
                 return { success: true, image_base64: t.screencast.latest, url: safeUrl(t.wc), title: t.wc.getTitle() };
             }
-            const shot = await this.sendCommand(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 55, optimizeForSpeed: true });
+            // Under emulation a capture without a clip leaves the renderer
+            // scaling input (see captureHdFrame); clip to the page viewport
+            // at 1/dpfactor so the image comes out at CSS size.
+            const hd = t.hdRender && t.hdRender.width > 0 ? t.hdRender : null;
+            const emu = hd
+                ? { width: hd.width, height: hd.height, dsf: hd.dsf }
+                : t.viewportParams
+                  ? { width: t.viewportParams.width, height: t.viewportParams.height, dsf: t.viewportParams.deviceScaleFactor }
+                  : null;
+            const native = this.displayScaleFor(t);
+            const dpfactor = emu ? (emu.dsf || native) / native : 1;
+            const clip = emu && emu.width > 0 ? { x: 0, y: 0, width: emu.width, height: emu.height, scale: 1 / dpfactor } : undefined;
+            const shot = await this.sendCommand(t, 'Page.captureScreenshot', {
+                format: 'jpeg',
+                quality: 55,
+                optimizeForSpeed: true,
+                ...(clip ? { clip } : {}),
+            });
             return { success: true, image_base64: shot?.data, url: safeUrl(t.wc), title: t.wc.getTitle() };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -1579,8 +1695,188 @@ export class IabManager {
     /** Give viewers that just switched to HD a sharp first frame at once. */
     private applyScreencastDetail(t: IabTarget): void {
         const s = t.screencast;
-        if (!s || s.hd.size === 0) return;
+        if (!s) return;
+        void this.setHdRender(t, s.hd.size > 0);
+        if (s.hd.size === 0) return;
         this.captureHdFrame(t);
+    }
+
+    /**
+     * Render the guest at 2x while HD viewers are attached. A capture only has
+     * the pixels the Mac paints, and on a 1x display that is a 1024x768 page
+     * however good the phone's link is. So the renderer enlarges the <webview>
+     * element (2x on a 1x display) and scales it back down with a CSS
+     * transform, and the guest is told to lay out at deviceScaleFactor 2 in
+     * its original CSS size: the page still sees the same viewport, the Mac
+     * sidebar still shows the same picture, but the surface now holds 2x the
+     * pixels and captures come back at 2048x1536. Device emulation keeps
+     * every coordinate in CSS pixels (CDP input, layout metrics, the phone's
+     * taps) and lives in the debugger session, so nothing about the page or
+     * its origin is changed or persisted; it ends with the last HD viewer.
+     * A display that is already 2x needs none of this.
+     */
+    private setHdRender(t: IabTarget, on: boolean): Promise<void> {
+        if (t.wc.isDestroyed()) return Promise.resolve();
+        const host = t.wc.hostWebContents;
+        if (on) {
+            if (t.hdRender || t.viewportOverride || !host || host.isDestroyed()) return Promise.resolve();
+            const displayScale = this.displayScaleFor(t);
+            const dsf = 2;
+            const factor = dsf / displayScale;
+            if (factor <= 1.01) return Promise.resolve();
+            t.metricsGen = (t.metricsGen ?? 0) + 1;
+            t.hdRender = { factor, displayScale, dsf, width: 0, height: 0 };
+            console.log(`[iab-hd] on factor=${factor} (${t.workspaceId})`);
+            host.send('iab:hd-render', { webContentsId: t.webContentsId, factor });
+            return Promise.resolve();
+        }
+        if (!t.hdRender) return Promise.resolve();
+        t.hdRender = undefined;
+        console.log(`[iab-hd] off agent=${!!t.viewportOverride} (${t.workspaceId})`);
+        if (!host || host.isDestroyed()) {
+            return this.sendCommand(t, 'Emulation.clearDeviceMetricsOverride').catch(() => {});
+        }
+        // Order matters. A guest resize that lands shortly after a clear
+        // re-applies the last override it was given (measured: the page came
+        // back at DPR 2 with no command sent), so the shrink must follow an
+        // override that is harmless to re-apply: the agent's own emulation
+        // when one is active, otherwise the all-zero override that follows
+        // the widget's size at the display's scale. The clear proper waits
+        // for the renderer's word that the shrunk element has painted.
+        const t0 = Date.now();
+        const neutral = t.viewportParams
+            ? Promise.resolve()
+            : this.sendCommand(t, 'Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor: 0, mobile: false }).catch(() => {});
+        return neutral
+            .then(
+                () =>
+                    new Promise<void>(resolve => {
+                        if (host.isDestroyed()) return resolve();
+                        host.send('iab:hd-render', { webContentsId: t.webContentsId, factor: 1 });
+                        const waiters = (t.hdShrinkWaiters ??= []);
+                        const timer = setTimeout(done, 500);
+                        function done() {
+                            clearTimeout(timer);
+                            const i = waiters.indexOf(done);
+                            if (i >= 0) waiters.splice(i, 1);
+                            resolve();
+                        }
+                        waiters.push(done);
+                    })
+            )
+            .then(async () => {
+                if (t.wc.isDestroyed()) return;
+                console.log(`[iab-hd] shrunk after ${Date.now() - t0}ms (${t.workspaceId})`);
+                if (!t.viewportParams) await this.sendCommand(t, 'Emulation.clearDeviceMetricsOverride').catch(() => {});
+                this.settleMetrics(t);
+            });
+    }
+
+    private displayScaleFor(t: IabTarget): number {
+        // Dev only: pretend the window sits on a display of this scale, so
+        // the HD render (which only engages on 1x displays) can be exercised
+        // on a Retina-only Mac.
+        const forced = app.isPackaged ? 0 : Number(process.env.ALMA_IAB_DISPLAY_SCALE) || 0;
+        if (forced > 0) return forced;
+        const host = t.wc.isDestroyed() ? null : t.wc.hostWebContents;
+        const win = host && !host.isDestroyed() ? BrowserWindow.fromWebContents(host) : null;
+        return Math.max(1, win ? screen.getDisplayMatching(win.getBounds()).scaleFactor : 1);
+    }
+
+    // A guest resize (the HD element growing or shrinking) can bring back
+    // the override that was in force before it, after a newer one was sent
+    // (measured: the page read DPR 1 right after a clear and DPR 2 a moment
+    // later, with nothing sent in between; and the agent's 390px emulation
+    // outlived its clear once the element grew). Read the page back a few
+    // times after each transition and re-assert what the current state
+    // says should be in force: the HD render, the agent's emulation, or
+    // nothing.
+    private settleMetrics(t: IabTarget): void {
+        const gen = (t.metricsGen = (t.metricsGen ?? 0) + 1);
+        const delays = [150, 400, 1200];
+        const check = async (attempt: number) => {
+            if (t.metricsGen !== gen) return;
+            const ok = await this.checkMetricsOnce(t, attempt);
+            if (ok || t.metricsGen !== gen) return;
+            if (attempt + 1 < delays.length) setTimeout(() => void check(attempt + 1), delays[attempt + 1]);
+        };
+        setTimeout(() => void check(0), delays[0]);
+    }
+
+    // The awaited form: returns once the page agrees with the intended
+    // state, or after a few tries.
+    private async settleNow(t: IabTarget): Promise<void> {
+        const gen = (t.metricsGen = (t.metricsGen ?? 0) + 1);
+        const delays = [0, 100, 250, 500];
+        for (let attempt = 0; attempt < delays.length; attempt++) {
+            if (delays[attempt] > 0) await new Promise(r => setTimeout(r, delays[attempt]));
+            if (t.metricsGen !== gen) return;
+            if (await this.checkMetricsOnce(t, attempt)) return;
+        }
+    }
+
+    // One read-back of the page against the intended metrics; re-asserts
+    // them when they differ. Resolves true when the page agrees.
+    private async checkMetricsOnce(t: IabTarget, attempt: number): Promise<boolean> {
+        if (t.wc.isDestroyed()) return true;
+        const hd = t.hdRender;
+        const intended = hd
+            ? hd.width > 0
+                ? { dpr: hd.dsf, width: hd.width, params: { width: hd.width, height: hd.height, deviceScaleFactor: hd.dsf, mobile: false } }
+                : null // enlarging; the renderer's report will set it
+            : t.viewportParams
+              ? { dpr: t.viewportParams.deviceScaleFactor || this.displayScaleFor(t), width: t.viewportParams.width || 0, params: t.viewportParams }
+              : { dpr: this.displayScaleFor(t), width: 0, params: null };
+        if (!intended) return true;
+        let dpr = 0;
+        let width = 0;
+        try {
+            const r = await this.sendCommand(t, 'Runtime.evaluate', { expression: '[devicePixelRatio, innerWidth]', returnByValue: true });
+            [dpr, width] = (r?.result?.value as [number, number]) ?? [0, 0];
+        } catch {
+            return true;
+        }
+        const ok = Math.abs(dpr - intended.dpr) < 0.01 && (intended.width === 0 || width === intended.width);
+        if (ok) return true;
+        console.log(
+            `[iab-hd] settle #${attempt}: page at ${dpr}x${width}, re-asserting ${intended.params ? `${intended.params.width}x${intended.params.height}@${intended.params.deviceScaleFactor}` : 'clear'} (${t.workspaceId})`
+        );
+        // Re-sending the same override is a no-op at the browser end
+        // (measured: three identical sets left the page as it was), so
+        // step through a different state first.
+        if (intended.params) {
+            await this.sendCommand(t, 'Emulation.clearDeviceMetricsOverride').catch(() => {});
+            await this.sendCommand(t, 'Emulation.setDeviceMetricsOverride', intended.params).catch(() => {});
+        } else {
+            await this.sendCommand(t, 'Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor: 0, mobile: false }).catch(() => {});
+            await this.sendCommand(t, 'Emulation.clearDeviceMetricsOverride').catch(() => {});
+        }
+        return false;
+    }
+
+    // The renderer's word on the HD element: its box size while enlarged
+    // (the page keeps laying out at that size), 0x0 once it is back to normal.
+    setHdViewport(webContentsId: number, width: number, height: number): void {
+        const t = [...this.targets.values()].find(x => x.webContentsId === webContentsId);
+        if (!t) return;
+        if (!(width > 0 && height > 0)) {
+            for (const done of (t.hdShrinkWaiters ?? []).splice(0)) done();
+            return;
+        }
+        console.log(`[iab-hd] box ${Math.round(width)}x${Math.round(height)} hd=${!!t.hdRender} (${t.workspaceId})`);
+        const hd = t.hdRender;
+        if (!hd) return;
+        const w = Math.max(1, Math.round(width));
+        const h = Math.max(1, Math.round(height));
+        if (hd.width === w && hd.height === h) return;
+        hd.width = w;
+        hd.height = h;
+        void this.sendCommand(t, 'Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: hd.dsf, mobile: false })
+            .then(() => {
+                this.settleMetrics(t);
+                this.captureHdFrame(t);
+            })
+            .catch(() => {});
     }
 
     /**
@@ -1590,14 +1886,24 @@ export class IabManager {
      */
     private captureHdFrame(t: IabTarget): void {
         const s = t.screencast;
-        if (!s || s.hd.size === 0) return;
-        if (s.hdBusy) {
+        if (!s || s.hd.size === 0 || t.viewportParams) return;
+        if (s.hdBusy || (t.metricsHold ?? 0) > 0) {
             s.hdDirty = true;
             return;
         }
         s.hdBusy = true;
         s.hdDirty = false;
-        void this.sendCommand(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 80, optimizeForSpeed: true })
+        // With device emulation on, a capture without a clip is taken under
+        // a temporary `scale` of emulated/native DPR (Chromium's
+        // PageHandler::CaptureScreenshot), and the renderer kept applying
+        // that scale to input after the capture: taps landed at half their
+        // coordinates under the HD render and at a third under a 3x mobile
+        // emulation. A clip keeps scale at 1 and, sized to the page viewport,
+        // asks for a widget size equal to the enlarged element, so nothing
+        // is resized either.
+        const hd = t.hdRender && t.hdRender.width > 0 ? t.hdRender : null;
+        const clip = hd ? { x: 0, y: 0, width: hd.width, height: hd.height, scale: 1 } : undefined;
+        void this.sendCommand(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 80, optimizeForSpeed: true, ...(clip ? { clip } : {}) })
             .then(shot => {
                 if (t.screencast !== s || typeof shot?.data !== 'string') return;
                 const base = s.latestFrame;
@@ -1637,14 +1943,22 @@ export class IabManager {
                 }
                 if (typeof params?.data !== 'string') return;
                 const meta = params?.metadata ?? {};
+                // Under the HD render's device-scale emulation the metadata
+                // reports the enlarged element, not the page's own viewport.
+                const hd = t.hdRender && t.hdRender.width > 0 ? t.hdRender : null;
                 const frame: IabFrame = {
                     data: params.data,
-                    width: Number(meta.deviceWidth) || 0,
-                    height: Number(meta.deviceHeight) || 0,
+                    width: hd ? hd.width : Number(meta.deviceWidth) || 0,
+                    height: hd ? hd.height : Number(meta.deviceHeight) || 0,
                 };
                 session.latestFrame = frame;
+                // The agent's emulation (setViewport) cannot be captured at
+                // device resolution without resizing the widget per paint,
+                // so while it is on the HD viewers take the screencast's own
+                // frame like everyone else.
+                const hdCapture = session.hd.size > 0 && !t.viewportParams;
                 for (const sub of session.subscribers) {
-                    if (session.hd.has(sub)) continue;
+                    if (hdCapture && session.hd.has(sub)) continue;
                     try {
                         sub(frame);
                     } catch {
@@ -1652,7 +1966,7 @@ export class IabManager {
                     }
                 }
                 // The page painted: refresh the HD viewers from a real capture.
-                if (session.hd.size > 0) this.captureHdFrame(t);
+                if (hdCapture) this.captureHdFrame(t);
             },
         };
         t.screencast = session;
@@ -1688,6 +2002,7 @@ export class IabManager {
 
     private stopPipStream(t: IabTarget): void {
         if (!t.screencast) return;
+        void this.setHdRender(t, false);
         try {
             void this.sendCommand(t, 'Page.stopScreencast').catch(() => {});
         } catch {
