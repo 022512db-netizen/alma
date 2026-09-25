@@ -16,6 +16,7 @@ import { MinesweeperScoresWindow } from '@/pages/MinesweeperScoresWindow';
 import { MinesweeperRecordWindow } from '@/pages/MinesweeperRecordWindow';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
+import { HomeAgentBrowsers } from '@/components/artifacts/preview/HomeAgentBrowsers';
 import { ThreadGenerationCacheSync } from '@/components/ThreadGenerationCacheSync';
 import { PersistentSidebar } from '@/components/PersistentSidebar';
 import { InAppMoreMenuHost } from '@/components/InAppMoreMenu';
@@ -96,9 +97,12 @@ function MainLayoutWithSidebar() {
                             <Route
                                 path="/"
                                 element={
-                                    <Layout>
-                                        <Main />
-                                    </Layout>
+                                    <>
+                                        <Layout>
+                                            <Main />
+                                        </Layout>
+                                        <HomeAgentBrowsers />
+                                    </>
                                 }
                             />
                             <Route

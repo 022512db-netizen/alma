@@ -39,12 +39,16 @@ final class WorkspaceModel {
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var connectedFor: String?
 
+    /// The Mac's in-app browser for this thread, streamed live (Browser tab).
+    let browser: BrowserLiveModel
+
     /// A draft chat's server row landed under a different id.
     func rebind(threadId: String) { self.threadId = threadId }
 
     init(threadId: String, app: AppModel) {
         self.threadId = threadId
         self.app = app
+        browser = BrowserLiveModel(app: app)
     }
 
     var api: AlmaAPI? { app.api }

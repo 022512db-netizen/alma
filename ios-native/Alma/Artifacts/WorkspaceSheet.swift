@@ -1,7 +1,8 @@
 // The phone's answer to the desktop artifact sidebar: a sheet over the
-// chat with the project's files and the changes this thread made. Files
-// drill down folder by folder like the Files app; Changes lists every
-// path the agent touched and opens to a line diff.
+// chat with the project's files, the changes this thread made, and the
+// Mac's browser live. Files drill down folder by folder like the Files
+// app; Changes lists every path the agent touched and opens to a line
+// diff; Browser streams the sidebar browser and takes taps back.
 
 import SwiftUI
 
@@ -14,8 +15,14 @@ struct WorkspaceSheet: View {
     @State private var lightbox = Lightbox()
 
     enum Tab: String, CaseIterable {
-        case files, changes
-        var label: String { self == .files ? "Files" : "Changes" }
+        case files, changes, browser
+        var label: String {
+            switch self {
+            case .files: "Files"
+            case .changes: "Changes"
+            case .browser: "Browser"
+            }
+        }
     }
 
     var body: some View {
@@ -24,6 +31,7 @@ struct WorkspaceSheet: View {
                 switch tab {
                 case .files: FolderView(ws: ws, folder: nil)
                 case .changes: ChangesListView(ws: ws)
+                case .browser: BrowserLiveView(ws: ws)
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {

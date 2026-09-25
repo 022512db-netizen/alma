@@ -56,6 +56,7 @@ import {
 } from 'ai';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
+import { attachIabLiveSocket } from './iab-live';
 import { createServer } from 'http';
 import net from 'net';
 import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
@@ -15480,6 +15481,9 @@ export class APIServer {
                     unsubscribe();
                     console.log(`Bun execution client disconnected for ${executionId}`);
                 });
+            } else if (path.startsWith('/ws/iab/')) {
+                // Live view + remote input for a thread's in-app browser (the phone's Browser tab).
+                attachIabLiveSocket(ws, decodeURIComponent(path.slice('/ws/iab/'.length)));
             } else if (path.startsWith('/ws/preview/')) {
                 // Preview server status WebSocket
                 const workspaceId = path.replace('/ws/preview/', '');

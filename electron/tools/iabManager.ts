@@ -55,11 +55,27 @@ interface IabRevealSession {
     scriptId?: string;
 }
 
+/** One CDP screencast frame: JPEG base64 plus the CSS-pixel viewport it shows. */
+export interface IabFrame {
+    data: string;
+    // CSS viewport size the frame covers, so a viewer can map its own taps
+    // back to page coordinates however it scales the image.
+    width: number;
+    height: number;
+}
+
 interface IabScreencastSession {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     msgHandler: (event: unknown, method: string, params: any) => void;
     // Latest JPEG frame (base64), updated on every Page.screencastFrame.
     latest?: string;
+    latestFrame?: IabFrame;
+    // The floating PIP window is polling this stream.
+    pip: boolean;
+    // Live viewers (the phone's Browser tab) fed every frame as it lands.
+    subscribers: Set<(frame: IabFrame) => void>;
+    // Re-applies the white page background on every document while streaming.
+    paintBackground?: () => void;
 }
 
 interface IabDialogSession {
@@ -119,6 +135,25 @@ const PROTOCOL_VERSION = '1.3';
 
 export class IabManager {
     private targets = new Map<string, IabTarget>();
+    private targetListeners = new Set<() => void>();
+
+    /** Called whenever a browser binds or goes away (the phone's live view re-attaches on it). */
+    onTargetsChanged(cb: () => void): () => void {
+        this.targetListeners.add(cb);
+        return () => {
+            this.targetListeners.delete(cb);
+        };
+    }
+
+    private emitTargetsChanged(): void {
+        for (const cb of [...this.targetListeners]) {
+            try {
+                cb();
+            } catch {
+                // a listener must not break binding
+            }
+        }
+    }
 
     // ---------------------------------------------------------------------
     // Binding / lifecycle
@@ -158,9 +193,11 @@ export class IabManager {
                 target.engineInstalled = false;
             });
             wc.once('destroyed', () => {
-                this.targets.delete(workspaceId);
+                if (this.targets.get(workspaceId) === target) this.targets.delete(workspaceId);
+                this.emitTargetsChanged();
             });
 
+            this.emitTargetsChanged();
             return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -173,6 +210,7 @@ export class IabManager {
         if (t) {
             this.releaseTarget(t);
             this.targets.delete(workspaceId);
+            this.emitTargetsChanged();
         }
     }
 
@@ -1416,7 +1454,8 @@ export class IabManager {
             // frame (instant, no per-request CDP round-trip); frames only arrive when
             // the page actually paints. Falls back to a one-shot capture until the
             // first screencast frame lands so the PIP never shows blank.
-            this.ensurePipStream(t);
+            this.ensureScreencast(t);
+            t.screencast!.pip = true;
             if (t.screencast?.latest) {
                 return { success: true, image_base64: t.screencast.latest, url: safeUrl(t.wc), title: t.wc.getTitle() };
             }
@@ -1427,10 +1466,39 @@ export class IabManager {
         }
     }
 
+    /**
+     * Feed a viewer every screencast frame of this workspace's browser (the
+     * phone's live Browser tab). Starts the screencast if nothing else has, and
+     * replays the latest frame at once so the viewer never opens blank. The
+     * returned function detaches the viewer and stops the screencast when no
+     * PIP window or other viewer still wants it.
+     */
+    subscribeFrames(workspaceId: string | undefined, cb: (frame: IabFrame) => void): () => void {
+        const t = this.resolve(workspaceId);
+        this.ensureScreencast(t);
+        const session = t.screencast!;
+        session.subscribers.add(cb);
+        if (session.latestFrame) {
+            try {
+                cb(session.latestFrame);
+            } catch {
+                // viewer's problem
+            }
+        }
+        return () => {
+            const s = t.screencast;
+            if (!s) return;
+            s.subscribers.delete(cb);
+            if (!s.pip && s.subscribers.size === 0) this.stopPipStream(t);
+        };
+    }
+
     /** Start a screencast on this target (idempotent) buffering the latest JPEG frame. */
-    private ensurePipStream(t: IabTarget): void {
+    private ensureScreencast(t: IabTarget): void {
         if (t.screencast) return;
         const session: IabScreencastSession = {
+            pip: false,
+            subscribers: new Set(),
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             msgHandler: (_e: unknown, method: string, params: any) => {
                 if (method !== 'Page.screencastFrame') return;
@@ -1441,12 +1509,42 @@ export class IabManager {
                 } catch {
                     // best effort
                 }
+                if (typeof params?.data !== 'string') return;
+                const meta = params?.metadata ?? {};
+                const frame: IabFrame = {
+                    data: params.data,
+                    width: Number(meta.deviceWidth) || 0,
+                    height: Number(meta.deviceHeight) || 0,
+                };
+                session.latestFrame = frame;
+                for (const sub of session.subscribers) {
+                    try {
+                        sub(frame);
+                    } catch {
+                        // one slow viewer must not stall the others
+                    }
+                }
             },
         };
         t.screencast = session;
         t.dbg.on('message', session.msgHandler);
         try {
             void this.sendCommand(t, 'Page.enable').catch(() => {});
+            // The main window is transparent on macOS, so a guest page that sets
+            // no background composites to transparent, and JPEG has no alpha:
+            // every screencast frame painted those areas black (black bars
+            // beside narrow pages in the PIP and on the phone). Neither
+            // Emulation.setDefaultBackgroundColorOverride nor
+            // webContents.setBackgroundColor reaches the guest compositor, but
+            // a user-origin stylesheet on <html> does; a page with its own
+            // background paints over it, exactly as a normal browser would.
+            const paintBackground = () => {
+                if (t.wc.isDestroyed()) return;
+                void t.wc.insertCSS('html{background:#fff}', { cssOrigin: 'user' }).catch(() => {});
+            };
+            session.paintBackground = paintBackground;
+            paintBackground();
+            t.wc.on('dom-ready', paintBackground);
             void this.sendCommand(t, 'Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1024, maxHeight: 768, everyNthFrame: 1 }).catch(() => {});
         } catch {
             // best effort — pipFrame falls back to one-shot capture
@@ -1461,6 +1559,11 @@ export class IabManager {
             // best effort
         }
         try {
+            if (t.screencast.paintBackground && !t.wc.isDestroyed()) t.wc.removeListener('dom-ready', t.screencast.paintBackground);
+        } catch {
+            // best effort
+        }
+        try {
             t.dbg.removeListener('message', t.screencast.msgHandler);
         } catch {
             // best effort
@@ -1468,10 +1571,16 @@ export class IabManager {
         t.screencast = undefined;
     }
 
-    /** Stop the PIP screencast for a workspace (called when the PIP window closes). */
+    /**
+     * The PIP window closed (or the Browser panel became visible): stop the
+     * screencast unless a live viewer is still watching it.
+     */
     stopPipStreamFor(workspaceId?: string): void {
         try {
-            this.stopPipStream(this.resolve(workspaceId));
+            const t = this.resolve(workspaceId);
+            if (!t.screencast) return;
+            t.screencast.pip = false;
+            if (t.screencast.subscribers.size === 0) this.stopPipStream(t);
         } catch {
             // no target — nothing to stop
         }
@@ -1516,8 +1625,11 @@ export class IabManager {
 // Map a key name to the CDP Input.dispatchKeyEvent fields. Covers common named
 // keys + single printable characters; unknown keys pass through best-effort.
 function keyInfo(key: string): { key: string; code: string; vk: number; text?: string } {
-    const named: Record<string, { key: string; code: string; vk: number }> = {
-        Enter: { key: 'Enter', code: 'Enter', vk: 13 },
+    const named: Record<string, { key: string; code: string; vk: number; text?: string }> = {
+        // Enter carries a character: a keyDown without `text` never produces
+        // the keypress that submits a form or sends a chat message, so the
+        // agent's (and the phone's) Enter landed as a silent no-op on inputs.
+        Enter: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' },
         Tab: { key: 'Tab', code: 'Tab', vk: 9 },
         Escape: { key: 'Escape', code: 'Escape', vk: 27 },
         Backspace: { key: 'Backspace', code: 'Backspace', vk: 8 },
@@ -1530,7 +1642,7 @@ function keyInfo(key: string): { key: string; code: string; vk: number; text?: s
         End: { key: 'End', code: 'End', vk: 35 },
         PageUp: { key: 'PageUp', code: 'PageUp', vk: 33 },
         PageDown: { key: 'PageDown', code: 'PageDown', vk: 34 },
-        Space: { key: ' ', code: 'Space', vk: 32, text: ' ' } as { key: string; code: string; vk: number },
+        Space: { key: ' ', code: 'Space', vk: 32, text: ' ' },
     };
     if (named[key]) return named[key];
     if (key.length === 1) {
