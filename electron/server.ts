@@ -896,6 +896,13 @@ let mobilePush: MobilePushService | null = null;
 
 /** How long the Mac may sit untouched before "they're at the desk" stops holding. */
 const AT_DESK_IDLE_SECONDS = 60;
+/**
+ * The same, while an Alma window is in front. Reading Settings or a long reply
+ * easily passes a minute without input, and the phone buzzing then is noise
+ * (Been). Walking away with the window still in front is the case the phone
+ * exists for, so this is longer, not unbounded.
+ */
+const AT_DESK_FOCUSED_IDLE_SECONDS = 300;
 
 /**
  * True when someone is actively using this Mac: the desktop toast (or the
@@ -907,7 +914,8 @@ function userIsAtDesk(): boolean {
     // Dev/test hook: deliver to the phone even while someone is typing here.
     if (process.env.ALMA_MOBILE_PUSH_IGNORE_IDLE === '1') return false;
     try {
-        return powerMonitor.getSystemIdleTime() < AT_DESK_IDLE_SECONDS;
+        const limit = BrowserWindow.getFocusedWindow() ? AT_DESK_FOCUSED_IDLE_SECONDS : AT_DESK_IDLE_SECONDS;
+        return powerMonitor.getSystemIdleTime() < limit;
     } catch {
         return false;
     }

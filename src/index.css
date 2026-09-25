@@ -493,8 +493,14 @@
     --font-sans: ui-sans-serif, system-ui, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP', 'Source Han Sans JP', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 }
 
+/* The mono faces carry no Han glyphs. Right after the bundled IoskeleyMono
+   (always loaded, so Latin stays monospace), the face chosen in Settings →
+   Font (--ui-font-family, set by ThemeContext) supplies them, so Chinese in
+   code blocks follows the interface font instead of the system's monospace
+   fallback (Windows: SimSun; macOS: SF Mono's own cascade). Without a chosen
+   font the var repeats IoskeleyMono, a no-op. */
 @theme inline {
-    --font-mono: 'IoskeleyMono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    --font-mono: 'IoskeleyMono', var(--ui-font-family, 'IoskeleyMono'), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --color-card: var(--card);

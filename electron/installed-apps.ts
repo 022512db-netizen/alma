@@ -8,7 +8,7 @@
  * Windows: Start Menu shortcuts. Elsewhere, and in the headless server (no
  * desktop to pick from), the list is unsupported.
  */
-import { app, nativeImage } from 'electron';
+import { app, nativeImage, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -121,6 +121,39 @@ export async function listInstalledApps(): Promise<InstalledApp[]> {
     return apps;
 }
 
+/** Expands %VAR% references, which shortcut icon paths often use (%SystemRoot%\\...). */
+function expandWindowsEnv(p: string): string {
+    return p.replace(/%([^%]+)%/g, (whole, name: string) => process.env[name] ?? whole);
+}
+
+/**
+ * The icon a Start Menu shortcut shows. getFileIcon on the .lnk itself returns the
+ * generic "shortcut to a file" icon on many machines (Been: every app a blank page
+ * with an arrow), so read the icon from what the shortcut points at: its explicit
+ * icon file, else its target. Shortcuts without a readable target (MSI advertised,
+ * Store apps) fall back to the .lnk.
+ */
+async function windowsShortcutIcon(lnkPath: string): Promise<Electron.NativeImage> {
+    const candidates: string[] = [];
+    try {
+        const link = shell.readShortcutLink(lnkPath);
+        if (link.icon) candidates.push(expandWindowsEnv(link.icon));
+        if (link.target) candidates.push(expandWindowsEnv(link.target));
+    } catch {
+        // Not a readable shell link: only the .lnk's own icon is available.
+    }
+    for (const candidate of candidates) {
+        if (!fs.existsSync(candidate)) continue;
+        try {
+            const image = await app.getFileIcon(candidate, { size: 'large' });
+            if (!image.isEmpty()) return image;
+        } catch {
+            // Unreadable icon source: try the next candidate.
+        }
+    }
+    return app.getFileIcon(lnkPath, { size: 'large' });
+}
+
 /**
  * The icon of a listed app as a PNG, ICON_PX square. Only paths from the list
  * are read, so this cannot be pointed at arbitrary files. Null when the path
@@ -140,7 +173,7 @@ export async function installedAppIcon(appPath: string): Promise<Buffer | null> 
         const real = fs.realpathSync(appPath);
         image = await nativeImage.createThumbnailFromPath(real, { width: ICON_PX, height: ICON_PX });
     } else {
-        image = await app.getFileIcon(appPath, { size: 'large' });
+        image = await windowsShortcutIcon(appPath);
     }
     if (image.isEmpty()) return null;
     const png = image.resize({ width: ICON_PX, height: ICON_PX, quality: 'best' }).toPNG();

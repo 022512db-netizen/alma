@@ -45,15 +45,11 @@ export function readTimeClueDays(db: DatabaseService, range: DateReferenceRange,
     }
     for (const row of [...rows, ...team]) spanDays(row.date, row.end_date || row.date, range, clueDays);
 
-    // A job that fires on most days is a rule, not a date: marking every cell
-    // green would say nothing. One-shots and sparse schedules (weekly, monthly)
-    // are marked on the days they are due.
-    const totalDays = Math.round((Date.parse(range.endAt) - Date.parse(range.startAt)) / dayMs);
+    // Only one-shots, the same jobs the clue list shows (scheduledTimeClues).
+    // A recurring job is a rule, not a date: a weekly Friday check used to
+    // put a green dot on every Friday that opened to an empty day (Been).
     const cronDays = new Set<string>();
-    for (const job of jobs) {
-        const days = new Set(scheduledDateSources([job], range, 500).occurrences.map(o => localDay(Date.parse(o.dueAt), range.timeZone)));
-        if (job.scheduleType !== 'at' && days.size > Math.max(7, totalDays / 3)) continue;
-        days.forEach(day => cronDays.add(day));
-    }
+    const oneShots = jobs.filter(job => job.scheduleType === 'at');
+    for (const o of scheduledDateSources(oneShots, range, 500).occurrences) cronDays.add(localDay(Date.parse(o.dueAt), range.timeZone));
     return { clueDays: [...clueDays].sort(), cronDays: [...cronDays].sort() };
 }
