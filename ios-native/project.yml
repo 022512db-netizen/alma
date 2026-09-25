@@ -30,6 +30,10 @@ packages:
   WebRTC:
     url: https://github.com/stasel/WebRTC
     from: "153.0.0"
+  # VT100/xterm emulation for the Terminal tab (the Mac's PTYs, relayed).
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    from: "1.20.0"
 targets:
   Alma:
     type: application
@@ -40,6 +44,7 @@ targets:
       - package: MarkdownUI
       - package: Highlightr
       - package: WebRTC
+      - package: SwiftTerm
     info:
       path: Alma/Info.plist
       properties:

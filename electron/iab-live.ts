@@ -14,10 +14,18 @@
  *                  {type:'page', url, title, loading}
  *                  {type:'frame', data, width, height, seq}
  *                  {type:'error', message}
+ *                  {type:'tabs', tabs:[{id, url, title, loading, pinned, agent}], activeId}
  *   phone -> mac : {type:'tap', x, y} | {type:'double_tap', x, y}
  *                  {type:'scroll', x, y, dx, dy}
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'navigate', url} | {type:'back'} | {type:'forward'} | {type:'reload'}
+ *                  {type:'tab', action:'view'|'close', id} | {type:'tab', action:'new', url?}
+ *
+ * Tabs: the phone always shows the sidebar's ACTIVE tab and gets the whole
+ * strip (the renderer publishes it through electron/iab-tabs.ts). Frames and
+ * input go to the workspace's agent-bound target when the active tab is that
+ * guest, else to a per-tab viewer binding of the active tab's guest; tab
+ * commands go back to the renderer, which owns the tab store.
  *
  * WebRTC upgrade (optional; a phone that never sends rtc_start keeps JPEGs):
  *   phone -> mac : {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp}
@@ -37,6 +45,7 @@ import type { WebContents } from 'electron';
 import { iabManager, type IabFrame } from './tools/iabManager';
 import { databaseService } from './database-sqlite';
 import { iabRtcBridge, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
+import { acquireViewer, getIabTabs, onIabTabsChanged, releaseViewer, sendIabTabCommand } from './iab-tabs';
 
 export interface IabLiveOptions {
     /** ICE servers for the WebRTC upgrade (TURN credentials come from the relay). */
@@ -175,25 +184,76 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
         }
     };
 
-    /** Bind to whatever browser the thread's workspace has right now (if any). */
+    /** The key this socket drives (workspace, or a per-tab viewer binding). */
+    let attachedKey: string | undefined;
+    let viewerHeld: string | undefined;
+    const dropViewer = () => {
+        if (viewerHeld) {
+            releaseViewer(viewerHeld);
+            viewerHeld = undefined;
+        }
+    };
+
+    const sendTabs = (workspaceId: string | undefined) => {
+        const snap = workspaceId ? getIabTabs(workspaceId) : undefined;
+        send({
+            type: 'tabs',
+            tabs: (snap?.tabs ?? []).map(t => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, pinned: t.pinned, agent: t.agent })),
+            activeId: snap?.activeTabId ?? '',
+        });
+    };
+
+    /**
+     * Pick the target for the sidebar's active tab: the workspace's own
+     * binding when the active tab is that guest (or nothing is published),
+     * else a viewer binding of the active tab's guest.
+     */
+    const resolveKey = (workspaceId: string | undefined): string | undefined => {
+        if (!workspaceId) return undefined;
+        const snap = getIabTabs(workspaceId);
+        const active = snap?.tabs.find(t => t.id === snap.activeTabId);
+        const bound = iabManager.toolWebContents(workspaceId);
+        if (!active) return workspaceId;
+        // The active tab has no page yet (a fresh "+" tab, or one still
+        // mounting): the phone shows that, not the agent tab's frames.
+        if (active.webContentsId === null) return undefined;
+        if (bound && bound.id === active.webContentsId) return workspaceId;
+        if (viewerHeld) {
+            const held = iabManager.toolWebContents(viewerHeld);
+            if (held && held.id === active.webContentsId && viewerHeld.endsWith(`#tab:${active.id}`)) return viewerHeld;
+            dropViewer();
+        }
+        const key = acquireViewer(workspaceId, active.id, active.webContentsId);
+        if (!key) return workspaceId;
+        viewerHeld = key;
+        return key;
+    };
+
+    /** Bind to the sidebar's active browser tab for the thread's workspace (if any). */
     const attach = (force = false) => {
         if (closed) return;
         const workspaceId = workspaceForThread(threadId);
-        const wc = iabManager.toolWebContents(workspaceId);
+        const key = resolveKey(workspaceId);
+        // No key means "nothing to show" (a blank active tab): never let the
+        // manager's undefined-key fallback pick some other bound target.
+        const wc = key ? iabManager.toolWebContents(key) : null;
         // A rebind of the same guest (sidebar remount) silently dropped the old
         // subscription with its screencast session, so a targets-changed event
         // always re-subscribes even when the WebContents is unchanged.
-        if (!force && attachedTo && wc === attachedTo && !attachedTo.isDestroyed()) return;
+        if (!force && attachedTo && wc === attachedTo && !attachedTo.isDestroyed() && key === attachedKey) return;
         detach();
+        attachedKey = key;
         if (!wc) {
             send({ type: 'status', bound: false });
+            sendTabs(workspaceId);
             return;
         }
         try {
             // A phone already on video keeps the HD source across a rebind.
-            unsubscribeFrames = iabManager.subscribeFrames(workspaceId, onFrame, { hd: rtc !== null });
+            unsubscribeFrames = iabManager.subscribeFrames(key, onFrame, { hd: rtc !== null });
         } catch (e) {
             send({ type: 'status', bound: false, error: e instanceof Error ? e.message : String(e) });
+            sendTabs(workspaceId);
             return;
         }
         attachedTo = wc;
@@ -223,9 +283,29 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
             }
         };
         send({ type: 'status', bound: true, ...pageInfo(wc) });
+        sendTabs(workspaceId);
     };
 
-    const stopWatching = iabManager.onTargetsChanged(() => attach(true));
+    // Both registries fire synchronously from inside bind/unbind calls that
+    // attach() itself makes (acquiring a viewer emits targets-changed), so
+    // re-attach on the next tick; attach() is idempotent for an unchanged key.
+    let reattachQueued = false;
+    const queueAttach = () => {
+        if (reattachQueued || closed) return;
+        reattachQueued = true;
+        queueMicrotask(() => {
+            reattachQueued = false;
+            attach(true);
+        });
+    };
+    const stopWatchingTargets = iabManager.onTargetsChanged(queueAttach);
+    const stopWatchingTabs = onIabTabsChanged(wsId => {
+        if (wsId === workspaceForThread(threadId)) queueAttach();
+    });
+    const stopWatching = () => {
+        stopWatchingTargets();
+        stopWatchingTabs();
+    };
     attach();
 
     const workspace = () => workspaceForThread(threadId);
@@ -240,48 +320,91 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
 
     const handleInput = (msg: Record<string, unknown>) => {
         const ws0 = workspace();
+        // Input goes to the tab the phone is looking at. With nothing attached
+        // (a blank active tab) page input has no target: the phone's address
+        // bar and tab strip still work, the rest is dropped rather than sent to
+        // whichever other guest the workspace key would resolve to.
+        const key = attachedKey ?? ws0;
+        const pageInput = new Set(['tap', 'double_tap', 'scroll', 'text', 'key', 'back', 'forward', 'reload']);
+        if (!attachedTo && pageInput.has(String(msg.type))) return;
         void (async () => {
             try {
                 switch (msg.type) {
                     case 'tap':
-                        report(await iabManager.cuaMouse(ws0, 'click', num(msg.x), num(msg.y)));
+                        report(await iabManager.cuaMouse(key, 'click', num(msg.x), num(msg.y)));
                         break;
                     case 'double_tap':
-                        report(await iabManager.cuaMouse(ws0, 'double_click', num(msg.x), num(msg.y)));
+                        report(await iabManager.cuaMouse(key, 'double_click', num(msg.x), num(msg.y)));
                         break;
                     case 'scroll':
-                        report(await iabManager.cuaScroll(ws0, num(msg.x), num(msg.y), num(msg.dx), num(msg.dy)));
+                        report(await iabManager.cuaScroll(key, num(msg.x), num(msg.y), num(msg.dx), num(msg.dy)));
                         break;
                     case 'text':
-                        if (typeof msg.text === 'string' && msg.text) report(await iabManager.cuaType(ws0, msg.text));
+                        if (typeof msg.text === 'string' && msg.text) report(await iabManager.cuaType(key, msg.text));
                         break;
                     case 'key':
-                        if (typeof msg.key === 'string' && msg.key) report(await iabManager.cuaKeypress(ws0, [msg.key]));
+                        if (typeof msg.key === 'string' && msg.key) report(await iabManager.cuaKeypress(key, [msg.key]));
                         break;
                     case 'navigate': {
                         if (typeof msg.url !== 'string') return;
                         const url = resolveTypedAddress(msg.url);
                         pendingUrl = url;
                         send({ type: 'page', url, title: '', loading: true });
-                        // Opens an agent tab in the Mac's sidebar when none is bound,
-                        // exactly as the agent's own browse would; the targets-changed
-                        // event then attaches this viewer to it.
+                        // With a published strip the sidebar's active tab takes the
+                        // address like its own address bar (the user claims the tab);
+                        // otherwise open an agent tab in the Mac's sidebar when none is
+                        // bound, exactly as the agent's own browse would. The
+                        // targets-changed event then attaches this viewer to it.
+                        const snap = ws0 ? getIabTabs(ws0) : undefined;
                         try {
-                            await iabManager.navigate(ws0, url, thread());
+                            if (ws0 && snap && snap.tabs.some(t => t.id === snap.activeTabId)) {
+                                if (!sendIabTabCommand(ws0, { action: 'navigate', id: snap.activeTabId, url })) {
+                                    await iabManager.navigate(ws0, url, thread());
+                                }
+                            } else {
+                                await iabManager.navigate(ws0, url, thread());
+                            }
                         } finally {
                             pendingUrl = null;
                         }
                         attach();
                         break;
                     }
+                    case 'tab': {
+                        if (!ws0) return;
+                        const action = msg.action;
+                        const snap = getIabTabs(ws0);
+                        if (action === 'view' && typeof msg.id === 'string') {
+                            sendIabTabCommand(ws0, { action: 'view', id: msg.id });
+                        } else if (action === 'close' && typeof msg.id === 'string') {
+                            sendIabTabCommand(ws0, { action: 'close', id: msg.id });
+                        } else if (action === 'new') {
+                            const url = typeof msg.url === 'string' && msg.url.trim() ? resolveTypedAddress(msg.url) : undefined;
+                            if (snap) {
+                                sendIabTabCommand(ws0, url ? { action: 'new', url } : { action: 'new' });
+                            } else if (url) {
+                                // No sidebar browser mounted yet: opening a page is the
+                                // one thing that brings one up.
+                                pendingUrl = url;
+                                send({ type: 'page', url, title: '', loading: true });
+                                try {
+                                    await iabManager.navigate(ws0, url, thread());
+                                } finally {
+                                    pendingUrl = null;
+                                }
+                                attach();
+                            }
+                        }
+                        break;
+                    }
                     case 'back':
-                        await iabManager.back(ws0);
+                        await iabManager.back(key);
                         break;
                     case 'forward':
-                        await iabManager.forward(ws0);
+                        await iabManager.forward(key);
                         break;
                     case 'reload':
-                        await iabManager.reload(ws0);
+                        await iabManager.reload(key);
                         break;
                     case 'rtc_start':
                         await startRtc(msg.relayOnly === true);
@@ -318,7 +441,7 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
             // already gone
         }
         if (session) send({ type: 'rtc', state });
-        if (session) iabManager.setFrameDetail(workspaceForThread(threadId), onFrame, false);
+        if (session) iabManager.setFrameDetail(attachedKey, onFrame, false);
         if (wasConnected && latestFrame) sendFrame(latestFrame);
     };
 
@@ -399,7 +522,7 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
             rtc = session;
             // The video is encoded from the screencast, so the page now comes
             // at its full device resolution instead of the JPEG path's 1024x768.
-            iabManager.setFrameDetail(workspaceForThread(threadId), onFrame, true);
+            iabManager.setFrameDetail(attachedKey, onFrame, true);
             if (latestFrame) session.sendFrame(latestFrame);
         } catch (e) {
             send({ type: 'rtc', state: 'failed' });
@@ -423,5 +546,6 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
         stopWatching();
         detach();
         stopRtc('closed');
+        dropViewer();
     });
 }

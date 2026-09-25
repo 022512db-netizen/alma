@@ -34,6 +34,14 @@ final class BrowserLiveModel {
     private(set) var connected = false
     private(set) var lastError: String?
 
+    /// The sidebar's tab strip on the Mac; the page shown is always the
+    /// active tab's. Empty until the Mac publishes one (no sidebar browser).
+    private(set) var tabs: [BrowserTabInfo] = []
+    private(set) var activeTabId = ""
+    var activeTab: BrowserTabInfo? { tabs.first { $0.id == activeTabId } }
+    /// The active tab exists but has no page yet (a fresh "+" tab).
+    var activeTabIsBlank: Bool { activeTab.map { $0.url.isEmpty } ?? false }
+
     /// The WebRTC video track carrying the page, once the peer connection is
     /// up; the view draws it instead of `frame` after the first video frame.
     private(set) var videoTrack: RTCVideoTrack?
@@ -90,6 +98,7 @@ final class BrowserLiveModel {
                 guard connectedFor == threadId, !Task.isCancelled else { return }
                 connected = false
                 bound = false
+                tabs = []
                 stopRTC(state: "closed")
                 rtcAttempts = 0
                 attempt += 1
@@ -108,6 +117,7 @@ final class BrowserLiveModel {
         socket = nil
         connectedFor = nil
         connected = false
+        tabs = []
     }
 
     #if DEBUG
@@ -156,6 +166,17 @@ final class BrowserLiveModel {
                 requestRTC()
             }
             enqueue(data, size: size)
+        case "tabs":
+            tabs = (json["tabs"]?.array ?? []).compactMap(BrowserTabInfo.init)
+            let previousActive = activeTabId
+            activeTabId = json["activeId"]?.string ?? ""
+            // Switching tabs: the address bar follows the tab at once (a blank
+            // "+" tab has nothing bound, so no status/page message would).
+            if activeTabId != previousActive, let t = activeTab {
+                url = t.url
+                title = t.title
+                loading = t.loading
+            }
         case "viewport":
             let size = CGSize(width: json["width"]?.double ?? 0, height: json["height"]?.double ?? 0)
             if size.width > 0, size.height > 0 { frameSize = size }
@@ -306,7 +327,55 @@ final class BrowserLiveModel {
         send(["type": "navigate", "url": .string(a)])
     }
 
+    // MARK: - Tabs (applied by the Mac's tab store; the strip comes back)
+
+    func viewTab(_ id: String) {
+        guard id != activeTabId else { return }
+        send(["type": "tab", "action": "view", "id": .string(id)])
+    }
+
+    func closeTab(_ id: String) {
+        send(["type": "tab", "action": "close", "id": .string(id)])
+    }
+
+    func newTab(url: String? = nil) {
+        var msg: JSONValue = ["type": "tab", "action": "new"]
+        if let url, !url.isEmpty, case .object(var o) = msg {
+            o["url"] = .string(url)
+            msg = .object(o)
+        }
+        send(msg)
+    }
+
     func back() { send(["type": "back"]) }
     func forward() { send(["type": "forward"]) }
     func reload() { send(["type": "reload"]) }
+}
+
+struct BrowserTabInfo: Identifiable, Equatable {
+    let id: String
+    let url: String
+    let title: String
+    let loading: Bool
+    let pinned: Bool
+    /// The agent's own tab (the one `alma iab` drives).
+    let agent: Bool
+
+    init?(_ j: JSONValue) {
+        guard let id = j["id"]?.string else { return nil }
+        self.id = id
+        url = j["url"]?.string ?? ""
+        title = j["title"]?.string ?? ""
+        loading = j["loading"]?.bool ?? false
+        pinned = j["pinned"]?.bool ?? false
+        agent = j["agent"]?.bool ?? false
+    }
+
+    /// What the chip says: the page title, else its host, else "New Tab".
+    var label: String {
+        if !title.isEmpty { return title }
+        guard !url.isEmpty else { return "New Tab" }
+        guard let u = URL(string: url), let h = u.host else { return url }
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
 }

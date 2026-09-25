@@ -171,6 +171,16 @@ contextBridge.exposeInMainWorld('almaIab', {
     // Renderer → main: report whether the sidebar Browser panel is currently
     // visible, so main can auto-suppress the PIP when the user can already see it.
     reportBrowserVisible: (workspaceId: string, visible: boolean) => ipcRenderer.send('iab:browser-visible', workspaceId, visible),
+    // Renderer → main: the workspace's browser tab strip (phones mirror it);
+    // null when the browser unmounts.
+    reportTabs: (workspaceId: string, snapshot: unknown) => ipcRenderer.send('iab:tabs', workspaceId, snapshot),
+    // Main → renderer: a phone asked for a tab change (view/close/new/navigate);
+    // the renderer's tab store applies it like a click on the desktop strip.
+    onTabCommand: (callback: (payload: { workspaceId: string; action: string; id?: string; url?: string }) => void) => {
+        const handler = (_: unknown, payload: { workspaceId: string; action: string; id?: string; url?: string }) => callback(payload);
+        ipcRenderer.on('iab:tab-command', handler);
+        return () => ipcRenderer.removeListener('iab:tab-command', handler);
+    },
     // Main → renderer: draw this guest's <webview> element `factor` times
     // larger (scaled back down with a CSS transform) so it holds 2x the
     // pixels for a phone on video; factor 1 puts it back.

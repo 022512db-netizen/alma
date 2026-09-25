@@ -43,6 +43,7 @@ import {
     makeBlankTab,
     makeTabId,
     openPopupFromTab,
+    openUrlInTabs,
     tabLabel,
     type BrowserTab,
     type WorkspaceBrowserState,
@@ -87,6 +88,10 @@ interface AlmaIabBridge {
     pipStatus?: () => Promise<{ open: boolean; workspace?: string }>;
     reportBrowserVisible?: (workspaceId: string, visible: boolean) => void;
     onGuestOpenUrl?: (callback: (payload: { guestId: number; url: string; disposition: string }) => void) => () => void;
+    // The tab strip, mirrored to phones watching the thread (electron/iab-tabs.ts).
+    reportTabs?: (workspaceId: string, snapshot: unknown) => void;
+    // A phone asked for a tab change; applied exactly like a click on the strip.
+    onTabCommand?: (callback: (payload: { workspaceId: string; action: string; id?: string; url?: string }) => void) => () => void;
 }
 
 function getIabBridge(): AlmaIabBridge | undefined {
@@ -100,6 +105,9 @@ const GUEST_MENU_ITEM = 'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 t
 // One button of the selection strip — the same segment the chat and the file
 // preview draw over a selection (SelectionReferenceToolbar / QuotePopup).
 const STRIP_BUTTON = 'flex items-center gap-1.5 px-2 py-1 transition-colors first:rounded-l-md last:rounded-r-md hover:bg-muted disabled:opacity-60';
+// A stable empty list: `?? []` would be a fresh array per render and re-run the tab-report effect.
+const NO_TABS: BrowserTab[] = [];
+
 export const PREVIEW_BROWSER_PARTITION = 'persist:alma-browser';
 
 // Chromium-family profile importer bridge exposed by preload (electron/preload.ts).
@@ -230,7 +238,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     const [browserState, setBrowserState] = useAtom(browserTabsAtom);
     const wsKey = workspaceId || '__none__';
     const wsBrowser = browserState[wsKey];
-    const tabs = wsBrowser?.tabs ?? [];
+    const tabs = wsBrowser?.tabs ?? NO_TABS;
     const activeTabId = wsBrowser?.activeTabId ?? '';
     const activeTab = tabs.find(t => t.id === activeTabId);
     // The tab bound to `alma iab`: the agent's own tab while it exists, else the
@@ -244,6 +252,10 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     const boundUserOwned = isUserOwnedTab(boundTab);
     const tabRefs = useRef<Map<string, BrowserTabHandle>>(new Map());
     const wcIdByTab = useRef<Map<string, number>>(new Map());
+    // Bumped when a tab's guest comes up or goes away, so the strip published
+    // to phones carries current WebContents ids (refs alone would not re-run
+    // the publish effect).
+    const [wcReadyTick, setWcReadyTick] = useState(0);
 
     const tabsRef = useRef(tabs);
     tabsRef.current = tabs;
@@ -776,6 +788,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
             });
             tabRefs.current.delete(tabId);
             wcIdByTab.current.delete(tabId);
+            setWcReadyTick(n => n + 1);
         },
         [setWsBrowser]
     );
@@ -785,6 +798,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
     const handleTabReady = useCallback(
         (tabId: string, wcId: number) => {
             wcIdByTab.current.set(tabId, wcId);
+            setWcReadyTick(n => n + 1);
             if (tabId === boundTabId && workspaceId) {
                 const iab = getIabBridge();
                 void iab?.register(workspaceId, wcId, { userOwned: boundUserOwned });
@@ -854,6 +868,73 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
             void iab.unregister(workspaceId);
         };
     }, [workspaceId, boundTabId, boundUserOwned]);
+
+    // Publish the strip for phones watching this thread: which tabs exist,
+    // which is active, and each one's guest (a phone viewing a tab other than
+    // the agent-bound one binds that guest under a viewer key).
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!iab?.reportTabs || !workspaceId) return;
+        iab.reportTabs(workspaceId, {
+            activeTabId,
+            tabs: tabs.map(t => ({
+                id: t.id,
+                url: t.url,
+                title: t.title ?? '',
+                loading: !!t.loading,
+                pinned: !!t.pinned,
+                agent: t.id === agentTabId && !t.pinned,
+                webContentsId: wcIdByTab.current.get(t.id) ?? null,
+            })),
+        });
+        // wcReadyTick is the guest-id change signal.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [workspaceId, tabs, activeTabId, agentTabId, wcReadyTick]);
+    // No strip once this browser unmounts (the phone falls back to the
+    // workspace's bound target alone).
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!iab?.reportTabs || !workspaceId) return;
+        return () => iab.reportTabs?.(workspaceId, null);
+    }, [workspaceId]);
+
+    // Tab commands from a phone (view / close / new / navigate), applied
+    // through the same handlers the strip's own clicks use.
+    const tabCommandHandlers = useRef({ handleSelectTab, handleCloseTab, handleNewTab, navigateActiveTo, setWsBrowser });
+    tabCommandHandlers.current = { handleSelectTab, handleCloseTab, handleNewTab, navigateActiveTo, setWsBrowser };
+    useEffect(() => {
+        const iab = getIabBridge();
+        if (!iab?.onTabCommand || !workspaceId) return;
+        return iab.onTabCommand(cmd => {
+            if (cmd.workspaceId !== workspaceId) return;
+            const h = tabCommandHandlers.current;
+            switch (cmd.action) {
+                case 'view':
+                    if (cmd.id) h.handleSelectTab(cmd.id);
+                    break;
+                case 'close':
+                    if (cmd.id) h.handleCloseTab(cmd.id);
+                    break;
+                case 'new':
+                    if (cmd.url) h.setWsBrowser(s => openUrlInTabs(s, cmd.url as string, 'user'));
+                    else h.handleNewTab();
+                    break;
+                case 'navigate':
+                    if (!cmd.url) break;
+                    // The phone typed into the active tab's address bar.
+                    h.setWsBrowser(s => {
+                        const target = cmd.id && s.tabs.some(t => t.id === cmd.id) ? cmd.id : s.activeTabId;
+                        return claimTabForUser({ ...s, activeTabId: target }, target);
+                    });
+                    // navigateActiveTo reads activeTabId from render scope; let
+                    // the selection above commit first.
+                    setTimeout(() => tabCommandHandlers.current.navigateActiveTo(cmd.url as string), 0);
+                    break;
+                default:
+                    break;
+            }
+        });
+    }, [workspaceId]);
 
     // Open the dev-server preview when it comes up: reuse the active tab if it's
     // blank, otherwise open a dedicated tab so the user's browsing isn't clobbered.

@@ -507,6 +507,8 @@ final class ThreadModel {
             if e.data["id"]?.string == threadId, let ws = e.data["workspaceId"]?.string, !ws.isEmpty {
                 thread?.workspaceId = ws
             }
+        case "terminal_created", "terminal_closed":
+            workspace.handleTerminalEvent(e)
         case "generation_error":
             lastError = e.data["error"]?.string
             isGenerating = false

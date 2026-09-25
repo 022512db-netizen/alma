@@ -15,6 +15,8 @@ struct BrowserLiveView: View {
     @State private var editingAddress = false
     @State private var typed = ""
     @FocusState private var addressFocused: Bool
+    /// Set by "+": focus the address bar when the new tab becomes active.
+    @State private var focusOnNextTab = false
     @FocusState private var typingFocused: Bool
     /// The local magnification of the streamed page (see `page`).
     @State private var zoom = PageZoom()
@@ -23,6 +25,19 @@ struct BrowserLiveView: View {
         VStack(spacing: 0) {
             addressBar
             Divider().overlay(Theme.Surface.separator)
+            if !live.tabs.isEmpty {
+                WorkspaceTabStrip(
+                    tabs: live.tabs.map { StripTab(id: $0.id, title: $0.label, symbol: $0.url.isEmpty ? "plus.square" : "globe", agent: $0.agent, busy: $0.loading) },
+                    activeId: live.activeTabId,
+                    onSelect: { live.viewTab($0) },
+                    onClose: { live.closeTab($0) },
+                    onAdd: {
+                        live.newTab()
+                        focusOnNextTab = true
+                    }
+                )
+                Divider().overlay(Theme.Surface.separator)
+            }
             ZStack(alignment: .top) {
                 Theme.Surface.grouped.ignoresSafeArea()
                 content
@@ -35,6 +50,20 @@ struct BrowserLiveView: View {
         .onAppear { live.connect(threadId: ws.threadId) }
         .onDisappear { live.disconnect() }
         .onChange(of: live.url) { _, u in if !editingAddress { address = u } }
+        // A tab switch replaces whatever was being typed: the field is the
+        // new tab's address, even mid-edit.
+        .onChange(of: live.activeTabId) { _, _ in
+            address = live.url
+            // The "+" tab is on screen: put the caret in the address bar once
+            // the page area has settled (the unbound tab removes the typing
+            // bar, and a focus set in the same pass as that removal is lost).
+            guard focusOnNextTab else { return }
+            focusOnNextTab = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                addressFocused = true
+            }
+        }
     }
 
     // MARK: - Address bar
@@ -66,7 +95,7 @@ struct BrowserLiveView: View {
                     }
                     .onChange(of: addressFocused) { _, focused in
                         editingAddress = focused
-                        if focused { address = live.url } else { address = live.url }
+                        address = live.url
                     }
                 if editingAddress, !address.isEmpty {
                     Button { address = "" } label: {
@@ -115,6 +144,15 @@ struct BrowserLiveView: View {
             } description: { Text(err) } actions: {
                 Button("Try Again") { live.connect(threadId: ws.threadId) }
             }
+        } else if !live.bound, live.activeTabIsBlank {
+            ContentUnavailableView {
+                Label("New Tab", systemImage: "plus.square")
+            } description: {
+                Text("Enter an address above to open it in this tab on your Mac.")
+            }
+        } else if !live.bound, live.activeTab != nil {
+            // The tab exists on the Mac but its page is still mounting.
+            ProgressView()
         } else if !live.bound {
             ContentUnavailableView {
                 Label("Browser is closed", systemImage: "safari")

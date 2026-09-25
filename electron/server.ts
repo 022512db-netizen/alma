@@ -3025,6 +3025,16 @@ export class APIServer {
         this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
         this.whisperModelsDir = path.join(userDataPath, 'whisper_models');
         this.mobilePresence = new MobileClientPresence(path.join(userDataPath, 'mobile-clients.json'));
+        // A terminal that ended (shell exit or kill) leaves every view of the
+        // thread's terminals together: the dock, and a phone mirroring them.
+        terminalManager.onSessionEnd(session => {
+            if (!session.threadId) return;
+            this.broadcastThreadSync('terminal_closed', {
+                threadId: session.threadId,
+                workspaceId: session.workspaceId,
+                sessionId: session.id,
+            });
+        });
         // Ensure whisper models directory exists
         if (!fs.existsSync(this.whisperModelsDir)) {
             fs.mkdirSync(this.whisperModelsDir, { recursive: true });
@@ -29969,6 +29979,10 @@ ${result.logs}
                 threadId: s.threadId,
                 name: s.name,
                 createdAt: s.createdAt,
+                // The PTY's grid: a phone mirroring this session lays its
+                // emulator out to the same size instead of resizing the Mac's.
+                cols: s.pty.cols,
+                rows: s.pty.rows,
             }));
             res.json({ sessions });
         } catch (error) {

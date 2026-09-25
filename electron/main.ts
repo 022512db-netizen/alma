@@ -1966,6 +1966,13 @@ ipcMain.handle('iab:unregister', (_event, workspaceId: string) => {
     iabManager.unbindGuest(workspaceId);
     return { success: true };
 });
+// Renderer → main: the sidebar browser's tab strip for a workspace (null when
+// its browser unmounts), mirrored to phones watching the thread (iab-live.ts).
+ipcMain.on('iab:tabs', async (_event, workspaceId: string, snapshot: unknown) => {
+    if (typeof workspaceId !== 'string') return;
+    const { setIabTabs } = await import('./iab-tabs');
+    setIabTabs(workspaceId, snapshot);
+});
 // Renderer → main: the CSS box of a <webview> the main process asked to be
 // drawn enlarged (iab:hd-render), so the guest can be told its viewport.
 ipcMain.on('iab:hd-viewport', (_event, webContentsId: number, width: number, height: number) => {

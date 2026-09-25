@@ -698,6 +698,24 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentThreadId]);
 
+    // A session that ended elsewhere (shell exit, `alma terminal kill`, a
+    // phone closing it) leaves the dock too.
+    useEffect(() => {
+        const unsubscribe = chatApiClient.addThreadListener(message => {
+            if (message.type !== 'terminal_closed') return;
+            const data = message.data as { threadId?: string; sessionId?: string } | undefined;
+            if (!data?.sessionId || data.threadId !== currentThreadId) return;
+            const sessionId = data.sessionId;
+            setTerminalSessions(prev => {
+                if (!prev.some(s => s.id === sessionId)) return prev;
+                const remaining = prev.filter(s => s.id !== sessionId);
+                setActiveTerminalId(cur => (cur === sessionId ? (remaining.length > 0 ? remaining[remaining.length - 1].id : null) : cur));
+                return remaining;
+            });
+        });
+        return unsubscribe;
+    }, [currentThreadId]);
+
     // Load terminal sessions for a given thread (or clear if no thread)
     const loadTerminalSessionsForThread = useCallback(
         async (threadId: string | null) => {

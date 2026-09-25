@@ -42,6 +42,15 @@ final class WorkspaceModel {
     /// The Mac's in-app browser for this thread, streamed live (Browser tab).
     let browser: BrowserLiveModel
 
+    /// The Mac's terminals for this thread (Terminal tab); each one is a PTY
+    /// on the Mac that the phone mirrors over `/ws/terminal/<id>`.
+    private(set) var terminals: [TerminalSessionInfo] = []
+    private(set) var terminalsLoaded = false
+    var activeTerminalId: String?
+    var activeTerminal: TerminalSessionInfo? {
+        terminals.first { $0.id == activeTerminalId } ?? terminals.last
+    }
+
     /// A draft chat's server row landed under a different id.
     func rebind(threadId: String) { self.threadId = threadId }
 
@@ -74,14 +83,68 @@ final class WorkspaceModel {
         filesLoaded = false
         filesError = nil
         workspaceMissing = workspaceId == nil
+        terminals = []
+        terminalsLoaded = false
+        activeTerminalId = nil
         if connectedFor != nil { disconnect(); connect() }
+    }
+
+    // MARK: - Terminals
+
+    func loadTerminals() async {
+        guard let api = app.api, workspaceId != nil else { terminalsLoaded = true; return }
+        if let list = try? await api.terminalSessions(threadId: threadId) {
+            terminals = list
+            if activeTerminalId == nil || !list.contains(where: { $0.id == activeTerminalId }) {
+                activeTerminalId = list.last?.id
+            }
+        }
+        terminalsLoaded = true
+    }
+
+    /// Opens a PTY on the Mac (in this workspace) and shows it, on both ends.
+    func createTerminal() async {
+        guard let api = app.api, let wsId = workspaceId else { return }
+        let name = "Terminal \(terminals.count + 1)"
+        if let id = try? await api.createTerminal(workspaceId: wsId, threadId: threadId, name: name) {
+            activeTerminalId = id
+            await loadTerminals()
+        }
+    }
+
+    /// Kills the Mac's PTY; the terminal_closed broadcast drops it everywhere.
+    func closeTerminal(_ id: String) async {
+        guard let api = app.api else { return }
+        try? await api.killTerminal(id: id)
+        removeTerminal(id)
+    }
+
+    private func removeTerminal(_ id: String) {
+        guard terminals.contains(where: { $0.id == id }) else { return }
+        terminals.removeAll { $0.id == id }
+        if activeTerminalId == id { activeTerminalId = terminals.last?.id }
+    }
+
+    /// terminal_created / terminal_closed for this thread (routed by ThreadModel).
+    func handleTerminalEvent(_ e: ThreadEvent) {
+        switch e.type {
+        case "terminal_created":
+            // The listing carries the PTY's grid; the event does not.
+            if let id = e.data["sessionId"]?.string { activeTerminalId = id }
+            Task { await loadTerminals() }
+        case "terminal_closed":
+            if let id = e.data["sessionId"]?.string { removeTerminal(id) }
+        default:
+            break
+        }
     }
 
     func loadAll() async {
         async let w: Void = loadWorkspace()
         async let f: Void = loadFiles()
         async let c: Void = loadChanges()
-        _ = await (w, f, c)
+        async let t: Void = loadTerminals()
+        _ = await (w, f, c, t)
     }
 
     func loadWorkspace() async {

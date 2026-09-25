@@ -134,6 +134,7 @@ export interface BroadcastMessage {
         | 'context_usage_update'
         | 'context_overflow_detected'
         | 'terminal_created'
+        | 'terminal_closed'
         | 'todo_update'
         | 'plan_update'
         | 'subagent_message_added'

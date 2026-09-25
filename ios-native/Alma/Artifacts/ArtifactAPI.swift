@@ -42,3 +42,42 @@ extension AlmaAPI {
         return DiffStats(j)
     }
 }
+
+// MARK: - Terminals (the Mac's PTYs for this thread; the phone mirrors them)
+
+struct TerminalSessionInfo: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let createdAt: String
+    /// The Mac's grid; the phone lays its emulator out to the same size.
+    let cols: Int
+    let rows: Int
+
+    init?(_ j: JSONValue) {
+        guard let id = j["id"]?.string else { return nil }
+        self.id = id
+        name = j["name"]?.string ?? "Terminal"
+        createdAt = j["createdAt"]?.string ?? ""
+        cols = max(2, j["cols"]?.int ?? 80)
+        rows = max(1, j["rows"]?.int ?? 24)
+    }
+}
+
+extension AlmaAPI {
+    func terminalSessions(threadId: String) async throws -> [TerminalSessionInfo] {
+        let r = try check(await backend.get("/api/terminal/sessions?threadId=\(threadId)"))
+        return (r.json?["sessions"]?.array ?? []).compactMap(TerminalSessionInfo.init)
+    }
+
+    /// Returns the new session's id.
+    func createTerminal(workspaceId: String, threadId: String, name: String) async throws -> String {
+        let body: JSONValue = ["workspaceId": .string(workspaceId), "threadId": .string(threadId), "name": .string(name)]
+        let r = try check(await backend.post("/api/terminal/create", json: body))
+        guard let id = r.json?["sessionId"]?.string else { throw APIError(status: r.status, message: "No session id") }
+        return id
+    }
+
+    func killTerminal(id: String) async throws {
+        _ = try check(await backend.delete("/api/terminal/\(id)"))
+    }
+}

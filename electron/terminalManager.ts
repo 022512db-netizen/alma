@@ -17,6 +17,7 @@ export interface TerminalSession {
 const SCROLLBACK_BUFFER_MAX_SIZE = 100_000;
 
 type TerminalDataCallback = (sessionId: string, data: string) => void;
+export type TerminalEndCallback = (session: TerminalSession, reason: 'exit' | 'killed') => void;
 
 /**
  * Strip terminal control noise (OSC title sequences, CSI color/cursor codes, keypad-mode
@@ -38,6 +39,10 @@ export function stripTerminalAnsi(s: string): string {
 class TerminalManager {
     private sessions = new Map<string, TerminalSession>();
     private dataCallbacks = new Set<TerminalDataCallback>();
+    // Sessions that ended, whether the shell exited or someone killed it:
+    // the server broadcasts these so every view of the thread's terminals
+    // (the dock, a phone) drops the tab together.
+    private endCallbacks = new Set<TerminalEndCallback>();
 
     createSession(workspaceId: string, workspacePath: string, threadId: string | null, name?: string, remote?: { file: string; args: string[] }): string {
         const sessionId = this.generateId();
@@ -100,6 +105,8 @@ class TerminalManager {
         // Handle PTY exit
         ptyProcess.onExit(({ exitCode }) => {
             console.log(`Terminal session ${sessionId} exited with code ${exitCode}`);
+            // A killed session already told its clients and listeners.
+            if (this.sessions.get(sessionId) !== session) return;
             // Notify clients
             session.clients.forEach(ws => {
                 if (ws.readyState === WebSocket.OPEN) {
@@ -107,6 +114,7 @@ class TerminalManager {
                 }
             });
             this.sessions.delete(sessionId);
+            this.notifyEnded(session, 'exit');
         });
 
         this.sessions.set(sessionId, session);
@@ -261,6 +269,7 @@ class TerminalManager {
             });
             this.sessions.delete(sessionId);
             console.log(`Killed terminal session ${sessionId}`);
+            this.notifyEnded(session, 'killed');
             return true;
         }
         return false;
@@ -280,6 +289,22 @@ class TerminalManager {
     onData(callback: TerminalDataCallback): () => void {
         this.dataCallbacks.add(callback);
         return () => this.dataCallbacks.delete(callback);
+    }
+
+    /** A session is gone (shell exited or it was killed); fires once per session. */
+    onSessionEnd(callback: TerminalEndCallback): () => void {
+        this.endCallbacks.add(callback);
+        return () => this.endCallbacks.delete(callback);
+    }
+
+    private notifyEnded(session: TerminalSession, reason: 'exit' | 'killed'): void {
+        for (const cb of [...this.endCallbacks]) {
+            try {
+                cb(session, reason);
+            } catch (e) {
+                console.error('[terminal] session-end listener failed:', e);
+            }
+        }
     }
 
     getAllSessions(): TerminalSession[] {

@@ -176,6 +176,20 @@ export interface IabLocatorAction {
     args?: any[];
 }
 
+/**
+ * A phone viewing a sidebar tab that is not the agent-bound one binds that
+ * tab's guest under a per-tab key (electron/iab-tabs.ts). Viewer targets are
+ * driven only by their key: they never count as "the" browser of a
+ * workspace, so an unscoped `alma iab` call and the target listing skip them.
+ */
+const VIEWER_KEY_SEP = '#tab:';
+export function viewerKey(workspaceId: string, tabId: string): string {
+    return `${workspaceId}${VIEWER_KEY_SEP}${tabId}`;
+}
+export function isViewerKey(key: string): boolean {
+    return key.includes(VIEWER_KEY_SEP);
+}
+
 const PROTOCOL_VERSION = '1.3';
 
 export class IabManager {
@@ -284,9 +298,13 @@ export class IabManager {
             }
             t.revealSession = undefined;
         }
-        this.stopPipStream(t);
+        // The same guest can be bound twice: as the workspace's browser and
+        // under a phone's viewer key. Releasing one must leave the other's
+        // debugger session and screencast running.
+        const shared = [...this.targets.values()].some(o => o !== t && o.webContentsId === t.webContentsId && !o.wc.isDestroyed());
+        this.stopPipStream(t, { keepGuestStreaming: shared });
         try {
-            if (!t.wc.isDestroyed() && t.dbg.isAttached()) {
+            if (!shared && !t.wc.isDestroyed() && t.dbg.isAttached()) {
                 t.dbg.detach();
             }
         } catch {
@@ -298,7 +316,7 @@ export class IabManager {
     listTargets(): Array<{ workspaceId: string; webContentsId: number; url: string; hdRender?: IabHdRender; viewportOverride?: boolean }> {
         const out: Array<{ workspaceId: string; webContentsId: number; url: string; hdRender?: IabHdRender; viewportOverride?: boolean }> = [];
         for (const t of this.targets.values()) {
-            if (t.wc.isDestroyed()) continue;
+            if (t.wc.isDestroyed() || isViewerKey(t.workspaceId)) continue;
             out.push({
                 workspaceId: t.workspaceId,
                 webContentsId: t.webContentsId,
@@ -322,7 +340,7 @@ export class IabManager {
             }
             return t;
         }
-        const live = [...this.targets.values()].filter(t => !t.wc.isDestroyed());
+        const live = [...this.targets.values()].filter(t => !t.wc.isDestroyed() && !isViewerKey(t.workspaceId));
         if (live.length === 0) {
             throw new Error('No in-app browser is open. Open the artifact Preview panel first.');
         }
@@ -2000,13 +2018,15 @@ export class IabManager {
         }
     }
 
-    private stopPipStream(t: IabTarget): void {
+    private stopPipStream(t: IabTarget, opts: { keepGuestStreaming?: boolean } = {}): void {
         if (!t.screencast) return;
-        void this.setHdRender(t, false);
-        try {
-            void this.sendCommand(t, 'Page.stopScreencast').catch(() => {});
-        } catch {
-            // best effort
+        if (!opts.keepGuestStreaming) {
+            void this.setHdRender(t, false);
+            try {
+                void this.sendCommand(t, 'Page.stopScreencast').catch(() => {});
+            } catch {
+                // best effort
+            }
         }
         try {
             if (t.screencast.paintBackground && !t.wc.isDestroyed()) t.wc.removeListener('dom-ready', t.screencast.paintBackground);
@@ -2038,7 +2058,7 @@ export class IabManager {
 
     /** The single live target's workspace id, or undefined if 0 or >1 are open. */
     soleWorkspaceId(): string | undefined {
-        const live = [...this.targets.values()].filter(t => !t.wc.isDestroyed());
+        const live = [...this.targets.values()].filter(t => !t.wc.isDestroyed() && !isViewerKey(t.workspaceId));
         return live.length === 1 ? live[0].workspaceId : undefined;
     }
 
