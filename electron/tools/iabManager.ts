@@ -74,6 +74,15 @@ interface IabScreencastSession {
     pip: boolean;
     // Live viewers (the phone's Browser tab) fed every frame as it lands.
     subscribers: Set<(frame: IabFrame) => void>;
+    // Viewers that want the page at its full device resolution (a phone on
+    // the WebRTC path, whose video is encoded from these frames). Chromium's
+    // screencast never yields more than the CSS viewport in pixels, so these
+    // get a Page.captureScreenshot (device pixels) taken whenever the
+    // screencast says the page painted; everyone else gets the cast frame.
+    hd: Set<(frame: IabFrame) => void>;
+    // An HD capture is in flight / one more is owed once it lands.
+    hdBusy?: boolean;
+    hdDirty?: boolean;
     // Re-applies the white page background on every document while streaming.
     paintBackground?: () => void;
 }
@@ -1512,11 +1521,13 @@ export class IabManager {
      * returned function detaches the viewer and stops the screencast when no
      * PIP window or other viewer still wants it.
      */
-    subscribeFrames(workspaceId: string | undefined, cb: (frame: IabFrame) => void): () => void {
+    subscribeFrames(workspaceId: string | undefined, cb: (frame: IabFrame) => void, options: { hd?: boolean } = {}): () => void {
         const t = this.resolve(workspaceId);
         this.ensureScreencast(t);
         const session = t.screencast!;
         session.subscribers.add(cb);
+        if (options.hd) session.hd.add(cb);
+        this.applyScreencastDetail(t);
         if (session.latestFrame) {
             try {
                 cb(session.latestFrame);
@@ -1528,8 +1539,80 @@ export class IabManager {
             const s = t.screencast;
             if (!s) return;
             s.subscribers.delete(cb);
+            s.hd.delete(cb);
             if (!s.pip && s.subscribers.size === 0) this.stopPipStream(t);
+            else this.applyScreencastDetail(t);
         };
+    }
+
+    /**
+     * Switch a live viewer between the screencast's own frames (1024x768,
+     * JPEG 55: what the JPEG-over-WebSocket path can afford) and HD: the page
+     * at its full device resolution, captured with Page.captureScreenshot on
+     * every paint the screencast reports. The phone asks for HD once its
+     * WebRTC video is up: the H.264 encoder reads these frames, so a 1024px
+     * source made the stream soft no matter how good the link was. (A
+     * screencast cannot do this itself: Chromium sizes its frames in CSS
+     * pixels, so maxWidth above the viewport buys nothing.) The capture has
+     * only the pixels the Mac renders: a window on a 2x display yields a 2x
+     * frame, one on a 1x display stays 1x. Emulating a higher scale factor
+     * is no way out: a <webview> guest cannot grow its surface, and the
+     * capture comes back tiled 2x2 instead.
+     */
+    setFrameDetail(workspaceId: string | undefined, cb: (frame: IabFrame) => void, hd: boolean): void {
+        let t: IabTarget;
+        try {
+            t = this.resolve(workspaceId);
+        } catch {
+            return;
+        }
+        const s = t.screencast;
+        if (!s || !s.subscribers.has(cb)) return;
+        if (hd) s.hd.add(cb);
+        else s.hd.delete(cb);
+        this.applyScreencastDetail(t);
+    }
+
+    /** Give viewers that just switched to HD a sharp first frame at once. */
+    private applyScreencastDetail(t: IabTarget): void {
+        const s = t.screencast;
+        if (!s || s.hd.size === 0) return;
+        this.captureHdFrame(t);
+    }
+
+    /**
+     * Take the device-resolution capture for the HD viewers. One at a time:
+     * a paint that lands mid-capture is remembered and captured once this one
+     * returns, so the viewers always end on the current state of the page.
+     */
+    private captureHdFrame(t: IabTarget): void {
+        const s = t.screencast;
+        if (!s || s.hd.size === 0) return;
+        if (s.hdBusy) {
+            s.hdDirty = true;
+            return;
+        }
+        s.hdBusy = true;
+        s.hdDirty = false;
+        void this.sendCommand(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 80, optimizeForSpeed: true })
+            .then(shot => {
+                if (t.screencast !== s || typeof shot?.data !== 'string') return;
+                const base = s.latestFrame;
+                const frame: IabFrame = { data: shot.data, width: base?.width ?? 0, height: base?.height ?? 0 };
+                for (const sub of s.hd) {
+                    if (!s.subscribers.has(sub)) continue;
+                    try {
+                        sub(frame);
+                    } catch {
+                        // one slow viewer must not stall the others
+                    }
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                s.hdBusy = false;
+                if (s.hdDirty && t.screencast === s) this.captureHdFrame(t);
+            });
     }
 
     /** Start a screencast on this target (idempotent) buffering the latest JPEG frame. */
@@ -1538,6 +1621,7 @@ export class IabManager {
         const session: IabScreencastSession = {
             pip: false,
             subscribers: new Set(),
+            hd: new Set(),
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             msgHandler: (_e: unknown, method: string, params: any) => {
                 if (method !== 'Page.screencastFrame') return;
@@ -1557,12 +1641,15 @@ export class IabManager {
                 };
                 session.latestFrame = frame;
                 for (const sub of session.subscribers) {
+                    if (session.hd.has(sub)) continue;
                     try {
                         sub(frame);
                     } catch {
                         // one slow viewer must not stall the others
                     }
                 }
+                // The page painted: refresh the HD viewers from a real capture.
+                if (session.hd.size > 0) this.captureHdFrame(t);
             },
         };
         t.screencast = session;
@@ -1584,7 +1671,13 @@ export class IabManager {
             session.paintBackground = paintBackground;
             paintBackground();
             t.wc.on('dom-ready', paintBackground);
-            void this.sendCommand(t, 'Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1024, maxHeight: 768, everyNthFrame: 1 }).catch(() => {});
+            void this.sendCommand(t, 'Page.startScreencast', {
+                format: 'jpeg',
+                quality: 55,
+                maxWidth: 1024,
+                maxHeight: 768,
+                everyNthFrame: 1,
+            }).catch(() => {});
         } catch {
             // best effort — pipFrame falls back to one-shot capture
         }

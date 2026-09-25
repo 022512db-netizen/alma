@@ -93,7 +93,7 @@ function bridgeHtml(wsUrl: string): string {
     const transceiver = pc.addTransceiver(track, {
       direction: 'sendonly',
       streams: [stream],
-      sendEncodings: [{ maxBitrate: 3_000_000, maxFramerate: 30 }],
+      sendEncodings: [{ maxBitrate: 8_000_000, maxFramerate: 30 }],
     });
     try {
       const caps = RTCRtpSender.getCapabilities('video').codecs;

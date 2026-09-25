@@ -190,7 +190,8 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
             return;
         }
         try {
-            unsubscribeFrames = iabManager.subscribeFrames(workspaceId, onFrame);
+            // A phone already on video keeps the HD source across a rebind.
+            unsubscribeFrames = iabManager.subscribeFrames(workspaceId, onFrame, { hd: rtc !== null });
         } catch (e) {
             send({ type: 'status', bound: false, error: e instanceof Error ? e.message : String(e) });
             return;
@@ -317,6 +318,7 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
             // already gone
         }
         if (session) send({ type: 'rtc', state });
+        if (session) iabManager.setFrameDetail(workspaceForThread(threadId), onFrame, false);
         if (wasConnected && latestFrame) sendFrame(latestFrame);
     };
 
@@ -395,6 +397,9 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: Ia
                 return;
             }
             rtc = session;
+            // The video is encoded from the screencast, so the page now comes
+            // at its full device resolution instead of the JPEG path's 1024x768.
+            iabManager.setFrameDetail(workspaceForThread(threadId), onFrame, true);
             if (latestFrame) session.sendFrame(latestFrame);
         } catch (e) {
             send({ type: 'rtc', state: 'failed' });
