@@ -122,6 +122,9 @@ const PAGE_JS_TIMEOUT_MS = 5_000;
  */
 const waitForPageLoad = (wc: WebContents, maxWaitMs = 15_000): Promise<void> => {
     return new Promise(resolve => {
+        // A guest handed to another host dies mid-wait; its session/id accessors throw then.
+        if (wc.isDestroyed()) return resolve();
+        const wcId = wc.id;
         const networkIdleThreshold = 2000;
         const domStableThreshold = 1500;
         const checkInterval = 300;
@@ -132,7 +135,7 @@ const waitForPageLoad = (wc: WebContents, maxWaitMs = 15_000): Promise<void> => 
         let domStableSince = 0;
 
         const unsubscribe = subscribeNetwork(wc.session, e => {
-            if (e.webContentsId !== wc.id) return;
+            if (e.webContentsId !== wcId) return;
             if (e.phase === 'start') pending.add(e.id);
             else pending.delete(e.id);
             lastNetworkActivity = Date.now();
@@ -351,14 +354,25 @@ class BrowserManager {
             }
         }
         const target: BrowserTarget = { kind: 'sidebar', workspaceId };
-        const wc = this.liveWebContents(target);
-        if (!wc) return null;
+        const first = this.liveWebContents(target);
+        if (!first) return null;
+        let wc: WebContents = first;
         const key = this.currentKey();
         const previous = this.targets.get(key);
         if (previous?.kind === 'hidden' && !previous.win.isDestroyed()) previous.win.destroy();
         this.targets.set(key, target);
-        await waitForPageLoad(wc);
-        return { url: wc.getURL(), title: pageTitle(wc) };
+        // The tab can still be handed to another host after the load (the
+        // renderer moves a background-parked tab into the sidebar); its page
+        // reloads there, so settle on the replacement instead of reading a
+        // destroyed WebContents ("Object has been destroyed").
+        for (let attempt = 0; ; attempt++) {
+            const wcId = wc.id; // unreadable once destroyed
+            await waitForPageLoad(wc);
+            if (!wc.isDestroyed()) return { url: wc.getURL(), title: pageTitle(wc) };
+            const next: { wc: WebContents } | null = attempt < 2 ? await iabManager.waitForReplacement(workspaceId, wcId) : null;
+            if (!next || next.wc.isDestroyed()) throw new Error('The browser tab was closed while the page was loading. Use BrowserOpen again.');
+            wc = next.wc;
+        }
     }
 
     async navigate(url: string): Promise<{ url: string; title: string }> {

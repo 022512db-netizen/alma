@@ -4342,6 +4342,23 @@ export class APIServer {
         // The optional `workspace` body field selects which preview panel to
         // target; omit it when only one in-app browser is open.
         // -------------------------------------------------------------------
+        // `alma iab` run by an agent names its thread instead of a workspace. Use
+        // that thread's workspace (same rule as the Browser* tools) when its
+        // browser is open — or for navigate, which opens the agent's tab there —
+        // so other threads' open browsers don't make the call ambiguous.
+        this.app.post('/api/iab/{*path}', (req, _res, next) => {
+            const body = req.body as { workspace?: string; thread?: string } | undefined;
+            if (body && !body.workspace && typeof body.thread === 'string') {
+                try {
+                    const thread = databaseService.getThreadById(body.thread);
+                    const ws = (thread?.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread?.workspaceId) ?? undefined;
+                    if (ws && (req.path === '/api/iab/navigate' || iabManager.hasLiveTarget(ws))) body.workspace = ws;
+                } catch {
+                    // Unknown thread: keep the sole-browser default.
+                }
+            }
+            next();
+        });
         this.app.get('/api/iab/status', (_req, res) => {
             res.json({ targets: iabManager.listTargets() });
         });
@@ -4354,7 +4371,9 @@ export class APIServer {
         });
         this.app.post('/api/iab/navigate', async (req, res) => {
             try {
-                res.json(await iabManager.navigate(req.body?.workspace, req.body?.url));
+                const threadId = typeof req.body?.thread === 'string' ? req.body.thread : undefined;
+                const thread = threadId ? { id: threadId, title: databaseService.getThreadById(threadId)?.title ?? undefined } : undefined;
+                res.json(await iabManager.navigate(req.body?.workspace, req.body?.url, thread));
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }

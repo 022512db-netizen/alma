@@ -150,18 +150,28 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const browserReadingRef = useRef(false);
     browserReadingRef.current = isOpen && activeTab === 'preview';
     useEffect(() => {
-        const iab = (window as unknown as { almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string }) => void) => () => void } }).almaIab;
+        const iab = (
+            window as unknown as {
+                almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string; threadId?: string | null }) => void) => () => void };
+            }
+        ).almaIab;
         if (!iab?.onOpenTab) return;
-        return iab.onOpenTab(({ workspaceId: pushedWs, url }) => {
+        return iab.onOpenTab(({ workspaceId: pushedWs, url, threadId: pushedThreadId }) => {
+            // The thread on screen is foreground even when the sidebar has not
+            // bound its workspace yet (a fresh chat's workspace is provisioned by
+            // its first turn). Parking that tab in the background would hand it
+            // to the sidebar a moment later and destroy the page the agent is
+            // reading ("Object has been destroyed").
+            const onScreen = !!pushedThreadId && pushedThreadId === urlThreadId;
             // A background thread must not hijack the sidebar the user is
             // viewing: its agent tab opens in that thread's own browser, kept
             // alive off-stage by BackgroundAgentBrowsers (main shows the PIP).
-            if (pushedWs && pushedWs !== workspaceId) {
+            if (pushedWs && pushedWs !== workspaceId && !onScreen) {
                 setBrowserTabs(prev => ({ ...prev, [pushedWs]: openUrlForBackgroundAgent(prev[pushedWs], url) }));
                 setAgentBrowsingWorkspaces(list => withAgentBrowsingWorkspace(list, pushedWs));
                 return;
             }
-            const key = workspaceId || '__none__';
+            const key = pushedWs || workspaceId || '__none__';
             let background = false;
             setBrowserTabs(prev => {
                 const next = openUrlForAgent(prev[key], url, { userReading: browserReadingRef.current });
@@ -172,7 +182,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             setIsOpen(true);
             setActiveTab('preview');
         });
-    }, [workspaceId, setBrowserTabs, setIsOpen, setActiveTab, setAgentBrowsingWorkspaces]);
+    }, [workspaceId, urlThreadId, setBrowserTabs, setIsOpen, setActiveTab, setAgentBrowsingWorkspaces]);
 
     // The floating PIP was expanded: main navigated to the agent's thread, and
     // that thread's browser opens in the sidebar once its workspace is bound

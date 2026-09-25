@@ -7548,7 +7548,11 @@ Options:
             if (i === wsIdx || i === wsIdx + 1) continue;
             pos.push(args[i]);
         }
-        const withWs = (body = {}) => (workspace ? { ...body, workspace } : body);
+        // Without --workspace, name the calling thread: the server then targets
+        // that thread's own sidebar browser instead of refusing when other
+        // threads' browsers are open too.
+        const callerThread = process.env.ALMA_THREAD_ID;
+        const withWs = (body = {}) => (workspace ? { ...body, workspace } : callerThread ? { ...body, thread: callerThread } : body);
         // Value flags (consume the next arg) and boolean flags — filtered out of
         // positional args for the extension subcommands below.
         const IAB_VALUE_FLAGS = ['--workspace', '--out', '--limit', '--query', '--source', '--profile', '--auto', '--button', '--wait', '--timeout'];

@@ -148,8 +148,8 @@ contextBridge.exposeInMainWorld('almaIab', {
     pipStatus: () => ipcRenderer.invoke('iab:pip-status'),
     // Agent-driven "open a new tab": main pushes this when the agent starts
     // browsing with no in-app browser open, so the renderer opens a visible tab.
-    onOpenTab: (callback: (payload: { workspaceId: string | null; url: string }) => void) => {
-        const handler = (_: unknown, payload: { workspaceId: string | null; url: string }) => callback(payload);
+    onOpenTab: (callback: (payload: { workspaceId: string | null; url: string; threadId?: string | null }) => void) => {
+        const handler = (_: unknown, payload: { workspaceId: string | null; url: string; threadId?: string | null }) => callback(payload);
         ipcRenderer.on('iab:open-tab', handler);
         return () => ipcRenderer.removeListener('iab:open-tab', handler);
     },

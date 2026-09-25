@@ -328,10 +328,12 @@ export class IabManager {
      * currently bound, so "bound" here means a *different* guest showed up.
      * Returns true once bound.
      */
-    async requestAgentTab(workspaceId: string | undefined, url: string, replacing?: number): Promise<boolean> {
+    async requestAgentTab(workspaceId: string | undefined, url: string, replacing?: number, threadId?: string): Promise<boolean> {
         const win = getMainWindow();
         if (!win || win.isDestroyed()) return false;
-        win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url });
+        // The thread lets the renderer recognize the thread on screen even while
+        // its sidebar is still binding the (just provisioned) workspace.
+        win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url, threadId: threadId ?? null });
         // The tab binds on the page's dom-ready (a webview has no webContents id
         // before it), so a slow first load delays the bind. Too short a wait sends
         // the agent to the hidden window while its sidebar tab keeps loading.
@@ -352,6 +354,55 @@ export class IabManager {
         }
     }
 
+    /**
+     * Wait for a different guest to bind for this workspace after `replaced`
+     * died. Rebinding happens on the new page's dom-ready, so allow a cold load.
+     */
+    async waitForReplacement(workspaceId: string | undefined, replaced: number, timeoutMs = 15000): Promise<IabTarget | null> {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            const t = this.liveTarget(workspaceId);
+            if (t && t.webContentsId !== replaced) return t;
+            await new Promise(r => setTimeout(r, 150));
+        }
+        return null;
+    }
+
+    /** Wait for the guest's main-frame load to stop (or the guest to die). */
+    private settleLoad(t: IabTarget): Promise<void> {
+        return withOperationTimeout(
+            new Promise<void>((resolve, reject) => {
+                if (t.wc.isDestroyed() || !t.wc.isLoadingMainFrame()) return resolve();
+                const cleanup = () => {
+                    t.wc.removeListener('did-stop-loading', done);
+                    t.wc.removeListener('did-fail-load', failed);
+                    t.wc.removeListener('destroyed', done);
+                };
+                const done = () => {
+                    cleanup();
+                    resolve();
+                };
+                const failed = (_event: unknown, errorCode: number, errorDescription: string, _validatedURL: string, isMainFrame: boolean) => {
+                    if (!isMainFrame) return;
+                    cleanup();
+                    reject(new Error(`In-app browser navigation failed (${errorCode}): ${errorDescription}`));
+                };
+                t.wc.once('did-stop-loading', done);
+                t.wc.on('did-fail-load', failed);
+                t.wc.once('destroyed', done);
+            }),
+            20_000,
+            'In-app browser navigation',
+            () => {
+                try {
+                    if (!t.wc.isDestroyed()) t.wc.stop();
+                } catch {
+                    // Guest disappeared while timing out.
+                }
+            }
+        );
+    }
+
     async navigate(workspaceId: string | undefined, url: string, thread?: { id: string; title?: string }): Promise<IabPageInfo> {
         // No browser open yet? Open a fresh agent tab in the sidebar and let it
         // load the URL, so the user watches the agent browse rather than hitting
@@ -361,54 +412,42 @@ export class IabManager {
         let openedFreshTab = false;
         const current = this.liveTarget(workspaceId);
         if (current?.userOwned) {
-            openedFreshTab = await this.requestAgentTab(workspaceId, url, current.webContentsId);
+            openedFreshTab = await this.requestAgentTab(workspaceId, url, current.webContentsId, thread?.id);
             if (!openedFreshTab) {
                 throw new Error('The sidebar browser tab belongs to the user; could not open a tab for the agent.');
             }
         } else if (!current) {
-            openedFreshTab = await this.requestAgentTab(workspaceId, url);
+            openedFreshTab = await this.requestAgentTab(workspaceId, url, undefined, thread?.id);
         }
-        const t = this.resolve(workspaceId);
-        if (openedFreshTab) {
-            // The new tab's <webview> is already loading `url` from its src; just
-            // wait for it to settle instead of issuing a second navigation.
-            await withOperationTimeout(
-                new Promise<void>((resolve, reject) => {
-                    if (!t.wc.isLoadingMainFrame()) return resolve();
-                    const cleanup = () => {
-                        t.wc.removeListener('did-stop-loading', done);
-                        t.wc.removeListener('did-fail-load', failed);
-                    };
-                    const done = () => {
-                        cleanup();
-                        resolve();
-                    };
-                    const failed = (_event: unknown, errorCode: number, errorDescription: string, _validatedURL: string, isMainFrame: boolean) => {
-                        if (!isMainFrame) return;
-                        cleanup();
-                        reject(new Error(`In-app browser navigation failed (${errorCode}): ${errorDescription}`));
-                    };
-                    t.wc.once('did-stop-loading', done);
-                    t.wc.on('did-fail-load', failed);
-                }),
-                20_000,
-                'In-app browser navigation',
-                () => {
-                    try {
-                        t.wc.stop();
-                    } catch {
-                        // Guest disappeared while timing out.
-                    }
+        // The renderer can re-create the guest under a navigation: it moves the
+        // agent's tab from the background host (the thread was not on screen, or
+        // its workspace binding was still catching up) into the sidebar, and the
+        // old WebContents is destroyed mid-load. That is a handoff, not a
+        // failure — wait for the replacement to bind and finish on it.
+        let t = this.resolve(workspaceId);
+        for (let attempt = 0; ; attempt++) {
+            try {
+                if (openedFreshTab) {
+                    // The new tab's <webview> is already loading `url` from its src
+                    // (a replacement reloads the tab's URL too); wait for it to settle
+                    // instead of issuing a second navigation.
+                    await this.settleLoad(t);
+                } else {
+                    await withOperationTimeout(t.wc.loadURL(url), 20_000, 'In-app browser navigation', () => {
+                        try {
+                            t.wc.stop();
+                        } catch {
+                            // Guest disappeared while timing out.
+                        }
+                    });
                 }
-            );
-        } else {
-            await withOperationTimeout(t.wc.loadURL(url), 20_000, 'In-app browser navigation', () => {
-                try {
-                    t.wc.stop();
-                } catch {
-                    // Guest disappeared while timing out.
-                }
-            });
+            } catch (e) {
+                if (!t.wc.isDestroyed()) throw e;
+            }
+            if (!t.wc.isDestroyed()) break;
+            const next = attempt < 2 ? await this.waitForReplacement(workspaceId, t.webContentsId) : null;
+            if (!next) throw new Error('The in-app browser tab was closed while the page was loading.');
+            t = next;
         }
         this.maybeAutoShowPip(workspaceId, thread);
         return this.info(workspaceId);
