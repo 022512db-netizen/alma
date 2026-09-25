@@ -1,9 +1,11 @@
 // The Terminal tab: the Mac's PTYs for this thread, mirrored on the phone.
 // Each session is a socket to `/ws/terminal/<id>`; the Mac's output is fed
-// to a SwiftTerm emulator laid out at the Mac's own grid (cols × rows), and
-// keystrokes go back as input. The phone never resizes the PTY: the grid
-// belongs to the Mac's own terminal, so a phone attaching must not reflow
-// what the desktop user is looking at.
+// to a SwiftTerm emulator and keystrokes go back as input. Sizing is tmux's:
+// the phone reports the grid that fits its screen (`resize`), the server
+// runs the PTY at the smallest grid any attached client asked for and tells
+// everyone (`terminal_resize`), so lines wrap to the phone while it is
+// looking and the Mac's own size comes back when it leaves. The emulator's
+// grid is always the server's answer, never a guess from the phone's bounds.
 
 import SwiftUI
 import UIKit
@@ -64,6 +66,9 @@ struct TerminalSessionView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            // The host keeps its bounds under the keyboard and measures the
+            // overlap itself (TerminalHostView.keyboardOverlap): the grid
+            // stops above the keyboard without the sheet's content jumping.
             TerminalHost(session: session, api: api, state: state)
                 .ignoresSafeArea(.keyboard, edges: .bottom)
             if let note = state.note {
@@ -87,10 +92,9 @@ final class TerminalSessionState {
     var note: String?
 }
 
-/// Hosts the emulator in a scroll view so a Mac grid wider than the phone
-/// pans sideways instead of reflowing. The grid is laid out at exactly the
-/// Mac's cols × rows in the chosen monospaced face, sized to fit the width
-/// when it can.
+/// Hosts the emulator in a scroll view. The grid is the server's (the
+/// session's at first, then every `terminal_resize`); the host reports the
+/// grid its bounds fit and pans only while the server's is still wider.
 private struct TerminalHost: UIViewRepresentable {
     let session: TerminalSessionInfo
     let api: AlmaAPI
@@ -99,13 +103,14 @@ private struct TerminalHost: UIViewRepresentable {
     func makeUIView(context: Context) -> TerminalHostView {
         let v = TerminalHostView(cols: session.cols, rows: session.rows)
         v.terminal.terminalDelegate = context.coordinator
-        context.coordinator.attach(v.terminal)
+        context.coordinator.attach(v)
         context.coordinator.connect(sessionId: session.id, api: api, state: state)
         return v
     }
 
     func updateUIView(_ v: TerminalHostView, context: Context) {
-        v.setGrid(cols: session.cols, rows: session.rows)
+        // The session snapshot's grid is only the first frame; the socket
+        // has the live one.
     }
 
     static func dismantleUIView(_ v: TerminalHostView, coordinator: Coordinator) {
@@ -116,12 +121,42 @@ private struct TerminalHost: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, TerminalViewDelegate {
-        private weak var terminal: MirrorTerminalView?
+        private weak var host: TerminalHostView?
+        private var terminal: MirrorTerminalView? { host?.terminal }
         private var socket: (any BackendSocket)?
         private var loop: Task<Void, Never>?
         private var ended = false
+        /// The grid the phone fits, last reported (and re-sent on reconnect).
+        private var fit: (cols: Int, rows: Int)?
+        private var fitDebounce: Task<Void, Never>?
 
-        func attach(_ t: MirrorTerminalView) { terminal = t }
+        func attach(_ v: TerminalHostView) {
+            host = v
+            v.onFit = { [weak self] cols, rows in self?.fitChanged(cols: cols, rows: rows) }
+        }
+
+        /// The bounds settled on a new grid (rotation, keyboard, font):
+        /// report it once the layout passes stop, in the input order.
+        private func fitChanged(cols: Int, rows: Int) {
+            if let fit, fit.cols == cols, fit.rows == rows { return }
+            fit = (cols, rows)
+            fitDebounce?.cancel()
+            fitDebounce = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled, let self, let fit = self.fit else { return }
+                self.sendResize(cols: fit.cols, rows: fit.rows)
+            }
+        }
+
+        private func sendResize(cols: Int, rows: Int) {
+            guard let socket, !ended else { return }
+            let msg: JSONValue = ["type": "resize", "cols": .number(Double(cols)), "rows": .number(Double(rows))]
+            let prev = sendChain
+            sendChain = Task {
+                await prev?.value
+                try? await socket.send(text: msg.text)
+            }
+        }
 
         func connect(sessionId: String, api: AlmaAPI, state: TerminalSessionState) {
             loop = Task { [weak self] in
@@ -132,6 +167,7 @@ private struct TerminalHost: UIViewRepresentable {
                         let s = try await api.backend.socket(path: "/ws/terminal/\(sessionId)")
                         self.socket = s
                         attempt = 0
+                        if let fit = self.fit { self.sendResize(cols: fit.cols, rows: fit.rows) }
                         for await m in s.messages {
                             guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                             self.handle(json, state: state)
@@ -160,9 +196,13 @@ private struct TerminalHost: UIViewRepresentable {
             switch json["type"]?.string {
             case "terminal_output":
                 if let data = json["data"]?.string, !data.isEmpty {
-                    terminal?.feed(text: data)
+                    terminal?.mirrorFeed(data)
                 }
                 if state.note != nil { state.note = nil }
+            case "terminal_resize":
+                if let cols = json["cols"]?.int, let rows = json["rows"]?.int, cols >= 2, rows >= 1 {
+                    host?.setGrid(cols: cols, rows: rows)
+                }
             case "terminal_exit":
                 ended = true
                 let code = json["exitCode"]?.int
@@ -200,7 +240,8 @@ private struct TerminalHost: UIViewRepresentable {
         }
 
         nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-            // Never: the grid is the Mac's. The host view forces it back.
+            // The grid is the server's; the host view forces it back. What
+            // the phone fits goes up through `onFit`, not from here.
         }
 
         nonisolated func setTerminalTitle(source: TerminalView, title: String) {}
@@ -227,13 +268,24 @@ private struct TerminalHost: UIViewRepresentable {
     }
 }
 
-/// Pans a grid that does not fit; sizes the font so it fits when it can.
+/// Lays the emulator out at the server's grid and reports the grid the
+/// bounds fit. A server grid wider than the fit (the moment before the
+/// server answers, or a Mac program that will not shrink) pans sideways.
 final class TerminalHostView: UIScrollView {
     let terminal: MirrorTerminalView
+    /// The grid the phone fits changed; the coordinator reports it.
+    var onFit: ((Int, Int) -> Void)?
     private var cols: Int
     private var rows: Int
     private var face = TerminalFont.current
     private let inset: CGFloat = 8
+    /// A phone-comfortable size; the grid adapts to the screen, not the font.
+    private let fontSize: CGFloat = 13
+    private var lastFit: (cols: Int, rows: Int)?
+    /// Points of this view under the keyboard (or a hardware keyboard's
+    /// accessory bar): the grid stops above it, so the rows being typed
+    /// into are the rows on screen.
+    private var keyboardOverlap: CGFloat = 0
 
     init(cols: Int, rows: Int) {
         self.cols = cols
@@ -249,6 +301,25 @@ final class TerminalHostView: UIScrollView {
         applyColors()
         NotificationCenter.default.addObserver(self, selector: #selector(fontChanged), name: TerminalFont.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(schemeChanged), name: TerminalScheme.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    @objc private func keyboardChanged(_ n: Notification) {
+        guard let window, let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        let mine = convert(bounds, to: window)
+        let kb = window.convert(end, from: nil)
+        // Off the bottom of the screen means going away.
+        let overlap = kb.minY >= window.bounds.maxY ? 0 : max(0, mine.maxY - max(kb.minY, mine.minY))
+        setKeyboardOverlap(overlap)
+    }
+
+    @objc private func keyboardHidden() { setKeyboardOverlap(0) }
+
+    private func setKeyboardOverlap(_ v: CGFloat) {
+        guard v != keyboardOverlap else { return }
+        keyboardOverlap = v
+        setNeedsLayout()
     }
 
     @objc private func schemeChanged() { applyColors() }
@@ -270,18 +341,22 @@ final class TerminalHostView: UIScrollView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let avail = bounds.width - inset * 2
-        guard avail > 0 else { return }
-        // Largest size whose grid fits the width; floor at 10 pt and pan.
-        var size: CGFloat = 15
-        while size > 10, MirrorTerminalView.cell(for: size, face: face).width * CGFloat(cols) > avail { size -= 0.5 }
-        terminal.applyFont(size: size, face: face)
-        let cell = MirrorTerminalView.cell(for: size, face: face)
+        let availW = bounds.width - inset * 2
+        let availH = bounds.height - inset * 2 - keyboardOverlap
+        guard availW > 0, availH > 0 else { return }
+        terminal.applyFont(size: fontSize, face: face)
+        let cell = MirrorTerminalView.cell(for: fontSize, face: face)
+        // What this screen fits, for the server to run the PTY at (or
+        // smaller, if someone else attached fits less).
+        let fit = (cols: max(2, Int(availW / cell.width)), rows: max(1, Int(availH / cell.height)))
+        if lastFit == nil || lastFit! != fit {
+            lastFit = fit
+            onFit?(fit.cols, fit.rows)
+        }
         // Half a point of slack so Int(width / cell) lands on the grid, not one short.
         let w = cell.width * CGFloat(cols) + 0.5
         let h = cell.height * CGFloat(rows) + 0.5
-        let x = max(inset, (bounds.width - w) / 2)
-        let frame = CGRect(x: x, y: inset, width: w, height: h)
+        let frame = CGRect(x: inset, y: inset, width: w, height: h)
         if terminal.frame != frame { terminal.frame = frame }
         contentSize = CGSize(width: max(bounds.width, w + inset * 2), height: max(bounds.height, h + inset * 2))
     }
@@ -298,8 +373,8 @@ final class TerminalHostView: UIScrollView {
     }
 }
 
-/// A SwiftTerm view pinned to the Mac's grid: whenever a layout pass would
-/// pick another size from its bounds, it is put back.
+/// A SwiftTerm view pinned to the server's grid: whenever a layout pass
+/// would pick another size from its bounds, it is put back.
 final class MirrorTerminalView: TerminalView {
     private var wantedCols: Int
     private var wantedRows: Int
@@ -322,6 +397,19 @@ final class MirrorTerminalView: TerminalView {
         wantedCols = cols
         wantedRows = rows
         enforceGrid()
+    }
+
+    /// Feed Mac output through the view (which schedules SwiftTerm's
+    /// repaint) and resync the scroll offset. `clear` (ESC[3J) trims the
+    /// scrollback without a scroll event, so SwiftTerm leaves the
+    /// UIScrollView offset pointing past the shrunken content and the screen
+    /// goes blank until the user swipes. `scrolled` recomputes contentSize
+    /// and re-pins the offset (it is what SwiftTerm itself calls after a
+    /// real scroll, so following/frozen state is preserved).
+    func mirrorFeed(_ text: String) {
+        feed(text: text)
+        let t = getTerminal()
+        scrolled(source: t, yDisp: t.buffer.yDisp)
     }
 
     func applyFont(size: CGFloat, face: TerminalFont) {
@@ -364,7 +452,8 @@ final class MirrorTerminalView: TerminalView {
         let t = getTerminal()
         if t.cols != wantedCols || t.rows != wantedRows {
             // Not TerminalView.resize: that soft-resets the modes the Mac's
-            // program set (cursor keys, alt screen), and this is only a grid fix.
+            // program set (cursor keys, alt screen); the PTY already got
+            // the real resize from the server.
             t.resize(cols: wantedCols, rows: wantedRows)
             sizeChanged(source: t)
         }

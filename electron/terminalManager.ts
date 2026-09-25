@@ -10,11 +10,18 @@ export interface TerminalSession {
     name: string;
     pty: pty.IPty;
     clients: Set<WebSocket>;
+    /** Grid each attached client asked for; the PTY runs at the smallest (tmux semantics). */
+    clientSizes: Map<WebSocket, TerminalGrid>;
     createdAt: string;
     scrollbackBuffer: string;
 }
 
 const SCROLLBACK_BUFFER_MAX_SIZE = 100_000;
+
+export interface TerminalGrid {
+    cols: number;
+    rows: number;
+}
 
 type TerminalDataCallback = (sessionId: string, data: string) => void;
 export type TerminalEndCallback = (session: TerminalSession, reason: 'exit' | 'killed') => void;
@@ -26,6 +33,14 @@ export type TerminalEndCallback = (session: TerminalSession, reason: 'exit' | 'k
  * title updates carrying copies of the command, so naive matching fails without this.
  * Keeps tab/newline/carriage-return.
  */
+/** Whole, finite, at least 2 cols x 1 row (what node-pty accepts); null otherwise. */
+function normalizeGrid(cols: unknown, rows: unknown): TerminalGrid | null {
+    const c = Math.floor(Number(cols));
+    const r = Math.floor(Number(rows));
+    if (!Number.isFinite(c) || !Number.isFinite(r) || c < 2 || r < 1) return null;
+    return { cols: c, rows: r };
+}
+
 export function stripTerminalAnsi(s: string): string {
     /* eslint-disable no-control-regex */
     return s
@@ -81,6 +96,7 @@ class TerminalManager {
             name: name || '',
             pty: ptyProcess,
             clients: new Set(),
+            clientSizes: new Map(),
             createdAt: new Date().toISOString(),
             scrollbackBuffer: '',
         };
@@ -233,13 +249,64 @@ class TerminalManager {
         });
     }
 
-    resize(sessionId: string, cols: number, rows: number): boolean {
+    /**
+     * A client's request for the grid. Like tmux, the PTY runs at the
+     * smallest grid any attached client asked for: a phone mirroring a Mac
+     * terminal gets lines that fit its screen, the Mac's xterm follows
+     * (`terminal_resize`) instead of cutting them, and when the phone
+     * leaves the Mac's own size comes back. Without a client (internal
+     * callers) the size is applied as asked.
+     */
+    resize(sessionId: string, cols: number, rows: number, ws?: WebSocket): boolean {
         const session = this.sessions.get(sessionId);
-        if (session) {
-            session.pty.resize(cols, rows);
-            return true;
+        if (!session) return false;
+        const grid = normalizeGrid(cols, rows);
+        if (!grid) return false;
+        if (ws) session.clientSizes.set(ws, grid);
+        const broadcast = this.applyEffectiveSize(session, grid);
+        // The requester may fit more than the PTY runs at now (someone
+        // smaller is attached): tell it, so it draws that grid rather than
+        // past the PTY's edge. A broadcast already carried the same answer.
+        if (ws && !broadcast && ws.readyState === WebSocket.OPEN && (session.pty.cols !== grid.cols || session.pty.rows !== grid.rows)) {
+            ws.send(JSON.stringify({ type: 'terminal_resize', cols: session.pty.cols, rows: session.pty.rows }));
         }
-        return false;
+        return true;
+    }
+
+    /** The grid the PTY currently runs at. */
+    getGrid(sessionId: string): TerminalGrid | null {
+        const session = this.sessions.get(sessionId);
+        return session ? { cols: session.pty.cols, rows: session.pty.rows } : null;
+    }
+
+    /** The smallest grid over attached clients that reported one; null when none did. */
+    private effectiveSize(session: TerminalSession): TerminalGrid | null {
+        let out: TerminalGrid | null = null;
+        for (const [client, size] of session.clientSizes) {
+            if (!session.clients.has(client)) continue;
+            out = out ? { cols: Math.min(out.cols, size.cols), rows: Math.min(out.rows, size.rows) } : { ...size };
+        }
+        return out;
+    }
+
+    /**
+     * Runs the PTY at the effective grid (or `fallback` when no client
+     * reported one) and tells every client. Returns whether it changed.
+     */
+    private applyEffectiveSize(session: TerminalSession, fallback?: TerminalGrid): boolean {
+        const size = this.effectiveSize(session) ?? fallback;
+        if (!size || (session.pty.cols === size.cols && session.pty.rows === size.rows)) return false;
+        try {
+            session.pty.resize(size.cols, size.rows);
+        } catch (error) {
+            console.warn(`Terminal ${session.id}: resize to ${size.cols}x${size.rows} failed:`, error);
+            return false;
+        }
+        const msg = JSON.stringify({ type: 'terminal_resize', cols: size.cols, rows: size.rows });
+        for (const client of session.clients) {
+            if (client.readyState === WebSocket.OPEN) client.send(msg);
+        }
+        return true;
     }
 
     addClient(sessionId: string, ws: WebSocket): boolean {
@@ -255,6 +322,9 @@ class TerminalManager {
         const session = this.sessions.get(sessionId);
         if (session) {
             session.clients.delete(ws);
+            // A departing client stops holding the grid down; whoever is
+            // left gets their size back (the last grid stays when nobody is).
+            if (session.clientSizes.delete(ws)) this.applyEffectiveSize(session);
         }
     }
 

@@ -15464,6 +15464,14 @@ export class APIServer {
                     return;
                 }
 
+                // The grid first, so the replay below lands on it: the PTY
+                // may run at another client's (smaller) size — see
+                // terminalManager.resize.
+                const grid = terminalManager.getGrid(sessionId);
+                if (grid) {
+                    ws.send(JSON.stringify({ type: 'terminal_resize', cols: grid.cols, rows: grid.rows }));
+                }
+
                 // Replay scrollback buffer for reconnecting clients
                 const session = terminalManager.getSession(sessionId);
                 if (session && session.scrollbackBuffer) {
@@ -15478,7 +15486,7 @@ export class APIServer {
                         if (payload.type === 'input') {
                             terminalManager.write(sessionId, payload.data);
                         } else if (payload.type === 'resize') {
-                            terminalManager.resize(sessionId, payload.cols, payload.rows);
+                            terminalManager.resize(sessionId, payload.cols, payload.rows, ws);
                         }
                     } catch (error) {
                         console.error('Terminal WebSocket message error:', error);
@@ -29979,8 +29987,9 @@ ${result.logs}
                 threadId: s.threadId,
                 name: s.name,
                 createdAt: s.createdAt,
-                // The PTY's grid: a phone mirroring this session lays its
-                // emulator out to the same size instead of resizing the Mac's.
+                // The grid the PTY runs at right now (the smallest any
+                // attached client asked for); a client's first frame, before
+                // its socket reports `terminal_resize`.
                 cols: s.pty.cols,
                 rows: s.pty.rows,
             }));

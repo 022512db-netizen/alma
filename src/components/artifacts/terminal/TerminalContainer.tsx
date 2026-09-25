@@ -68,6 +68,24 @@ interface TerminalInstance {
     ws: WebSocket | null;
     isConnected: boolean;
     isConnecting: boolean;
+    /**
+     * The grid the PTY runs at, from the server: the smallest any attached
+     * client fits (a phone mirroring this session, say). The pane draws
+     * that grid while reporting its own fit, so the server can give the
+     * size back when the smaller client leaves.
+     */
+    sharedGrid: { cols: number; rows: number } | null;
+}
+
+/** Fits the pane, caps it at the shared grid, and returns the pane's own fit to report. */
+function fitInstance(instance: TerminalInstance): { cols: number; rows: number } {
+    instance.fitAddon.fit();
+    const fit = { cols: instance.xterm.cols, rows: instance.xterm.rows };
+    const shared = instance.sharedGrid;
+    if (shared && (shared.cols < fit.cols || shared.rows < fit.rows)) {
+        instance.xterm.resize(Math.min(fit.cols, shared.cols), Math.min(fit.rows, shared.rows));
+    }
+    return fit;
 }
 
 interface TerminalContainerProps {
@@ -104,12 +122,12 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: true, isConnecting: false }));
 
             // Send initial resize
-            instance.fitAddon.fit();
+            const fit = fitInstance(instance);
             ws.send(
                 JSON.stringify({
                     type: 'resize',
-                    cols: instance.xterm.cols,
-                    rows: instance.xterm.rows,
+                    cols: fit.cols,
+                    rows: fit.rows,
                 })
             );
         };
@@ -125,6 +143,16 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             } else if (data.type === 'terminal_killed') {
                 instance.isConnected = false;
                 setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: false }));
+            } else if (data.type === 'terminal_resize') {
+                // Not sent back: the server already has this pane's own fit.
+                const cols = Number(data.cols);
+                const rows = Number(data.rows);
+                if (Number.isInteger(cols) && Number.isInteger(rows) && cols >= 2 && rows >= 1) {
+                    instance.sharedGrid = { cols, rows };
+                    if (instance.xterm.cols !== cols || instance.xterm.rows !== rows) {
+                        instance.xterm.resize(cols, rows);
+                    }
+                }
             }
         };
 
@@ -181,6 +209,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                 ws: null,
                 isConnected: false,
                 isConnecting: false,
+                sharedGrid: null,
             };
 
             terminalsRef.current.set(sessionId, instance);
@@ -250,7 +279,10 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
         for (const instance of terminalsRef.current.values()) {
             instance.xterm.options.fontFamily = terminalFontFamily;
             instance.xterm.options.fontSize = terminalFontSize;
-            instance.fitAddon.fit();
+            const fit = fitInstance(instance);
+            if (instance.ws?.readyState === WebSocket.OPEN) {
+                instance.ws.send(JSON.stringify({ type: 'resize', cols: fit.cols, rows: fit.rows }));
+            }
         }
     }, [terminalFontFamily, terminalFontSize]);
 
@@ -267,13 +299,13 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             const instance = terminalsRef.current.get(activeTerminalId);
             if (instance) {
                 const timer = setTimeout(() => {
-                    instance.fitAddon.fit();
+                    const fit = fitInstance(instance);
                     if (instance.ws?.readyState === WebSocket.OPEN) {
                         instance.ws.send(
                             JSON.stringify({
                                 type: 'resize',
-                                cols: instance.xterm.cols,
-                                rows: instance.xterm.rows,
+                                cols: fit.cols,
+                                rows: fit.rows,
                             })
                         );
                     }
@@ -288,13 +320,13 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
     useEffect(() => {
         const handleResize = () => {
             for (const instance of terminalsRef.current.values()) {
-                instance.fitAddon.fit();
+                const fit = fitInstance(instance);
                 if (instance.ws?.readyState === WebSocket.OPEN) {
                     instance.ws.send(
                         JSON.stringify({
                             type: 'resize',
-                            cols: instance.xterm.cols,
-                            rows: instance.xterm.rows,
+                            cols: fit.cols,
+                            rows: fit.rows,
                         })
                     );
                 }
