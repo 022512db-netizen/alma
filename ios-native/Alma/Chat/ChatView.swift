@@ -55,6 +55,9 @@ struct ChatView: View {
     @State private var paneWidth: CGFloat = 0
     @State private var tailHeight: CGFloat = 0
     @State private var rescueProxy: ScrollViewProxy?
+    /// Bumped to give the scroll view a fresh identity when a nudge could
+    /// not bring a row on screen (see `rescueBlankRows`). Capped.
+    @State private var rescueGeneration = 0
     /// DEBUG stand-in for the software keyboard (DevFlags.fakeKeyboard).
     @State private var devKeyboard: CGFloat = 0
 
@@ -120,18 +123,35 @@ struct ChatView: View {
     /// page must never rest in. Should the conversation ever sit above the
     /// reading area again (a pin that overshot, a layout pass that did not
     /// run), say so in the log and scroll to the end marker, which lives
-    /// outside any lazy stack and so always resolves.
+    /// outside the lazy stack and so always resolves; failing that, rebuild.
     private func rescueBlankRows(_ proxy: ScrollViewProxy?) {
-        guard !model.messages.isEmpty else { return }
-        let height = scrollMemo.maxY - scrollMemo.minY
-        guard height < 40 || scrollMemo.maxY < 0 else { return }
+        guard !model.messages.isEmpty, rowsOffScreen else { return }
         Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
         rescueProxy = proxy ?? rescueProxy
         rescueProxy?.scrollTo("bottom", anchor: .bottom)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             logLayout("after nudge")
+            // The nudge did not bring a row on screen. A lazy stack whose
+            // rows all sit outside the visible region realizes none of
+            // them and never re-measures, so no scroll can reach them
+            // (1.28, iOS 27: threads opening blank after the newest
+            // exchange moved into the lazy stack). Only a fresh scroll
+            // view lays the page out again from its bottom anchor.
+            guard !model.messages.isEmpty, rowsOffScreen, rescueGeneration < 2 else { return }
+            rescueGeneration += 1
+            Log.view.error("rows still off screen \(model.threadId.suffix(8)); rebuilding the page (\(rescueGeneration))")
+            try? await Task.sleep(for: .milliseconds(500))
+            logLayout("after rebuild")
+            rescueBlankRows(nil)
         }
+    }
+
+    /// The conversation's frame says no row can be visible: it is too short
+    /// to hold one, ends above the reading area, or starts below it.
+    private var rowsOffScreen: Bool {
+        let height = scrollMemo.maxY - scrollMemo.minY
+        return height < 40 || scrollMemo.maxY < 0 || (viewport > 0 && scrollMemo.minY > viewport)
     }
 
     var body: some View {
@@ -159,55 +179,61 @@ struct ChatView: View {
                         // down against the composer by the bottom anchor.
                         Color.clear.containerRelativeFrame(.vertical) { length, _ in max(0, length - 16) }
                         // One lazy stack places every row, the newest exchange
-                        // and the end marker included. The exchange used to be
-                        // a plain stack after the lazy one, placed at the
-                        // height the lazy stack reported; on iOS 27 that
-                        // height lags where its rows actually draw (the
-                        // keyboard resizing the page, rows re-measuring), and
-                        // the newest reply was drawn over the one before it
-                        // (Been, 1.26: "再次出现重叠"). Rows of one stack cannot
-                        // overlap each other.
-                        LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                            ForEach(head) { m in
-                                MessageRow(message: m, isLast: false, generating: model.isGenerating)
-                                    .id(m.id)
+                        // included. The exchange used to be a plain stack
+                        // after the lazy one, placed at the height the lazy
+                        // stack reported; on iOS 27 that height lags where
+                        // its rows actually draw (the keyboard resizing the
+                        // page, rows re-measuring), and the newest reply was
+                        // drawn over the one before it (Been, 1.26: "再次出现
+                        // 重叠"). Rows of one stack cannot overlap each other.
+                        // The end marker alone stays outside the lazy stack
+                        // (1.28 had it inside, and some threads opened blank
+                        // on iOS 27): a pin to it resolves even when the stack
+                        // has realized no row, and a 1pt clear marker cannot
+                        // overlap anything.
+                        VStack(alignment: .leading, spacing: 0) {
+                            LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
+                                ForEach(head) { m in
+                                    MessageRow(message: m, isLast: false, generating: model.isGenerating)
+                                        .id(m.id)
+                                }
+                                ZStack(alignment: .top) {
+                                    // The hold: while the newest exchange is
+                                    // pinned to the top, it is at least the
+                                    // reading area tall (top padding, the gap to
+                                    // the sentinel, the sentinel, bottom padding).
+                                    // Never taller than the measured reading area
+                                    // without the keyboard (`readingArea`): a
+                                    // container length that still counts an inset
+                                    // leaves blank room under the reply. The
+                                    // measurement only caps — if it lags, the
+                                    // container length alone sizes it.
+                                    Color.clear.containerRelativeFrame(.vertical) { length, _ in
+                                        let area = min(length + DevFlags.holdExtra, readingArea > 0 ? readingArea : .infinity)
+                                        return holdTail ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
+                                    }
+                                    VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
+                                        ForEach(tail) { m in
+                                            MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
+                                                .id(m.id)
+                                        }
+                                        if model.isGenerating, model.messages.last?.role != .assistant {
+                                            ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                                        }
+                                        if let err = model.lastError {
+                                            ErrorRow(text: err) { Task { await model.retryLast() } }
+                                        }
+                                    }
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                        // The newest exchange changing height at
+                                        // rest, with nothing streaming, is the
+                                        // layout disagreeing with itself; say so.
+                                        if abs(h - tailHeight) > 4, tailHeight > 0 { noteUnrequested("tail \(Int(tailHeight))→\(Int(h))") }
+                                        tailHeight = h
+                                    }
+                                }
                             }
-                            ZStack(alignment: .top) {
-                                // The hold: while the newest exchange is
-                                // pinned to the top, it is at least the
-                                // reading area tall (top padding, the gap to
-                                // the sentinel, the sentinel, bottom padding).
-                                // Never taller than the measured reading area
-                                // without the keyboard (`readingArea`): a
-                                // container length that still counts an inset
-                                // leaves blank room under the reply. The
-                                // measurement only caps — if it lags, the
-                                // container length alone sizes it.
-                                Color.clear.containerRelativeFrame(.vertical) { length, _ in
-                                    let area = min(length + DevFlags.holdExtra, readingArea > 0 ? readingArea : .infinity)
-                                    return holdTail ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
-                                }
-                                VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                    ForEach(tail) { m in
-                                        MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
-                                            .id(m.id)
-                                    }
-                                    if model.isGenerating, model.messages.last?.role != .assistant {
-                                        ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
-                                    }
-                                    if let err = model.lastError {
-                                        ErrorRow(text: err) { Task { await model.retryLast() } }
-                                    }
-                                }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                                    // The newest exchange changing height at
-                                    // rest, with nothing streaming, is the
-                                    // layout disagreeing with itself; say so.
-                                    if abs(h - tailHeight) > 4, tailHeight > 0 { noteUnrequested("tail \(Int(tailHeight))→\(Int(h))") }
-                                    tailHeight = h
-                                }
-                            }
-                            Color.clear.frame(height: 1).id("bottom")
+                        Color.clear.frame(height: 1).id("bottom")
                         }
                         // Where the conversation sits in the reading area —
                         // exact, on every scroll and every growth.
@@ -293,6 +319,9 @@ struct ChatView: View {
                         }
                 )
                 .defaultScrollAnchor(.bottom)
+                // A fresh identity re-runs the whole layout from the bottom
+                // anchor; only `rescueBlankRows` ever changes it.
+                .id(rescueGeneration)
                 .onScrollMovement { scrollMemo.scrolling = $0 }
                 // The scroll view's own size is already the safe region
                 // (the composer and keyboard insets are outside it).
