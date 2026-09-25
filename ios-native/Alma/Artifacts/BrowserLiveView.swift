@@ -449,7 +449,12 @@ private struct PageTouchSurface: UIViewRepresentable {
             }
         }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        /// Our own tap, pan and pinch run together. Anything above that
+        /// wants these touches, the sheet's drag-to-dismiss above all,
+        /// must wait for ours to fail: otherwise a finger scrolling the
+        /// page dragged the whole sheet up and down along with it.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other.view === g.view }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other.view !== g.view }
     }
 }
 

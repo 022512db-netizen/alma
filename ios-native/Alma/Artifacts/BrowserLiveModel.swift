@@ -110,6 +110,29 @@ final class BrowserLiveModel {
         connected = false
     }
 
+    #if DEBUG
+    /// A stand-in page for headless runs: the hidden Mac instance never
+    /// paints, so no screencast frame ever arrives and the touch surface
+    /// (which only exists over a frame) could not be exercised.
+    private func seedFakeFrame() {
+        let size = CGSize(width: 1024, height: 768)
+        let image = UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor.systemBackground.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            UIColor.secondaryLabel.setStroke()
+            for y in stride(from: 40, to: Int(size.height), by: 80) {
+                ctx.cgContext.move(to: CGPoint(x: 40, y: y))
+                ctx.cgContext.addLine(to: CGPoint(x: size.width - 40, y: CGFloat(y)))
+                ctx.cgContext.strokePath()
+            }
+        }
+        frame = image
+        frameSize = size
+    }
+    #else
+    private func seedFakeFrame() {}
+    #endif
+
     private func handle(_ json: JSONValue) {
         switch json["type"]?.string {
         case "status":
@@ -120,6 +143,7 @@ final class BrowserLiveModel {
             if let e = json["error"]?.string { lastError = e }
             if !bound { frame = nil; frameSize = .zero }
             if bound { requestRTC() }
+            if bound, frame == nil, DevFlags.browserFakeFrame { seedFakeFrame() }
         case "page":
             if let u = json["url"]?.string { url = u }
             if let t = json["title"]?.string { title = t }
