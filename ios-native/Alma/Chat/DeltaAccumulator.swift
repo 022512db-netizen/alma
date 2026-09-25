@@ -85,9 +85,18 @@ struct DeltaAccumulator: Sendable {
             return true
         case "part_update":
             guard let idx = resolveIndex(d), let updates = d.json["updates"] else { return false }
-            let merged = message.parts[idx].raw.merging(updates)
+            // Desktop rule: updates land on the live part (Object.assign).
+            // `raw` is the part as it was added, so a rebuild from it would
+            // drop everything the appends and output sets accumulated since;
+            // carry those fields over unless this update replaces them.
+            let old = message.parts[idx]
+            let merged = old.raw.merging(updates)
             var p = Part(merged, index: idx)
-            p.streamingOutput = message.parts[idx].streamingOutput
+            if updates["input"] == nil { p.input = old.input }
+            if updates["output"] == nil { p.output = old.output }
+            if updates["state"] == nil { p.state = old.state }
+            if updates["errorText"] == nil { p.errorText = old.errorText }
+            p.streamingOutput = old.streamingOutput
             message.parts[idx] = p
             return true
         case "tool_input_append":
@@ -102,7 +111,15 @@ struct DeltaAccumulator: Sendable {
             if let out = d.json["output"] { message.parts[idx].output = out }
             if let st = d.json["state"]?.string { message.parts[idx].state = st }
             if let e = d.json["errorText"]?.string { message.parts[idx].errorText = e }
-            if let input = d.json["input"], !input.isNull { message.parts[idx].input = input }
+            // The terminal transition carries only the final NON-STRING args
+            // (server.ts: strings already arrived in full through the append
+            // path). Merge them in, as the desktop does; replacing the input
+            // with them threw the command/description away until the turn's
+            // final snapshot refilled it ("Ran" with nothing after it while
+            // the thread was generating).
+            if let input = d.json["input"], input.object != nil {
+                message.parts[idx].input = message.parts[idx].input.merging(input)
+            }
             return true
         case "tool_output_streaming":
             guard let stream = d.json["stream"] else { return false }
