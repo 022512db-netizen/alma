@@ -28,6 +28,9 @@ enum DevFlags {
     nonisolated(unsafe) static let rtcRelayOnly = ProcessInfo.processInfo.environment["ALMA_DEV_RTC_RELAY_ONLY"] == "1"
     /// Keep the live browser on JPEG frames (never ask for WebRTC).
     nonisolated(unsafe) static let rtcDisabled = ProcessInfo.processInfo.environment["ALMA_DEV_RTC_DISABLED"] == "1"
+    /// Open the live browser already zoomed this much (about its centre),
+    /// standing in for the pinch the headless simulator cannot make.
+    nonisolated(unsafe) static let browserZoom = Double(ProcessInfo.processInfo.environment["ALMA_DEV_BROWSER_ZOOM"] ?? "") ?? 0
     #else
     static let expandAll = false
     static let openFirstTool = false
@@ -38,6 +41,7 @@ enum DevFlags {
     static let fakeKeyboard = 0.0
     static let rtcRelayOnly = false
     static let rtcDisabled = false
+    static let browserZoom = 0.0
     #endif
 }
 

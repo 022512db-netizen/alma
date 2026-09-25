@@ -16,6 +16,8 @@ struct BrowserLiveView: View {
     @State private var typed = ""
     @FocusState private var addressFocused: Bool
     @FocusState private var typingFocused: Bool
+    /// The local magnification of the streamed page (see `page`).
+    @State private var zoom = PageZoom()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -130,39 +132,61 @@ struct BrowserLiveView: View {
     }
 
     /// The page: the WebRTC video once it has drawn a frame, the last JPEG
-    /// until then (and again whenever the peer connection goes away).
+    /// until then (and again whenever the peer connection goes away). A
+    /// pinch magnifies it in place, the way Safari does, so small type is
+    /// readable without asking the Mac to change anything: the box keeps
+    /// the page's aspect ratio, the layers inside grow with the zoom and
+    /// slide under it, and the box clips them.
     @ViewBuilder private var page: some View {
         let aspect = live.frameSize.width > 0 && live.frameSize.height > 0
             ? live.frameSize.width / live.frameSize.height
             : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 4 / 3)
+        Color.clear
+            .aspectRatio(aspect, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                GeometryReader { geo in
+                    ZStack(alignment: .topLeading) {
+                        pageLayers
+                            .frame(width: geo.size.width * zoom.scale, height: geo.size.height * zoom.scale)
+                            .offset(x: zoom.offset.width, y: zoom.offset.height)
+                        PageTouchSurface(size: geo.size, pageSize: live.frameSize, zoom: $zoom) { event in
+                            switch event {
+                            case .tap(let p):
+                                Haptics.impact(.light)
+                                live.tap(at: p)
+                            case .scroll(let at, let by):
+                                live.scroll(at: at, by: by)
+                            }
+                        }
+                    }
+                    .onAppear { seedZoom(geo.size) }
+                }
+            }
+            .clipped()
+            .background(Theme.Surface.background)
+            .transaction { $0.animation = nil }
+    }
+
+    /// The layers a zoom scales: the JPEG and the video, both filling the
+    /// frame they are given (the frame already has the page's aspect).
+    @ViewBuilder private var pageLayers: some View {
         ZStack {
             if let frame = live.frame, !live.rtcActive {
                 Image(uiImage: frame)
                     .resizable()
-                    .aspectRatio(contentMode: .fit)
             }
             if let track = live.videoTrack {
                 RTCVideoSurface(track: track) { live.videoReady = true }
                     .opacity(live.rtcActive ? 1 : 0)
             }
         }
-        .aspectRatio(aspect, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .overlay {
-            GeometryReader { geo in
-                PageTouchSurface(size: geo.size, pageSize: live.frameSize) { event in
-                    switch event {
-                    case .tap(let p):
-                        Haptics.impact(.light)
-                        live.tap(at: p)
-                    case .scroll(let at, let by):
-                        live.scroll(at: at, by: by)
-                    }
-                }
-            }
-        }
-        .background(Theme.Surface.background)
-        .transaction { $0.animation = nil }
+    }
+
+    private func seedZoom(_ size: CGSize) {
+        guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
+        let s = CGFloat(DevFlags.browserZoom)
+        zoom = PageZoom(scale: s, offset: CGSize(width: size.width * (1 - s) / 2, height: size.height * (1 - s) / 2))
     }
 
     // MARK: - Typing bar
@@ -261,47 +285,171 @@ private struct RTCVideoSurface: UIViewRepresentable {
 
 // MARK: - Touch surface
 
-/// Turns finger gestures over the streamed page into page-coordinate events.
-/// A tap clicks where it landed; a drag scrolls the page under the finger.
-private struct PageTouchSurface: View {
+/// How far the streamed page is magnified on the phone, and where its
+/// top-left corner sits inside the box that shows it (box points, never
+/// positive: the page always covers the box). Scale 1 with a zero offset
+/// is the page as the Mac shows it.
+struct PageZoom: Equatable {
+    var scale: CGFloat = 1
+    var offset: CGSize = .zero
+}
+
+/// Turns finger gestures over the streamed page into page-coordinate
+/// events, and pinches into a local zoom. A tap clicks where it landed. A
+/// one-finger drag scrolls the page under the finger; once the page is
+/// zoomed in, it slides the zoomed view first and scrolls the page only
+/// when the view has reached an edge. Two fingers pinch to zoom about
+/// their midpoint, and moving them together slides the zoomed view the
+/// same way (at 1× they scroll the page). UIKit recognizers, because
+/// SwiftUI's magnification gesture reports no midpoint while it moves.
+private struct PageTouchSurface: UIViewRepresentable {
     enum Event {
         case tap(CGPoint)
         case scroll(at: CGPoint, by: CGVector)
     }
 
+    static let maxScale: CGFloat = 4
+
     let size: CGSize
     let pageSize: CGSize
+    @Binding var zoom: PageZoom
     let onEvent: (Event) -> Void
 
-    @State private var lastTranslation: CGSize = .zero
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
-    private var scale: CGFloat {
-        guard size.width > 0, pageSize.width > 0 else { return 1 }
-        return pageSize.width / size.width
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(frame: .zero)
+        v.backgroundColor = .clear
+        v.isMultipleTouchEnabled = true
+        let c = context.coordinator
+        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tap(_:)))
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinch(_:)))
+        for g in [tap, pan, pinch] as [UIGestureRecognizer] {
+            g.delegate = c
+            g.cancelsTouchesInView = false
+            v.addGestureRecognizer(g)
+        }
+        return v
     }
 
-    private func pagePoint(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: min(max(p.x, 0), size.width) * scale, y: min(max(p.y, 0), size.height) * scale)
+    func updateUIView(_ v: UIView, context: Context) {
+        let c = context.coordinator
+        c.size = size
+        c.pageSize = pageSize
+        c.zoom = _zoom
+        c.onEvent = onEvent
     }
 
-    var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .gesture(
-                SpatialTapGesture()
-                    .onEnded { onEvent(.tap(pagePoint($0.location))) }
-            )
-            .gesture(
-                DragGesture(minimumDistance: 6, coordinateSpace: .local)
-                    .onChanged { g in
-                        let dx = g.translation.width - lastTranslation.width
-                        let dy = g.translation.height - lastTranslation.height
-                        lastTranslation = g.translation
-                        // Dragging the page down means scrolling up.
-                        onEvent(.scroll(at: pagePoint(g.startLocation), by: CGVector(dx: -dx * scale, dy: -dy * scale)))
-                    }
-                    .onEnded { _ in lastTranslation = .zero }
-            )
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var size: CGSize = .zero
+        var pageSize: CGSize = .zero
+        var zoom: Binding<PageZoom> = .constant(PageZoom())
+        var onEvent: (Event) -> Void = { _ in }
+
+        private var lastPan: CGPoint = .zero
+        private var pinching = false
+        private var pinchStartScale: CGFloat = 1
+        /// The page-fraction point (0…1 of the box at 1×) under the pinch
+        /// midpoint when it began: it stays under the fingers.
+        private var pinchAnchor: CGPoint = .zero
+        private var pinchLeftover: CGSize = .zero
+
+        /// Box points per page pixel, the other way round.
+        private var pageScale: CGFloat {
+            guard size.width > 0, pageSize.width > 0 else { return 1 }
+            return pageSize.width / size.width
+        }
+
+        /// The page pixel under a box point, through the zoom.
+        private func pagePoint(_ p: CGPoint) -> CGPoint {
+            let z = zoom.wrappedValue
+            let x = (min(max(p.x, 0), size.width) - z.offset.width) / z.scale
+            let y = (min(max(p.y, 0), size.height) - z.offset.height) / z.scale
+            return CGPoint(x: min(max(x, 0), size.width) * pageScale, y: min(max(y, 0), size.height) * pageScale)
+        }
+
+        private func clamp(_ offset: CGSize, scale: CGFloat) -> CGSize {
+            CGSize(width: min(0, max(size.width * (1 - scale), offset.width)),
+                   height: min(0, max(size.height * (1 - scale), offset.height)))
+        }
+
+        /// Slide the zoomed view by `d`; whatever it cannot take (the view
+        /// is at an edge, or not zoomed) scrolls the page instead.
+        private func slide(by d: CGSize, at p: CGPoint) {
+            var z = zoom.wrappedValue
+            let wanted = CGSize(width: z.offset.width + d.width, height: z.offset.height + d.height)
+            let taken = clamp(wanted, scale: z.scale)
+            let left = CGSize(width: wanted.width - taken.width, height: wanted.height - taken.height)
+            if taken != z.offset {
+                z.offset = taken
+                zoom.wrappedValue = z
+            }
+            if abs(left.width) > 0.01 || abs(left.height) > 0.01 {
+                // Dragging the page down means scrolling up; a box point is
+                // 1/scale of a page point when zoomed.
+                onEvent(.scroll(at: pagePoint(p), by: CGVector(dx: -left.width / z.scale * pageScale, dy: -left.height / z.scale * pageScale)))
+            }
+        }
+
+        @objc func tap(_ g: UITapGestureRecognizer) {
+            guard g.state == .ended, !pinching else { return }
+            onEvent(.tap(pagePoint(g.location(in: g.view))))
+        }
+
+        @objc func pan(_ g: UIPanGestureRecognizer) {
+            let t = g.translation(in: g.view)
+            switch g.state {
+            case .began:
+                lastPan = t
+            case .changed:
+                // While two fingers are down the pinch owns the movement.
+                guard !pinching else { lastPan = t; return }
+                let d = CGSize(width: t.x - lastPan.x, height: t.y - lastPan.y)
+                lastPan = t
+                slide(by: d, at: g.location(in: g.view))
+            default:
+                lastPan = .zero
+            }
+        }
+
+        @objc func pinch(_ g: UIPinchGestureRecognizer) {
+            let mid = g.location(in: g.view)
+            switch g.state {
+            case .began:
+                pinching = true
+                let z = zoom.wrappedValue
+                pinchStartScale = z.scale
+                pinchAnchor = CGPoint(x: (mid.x - z.offset.width) / z.scale, y: (mid.y - z.offset.height) / z.scale)
+                pinchLeftover = .zero
+            case .changed:
+                let scale = min(max(pinchStartScale * g.scale, 1), PageTouchSurface.maxScale)
+                // Keep the anchor under the midpoint: offset = mid − anchor·scale.
+                let wanted = CGSize(width: mid.x - pinchAnchor.x * scale, height: mid.y - pinchAnchor.y * scale)
+                let taken = clamp(wanted, scale: scale)
+                zoom.wrappedValue = PageZoom(scale: scale, offset: taken)
+                // Movement the view could not take (at 1×, all of it)
+                // scrolls the page, as a growing leftover measured since
+                // the pinch began.
+                let left = CGSize(width: wanted.width - taken.width, height: wanted.height - taken.height)
+                let d = CGSize(width: left.width - pinchLeftover.width, height: left.height - pinchLeftover.height)
+                pinchLeftover = left
+                if abs(d.width) > 0.01 || abs(d.height) > 0.01 {
+                    onEvent(.scroll(at: pagePoint(mid), by: CGVector(dx: -d.width / scale * pageScale, dy: -d.height / scale * pageScale)))
+                }
+            default:
+                pinching = false
+                var z = zoom.wrappedValue
+                if z.scale < 1.03 {
+                    z = PageZoom()
+                    zoom.wrappedValue = z
+                }
+                if z.scale > 1 { Haptics.selection() }
+            }
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
