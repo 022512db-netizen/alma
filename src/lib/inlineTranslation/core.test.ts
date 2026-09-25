@@ -28,6 +28,18 @@ describe('inline translation core', () => {
         expect(document.getElementById('m')!.innerHTML).toBe('<p>Hello <b>brave</b> world.</p><p>Second paragraph here.</p><pre>code stays</pre>');
     });
 
+    it('leaves translate="no" text alone, like a code view\'s line-number gutter', () => {
+        document.body.innerHTML =
+            '<div id="v"><div><span translate="no">1</span><span style="display:block">First line.</span></div><div><span translate="no">2</span><span style="display:block">Second line.</span></div></div>';
+        const core = inlineTranslationCore(document);
+        const rows = document.querySelectorAll('#v > div');
+        const range = select(document, rows[0].lastChild!.firstChild!, 0, rows[1].lastChild!.firstChild!, 12);
+        const prepared = core.prepare(range)!;
+        expect(prepared.segments).toEqual(['First line.', 'Second line.']);
+        core.apply(prepared.jobId, ['第一行。', '第二行。']);
+        expect(rows[1].textContent).toBe('2第二行。');
+    });
+
     it('keeps the untouched head and tail of a partially selected text node', () => {
         document.body.innerHTML = '<p id="p">alpha beta gamma delta</p>';
         const core = inlineTranslationCore(document);

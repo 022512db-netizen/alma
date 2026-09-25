@@ -80,7 +80,8 @@ export function inlineTranslationCore(doc: Document, options?: { markClass?: str
 
     function isSkipped(el: Element | null): boolean {
         while (el) {
-            if (SKIP.test(el.tagName) || el.hasAttribute(ATTR)) return true;
+            // translate="no" is the standard opt-out (line-number gutters, product names).
+            if (SKIP.test(el.tagName) || el.hasAttribute(ATTR) || el.getAttribute('translate') === 'no') return true;
             el = el.parentElement;
         }
         return false;

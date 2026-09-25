@@ -1155,10 +1155,24 @@ const ShikiHighlighter = memo(
                     text: selectedText,
                     startLine: startLine || 1,
                     endLine: endLine || startLine || 1,
+                    // Prose only: a .txt reads like a document, while translating lines of
+                    // code would rewrite identifiers (Been: only .md offered 翻译).
+                    translatable: language === 'plaintext' && offersTranslation(selectedText, range),
                 });
             },
-            [content]
+            [content, language]
         );
+
+        // 「翻译」 on a plain-text file, in place and line by line as on a rendered document.
+        // Rows are virtualized, so a translated line scrolled out of view comes back original.
+        const { busy: translating, translateRange } = useInlineTranslate();
+        const handleTranslate = useCallback(() => {
+            const selection = window.getSelection();
+            if (!selection || selection.rangeCount === 0) return;
+            const range = selection.getRangeAt(0).cloneRange();
+            selection.removeAllRanges();
+            void translateRange(range).finally(() => setSelectionPopup(null));
+        }, [translateRange]);
 
         // Handle quote action
         const handleQuote = useCallback(() => {
@@ -1410,6 +1424,7 @@ const ShikiHighlighter = memo(
                                 }}
                             >
                                 <span
+                                    translate="no"
                                     className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-2 text-right text-muted-foreground/40 select-none"
                                     style={{ backgroundColor: bgColor }}
                                 >
@@ -1431,7 +1446,15 @@ const ShikiHighlighter = memo(
                 </div>
 
                 {selectionPopup && (
-                    <QuotePopup popup={selectionPopup} onQuote={handleQuote} onScratch={handleScratch} actions={actions} onAction={handleAction} />
+                    <QuotePopup
+                        popup={selectionPopup}
+                        onQuote={handleQuote}
+                        onScratch={handleScratch}
+                        onTranslate={selectionPopup.translatable ? handleTranslate : undefined}
+                        translating={translating}
+                        actions={actions}
+                        onAction={handleAction}
+                    />
                 )}
             </div>
         );
