@@ -13,6 +13,8 @@ struct AlmaApp: App {
         _app = State(initialValue: model)
         // The delegate exists before any view does; push callbacks route here.
         AppDelegate.app = model
+        // Observe the keyboard before anything can raise it, so hideKeyboard() knows.
+        KeyboardPresence.shared.start()
     }
 
     var body: some Scene {

@@ -504,8 +504,33 @@ struct ChatView: View {
     }
 }
 
+/// Whether the system keyboard is on screen, fed by its show/hide notifications.
+@MainActor
+final class KeyboardPresence {
+    static let shared = KeyboardPresence()
+    private(set) var visible = false
+    private var tokens: [NSObjectProtocol] = []
+
+    func start() {
+        guard tokens.isEmpty else { return }
+        let center = NotificationCenter.default
+        tokens.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { KeyboardPresence.shared.visible = true }
+        })
+        tokens.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { KeyboardPresence.shared.visible = false }
+        })
+    }
+}
+
+/// Resigns the first responder only while the keyboard is up. A tap anywhere in
+/// the conversation calls this; sending resignFirstResponder with no keyboard
+/// shown made iOS 27 scroll the conversation to whatever took over (Been: "点屏幕
+/// 的任何位置都会飞", only when the last reply ends in selectable markdown).
 @MainActor
 func hideKeyboard() {
+    KeyboardPresence.shared.start()
+    guard KeyboardPresence.shared.visible else { return }
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
