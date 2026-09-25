@@ -7,11 +7,16 @@ struct AppSettings: Sendable, Equatable {
     var defaultModel: String?
     var theme: String
     var language: String
+    /// The base46 theme the Mac uses per appearance (nil = Alma's stock look).
+    var darkTheme: String?
+    var lightTheme: String?
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
         theme = json?["general"]?["theme"]?.string ?? "system"
         language = json?["general"]?["language"]?.string ?? "en"
+        darkTheme = json?["themeConfig"]?["darkTheme"]?.string
+        lightTheme = json?["themeConfig"]?["lightTheme"]?.string
     }
 }
 

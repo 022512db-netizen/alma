@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
+    @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
     @State private var confirmUnpair = false
 
     /// One sentence that says when the phone will hear from the Mac, and
@@ -77,6 +78,11 @@ struct SettingsView: View {
                         TerminalFontPicker()
                     } label: {
                         LabeledContent("Font", value: (TerminalFont(rawValue: terminalFontRaw) ?? .jetbrains).title)
+                    }
+                    NavigationLink {
+                        TerminalSchemePicker()
+                    } label: {
+                        LabeledContent("Color scheme", value: TerminalScheme.title(of: .init(rawValue: terminalSchemeRaw)))
                     }
                 }
                 Section("About") {
@@ -150,6 +156,99 @@ private struct TerminalFontPicker: View {
         .listRowBackground(Theme.Surface.cell)
         .navigationTitle("Terminal Font")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The palettes the Terminal tab can paint with: the Mac's own theme, Alma's
+/// stock look, or any of the desktop's base46 themes.
+private struct TerminalSchemePicker: View {
+    @AppStorage(TerminalScheme.defaultsKey) private var raw = "mac"
+    @Environment(\.colorScheme) private var colorScheme
+    private var choice: TerminalScheme.Choice { TerminalScheme.Choice(rawValue: raw) }
+    private var dark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        List {
+            Section {
+                row(.mac, title: "Same as Mac", subtitle: macSubtitle,
+                    preview: TerminalScheme.base46(named: dark ? TerminalScheme.macDarkTheme : TerminalScheme.macLightTheme) ?? .alma(dark: dark))
+                row(.alma, title: "Alma", subtitle: "Follows the phone's appearance", preview: .alma(dark: dark))
+            } footer: {
+                Text("Same as Mac paints the theme the Mac has chosen for this appearance, so both terminals look alike.")
+            }
+            Section("Dark") {
+                ForEach(TerminalScheme.darkSchemes) { scheme in
+                    row(.scheme(scheme.id), title: scheme.title, subtitle: nil, preview: scheme)
+                }
+            }
+            Section("Light") {
+                ForEach(TerminalScheme.lightSchemes) { scheme in
+                    row(.scheme(scheme.id), title: scheme.title, subtitle: nil, preview: scheme)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.Surface.grouped)
+        .listRowBackground(Theme.Surface.cell)
+        .navigationTitle("Color Scheme")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var macSubtitle: String {
+        let name = dark ? TerminalScheme.macDarkTheme : TerminalScheme.macLightTheme
+        guard let name else { return "The Mac uses Alma's stock look" }
+        return TerminalScheme.base46(named: name)?.title ?? "The Mac's theme is not on the phone yet"
+    }
+
+    private func row(_ value: TerminalScheme.Choice, title: String, subtitle: String?, preview: TerminalScheme) -> some View {
+        Button {
+            Haptics.selection()
+            TerminalScheme.choice = value
+        } label: {
+            HStack(spacing: 12) {
+                SchemeSwatch(scheme: preview)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.body)
+                        .foregroundStyle(Theme.Text.primary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .opacity(choice == value ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A scheme at a glance: its page with a prompt line and the six accents.
+private struct SchemeSwatch: View {
+    let scheme: TerminalScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("\u{276F} ls")
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(Color(uiColor: scheme.foregroundColor))
+            HStack(spacing: 3) {
+                ForEach(Array(scheme.accents.enumerated()), id: \.offset) { _, color in
+                    Circle().fill(Color(uiColor: color)).frame(width: 6, height: 6)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(width: 66, height: 38, alignment: .leading)
+        .background(Color(uiColor: scheme.backgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 0.5))
     }
 }
 

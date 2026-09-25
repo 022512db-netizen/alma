@@ -248,7 +248,10 @@ final class TerminalHostView: UIScrollView {
         addSubview(terminal)
         applyColors()
         NotificationCenter.default.addObserver(self, selector: #selector(fontChanged), name: TerminalFont.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(schemeChanged), name: TerminalScheme.changed, object: nil)
     }
+
+    @objc private func schemeChanged() { applyColors() }
 
     @objc private func fontChanged() {
         face = TerminalFont.current
@@ -289,11 +292,9 @@ final class TerminalHostView: UIScrollView {
     }
 
     private func applyColors() {
-        let bg = UIColor(Theme.Surface.background).resolvedColor(with: traitCollection)
-        backgroundColor = bg
-        terminal.applyColors(background: bg,
-                             foreground: UIColor(Theme.Palette.foreground).resolvedColor(with: traitCollection),
-                             caret: UIColor(Theme.accent).resolvedColor(with: traitCollection))
+        let scheme = TerminalScheme.resolved(dark: traitCollection.userInterfaceStyle == .dark)
+        backgroundColor = scheme.backgroundColor
+        terminal.apply(scheme)
     }
 }
 
@@ -330,17 +331,34 @@ final class MirrorTerminalView: TerminalView {
         font = face.uiFont(size: size)
     }
 
-    func applyColors(background: UIColor, foreground: UIColor, caret: UIColor) {
-        nativeBackgroundColor = background
-        nativeForegroundColor = foreground
-        caretColor = caret
-        keyboardAppearance = traitCollection.userInterfaceStyle == .dark ? .dark : .light
+    private var schemeId = ""
+
+    /// Paints the scheme: page colours, caret, selection and the 16-colour
+    /// palette the Mac's terminal shows for the same theme.
+    func apply(_ scheme: TerminalScheme) {
+        guard scheme.id != schemeId else { return }
+        schemeId = scheme.id
+        nativeBackgroundColor = scheme.backgroundColor
+        nativeForegroundColor = scheme.foregroundColor
+        caretColor = scheme.foregroundColor
+        caretTextColor = scheme.backgroundColor
+        selectedTextBackgroundColor = scheme.selectionColor
+        installColors(scheme.ansi.map { hex in
+            SwiftTerm.Color(red8: UInt16((hex >> 16) & 0xff), green8: UInt16((hex >> 8) & 0xff), blue8: UInt16(hex & 0xff))
+        })
+        keyboardAppearance = scheme.isDark ? .dark : .light
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         enforceGrid()
     }
+
+    /// Replies the emulator generates on its own (device attributes, XTVERSION,
+    /// cursor reports, colour queries) are the Mac's xterm's to give. Mirrored
+    /// here they would be typed into the shell as a second answer — the
+    /// "|SwiftTerm 1.20.0" garbage on the prompt. Only keystrokes go up.
+    override func send(source: Terminal, data: ArraySlice<UInt8>) {}
 
     private func enforceGrid() {
         let t = getTerminal()

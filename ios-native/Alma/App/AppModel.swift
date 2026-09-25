@@ -204,6 +204,7 @@ final class AppModel {
             async let w = api.workspaces()
             let (settings, models, threads) = try await (s, m, t)
             self.settings = settings
+            TerminalScheme.noteMacThemes(dark: settings.darkTheme, light: settings.lightTheme)
             self.models = models
             self.threads = threads.sorted { $0.updatedAt > $1.updatedAt }
             // Projects are decoration on the list; the list must not wait on them.
