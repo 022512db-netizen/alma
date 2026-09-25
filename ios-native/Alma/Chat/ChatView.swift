@@ -103,6 +103,19 @@ struct ChatView: View {
         Log.view.info("\(why) \(model.threadId.suffix(8)) messages=\(model.messages.count) loaded=\(model.loaded) generating=\(model.isGenerating) viewport=\(Int(viewport)) insets=\(Int(scrollMemo.insetTop))/\(Int(scrollMemo.insetBottom)) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) tail=\(Int(tailHeight)) hold=\(Int(holdHeight)) holdTail=\(holdTail) follow=\(follow) atBottom=\(atBottom)")
     }
 
+    /// The page moved or resized with no finger on it, no scroll running,
+    /// nothing streaming and no keyboard resize under way: exactly what a
+    /// reader sees as "I touched it and the text flew" (Been, iOS 27, a
+    /// last reply full of quotes). The simulator never does it, so the
+    /// phone's connection log has to carry the numbers.
+    private func noteUnrequested(_ what: String) {
+        guard model.loaded, !model.isGenerating, !dragging, !scrollMemo.scrolling,
+              Date() >= scrollMemo.resizedUntil, Date() >= scrollMemo.quietSince,
+              scrollMemo.jumpLogs < 30 else { return }
+        scrollMemo.jumpLogs += 1
+        Log.view.error("unrequested move \(what) \(model.threadId.suffix(8)) viewport=\(Int(viewport)) tail=\(Int(tailHeight)) follow=\(follow) atBottom=\(atBottom) holdTail=\(holdTail)")
+    }
+
     /// Messages in the model but no row on screen is the one state this
     /// page must never rest in. Should the conversation ever sit above the
     /// reading area again (a pin that overshot, a layout pass that did not
@@ -180,7 +193,13 @@ struct ChatView: View {
                                         ErrorRow(text: err) { Task { await model.retryLast() } }
                                     }
                                 }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tailHeight = $0 }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                    // The newest exchange changing height at
+                                    // rest, with nothing streaming, is the
+                                    // layout disagreeing with itself; say so.
+                                    if abs(h - tailHeight) > 4, tailHeight > 0 { noteUnrequested("tail \(Int(tailHeight))→\(Int(h))") }
+                                    tailHeight = h
+                                }
                             }
                             // The end marker lives outside the lazy stack, so
                             // a pin to it resolves even when the stack has
@@ -209,6 +228,9 @@ struct ChatView: View {
                             // never disengages; only a top edge that keeps rising
                             // while the end is already out of reach does.
                             let settling = scrollMemo.near || scrollMemo.overscrolled
+                            if abs(frame.maxY - scrollMemo.maxY) > 24 || abs(frame.height - (scrollMemo.maxY - scrollMemo.minY)) > 24 {
+                                noteUnrequested("content \(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) → \(Int(frame.minY))…\(Int(frame.maxY))")
+                            }
                             scrollMemo.minY = frame.minY
                             scrollMemo.maxY = frame.maxY
                             scrollMemo.near = near
@@ -268,6 +290,7 @@ struct ChatView: View {
                         }
                 )
                 .defaultScrollAnchor(.bottom)
+                .onScrollMovement { scrollMemo.scrolling = $0 }
                 // The scroll view's own size is already the safe region
                 // (the composer and keyboard insets are outside it).
                 .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom, $0.size.width] } action: { v in
@@ -456,6 +479,7 @@ struct ChatView: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(400))
                 logLayout("settled")
+                scrollMemo.quietSince = Date().addingTimeInterval(1.0)
                 try? await Task.sleep(for: .milliseconds(400))
                 rescueBlankRows(nil)
             }
@@ -562,5 +586,12 @@ final class ScrollMemo {
     /// keyboard coming or going resizes the hold), not because the reader
     /// pulled it.
     var resizedUntil = Date.distantPast
+    /// The scroll view is moving on its own account (a finger, a fling, a
+    /// programmatic scroll). iOS 18+ only; older systems never set it.
+    var scrolling = false
+    /// Diagnostics: moves nobody asked for, logged so a phone we cannot
+    /// run (iOS 27) can show us what its layout did. Capped per view.
+    var jumpLogs = 0
+    var quietSince = Date.distantFuture
 }
 

@@ -74,6 +74,17 @@ extension View {
         }
     }
 
+    /// Reports whether the scroll view is moving (finger, fling or a
+    /// programmatic scroll). Nothing before iOS 18, which cannot tell.
+    @ViewBuilder
+    func onScrollMovement(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollPhaseChange { _, phase in action(phase != .idle) }
+        } else {
+            self
+        }
+    }
+
     /// The conversation: a firm edge under the title so text never reads
     /// through it, a soft one under the floating composer.
     @ViewBuilder
