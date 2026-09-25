@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import { applyRpmUpdaterPatch } from './rpm-updater-patch';
+import { applyUpdaterIdleTimeoutPatch } from './updater-idle-timeout-patch';
 import { pickRescueArtifact, updaterCacheBaseDir, type UpdateBaseSidecar } from './update-artifact';
 import { DifferentialBaseKeeper } from './update-differential-base';
 import { resumableDownload } from './resumable-download';
@@ -105,6 +106,10 @@ function getAutoUpdater(): AppUpdater {
         // electron-updater's RPM path is broken on every non-openSUSE distro
         // (see rpm-updater-patch.ts). Repair it before an install can run.
         applyRpmUpdaterPatch(AUTO_UPDATE_LOGGER);
+        // Electron's net requests never emit `socket`, so upstream's request
+        // timeout never arms and a stalled range request hangs the download
+        // forever (see updater-idle-timeout-patch.ts).
+        applyUpdaterIdleTimeoutPatch(AUTO_UPDATE_LOGGER);
         // Configure electron-updater logger
         autoUpdater!.logger = {
             info: AUTO_UPDATE_LOGGER.info,

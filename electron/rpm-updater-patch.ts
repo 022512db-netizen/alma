@@ -23,6 +23,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+// The main bundle is ESM: a bare `require` is undefined there, which made this
+// patch throw into its own catch and silently never apply.
+const require = createRequire(import.meta.url);
 
 export interface RpmPatchLogger {
     info: (message: string) => void;
@@ -84,7 +89,6 @@ export function planRpmInstall(probe: (name: string) => string | null = whichPat
 export function applyRpmUpdaterPatch(logger: RpmPatchLogger): void {
     if (process.platform !== 'linux') return;
     try {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
         const mod = require('electron-updater/out/RpmUpdater');
         const RpmUpdater = mod?.RpmUpdater;
         if (!RpmUpdater?.prototype?.doInstall) {
