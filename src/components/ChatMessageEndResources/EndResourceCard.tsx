@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
+import { workspaceRelativePath } from '@/lib/workspaceRelativePath';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import type { FileTreeNode } from '@/contexts/artifactWorkspaceContextDef';
@@ -37,10 +38,6 @@ function LocationBadge({ location }: { location: ResourceLocation }) {
             {t(i18nKey)}
         </span>
     );
-}
-
-function normalizePath(p: string): string {
-    return p.replace(/\\/g, '/').replace(/\/+$/, '');
 }
 
 /** Look up a workspace-relative path in the loaded file tree (node.path is workspace-relative). */
@@ -130,13 +127,7 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
     // workspace root and the loaded file tree — no filesystem access from the renderer.
     const workspaceRelPath = useMemo(() => {
         if (!path) return null;
-        const wsPath = workspaceCtx?.workspacePath ?? workspacePath;
-        if (!wsPath) return null;
-        const norm = normalizePath(path);
-        const ws = normalizePath(wsPath);
-        if (norm === ws) return '';
-        if (norm.startsWith(`${ws}/`)) return norm.slice(ws.length + 1);
-        return null;
+        return workspaceRelativePath(path, workspaceCtx?.workspacePath ?? workspacePath);
     }, [path, workspaceCtx, workspacePath]);
 
     const isDirectory = useMemo(() => {
@@ -211,7 +202,8 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
         workspaceCtx.setIsOpen(true);
         workspaceCtx.setActiveTab('files');
         workspaceCtx.setExplorerCollapsed(true);
-        workspaceCtx.selectFile(path);
+        // A project file opens by its workspace path (not as an "External" file).
+        workspaceCtx.selectFile(workspaceRelPath || path);
     }, [path, workspaceCtx, isDirectory, workspaceRelPath]);
 
     // Default action (whole-card click): preview in the sidebar when there's a workspace,

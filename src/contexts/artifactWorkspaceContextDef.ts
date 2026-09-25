@@ -69,6 +69,8 @@ export interface ArtifactWorkspaceContextValue {
     setPresentationProgress: (progress: PresentationToolProgress | null) => void;
     /** True when the selected file is an absolute path outside the workspace (previewed via the absolute-path endpoints). */
     isExternalFile: boolean;
+    /** True when the selected file is no longer on disk (moved or deleted since it was listed or opened). */
+    selectedFileMissing: boolean;
     /** Whether the in-tab file Explorer is collapsed (so the preview uses the full width). */
     explorerCollapsed: boolean;
     setExplorerCollapsed: (collapsed: boolean) => void;

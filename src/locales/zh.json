@@ -4030,7 +4030,10 @@
         "save": "保存",
         "editNotSupportedHere": "该文件不在工作区内，无法在此保存",
         "externalFile": "外部文件",
-        "externalFileHint": "该文件在项目目录之外。Agent 可以读取和修改它，但它不属于本项目：不会出现在 @文件 中，也不能在这里编辑。"
+        "externalFileHint": "该文件在项目目录之外。Agent 可以读取和修改它，但它不属于本项目：不会出现在 @文件 中，也不能在这里编辑。",
+        "missingFileTitle": "文件已被移动或删除",
+        "missingFileHint": "这个路径下已经没有它了。如果是被移动了，请在文件树里重新打开。",
+        "missingFileShowFiles": "显示文件树"
     },
     "quickChat": {
         "selectModel": "选择模型...",

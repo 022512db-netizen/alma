@@ -1,3 +1,5 @@
+import { workspaceRelativePath } from '@/lib/workspaceRelativePath';
+
 /**
  * Classifies where an end-resource file lives so the card can show a small
  * origin tag: project workspace, a temp dir, or a global/config dir.
@@ -10,11 +12,6 @@ export type ResourceLocation = 'project' | 'temp' | 'global';
 
 function normalize(p: string): string {
     return p.replace(/\\/g, '/');
-}
-
-/** Strip trailing separators for a clean prefix compare. */
-function stripTrailingSep(p: string): string {
-    return p.replace(/[/\\]+$/, '');
 }
 
 const TEMP_PATTERNS: RegExp[] = [
@@ -43,10 +40,7 @@ export function classifyResourceLocation(path: string | undefined, workspacePath
     if (TEMP_PATTERNS.some(re => re.test(norm))) return 'temp';
 
     // Project: lives under the current workspace root (most precise signal).
-    if (workspacePath) {
-        const ws = stripTrailingSep(normalize(workspacePath));
-        if (ws && (norm === ws || norm.startsWith(`${ws}/`))) return 'project';
-    }
+    if (workspaceRelativePath(path, workspacePath) !== null) return 'project';
 
     // Global/config dirs (~/.claude, ~/.config, app-support, …).
     if (GLOBAL_PATTERNS.some(re => re.test(norm))) return 'global';

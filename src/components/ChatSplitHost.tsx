@@ -443,6 +443,7 @@ function DetachedArtifactContexts({ children }: { children: ReactNode }) {
                 presentationProgress: null,
                 setPresentationProgress: noop,
                 isExternalFile: false,
+                selectedFileMissing: false,
                 setExplorerCollapsed: noop,
                 selectFile: noop,
                 closeFile: noop,

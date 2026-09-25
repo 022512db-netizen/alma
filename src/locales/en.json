@@ -4039,7 +4039,10 @@
         "save": "Save",
         "editNotSupportedHere": "This file lives outside the workspace and can't be saved here",
         "externalFile": "External",
-        "externalFileHint": "This file lives outside the project. The agent can read and change it, but it is not part of the project: it will not appear under @, and it cannot be edited here."
+        "externalFileHint": "This file lives outside the project. The agent can read and change it, but it is not part of the project: it will not appear under @, and it cannot be edited here.",
+        "missingFileTitle": "This file was moved or deleted",
+        "missingFileHint": "It is no longer at this path. If it was moved, open it again from the file tree.",
+        "missingFileShowFiles": "Show files"
     },
     "quickChat": {
         "selectModel": "Select model...",

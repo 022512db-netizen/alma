@@ -20,7 +20,9 @@ import {
     LocateFixed,
     Globe,
     WrapText,
+    FileX,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme, useSettings } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -189,6 +191,8 @@ export const FilePreview = memo(function FilePreview({
         workspacePath,
         workspaceId,
         isExternalFile,
+        selectedFileMissing,
+        setExplorerCollapsed,
         revealPath,
         startPreview,
         setActiveTab,
@@ -452,7 +456,7 @@ export const FilePreview = memo(function FilePreview({
                     that may give way: CJK labels break between any two
                     characters, so a squeezed 预览 would stand up as two lines
                     (Been, Windows) unless the controls refuse to shrink. */}
-                {isMarkdown && !isStreaming && (
+                {isMarkdown && !isStreaming && !selectedFileMissing && (
                     <div className="flex shrink-0 items-center whitespace-nowrap border border-border rounded-md overflow-hidden">
                         <button
                             type="button"
@@ -486,6 +490,7 @@ export const FilePreview = memo(function FilePreview({
                 {isMarkdown &&
                     !isStreaming &&
                     !isExternalFile &&
+                    !selectedFileMissing &&
                     workspaceId &&
                     (isEditing ? (
                         <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
@@ -521,7 +526,7 @@ export const FilePreview = memo(function FilePreview({
                             {i18n.t('artifactsUi.edit')}
                         </button>
                     ))}
-                {selectedFilePath && !isExternalFile && !isEditing && (
+                {selectedFilePath && !isExternalFile && !isEditing && !selectedFileMissing && (
                     <button
                         type="button"
                         onClick={() => revealPath(selectedFilePath)}
@@ -547,20 +552,26 @@ export const FilePreview = memo(function FilePreview({
                 )}
                 {/* A page Alma wrote is meant to be looked at, not read as
                     source: serve its folder and open it in the dock browser. */}
-                {selectedFilePath && !isExternalFile && workspaceId && /\.html?$/i.test(selectedFilePath) && !isStreaming && !isEditing && (
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setActiveTab('preview');
-                            void startPreview(selectedFilePath, { staticOnly: true });
-                        }}
-                        title={i18n.t('artifactsUi.openInBuiltInBrowser')}
-                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    >
-                        <Globe className="size-3.5" />
-                    </button>
-                )}
-                {revealTarget && !isEditing && (
+                {selectedFilePath &&
+                    !isExternalFile &&
+                    workspaceId &&
+                    /\.html?$/i.test(selectedFilePath) &&
+                    !isStreaming &&
+                    !isEditing &&
+                    !selectedFileMissing && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setActiveTab('preview');
+                                void startPreview(selectedFilePath, { staticOnly: true });
+                            }}
+                            title={i18n.t('artifactsUi.openInBuiltInBrowser')}
+                            className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                            <Globe className="size-3.5" />
+                        </button>
+                    )}
+                {revealTarget && !isEditing && !selectedFileMissing && (
                     <button
                         type="button"
                         onClick={() => void window.systemFile?.showItemInFolder(revealTarget)}
@@ -596,7 +607,24 @@ export const FilePreview = memo(function FilePreview({
 
             {/* Content */}
             <div className="flex-1 overflow-auto">
-                {isLoadingTextFile ? (
+                {selectedFileMissing && !isStreaming ? (
+                    <div className="flex h-full flex-col items-center justify-center gap-1.5 px-8 text-center">
+                        <FileX className="mb-1.5 size-8 text-muted-foreground/50" strokeWidth={1.5} />
+                        <p className="text-[13px] font-medium text-foreground/85">{i18n.t('artifactsUi.missingFileTitle')}</p>
+                        <p className="max-w-[280px] text-xs leading-relaxed text-muted-foreground">{i18n.t('artifactsUi.missingFileHint')}</p>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="mt-2.5"
+                            onClick={() => {
+                                closeFile();
+                                setExplorerCollapsed(false);
+                            }}
+                        >
+                            {i18n.t('artifactsUi.missingFileShowFiles')}
+                        </Button>
+                    </div>
+                ) : isLoadingTextFile ? (
                     <LoadingFallback />
                 ) : isTooLargeTextFile ? (
                     <LargeFileWarning size={selectedFileSize} onPreviewAnyway={loadSelectedFileAnyway} />

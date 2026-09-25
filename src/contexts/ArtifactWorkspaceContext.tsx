@@ -10,6 +10,7 @@ import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@
 import { chatApiClient } from '@/services';
 import { publishWorkspaceFiles } from '@/lib/fileReference';
 import { publishPreviewOpener } from '@/lib/previewLink';
+import { isAbsoluteFilePath, workspaceRelativePath } from '@/lib/workspaceRelativePath';
 import type { PresentationToolProgress } from '@/lib/presentationToolProgress';
 
 // Module-level state to persist across component remounts (e.g., React StrictMode)
@@ -133,6 +134,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [selectedFileRevision, setSelectedFileRevision] = useState(0);
     const [presentationProgress, setPresentationProgress] = useState<PresentationToolProgress | null>(null);
     const [isExternalFile, setIsExternalFile] = useState(false);
+    // The selected file is no longer on disk (moved or deleted after it was listed or opened).
+    const [selectedFileMissing, setSelectedFileMissing] = useState(false);
+    // Sequences tree fetches: a file_change burst starts several, and only the newest may land.
+    const fileTreeRequestSeqRef = useRef(0);
+    const fileTreeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [explorerCollapsed, setExplorerCollapsed] = useState(false);
     const [showHiddenFiles, setShowHiddenFilesState] = useState(false);
     // Ref to track latest showHiddenFiles value for use in callbacks
@@ -344,6 +350,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 return;
             }
 
+            // Responses can arrive out of order (a slow listing of the tree before a move, a fast
+            // one after it); letting an older one land last left a moved file's old entry in the
+            // tree as a ghost (WuSix). Only the newest request may set the tree.
+            const seq = ++fileTreeRequestSeqRef.current;
             setIsLoadingFiles(true);
             try {
                 // Use ref to get latest showHiddenFiles value
@@ -355,11 +365,12 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                     console.log('[ArtifactWorkspace] refreshFileTree result discarded - workspace changed');
                     return;
                 }
+                if (seq !== fileTreeRequestSeqRef.current) return;
                 setFileTree(data.files);
             } catch (error) {
                 console.error('Failed to fetch file tree:', error);
             } finally {
-                setIsLoadingFiles(false);
+                if (seq === fileTreeRequestSeqRef.current) setIsLoadingFiles(false);
             }
         },
         [workspaceId]
@@ -371,20 +382,27 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     // Select file and load content. Pass `maxBytes` to opt in to reading a large file
     // that would otherwise be withheld by the preview limit ("preview anyway").
     const selectFile = useCallback(
-        async (filePath: string, options?: { maxBytes?: number }) => {
+        async (rawPath: string, options?: { maxBytes?: number }) => {
             if (!workspaceId) return;
+
+            // An absolute path inside this workspace is a project file: open it by its relative
+            // path. Callers (end-of-turn cards, tool output) pass what the agent's shell printed,
+            // so a file the agent had just moved within the project showed as "External" (WuSix).
+            const insideRel = isAbsoluteFilePath(rawPath) ? workspaceRelativePath(rawPath, workspacePath) : null;
+            const filePath = insideRel ? insideRel : rawPath;
 
             // Track this request to handle race conditions
             const requestId = filePath;
             currentFileRequestRef.current = requestId;
 
-            // Absolute paths are external files (outside the workspace) — previewed via
+            // Absolute paths left are external files (outside the workspace) — previewed via
             // the absolute-path endpoints rather than the workspace-scoped ones.
-            const external = /^([/\\]|[A-Za-z]:[/\\])/.test(filePath);
+            const external = isAbsoluteFilePath(filePath);
 
             setSelectedFilePath(filePath);
             setSelectedFileRevision(revision => revision + 1);
             setIsExternalFile(external);
+            setSelectedFileMissing(false);
             // Open the tree down to the file's folder, so a file opened from a
             // link or card is already located when the explorer is shown
             // (Discord: Ethan Chi). A root-level file has nothing to expand.
@@ -415,6 +433,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 console.error('Failed to load file content:', error);
                 // Only update if this is still the current request
                 if (currentFileRequestRef.current === requestId) {
+                    // A 404 means the file is gone (moved or deleted since it was listed): say so
+                    // instead of showing an empty preview.
+                    setSelectedFileMissing((error as { status?: number } | null)?.status === 404);
                     setSelectedFileContent(null);
                     setSelectedFileLanguage(null);
                     setSelectedFileSize(null);
@@ -424,7 +445,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 }
             }
         },
-        [workspaceId]
+        [workspaceId, workspacePath]
     );
 
     // Put the preview back to "select a file". Nothing else ever cleared the
@@ -435,6 +456,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         currentFileRequestRef.current = null;
         setSelectedFilePath(null);
         setIsExternalFile(false);
+        setSelectedFileMissing(false);
         setIsLoadingFileContent(false);
         setSelectedFileContent(null);
         setSelectedFileLanguage(null);
@@ -823,18 +845,39 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                         }
 
                         if (data.type === 'file_tree_sync') {
+                            // The server's tree is newer than any HTTP listing still in flight.
+                            fileTreeRequestSeqRef.current++;
+                            setIsLoadingFiles(false);
                             setFileTree(data.files);
                         } else if (data.type === 'file_change') {
-                            // Refresh file tree on any change
-                            refreshFileTree(newWorkspaceId);
-                            // Reload file content if the changed file is currently selected
-                            if (data.path && currentFileRequestRef.current === data.path) {
+                            // Refresh the tree once per burst: a move is an unlink plus an add
+                            // (plus folder events), each its own message.
+                            if (fileTreeRefreshTimerRef.current) clearTimeout(fileTreeRefreshTimerRef.current);
+                            fileTreeRefreshTimerRef.current = setTimeout(() => {
+                                fileTreeRefreshTimerRef.current = null;
+                                if (globalInitializedWorkspaceId === newWorkspaceId) refreshFileTree(newWorkspaceId);
+                            }, 150);
+                            // The watcher reports native separators; tree and selection use '/'.
+                            const changedPath = typeof data.path === 'string' ? data.path.replace(/\\/g, '/') : '';
+                            const selected = currentFileRequestRef.current;
+                            if (
+                                changedPath &&
+                                selected &&
+                                (data.eventType === 'unlink' || data.eventType === 'unlinkDir') &&
+                                (selected === changedPath || selected.startsWith(`${changedPath}/`))
+                            ) {
+                                setSelectedFileMissing(true);
+                                setSelectedFileContent(null);
+                                setIsLoadingFileContent(false);
+                            } else if (changedPath && selected === changedPath) {
+                                // Reload file content: the selected file changed (or came back)
+                                setSelectedFileMissing(false);
                                 setSelectedFileRevision(revision => revision + 1);
                                 workspaceApiClient
-                                    .getWorkspaceFileContent(newWorkspaceId, data.path)
+                                    .getWorkspaceFileContent(newWorkspaceId, changedPath)
                                     .then(fileData => {
                                         // Only update if still the same file is selected
-                                        if (currentFileRequestRef.current === data.path) {
+                                        if (currentFileRequestRef.current === changedPath) {
                                             setSelectedFileContent(fileData.content);
                                             setSelectedFileLanguage(fileData.language);
                                             setSelectedFileSize(fileData.size ?? null);
@@ -1078,6 +1121,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 presentationProgress,
                 setPresentationProgress,
                 isExternalFile,
+                selectedFileMissing,
                 explorerCollapsed,
                 setExplorerCollapsed,
                 selectFile,

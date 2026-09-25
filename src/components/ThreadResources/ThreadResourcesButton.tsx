@@ -14,6 +14,7 @@ import { getHostname } from '@/lib/webSearchUtils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { ArtifactPanelContext } from '@/contexts/artifactPanelContextDef';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { workspaceRelativePath } from '@/lib/workspaceRelativePath';
 
 interface ThreadResourcesButtonProps {
     messages: ChatMessage[] | undefined;
@@ -59,12 +60,7 @@ function isTreeDirectory(nodes: import('@/contexts/artifactWorkspaceContextDef')
 }
 
 function toWorkspaceRelative(absPath: string, workspacePath: string | null): string | null {
-    if (!workspacePath) return null;
-    const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
-    const a = norm(absPath);
-    const base = norm(workspacePath);
-    if (a === base) return null;
-    return a.startsWith(`${base}/`) ? a.slice(base.length + 1) : null;
+    return workspaceRelativePath(absPath, workspacePath) || null;
 }
 
 /** Parent directory of a path, or null if it has no directory component. */
