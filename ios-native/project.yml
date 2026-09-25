@@ -14,7 +14,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     DEVELOPMENT_TEAM: LY7MVTUDZG
-    MARKETING_VERSION: "1.27"
+    MARKETING_VERSION: "1.28"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -25,6 +25,11 @@ packages:
   Highlightr:
     url: https://github.com/raspu/Highlightr
     from: "2.2.1"
+  # Prebuilt Google WebRTC xcframework (H.264 video + data channels) for the
+  # live Mac browser stream.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: "153.0.0"
 targets:
   Alma:
     type: application
@@ -34,6 +39,7 @@ targets:
     dependencies:
       - package: MarkdownUI
       - package: Highlightr
+      - package: WebRTC
     info:
       path: Alma/Info.plist
       properties:

@@ -18,12 +18,32 @@
  *                  {type:'scroll', x, y, dx, dy}
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'navigate', url} | {type:'back'} | {type:'forward'} | {type:'reload'}
+ *
+ * WebRTC upgrade (optional; a phone that never sends rtc_start keeps JPEGs):
+ *   phone -> mac : {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp}
+ *                  {type:'rtc_ice', candidate} | {type:'rtc_stop'}
+ *   mac -> phone : {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate}
+ *                  {type:'rtc', state}            // RTCPeerConnection.connectionState
+ *                  {type:'viewport', width, height} // CSS px of the page viewport
+ * Once the peer connection reports 'connected' the JPEG frames stop on this
+ * socket (the same frames now go out as an H.264 video track, with the
+ * phone's input on a data channel named 'input' carrying the same JSON
+ * messages as above); they resume the moment the connection fails, so the
+ * phone never goes blank.
  */
 
 import type { WebSocket } from 'ws';
 import type { WebContents } from 'electron';
 import { iabManager, type IabFrame } from './tools/iabManager';
 import { databaseService } from './database-sqlite';
+import { iabRtcBridge, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
+
+export interface IabLiveOptions {
+    /** ICE servers for the WebRTC upgrade (TURN credentials come from the relay). */
+    iceServers?: () => Promise<RtcIceServer[]>;
+}
+
+const FALLBACK_ICE_SERVERS: RtcIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
 // Frames land whenever the page paints; a phone over a relay cannot draw
 // faster than this, and every skipped frame is superseded by the next anyway.
@@ -49,9 +69,14 @@ export function resolveTypedAddress(raw: string): string {
     return `https://www.google.com/search?q=${encodeURIComponent(s)}`;
 }
 
-export function attachIabLiveSocket(ws: WebSocket, threadId: string): void {
+export function attachIabLiveSocket(ws: WebSocket, threadId: string, options: IabLiveOptions = {}): void {
     let closed = false;
     let seq = 0;
+    let rtc: RtcSession | null = null;
+    let rtcConnected = false;
+    let rtcGeneration = 0;
+    let viewportW = 0;
+    let viewportH = 0;
     let unsubscribeFrames: (() => void) | null = null;
     let detachPage: (() => void) | null = null;
     let attachedTo: WebContents | null = null;
@@ -83,8 +108,19 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string): void {
         return { url, title, loading };
     };
 
+    const announceViewport = (frame: IabFrame) => {
+        if (frame.width === viewportW && frame.height === viewportH) return;
+        viewportW = frame.width;
+        viewportH = frame.height;
+        send({ type: 'viewport', width: frame.width, height: frame.height });
+    };
+
     const sendFrame = (frame: IabFrame) => {
         if (closed) return;
+        announceViewport(frame);
+        // While the video track carries the picture the JPEG stays home; the
+        // viewport size still goes out above so touch mapping keeps working.
+        if (rtcConnected) return;
         if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
             pending = frame;
             return;
@@ -95,7 +131,16 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string): void {
         send({ type: 'frame', data: frame.data, width: frame.width, height: frame.height, seq });
     };
 
+    let latestFrame: IabFrame | null = null;
     const onFrame = (frame: IabFrame) => {
+        latestFrame = frame;
+        // The bridge paces itself (stale frames are dropped before decode),
+        // so the video path gets every frame the screencast produces.
+        rtc?.sendFrame(frame);
+        if (rtcConnected) {
+            announceViewport(frame);
+            return;
+        }
         const wait = MIN_FRAME_INTERVAL_MS - (Date.now() - lastSentAt);
         if (wait <= 0 && !flushTimer) {
             sendFrame(frame);
@@ -192,13 +237,7 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string): void {
     };
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-    ws.on('message', raw => {
-        let msg: Record<string, unknown>;
-        try {
-            msg = JSON.parse(String(raw));
-        } catch {
-            return;
-        }
+    const handleInput = (msg: Record<string, unknown>) => {
         const ws0 = workspace();
         void (async () => {
             try {
@@ -243,6 +282,18 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string): void {
                     case 'reload':
                         await iabManager.reload(ws0);
                         break;
+                    case 'rtc_start':
+                        await startRtc(msg.relayOnly === true);
+                        break;
+                    case 'rtc_answer':
+                        if (typeof msg.sdp === 'string') rtc?.answer(msg.sdp);
+                        break;
+                    case 'rtc_ice':
+                        if (msg.candidate && typeof msg.candidate === 'object') rtc?.addIce(msg.candidate);
+                        break;
+                    case 'rtc_stop':
+                        stopRtc('closed');
+                        break;
                     default:
                         break;
                 }
@@ -251,11 +302,121 @@ export function attachIabLiveSocket(ws: WebSocket, threadId: string): void {
                 attach();
             }
         })();
+    };
+
+    /** Drop the peer connection and go back to JPEGs (re-sending the last frame at once). */
+    const stopRtc = (state: string) => {
+        const wasConnected = rtcConnected;
+        const session = rtc;
+        rtc = null;
+        rtcConnected = false;
+        rtcGeneration += 1;
+        try {
+            session?.close();
+        } catch {
+            // already gone
+        }
+        if (session) send({ type: 'rtc', state });
+        if (wasConnected && latestFrame) sendFrame(latestFrame);
+    };
+
+    const startRtc = async (relayOnly: boolean) => {
+        stopRtc('closed');
+        if (!iabRtcBridge.available) {
+            send({ type: 'rtc', state: 'unavailable' });
+            return;
+        }
+        const generation = rtcGeneration;
+        let iceServers: RtcIceServer[] = FALLBACK_ICE_SERVERS;
+        try {
+            const fetched = options.iceServers ? await options.iceServers() : [];
+            if (fetched.length > 0) iceServers = fetched;
+        } catch (e) {
+            console.warn('[iab-live] ICE servers unavailable, STUN only:', e instanceof Error ? e.message : e);
+        }
+        if (closed || generation !== rtcGeneration) return;
+        if (relayOnly && !iceServers.some(s => (Array.isArray(s.urls) ? s.urls : [s.urls]).some(u => u.startsWith('turn')))) {
+            send({ type: 'rtc', state: 'failed' });
+            send({ type: 'error', message: 'No TURN server available for a relay-only connection' });
+            return;
+        }
+        try {
+            const session = await iabRtcBridge.createSession({
+                iceServers,
+                relayOnly,
+                width: latestFrame?.width,
+                height: latestFrame?.height,
+                handlers: {
+                    onOffer: sdp => {
+                        if (rtc !== session) return;
+                        send({ type: 'rtc_offer', sdp, iceServers });
+                    },
+                    onIce: candidate => {
+                        if (rtc !== session) return;
+                        send({ type: 'rtc_ice', candidate });
+                    },
+                    onState: state => {
+                        if (rtc !== session) return;
+                        console.log(`[iab-live] rtc ${state} (${threadId})`);
+                        if (state === 'connected') {
+                            rtcConnected = true;
+                            send({ type: 'rtc', state });
+                            // Static pages paint nothing new, so push the current
+                            // picture through the video track right away.
+                            if (latestFrame) {
+                                announceViewport(latestFrame);
+                                session.sendFrame(latestFrame);
+                            }
+                            return;
+                        }
+                        if (state === 'failed' || state === 'closed') {
+                            stopRtc(state);
+                            return;
+                        }
+                        // 'connecting' / 'disconnected': keep the session, but a
+                        // disconnected track shows nothing, so JPEGs take over.
+                        rtcConnected = false;
+                        send({ type: 'rtc', state });
+                        if (state === 'disconnected' && latestFrame) sendFrame(latestFrame);
+                    },
+                    onInput: text => {
+                        let msg: Record<string, unknown>;
+                        try {
+                            msg = JSON.parse(text);
+                        } catch {
+                            return;
+                        }
+                        if (msg && typeof msg === 'object' && !String(msg.type).startsWith('rtc_')) handleInput(msg);
+                    },
+                },
+            });
+            if (closed || generation !== rtcGeneration) {
+                session.close();
+                return;
+            }
+            rtc = session;
+            if (latestFrame) session.sendFrame(latestFrame);
+        } catch (e) {
+            send({ type: 'rtc', state: 'failed' });
+            send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
+        }
+    };
+
+    ws.on('message', raw => {
+        let msg: Record<string, unknown>;
+        try {
+            msg = JSON.parse(String(raw));
+        } catch {
+            return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+        handleInput(msg);
     });
 
     ws.on('close', () => {
         closed = true;
         stopWatching();
         detach();
+        stopRtc('closed');
     });
 }

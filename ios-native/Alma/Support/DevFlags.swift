@@ -23,6 +23,11 @@ enum DevFlags {
     /// the keyboard's timing: the headless simulator focuses the field but
     /// never shows the software keyboard.
     nonisolated(unsafe) static let fakeKeyboard = Double(ProcessInfo.processInfo.environment["ALMA_DEV_FAKE_KEYBOARD"] ?? "") ?? 0
+    /// Force the live browser's WebRTC stream through TURN (relay-only ICE),
+    /// so a simulator on the Mac's own LAN exercises the relay path.
+    nonisolated(unsafe) static let rtcRelayOnly = ProcessInfo.processInfo.environment["ALMA_DEV_RTC_RELAY_ONLY"] == "1"
+    /// Keep the live browser on JPEG frames (never ask for WebRTC).
+    nonisolated(unsafe) static let rtcDisabled = ProcessInfo.processInfo.environment["ALMA_DEV_RTC_DISABLED"] == "1"
     #else
     static let expandAll = false
     static let openFirstTool = false
@@ -31,6 +36,8 @@ enum DevFlags {
     static let keyboardInset = 0.0
     static let holdExtra = 0.0
     static let fakeKeyboard = 0.0
+    static let rtcRelayOnly = false
+    static let rtcDisabled = false
     #endif
 }
 

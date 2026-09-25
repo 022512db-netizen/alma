@@ -73,12 +73,53 @@ function b64decode(text) {
     return bytes;
 }
 
+
+// ---------------------------------------------------------------------------
+// TURN credentials for the phone<->desktop WebRTC browser stream. The relay
+// only mints them (TURN REST API: username "<expiry>:<id>", credential =
+// base64(HMAC-SHA1(secret, username))); the media itself never touches the
+// Worker. Configure with TURN_URLS (comma-separated turn:/stun: URLs) and the
+// coturn static-auth-secret as the TURN_SECRET secret; unset = 404.
+// ---------------------------------------------------------------------------
+async function turnCredentials(env, subject) {
+    const urls = String(env.TURN_URLS || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+    if (urls.length === 0 || !env.TURN_SECRET) return null;
+    const ttl = Math.min(86400, Math.max(300, Number(env.TURN_TTL) || 43200));
+    const expiresAt = Math.floor(Date.now() / 1000) + ttl;
+    // The id is only for coturn's per-user quota; never the account itself.
+    const id = (await sha256hex(String(subject || 'anon'))).slice(0, 12);
+    const username = `${expiresAt}:${id}`;
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.TURN_SECRET), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(username)));
+    return { iceServers: [{ urls, username, credential: b64encode(mac) }], ttl, expiresAt };
+}
+
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
 
         if (url.pathname === '/healthz') {
             return json(200, { ok: true, edition: 'cloudflare' });
+        }
+
+
+        if (url.pathname === '/turn') {
+            if (request.method !== 'POST' && request.method !== 'GET') return json(405, { error: 'Method not allowed' });
+            const bearer = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+            let subject = 'anon';
+            if (env.RELAY_TOKEN_SECRET) {
+                const claims = await verifyRelayToken(bearer, env.RELAY_TOKEN_SECRET);
+                if (!claims) return json(401, { error: 'Relay token required' });
+                subject = String(claims.sub);
+            } else if (env.RELAY_REGISTRATION_KEY && bearer !== env.RELAY_REGISTRATION_KEY) {
+                return json(401, { error: 'Registration key required' });
+            }
+            const creds = await turnCredentials(env, subject);
+            if (!creds) return json(404, { error: 'TURN not configured on this relay' });
+            return json(200, creds);
         }
 
         if (url.pathname === '/agent') {

@@ -6,10 +6,16 @@
 // Frames are decoded off the main thread one at a time. A frame that lands
 // while another is decoding replaces the one waiting, never queues behind
 // it, so a slow link shows a late picture rather than a growing backlog.
+//
+// Once the socket is bound the model asks the Mac for a WebRTC upgrade: the
+// same picture then arrives as an H.264 video track (BrowserRTC) and input
+// goes out on its data channel, with the JPEG path kept warm underneath so
+// a failed or dropped peer connection just falls back to it.
 
 import Foundation
 import Observation
 import UIKit
+import WebRTC
 
 @MainActor @Observable
 final class BrowserLiveModel {
@@ -28,6 +34,18 @@ final class BrowserLiveModel {
     private(set) var connected = false
     private(set) var lastError: String?
 
+    /// The WebRTC video track carrying the page, once the peer connection is
+    /// up; the view draws it instead of `frame` after the first video frame.
+    private(set) var videoTrack: RTCVideoTrack?
+    /// RTCPeerConnection state as reported by either side ("idle" before any attempt).
+    private(set) var rtcState = "idle"
+    /// The view has drawn at least one video frame, so the JPEG can go.
+    var videoReady = false
+    var rtcActive: Bool { rtcState == "connected" && videoTrack != nil && videoReady }
+
+    @ObservationIgnored private var rtc: BrowserRTC?
+    @ObservationIgnored private var rtcAttempts = 0
+    @ObservationIgnored private var rtcRetry: Task<Void, Never>?
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var connectedFor: String?
@@ -72,6 +90,8 @@ final class BrowserLiveModel {
                 guard connectedFor == threadId, !Task.isCancelled else { return }
                 connected = false
                 bound = false
+                stopRTC(state: "closed")
+                rtcAttempts = 0
                 attempt += 1
                 let delay = min(8.0, 1.0 * pow(1.6, Double(attempt - 1)))
                 try? await Task.sleep(for: .seconds(delay))
@@ -82,6 +102,8 @@ final class BrowserLiveModel {
     func disconnect() {
         socketLoop?.cancel()
         socketLoop = nil
+        stopRTC(state: "closed")
+        rtcAttempts = 0
         if let s = socket { Task { await s.close() } }
         socket = nil
         connectedFor = nil
@@ -97,6 +119,7 @@ final class BrowserLiveModel {
             loading = json["loading"]?.bool ?? false
             if let e = json["error"]?.string { lastError = e }
             if !bound { frame = nil; frameSize = .zero }
+            if bound { requestRTC() }
         case "page":
             if let u = json["url"]?.string { url = u }
             if let t = json["title"]?.string { title = t }
@@ -104,14 +127,87 @@ final class BrowserLiveModel {
         case "frame":
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
             let size = CGSize(width: json["width"]?.double ?? 0, height: json["height"]?.double ?? 0)
-            bound = true
+            if !bound {
+                bound = true
+                requestRTC()
+            }
             enqueue(data, size: size)
+        case "viewport":
+            let size = CGSize(width: json["width"]?.double ?? 0, height: json["height"]?.double ?? 0)
+            if size.width > 0, size.height > 0 { frameSize = size }
+        case "rtc_offer":
+            guard let sdp = json["sdp"]?.string, let rtc else { return }
+            rtc.accept(offer: sdp, iceServers: json["iceServers"], relayOnly: DevFlags.rtcRelayOnly)
+        case "rtc_ice":
+            if let c = json["candidate"] { rtc?.add(ice: c) }
+        case "rtc":
+            // The Mac's view of the peer connection; a failure on its side
+            // ends the attempt even if ours still looks alive.
+            let state = json["state"]?.string ?? ""
+            if state == "failed" || state == "closed" || state == "unavailable" { stopRTC(state: state) }
         case "error":
             lastError = json["message"]?.string
         default:
             break
         }
     }
+
+    // MARK: - WebRTC upgrade
+
+    private func requestRTC() {
+        guard !DevFlags.rtcDisabled, rtc == nil, rtcRetry == nil, connected, socket != nil else { return }
+        // Three tries per socket: a network that cannot carry WebRTC keeps
+        // the JPEGs instead of renegotiating forever.
+        guard rtcAttempts < 3 else { return }
+        rtcAttempts += 1
+        videoReady = false
+        rtcState = "connecting"
+        let peer = BrowserRTC { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case .answer(let sdp):
+                sendOnSocket(["type": "rtc_answer", "sdp": .string(sdp)])
+            case .ice(let c):
+                sendOnSocket(["type": "rtc_ice", "candidate": c])
+            case .state(let state):
+                NSLog("[BrowserLive] rtc %@", state)
+                rtcState = state
+                if state == "failed" || state == "closed" {
+                    stopRTC(state: state)
+                    scheduleRTCRetry()
+                }
+            case .track(let t):
+                videoTrack = t
+            case .inputChannelOpen:
+                break
+            }
+        }
+        rtc = peer
+        sendOnSocket(["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly)])
+    }
+
+    private func scheduleRTCRetry() {
+        guard rtcRetry == nil, rtcAttempts < 3 else { return }
+        rtcRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6 * Double(self?.rtcAttempts ?? 1)))
+            guard let self, !Task.isCancelled else { return }
+            rtcRetry = nil
+            if bound { requestRTC() }
+        }
+    }
+
+    private func stopRTC(state: String) {
+        rtcRetry?.cancel()
+        rtcRetry = nil
+        let had = rtc != nil
+        rtc?.close()
+        rtc = nil
+        videoTrack = nil
+        videoReady = false
+        rtcState = had ? state : "idle"
+        if had { sendOnSocket(["type": "rtc_stop"]) }
+    }
+
 
     private func enqueue(_ data: Data, size: CGSize) {
         pendingFrame = (data, size)
@@ -137,7 +233,14 @@ final class BrowserLiveModel {
 
     // MARK: - Input (page coordinates in CSS pixels)
 
+    /// Input rides the data channel when the peer connection is up (no relay
+    /// hop, no head-of-line wait behind a frame); the socket otherwise.
     private func send(_ msg: JSONValue) {
+        if let rtc, rtcState == "connected", rtc.send(msg) { return }
+        sendOnSocket(msg)
+    }
+
+    private func sendOnSocket(_ msg: JSONValue) {
         guard let socket else { return }
         Task { try? await socket.send(text: msg.text) }
     }

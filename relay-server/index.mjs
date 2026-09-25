@@ -32,6 +32,9 @@
 //   PORT                   listen port (default 8787)
 //   HOST                   bind address (default 0.0.0.0)
 //   RELAY_REGISTRATION_KEY optional shared secret agents must present to register
+//   TURN_URLS / TURN_SECRET   optional: mint TURN credentials at POST /turn for the
+//                             phone<->desktop WebRTC browser stream (coturn
+//                             static-auth-secret; TURN_TTL seconds, default 12h)
 //   APNS_KEY_FILE          path to the APNs auth key (.p8) — enables phone notifications
 //   APNS_KEY               the same key inline (PEM), if you'd rather not mount a file
 //   APNS_KEY_ID            the key's id (10 chars)
@@ -42,7 +45,7 @@
 
 import { createServer } from 'node:http';
 import { connect as http2Connect, constants as http2Constants } from 'node:http2';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { apnsSignerFromEnv, apnsTopic, apnsHost, apnsRequestHeaders, clampBatch, validateNotification, resultFromResponse } from './apns.mjs';
@@ -123,6 +126,22 @@ const agents = new Map();
 
 const sha256 = s => createHash('sha256').update(s).digest('hex');
 
+// TURN REST API credentials (username "<expiry>:<id>", credential =
+// base64(HMAC-SHA1(secret, username))) for the coturn named in TURN_URLS.
+const TURN_URLS = String(process.env.TURN_URLS || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+const TURN_SECRET = process.env.TURN_SECRET || '';
+function turnCredentials(subject) {
+    if (TURN_URLS.length === 0 || !TURN_SECRET) return null;
+    const ttl = Math.min(86400, Math.max(300, Number(process.env.TURN_TTL) || 43200));
+    const expiresAt = Math.floor(Date.now() / 1000) + ttl;
+    const username = `${expiresAt}:${sha256(subject || 'anon').slice(0, 12)}`;
+    const credential = createHmac('sha1', TURN_SECRET).update(username).digest('base64');
+    return { iceServers: [{ urls: TURN_URLS, username, credential }], ttl, expiresAt };
+}
+
 const safeEqual = (a, b) => {
     const ba = Buffer.from(String(a));
     const bb = Buffer.from(String(b));
@@ -195,6 +214,26 @@ const server = createServer((req, res) => {
     if (req.url === '/healthz') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: true, agents: agents.size }));
+        return;
+    }
+
+
+    if (req.url === '/turn' || (req.url || '').startsWith('/turn?')) {
+        if (req.method !== 'POST' && req.method !== 'GET') {
+            respondJson(res, 405, { error: 'Method not allowed' });
+            return;
+        }
+        const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+        if (REGISTRATION_KEY && bearer !== REGISTRATION_KEY) {
+            respondJson(res, 401, { error: 'Registration key required' });
+            return;
+        }
+        const creds = turnCredentials(bearer);
+        if (!creds) {
+            respondJson(res, 404, { error: 'TURN not configured on this relay' });
+            return;
+        }
+        respondJson(res, 200, creds);
         return;
     }
 

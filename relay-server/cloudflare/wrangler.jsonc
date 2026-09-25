@@ -13,6 +13,12 @@
     //   wrangler secret put APNS_KEY < AuthKey_XXXX.p8
     //   wrangler secret put APNS_KEY_ID   (e.g. XXXXXXXXXX)
     //   wrangler secret put APNS_TEAM_ID  (e.g. YYYYYYYYYY)
-    "vars": { "APNS_TOPIC": "me.yetone.alma" },
+    // TURN for the phone<->desktop WebRTC browser stream: coturn on the user's
+    // VPS; the shared static-auth-secret is a secret:
+    //   wrangler secret put TURN_SECRET
+    "vars": {
+        "APNS_TOPIC": "me.yetone.alma",
+        "TURN_URLS": "stun:104.194.93.45:3478,turn:104.194.93.45:3478?transport=udp,turn:104.194.93.45:3478?transport=tcp"
+    },
     "observability": { "enabled": true }
 }

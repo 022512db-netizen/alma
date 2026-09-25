@@ -5,6 +5,7 @@
 
 import SwiftUI
 import UIKit
+import WebRTC
 
 struct BrowserLiveView: View {
     let ws: WorkspaceModel
@@ -118,9 +119,9 @@ struct BrowserLiveView: View {
             } description: {
                 Text("Enter an address above to open it in Alma's browser on your Mac, or wait for Alma to browse.")
             }
-        } else if let frame = live.frame {
+        } else if live.frame != nil || live.videoTrack != nil {
             ScrollView([.vertical], showsIndicators: false) {
-                page(frame)
+                page
             }
             .scrollDisabled(true)
         } else {
@@ -128,26 +129,40 @@ struct BrowserLiveView: View {
         }
     }
 
-    private func page(_ frame: UIImage) -> some View {
-        Image(uiImage: frame)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .overlay {
-                GeometryReader { geo in
-                    PageTouchSurface(size: geo.size, pageSize: live.frameSize) { event in
-                        switch event {
-                        case .tap(let p):
-                            Haptics.impact(.light)
-                            live.tap(at: p)
-                        case .scroll(let at, let by):
-                            live.scroll(at: at, by: by)
-                        }
+    /// The page: the WebRTC video once it has drawn a frame, the last JPEG
+    /// until then (and again whenever the peer connection goes away).
+    @ViewBuilder private var page: some View {
+        let aspect = live.frameSize.width > 0 && live.frameSize.height > 0
+            ? live.frameSize.width / live.frameSize.height
+            : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 4 / 3)
+        ZStack {
+            if let frame = live.frame, !live.rtcActive {
+                Image(uiImage: frame)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+            if let track = live.videoTrack {
+                RTCVideoSurface(track: track) { live.videoReady = true }
+                    .opacity(live.rtcActive ? 1 : 0)
+            }
+        }
+        .aspectRatio(aspect, contentMode: .fit)
+        .frame(maxWidth: .infinity)
+        .overlay {
+            GeometryReader { geo in
+                PageTouchSurface(size: geo.size, pageSize: live.frameSize) { event in
+                    switch event {
+                    case .tap(let p):
+                        Haptics.impact(.light)
+                        live.tap(at: p)
+                    case .scroll(let at, let by):
+                        live.scroll(at: at, by: by)
                     }
                 }
             }
-            .background(Theme.Surface.background)
-            .transaction { $0.animation = nil }
+        }
+        .background(Theme.Surface.background)
+        .transaction { $0.animation = nil }
     }
 
     // MARK: - Typing bar
@@ -189,6 +204,58 @@ struct BrowserLiveView: View {
         guard !text.isEmpty else { return }
         Haptics.impact(.light)
         live.type(text)
+    }
+}
+
+// MARK: - Video surface
+
+/// A Metal-backed renderer for the Mac's video track. Reports the first
+/// drawn frame so the JPEG underneath can be dropped without a black flash.
+private struct RTCVideoSurface: UIViewRepresentable {
+    let track: RTCVideoTrack
+    let onFirstFrame: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFirstFrame: onFirstFrame) }
+
+    func makeUIView(context: Context) -> RTCMTLVideoView {
+        let v = RTCMTLVideoView(frame: .zero)
+        v.videoContentMode = .scaleAspectFit
+        v.backgroundColor = .clear
+        v.delegate = context.coordinator
+        track.add(v)
+        context.coordinator.track = track
+        return v
+    }
+
+    func updateUIView(_ v: RTCMTLVideoView, context: Context) {
+        guard context.coordinator.track !== track else { return }
+        context.coordinator.track?.remove(v)
+        track.add(v)
+        context.coordinator.track = track
+        context.coordinator.reported = false
+    }
+
+    static func dismantleUIView(_ v: RTCMTLVideoView, coordinator: Coordinator) {
+        coordinator.track?.remove(v)
+        coordinator.track = nil
+    }
+
+    @MainActor final class Coordinator: NSObject, RTCVideoViewDelegate {
+        var track: RTCVideoTrack?
+        var reported = false
+        let onFirstFrame: () -> Void
+
+        init(onFirstFrame: @escaping () -> Void) { self.onFirstFrame = onFirstFrame }
+
+        nonisolated func videoView(_ videoView: RTCVideoRenderer, didChangeVideoSize size: CGSize) {
+            guard size.width > 0, size.height > 0 else { return }
+            Task { @MainActor [weak self] in
+                guard let self, !self.reported else { return }
+                self.reported = true
+                NSLog("[BrowserLive] video first frame %.0fx%.0f", size.width, size.height)
+                self.onFirstFrame()
+            }
+        }
     }
 }
 

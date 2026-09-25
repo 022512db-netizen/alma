@@ -57,6 +57,7 @@ import {
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
+import { iabRtcBridge, type RtcIceServer } from './iab-rtc-bridge';
 import { createServer } from 'http';
 import net from 'net';
 import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
@@ -15085,7 +15086,56 @@ export class APIServer {
     }
 
     // Setup WebSocket server
+    /**
+     * ICE servers for the phone's WebRTC browser stream. TURN credentials are
+     * minted by the relay (`POST /turn` with the account's relay token) and
+     * cached until shortly before they expire; without a relay account the
+     * stream still works peer-to-peer through public STUN.
+     */
+    private turnCache: { iceServers: RtcIceServer[]; expiresAt: number } | null = null;
+    private turnInFlight: Promise<RtcIceServer[]> | null = null;
+    private async fetchTurnIceServers(): Promise<RtcIceServer[]> {
+        const now = Date.now();
+        if (this.turnCache && this.turnCache.expiresAt > now) return this.turnCache.iceServers;
+        if (this.turnInFlight) return this.turnInFlight;
+        this.turnInFlight = (async () => {
+            try {
+                const { serverUrl, registrationKey } = this.readMobileRelaySettings();
+                const base = serverUrl || DEFAULT_MOBILE_RELAY_URL;
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 8000);
+                try {
+                    const res = await fetch(`${base}/turn`, {
+                        method: 'POST',
+                        headers: registrationKey ? { Authorization: `Bearer ${registrationKey}` } : {},
+                        signal: controller.signal,
+                    });
+                    if (!res.ok) {
+                        if (res.status !== 401 && res.status !== 404) console.warn(`[iab-rtc] TURN credentials: HTTP ${res.status}`);
+                        return [];
+                    }
+                    const body = (await res.json()) as { iceServers?: RtcIceServer[]; ttl?: number };
+                    const iceServers = Array.isArray(body.iceServers) ? body.iceServers.filter(s => s && s.urls) : [];
+                    if (iceServers.length === 0) return [];
+                    const ttlMs = Math.max(60, Number(body.ttl) || 3600) * 1000;
+                    this.turnCache = { iceServers, expiresAt: now + ttlMs * 0.8 };
+                    return iceServers;
+                } finally {
+                    clearTimeout(timer);
+                }
+            } catch (e) {
+                console.warn('[iab-rtc] TURN credentials unavailable:', e instanceof Error ? e.message : e);
+                return [];
+            } finally {
+                this.turnInFlight = null;
+            }
+        })();
+        return this.turnInFlight;
+    }
+
     private setupWebSocket() {
+        // The WebRTC bridge page dials back to this port once it is spawned.
+        iabRtcBridge.configure(this.port);
         if (!this.server) return;
 
         this.wss = new WebSocketServer({ server: this.server });
@@ -15489,9 +15539,12 @@ export class APIServer {
                     unsubscribe();
                     console.log(`Bun execution client disconnected for ${executionId}`);
                 });
+            } else if (path === '/ws/iab-rtc-bridge') {
+                // The hidden WebRTC bridge window dialing home (loopback only, per-run token).
+                if (!iabRtcBridge.attachBridgeSocket(ws, url.searchParams.get('token') || '')) ws.close(4403, 'bad bridge token');
             } else if (path.startsWith('/ws/iab/')) {
                 // Live view + remote input for a thread's in-app browser (the phone's Browser tab).
-                attachIabLiveSocket(ws, decodeURIComponent(path.slice('/ws/iab/'.length)));
+                attachIabLiveSocket(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });
             } else if (path.startsWith('/ws/preview/')) {
                 // Preview server status WebSocket
                 const workspaceId = path.replace('/ws/preview/', '');
