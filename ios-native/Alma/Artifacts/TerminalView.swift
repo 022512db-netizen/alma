@@ -89,7 +89,8 @@ final class TerminalSessionState {
 
 /// Hosts the emulator in a scroll view so a Mac grid wider than the phone
 /// pans sideways instead of reflowing. The grid is laid out at exactly the
-/// Mac's cols × rows in a monospaced font sized to fit the width when it can.
+/// Mac's cols × rows in the chosen monospaced face, sized to fit the width
+/// when it can.
 private struct TerminalHost: UIViewRepresentable {
     let session: TerminalSessionInfo
     let api: AlmaAPI
@@ -231,6 +232,7 @@ final class TerminalHostView: UIScrollView {
     let terminal: MirrorTerminalView
     private var cols: Int
     private var rows: Int
+    private var face = TerminalFont.current
     private let inset: CGFloat = 8
 
     init(cols: Int, rows: Int) {
@@ -245,6 +247,12 @@ final class TerminalHostView: UIScrollView {
         contentInsetAdjustmentBehavior = .never
         addSubview(terminal)
         applyColors()
+        NotificationCenter.default.addObserver(self, selector: #selector(fontChanged), name: TerminalFont.changed, object: nil)
+    }
+
+    @objc private func fontChanged() {
+        face = TerminalFont.current
+        setNeedsLayout()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -263,9 +271,9 @@ final class TerminalHostView: UIScrollView {
         guard avail > 0 else { return }
         // Largest size whose grid fits the width; floor at 10 pt and pan.
         var size: CGFloat = 15
-        while size > 10, MirrorTerminalView.cell(for: size).width * CGFloat(cols) > avail { size -= 0.5 }
-        terminal.applyFont(size: size)
-        let cell = MirrorTerminalView.cell(for: size)
+        while size > 10, MirrorTerminalView.cell(for: size, face: face).width * CGFloat(cols) > avail { size -= 0.5 }
+        terminal.applyFont(size: size, face: face)
+        let cell = MirrorTerminalView.cell(for: size, face: face)
         // Half a point of slack so Int(width / cell) lands on the grid, not one short.
         let w = cell.width * CGFloat(cols) + 0.5
         let h = cell.height * CGFloat(rows) + 0.5
@@ -294,7 +302,7 @@ final class TerminalHostView: UIScrollView {
 final class MirrorTerminalView: TerminalView {
     private var wantedCols: Int
     private var wantedRows: Int
-    private var fontSize: CGFloat = 0
+    private var fontKey = ""
 
     init(cols: Int, rows: Int) {
         wantedCols = cols
@@ -315,10 +323,11 @@ final class MirrorTerminalView: TerminalView {
         enforceGrid()
     }
 
-    func applyFont(size: CGFloat) {
-        guard size != fontSize else { return }
-        fontSize = size
-        font = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    func applyFont(size: CGFloat, face: TerminalFont) {
+        let key = "\(face.rawValue)@\(size)"
+        guard key != fontKey else { return }
+        fontKey = key
+        font = face.uiFont(size: size)
     }
 
     func applyColors(background: UIColor, foreground: UIColor, caret: UIColor) {
@@ -345,8 +354,8 @@ final class MirrorTerminalView: TerminalView {
 
     /// The cell SwiftTerm will use for this font size (its own formula, so
     /// the host can size the grid before the view lays out).
-    static func cell(for size: CGFloat) -> CGSize {
-        let f = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    static func cell(for size: CGFloat, face: TerminalFont) -> CGSize {
+        let f = face.uiFont(size: size)
         let scale = UIScreen.main.scale
         let width = "W".size(withAttributes: [.font: f]).width
         let height = ceil(f.ascender - f.descender + f.leading)

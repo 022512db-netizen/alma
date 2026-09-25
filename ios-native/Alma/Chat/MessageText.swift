@@ -25,10 +25,41 @@ enum MessageText {
 
         var label: String { kind == .reminder ? "System note" : "Picked element" }
         var symbol: String { kind == .reminder ? "info.circle" : "scope" }
-        /// The first line, as the collapsed one-liner.
+        /// The collapsed one-liner: what was asked of a picked element,
+        /// otherwise the first line.
         var summary: String {
-            content.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first(where: { !$0.isEmpty }) ?? label
+            let lines = content.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            if kind == .pickedElement, let ask = lines.first(where: { $0.lowercased().hasPrefix("requested change:") }) {
+                let v = ask.dropFirst("requested change:".count).trimmingCharacters(in: .whitespaces)
+                let unquoted = v.hasPrefix("\"") && v.hasSuffix("\"") && v.count >= 2 ? String(v.dropFirst().dropLast()) : v
+                if !unquoted.isEmpty { return unquoted }
+            }
+            return lines.first(where: { !$0.isEmpty }) ?? label
         }
+    }
+
+    /// An annotate-to-edit request: numbered, coloured marks on an image
+    /// (or a diagram) with what to change at each.
+    struct ImageEdit: Equatable {
+        struct Region: Equatable, Identifiable {
+            let index: Int
+            let colorHex: String
+            let label: String
+            var id: Int { index }
+        }
+        let regions: [Region]
+        let note: String?
+        let isDiagram: Bool
+    }
+
+    /// An element picked in the preview, with what to do to it.
+    struct PickedElement: Equatable, Identifiable {
+        let id: Int
+        let label: String
+        let source: String?
+        let box: String?
+        let change: String?
+        let thumbnail: String?
     }
 
     /// A run of the visible text: plain, or an inline object mention.
@@ -41,6 +72,10 @@ enum MessageText {
         var quote: Quote?
         var notes: [Note] = []
         var segments: [Segment] = []
+        /// Set when the message is an annotate-to-edit request; the typed
+        /// text then only restates the card and stays hidden.
+        var imageEdit: ImageEdit?
+        var pickedElements: [PickedElement] = []
         /// The visible text with mentions flattened to `@label`.
         var plain: String {
             segments.map {
@@ -60,9 +95,55 @@ enum MessageText {
         text = extract(tag: "picked-element", from: text, kind: .pickedElement, into: &out.notes)
         text = strip(tag: "appshot", from: text)
         text = extract(tag: "system-reminder", from: text, kind: .reminder, into: &out.notes)
+        // Reminders that carry a machine marker become cards, not notes.
+        out.notes.removeAll { note in
+            guard note.kind == .reminder else { return false }
+            if let edit = imageEdit(in: note.content) { out.imageEdit = edit; return true }
+            if let els = pickedElements(in: note.content) { out.pickedElements += els; return true }
+            return false
+        }
         text = collapseBlankLines(text).trimmingCharacters(in: .whitespacesAndNewlines)
         out.segments = segments(of: text)
         return out
+    }
+
+    // MARK: Markers
+
+    /// The JSON on a reminder's first line after `<prefix>:`, if that is what it starts with.
+    private static func marker(_ prefix: String, in content: String) -> JSONValue? {
+        let t = content.drop(while: { $0.isWhitespace })
+        guard t.hasPrefix(prefix + ":") else { return nil }
+        let line = t.dropFirst(prefix.count + 1).split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        return JSONValue.parse(String(line))
+    }
+
+    static func imageEdit(in content: String) -> ImageEdit? {
+        let (json, diagram): (JSONValue?, Bool) = {
+            if let j = marker("alma-image-edit", in: content) { return (j, false) }
+            if let j = marker("alma-mermaid-edit", in: content) { return (j, true) }
+            return (nil, false)
+        }()
+        guard let json, let rs = json["r"]?.array else { return nil }
+        let regions = rs.compactMap { r -> ImageEdit.Region? in
+            guard let i = r["i"]?.int else { return nil }
+            return ImageEdit.Region(index: i, colorHex: r["c"]?.string ?? "#ef4444", label: r["l"]?.string ?? "")
+        }
+        let note = json["n"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ImageEdit(regions: regions, note: (note?.isEmpty ?? true) ? nil : note, isDiagram: diagram)
+    }
+
+    static func pickedElements(in content: String) -> [PickedElement]? {
+        guard let json = marker("alma-picked-elements", in: content), let els = json["els"]?.array else { return nil }
+        return els.enumerated().map { i, e in
+            PickedElement(
+                id: i,
+                label: e["l"]?.string ?? e["t"]?.string ?? "element",
+                source: e["src"]?.string,
+                box: e["b"]?.string,
+                change: e["n"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                thumbnail: e["sh"]?.string
+            )
+        }
     }
 
     // MARK: Pieces

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
+    @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @State private var confirmUnpair = false
 
     /// One sentence that says when the phone will hear from the Mac, and
@@ -71,6 +72,13 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                Section("Terminal") {
+                    NavigationLink {
+                        TerminalFontPicker()
+                    } label: {
+                        LabeledContent("Font", value: (TerminalFont(rawValue: terminalFontRaw) ?? .jetbrains).title)
+                    }
+                }
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.versionString)
                     LabeledContent("Models available", value: "\(app.models.count)")
@@ -96,6 +104,52 @@ struct SettingsView: View {
         // The sheet is its own presentation: it has to state the scheme
         // itself to follow the switch it hosts.
         .preferredColorScheme(Appearance.scheme(appearance))
+    }
+}
+
+/// The faces the Terminal tab can use, each previewed as a prompt line so
+/// the Nerd Font glyphs are the thing being chosen.
+private struct TerminalFontPicker: View {
+    @AppStorage(TerminalFont.defaultsKey) private var raw = TerminalFont.jetbrains.rawValue
+    private var selected: TerminalFont { TerminalFont(rawValue: raw) ?? .jetbrains }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(TerminalFont.allCases) { face in
+                    Button {
+                        Haptics.selection()
+                        TerminalFont.current = face
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(face.title)
+                                    .font(.body)
+                                    .foregroundStyle(Theme.Text.primary)
+                                Text(TerminalFont.sample)
+                                    .font(Font(face.uiFont(size: 13)))
+                                    .foregroundStyle(Theme.Text.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .opacity(face == selected ? 1 : 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } footer: {
+                Text("Every face has the Nerd Font symbols, so a prompt that draws icons on your Mac draws them here too.")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.Surface.grouped)
+        .listRowBackground(Theme.Surface.cell)
+        .navigationTitle("Terminal Font")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

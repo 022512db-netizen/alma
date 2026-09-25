@@ -6,11 +6,126 @@ struct MessageRow: View {
     let generating: Bool
 
     var body: some View {
-        switch message.role {
-        case .user: UserRow(message: message, generating: generating)
-        case .assistant: AssistantRow(message: message, streaming: isLast && generating, generating: generating)
-        case .system: EmptyView()
+        if message.metadata.isCompactionSummary {
+            // Model-facing context; the indicator row is the reader's view of it.
+            EmptyView()
+        } else if message.metadata.isCompactionIndicator {
+            CompactionRow(message: message)
+        } else {
+            switch message.role {
+            case .user: UserRow(message: message, generating: generating)
+            case .assistant: AssistantRow(message: message, streaming: isLast && generating, generating: generating)
+            case .system: EmptyView()
+            }
         }
+    }
+}
+
+/// Where the conversation was folded: a quiet seam across the thread,
+/// the summary on tap. Mirrors the desktop's CompactionDivider.
+private struct CompactionRow: View {
+    let message: ChatMessage
+    @State private var showSummary = false
+
+    private var meta: MessageMetadata { message.metadata }
+
+    private var detail: String {
+        var bits: [String] = []
+        if let n = meta.compactedMessageCount, n > 0 { bits.append(n == 1 ? "1 message" : "\(n) messages") }
+        if let o = meta.originalTokens, let c = meta.compactedTokens, o > c {
+            bits.append("\(Self.tokens(o - c)) saved")
+        }
+        return bits.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            seam
+            Button {
+                guard meta.compactionSummary != nil else { return }
+                Haptics.selection()
+                showSummary = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "rectangle.compress.vertical")
+                        .font(.caption.weight(.medium))
+                    Text("Context compacted")
+                        .font(.caption.weight(.semibold))
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.tertiary)
+                    }
+                }
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Theme.Surface.code, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(meta.compactionSummary == nil)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            seam
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .sheet(isPresented: $showSummary) {
+            CompactionSummarySheet(summary: meta.compactionSummary ?? "", detail: detail)
+        }
+    }
+
+    private var seam: some View {
+        Rectangle()
+            .fill(Theme.Surface.separator)
+            .frame(height: 1)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// 3,882,723 → "3.9M tokens"; 1,657 → "1.7K tokens".
+    static func tokens(_ n: Int) -> String {
+        let s: String
+        switch n {
+        case 1_000_000...: s = String(format: "%.1fM", Double(n) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+        case 1_000...: s = String(format: "%.1fK", Double(n) / 1_000).replacingOccurrences(of: ".0K", with: "K")
+        default: s = "\(n)"
+        }
+        return s + " tokens"
+    }
+}
+
+private struct CompactionSummarySheet: View {
+    let summary: String
+    let detail: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                MarkdownText(text: summary)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.vertical, 12)
+            }
+            .background(Theme.Surface.background)
+            .navigationTitle("Compacted context")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                if !detail.isEmpty {
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 1) {
+                            Text("Compacted context").font(.headline)
+                            Text(detail).font(.caption).foregroundStyle(Theme.Text.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -38,7 +153,13 @@ private struct UserRow: View {
                 ForEach(parsed.notes) { note in
                     NoteCard(note: note)
                 }
-                if !parsed.plain.isEmpty {
+                if let edit = parsed.imageEdit {
+                    ImageEditCard(edit: edit)
+                }
+                if !parsed.pickedElements.isEmpty {
+                    PickedElementsCard(elements: parsed.pickedElements)
+                }
+                if !parsed.plain.isEmpty, parsed.imageEdit == nil {
                     MentionText(segments: parsed.segments)
                         .font(.message)
                         .foregroundStyle(Theme.Bubble.userText)
@@ -131,6 +252,142 @@ private struct NoteCard: View {
         .frame(maxWidth: .infinity)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+    }
+}
+
+/// The header shared by the request cards: a tinted glyph square and a title.
+private struct RequestCardHeader: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 24, height: 24)
+                .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Numbered marks drawn on an image (or a diagram) and what to change at
+/// each: the marks' own colours, so they read against the picture above.
+private struct ImageEditCard: View {
+    let edit: MessageText.ImageEdit
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RequestCardHeader(symbol: "paintbrush.pointed", title: edit.isDiagram ? "Edit diagram" : "Edit image")
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(edit.regions) { r in
+                    HStack(alignment: .firstTextBaseline, spacing: 9) {
+                        let c = Color(hex: r.colorHex) ?? Theme.accent
+                        Text("\(r.index)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(c.isLight ? Color.black.opacity(0.85) : .white)
+                            .frame(width: 20, height: 20)
+                            .background(c, in: Circle())
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                        Text(r.label.isEmpty ? "Edit this area" : r.label)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.Text.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if let note = edit.note {
+                Divider().overlay(Theme.Surface.separator)
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+        .textSelection(.enabled)
+    }
+}
+
+/// Elements picked in the preview, each with the change asked of it.
+private struct PickedElementsCard: View {
+    let elements: [MessageText.PickedElement]
+
+    var body: some View {
+        let multi = elements.count > 1
+        VStack(alignment: .leading, spacing: 10) {
+            RequestCardHeader(symbol: "square.dashed", title: multi ? "\(elements.count) element edits" : "Element edit")
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(elements) { el in
+                    HStack(alignment: .top, spacing: 9) {
+                        if multi {
+                            Text("\(el.id + 1)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .frame(width: 20, height: 20)
+                                .background(Theme.accent.opacity(0.12), in: Circle())
+                        }
+                        if let sh = el.thumbnail, !sh.isEmpty {
+                            RemoteImage(url: sh, maxHeight: 44)
+                                .frame(width: 64, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(el.label)
+                                    .font(.system(.caption, design: .monospaced).weight(.medium))
+                                    .foregroundStyle(Theme.Text.primary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Theme.Palette.border.opacity(0.5), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .lineLimit(1)
+                                if let src = el.source {
+                                    Text(src).font(.system(.caption2, design: .monospaced)).foregroundStyle(Theme.Text.tertiary).lineLimit(1)
+                                }
+                                if let b = el.box {
+                                    Text(b).font(.system(.caption2, design: .monospaced)).foregroundStyle(Theme.Text.tertiary)
+                                }
+                            }
+                            if let n = el.change, !n.isEmpty {
+                                Text(n)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Theme.Text.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+        .textSelection(.enabled)
+    }
+}
+
+private extension Color {
+    /// `#rrggbb` (or `#rgb`); nil for anything else.
+    init?(hex: String) {
+        var h = hex.trimmingCharacters(in: .whitespaces)
+        if h.hasPrefix("#") { h.removeFirst() }
+        if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xff) / 255, green: Double((v >> 8) & 0xff) / 255, blue: Double(v & 0xff) / 255)
+    }
+
+    /// Whether black text reads better on it than white.
+    var isLight: Bool {
+        let c = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.63
     }
 }
 

@@ -187,6 +187,14 @@ struct MessageMetadata: Sendable, Equatable {
     var optimisticId: String?
     var turnEndReason: String?
     var reasoningDuration: Double?
+    /// The server folded earlier turns into a summary: this row marks the
+    /// fold, and the summary row itself is context for the model only.
+    var isCompactionIndicator: Bool
+    var isCompactionSummary: Bool
+    var compactedMessageCount: Int?
+    var originalTokens: Int?
+    var compactedTokens: Int?
+    var compactionSummary: String?
     var raw: JSONValue
 
     init(_ json: JSONValue?) {
@@ -199,6 +207,12 @@ struct MessageMetadata: Sendable, Equatable {
         optimisticId = j["optimisticId"]?.string
         turnEndReason = j["turnEndReason"]?.string
         reasoningDuration = j["reasoningDuration"]?.double
+        isCompactionIndicator = j["isCompactionIndicator"]?.bool ?? false
+        isCompactionSummary = j["isCompactionSummary"]?.bool ?? false
+        compactedMessageCount = j["compactedMessageCount"]?.int
+        originalTokens = j["originalTokens"]?.int
+        compactedTokens = j["compactedTokens"]?.int
+        compactionSummary = j["compactionSummary"]?.string
     }
 
     mutating func merge(_ json: JSONValue) {
