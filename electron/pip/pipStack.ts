@@ -65,6 +65,10 @@ type PipBounds = { x: number; y: number; width: number; height: number; displayI
 const DEFAULT_W = 380;
 const DEFAULT_H = 250;
 const MARGIN = 16;
+/** Space between the panel's bottom edge and the composer. */
+const COMPOSER_GAP = 12;
+/** Composer height (plus its bottom inset) assumed when it cannot be measured. */
+const FALLBACK_COMPOSER_H = 140;
 const STATE_FILE = () => path.join(app.getPath('userData'), 'pip-stack-state.json');
 
 let win: BrowserWindow | null = null;
@@ -93,17 +97,16 @@ function findMainWindow(): BrowserWindow | null {
     return best;
 }
 
-function rectsIntersect(a: Electron.Rectangle, b: PipBounds): boolean {
-    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-}
-
-function loadSavedBounds(): PipBounds | null {
+/**
+ * The size the user left the panel at. Only the size: a remembered screen
+ * position goes stale as soon as the Alma window moves, so every new panel is
+ * placed by `defaultBounds` instead.
+ */
+function loadSavedSize(): { width: number; height: number } | null {
     try {
         const saved = JSON.parse(fs.readFileSync(STATE_FILE(), 'utf8')) as PipBounds;
-        if (!saved || typeof saved.x !== 'number') return null;
-        // A display can vanish (undocked) — never restore off-screen.
-        if (!screen.getAllDisplays().some(d => rectsIntersect(d.workArea, saved))) return null;
-        return saved;
+        if (!saved || typeof saved.width !== 'number' || typeof saved.height !== 'number') return null;
+        return { width: saved.width, height: saved.height };
     } catch {
         return null;
     }
@@ -119,20 +122,54 @@ function saveBounds(): void {
     }
 }
 
-/** Bottom-right of the Alma window, clamped to that display's work area. */
-function defaultBounds(): PipBounds {
-    const main = findMainWindow();
+/** The Alma main window the panel belongs to. */
+function mainWindowForPip(): BrowserWindow | null {
+    const main = getMainWindow();
+    return main && !main.isDestroyed() ? main : findMainWindow();
+}
+
+/**
+ * Bottom-right of the Alma window, resting just above the composer (so it
+ * covers neither what the user types nor the send button), clamped to that
+ * display's work area. `composerTop` is the composer's screen y; without it
+ * the composer's usual height is assumed.
+ */
+function defaultBounds(size: { width: number; height: number }, composerTop?: number | null): PipBounds {
+    const { width, height } = size;
+    const main = mainWindowForPip();
     if (main && !main.isDestroyed()) {
         const b = main.getBounds();
         const wa = screen.getDisplayMatching(b).workArea;
-        let x = b.x + b.width - DEFAULT_W - MARGIN;
-        let y = b.y + b.height - DEFAULT_H - MARGIN;
-        x = Math.max(wa.x + MARGIN, Math.min(x, wa.x + wa.width - DEFAULT_W - MARGIN));
-        y = Math.max(wa.y + MARGIN, Math.min(y, wa.y + wa.height - DEFAULT_H - MARGIN));
-        return { x, y, width: DEFAULT_W, height: DEFAULT_H };
+        const bottom = composerTop ?? b.y + b.height - FALLBACK_COMPOSER_H;
+        let x = b.x + b.width - width - MARGIN;
+        let y = bottom - COMPOSER_GAP - height;
+        x = Math.max(wa.x + MARGIN, Math.min(x, wa.x + wa.width - width - MARGIN));
+        y = Math.max(wa.y + MARGIN, Math.min(y, wa.y + wa.height - height - MARGIN));
+        return { x, y, width, height };
     }
     const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    return { x: wa.x + wa.width - DEFAULT_W - MARGIN, y: wa.y + wa.height - DEFAULT_H - MARGIN, width: DEFAULT_W, height: DEFAULT_H };
+    return { x: wa.x + wa.width - width - MARGIN, y: wa.y + wa.height - height - MARGIN, width, height };
+}
+
+/**
+ * Screen y of the main window's composer top: the rightmost visible prompt
+ * input (the right pane's in a split). Null when there is none (settings,
+ * home page without one) or the renderer does not answer promptly.
+ */
+async function composerTopOnScreen(main: BrowserWindow): Promise<number | null> {
+    try {
+        const top = await Promise.race([
+            main.webContents.executeJavaScript(
+                `(() => { let best = null; for (const f of document.querySelectorAll('form[data-slot="prompt-input"]')) { const r = f.getBoundingClientRect(); if (!r.width || !r.height) continue; if (!best || r.right > best.right) best = r; } return best ? best.top : null; })()`,
+                true
+            ) as Promise<number | null>,
+            new Promise<null>(r => setTimeout(() => r(null), 500)),
+        ]);
+        if (typeof top !== 'number' || main.isDestroyed()) return null;
+        return main.getContentBounds().y + Math.round(top);
+    } catch {
+        return null;
+    }
 }
 
 // ------------------------------------------------------------- anchoring
@@ -143,7 +180,7 @@ let lastMainBounds: Electron.Rectangle | null = null;
 
 function attachToMainWindow(): void {
     detachFromMainWindow();
-    const main = findMainWindow();
+    const main = mainWindowForPip();
     if (!main || main.isDestroyed()) return;
     anchoredMain = main;
     lastMainBounds = main.getBounds();
@@ -195,7 +232,8 @@ function focusMainWindow(): void {
 
 function ensureWindow(): BrowserWindow {
     if (win && !win.isDestroyed()) return win;
-    const bounds = loadSavedBounds() ?? defaultBounds();
+    const size = loadSavedSize() ?? { width: DEFAULT_W, height: DEFAULT_H };
+    const bounds = defaultBounds(size);
     win = new BrowserWindow({
         width: bounds.width,
         height: bounds.height,
@@ -272,6 +310,20 @@ function ensureWindow(): BrowserWindow {
         });
     });
     attachToMainWindow();
+    // Refine the estimate with the composer's real top. Skipped once the panel
+    // moved (the user dragged it, or it was fitted to its content — the fit
+    // keeps the bottom edge, so re-derive from that).
+    const created = win;
+    const main = mainWindowForPip();
+    if (main) {
+        void composerTopOnScreen(main).then(composerTop => {
+            if (composerTop === null || created.isDestroyed() || win !== created) return;
+            const b = created.getBounds();
+            if (b.x !== bounds.x || b.y + b.height !== bounds.y + bounds.height) return;
+            const placed = defaultBounds({ width: b.width, height: b.height }, composerTop);
+            if (placed.y !== b.y) created.setBounds(placed);
+        });
+    }
     return win;
 }
 
