@@ -28,7 +28,7 @@ export class APIClient {
         }
     }
 
-    private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    private async request<T>(endpoint: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
         if (!this.baseURL) {
             await this.initialize();
         }
@@ -38,13 +38,17 @@ export class APIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetchWithTimeout(url, {
-            headers: {
-                'Content-Type': 'application/json',
-                ...options.headers,
+        const response = await fetchWithTimeout(
+            url,
+            {
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...options.headers,
+                },
+                ...options,
             },
-            ...options,
-        });
+            timeoutMs
+        );
 
         if (!response.ok) {
             const errorData = await response.json().catch(() => ({ error: 'Network error' }));
@@ -98,8 +102,29 @@ export class APIClient {
     }
 
     // Plugin provider authentication
-    async authenticatePluginProvider(id: string): Promise<{ success: boolean; error?: string }> {
-        return this.request<{ success: boolean; error?: string }>(`/api/providers/${encodeURIComponent(id)}/authenticate`, {
+    async authenticatePluginProvider(id: string): Promise<{ success: boolean; error?: string; cancelled?: boolean }> {
+        // Signing in waits on the user in a browser (plugins time out after 5 minutes).
+        return this.request<{ success: boolean; error?: string; cancelled?: boolean }>(
+            `/api/providers/${encodeURIComponent(id)}/authenticate`,
+            { method: 'POST' },
+            6 * 60_000
+        );
+    }
+
+    // Sign-in links and OAuth callbacks a plugin could not open itself (alma-server)
+    async getPluginSignInPrompts(): Promise<{ prompts: PluginSignInPrompt[] }> {
+        return this.request<{ prompts: PluginSignInPrompt[] }>('/api/plugin-sign-in/prompts');
+    }
+
+    async completePluginSignIn(promptId: string, callbackUrl: string): Promise<{ ok: boolean; error?: string }> {
+        return this.request<{ ok: boolean; error?: string }>(`/api/plugin-sign-in/prompts/${encodeURIComponent(promptId)}/complete`, {
+            method: 'POST',
+            body: JSON.stringify({ callbackUrl }),
+        });
+    }
+
+    async cancelPluginSignIn(promptId: string): Promise<{ ok: boolean }> {
+        return this.request<{ ok: boolean }>(`/api/plugin-sign-in/prompts/${encodeURIComponent(promptId)}/cancel`, {
             method: 'POST',
         });
     }
@@ -403,6 +428,15 @@ export class APIClient {
         }
         return response.json();
     }
+}
+
+export interface PluginSignInPrompt {
+    id: string;
+    pluginId: string;
+    kind: 'link' | 'callback';
+    url: string;
+    callbackUrl?: string;
+    createdAt: number;
 }
 
 export interface RebuildProgress {

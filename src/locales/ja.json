@@ -2340,6 +2340,19 @@
             "deleteMatching": "一致項目を削除"
         },
         "providersUi": {
+            "remoteSignIn": {
+                "title": "{{name}} にサインイン",
+                "description": "Alma はブラウザのないサーバーで動作しているため、このコンピューターでサインインしてください。",
+                "openStep": "サインインページを開いてサインイン",
+                "openButton": "サインインページを開く",
+                "copyLink": "リンクをコピー",
+                "copied": "コピーしました",
+                "copyFailed": "リンクをコピーできませんでした",
+                "pasteStep": "遷移先のアドレスを貼り付け",
+                "pasteHint": "サインイン後、ブラウザは {{host}} に移動し、接続できないページが表示されます。これは正常です。アドレスバーからそのページのアドレス全体をコピーして、ここに貼り付けてください。",
+                "finish": "サインインを完了",
+                "waiting": "サインインが完了すると Alma が自動的に接続します。"
+            },
             "versionHintBefore": "一部のプロバイダーは URL 末尾にバージョンパス（例：",
             "versionHintAfter": "）が必要です。リクエスト失敗時は追加を試してください。",
             "capVision": "画像認識",

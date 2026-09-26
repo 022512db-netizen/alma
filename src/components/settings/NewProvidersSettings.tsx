@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef, memo } from 'react';
 import i18n from '@/lib/i18n';
 import { toast } from 'sonner';
+import { RemoteSignInDialog } from './RemoteSignInDialog';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -2137,6 +2138,10 @@ export function NewProvidersSettings() {
 
     return (
         <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden pl-1 pt-1">
+            <RemoteSignInDialog
+                active={!!connectingPluginProvider}
+                providerName={pluginProvidersList.find(p => p.id === connectingPluginProvider)?.name ?? ''}
+            />
             {/* Header — hidden on the phone's drill-in detail view */}
             <div className={cn('mb-6 flex-shrink-0 gap-3', isIOS ? 'flex flex-col' : 'flex items-center', isIOS && mobileDetail && 'hidden')}>
                 <div className={cn('relative flex', isIOS ? 'w-full' : 'min-w-[8rem] max-w-[16rem] flex-1')}>
@@ -4033,7 +4038,7 @@ export function NewProvidersSettings() {
                                                                 if (result.success) {
                                                                     toast.success(i18n.t('settings.providersUi.authSuccess'));
                                                                     await refreshProviders();
-                                                                } else {
+                                                                } else if (!result.cancelled) {
                                                                     toast.error(result.error || i18n.t('settings.providersUi.authFailed'));
                                                                 }
                                                             } catch (error) {
@@ -4116,7 +4121,7 @@ export function NewProvidersSettings() {
                                                                         if (result.success) {
                                                                             toast.success(i18n.t('settings.providersUi.accountAdded'));
                                                                             await refreshProviders();
-                                                                        } else {
+                                                                        } else if (!result.cancelled) {
                                                                             toast.error(result.error || i18n.t('settings.providersUi.addAccountFailed'));
                                                                         }
                                                                     } catch (error) {

@@ -8,6 +8,7 @@
 
 import type { ProviderDefinition, ProviderModelInfo, ProviderSDKConfig, RegisteredProvider, ProviderInitContext, ProviderAccountInfo } from './context';
 import type { Disposable } from './types';
+import { runSignIn } from './remoteSignIn';
 
 // ============================================================================
 // Provider Registry
@@ -213,7 +214,16 @@ class ProviderRegistry {
         }
 
         console.log('[ProviderRegistry] Calling provider.authenticate()');
-        const result = await registered.definition.authenticate();
+        const definition = registered.definition;
+        const result = await runSignIn(
+            registered.pluginId,
+            () => definition.authenticate!(),
+            () => ({
+                success: false,
+                error: 'Sign-in cancelled',
+                cancelled: true,
+            })
+        );
 
         // Clear caches and notify listeners that provider state changed after authentication
         if (result.success) {

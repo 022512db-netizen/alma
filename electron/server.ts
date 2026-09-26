@@ -322,6 +322,7 @@ import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
+import { cancelPrompt as cancelSignInPrompt, completeCallback as completeSignInCallback, listPrompts as listSignInPrompts } from './plugins/remoteSignIn';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
@@ -3827,6 +3828,18 @@ export class APIServer {
         this.app.post('/api/providers/:id/test', this.testProvider.bind(this));
         this.app.post('/api/providers/:id/authenticate', this.authenticatePluginProvider.bind(this));
         this.app.post('/api/providers/:id/logout', this.logoutPluginProvider.bind(this));
+        // Plugin sign-in without a local browser (alma-server): see plugins/remoteSignIn.ts
+        this.app.get('/api/plugin-sign-in/prompts', (_req, res) => {
+            res.json({ prompts: listSignInPrompts() });
+        });
+        this.app.post('/api/plugin-sign-in/prompts/:id/complete', (req, res) => {
+            const input = typeof req.body?.callbackUrl === 'string' ? req.body.callbackUrl : '';
+            const result = completeSignInCallback(req.params.id, input);
+            res.status(result.ok ? 200 : 400).json(result);
+        });
+        this.app.post('/api/plugin-sign-in/prompts/:id/cancel', (req, res) => {
+            res.json({ ok: cancelSignInPrompt(req.params.id) });
+        });
         this.app.get('/api/providers/:id/accounts', this.getProviderAccounts.bind(this));
         this.app.delete('/api/providers/:id/accounts/:accountId', this.removeProviderAccount.bind(this));
         this.app.post('/api/providers/:id/refresh-quotas', this.refreshProviderQuotas.bind(this));

@@ -2443,6 +2443,19 @@
             "deleteMatching": "删除匹配项"
         },
         "providersUi": {
+            "remoteSignIn": {
+                "title": "登录 {{name}}",
+                "description": "Alma 运行在没有浏览器的服务器上，请在这台电脑上完成登录。",
+                "openStep": "打开登录页并登录",
+                "openButton": "打开登录页",
+                "copyLink": "复制链接",
+                "copied": "已复制",
+                "copyFailed": "无法复制链接",
+                "pasteStep": "粘贴跳转后的地址",
+                "pasteHint": "登录后浏览器会跳到 {{host}}，并显示无法访问。这是正常的：从地址栏复制这个页面的完整地址，粘贴到这里。",
+                "finish": "完成登录",
+                "waiting": "登录完成后 Alma 会自动连接。"
+            },
             "versionHintBefore": "部分服务商要求 URL 末尾带版本路径（例如",
             "versionHintAfter": "）。请求失败时可尝试追加。",
             "capVision": "视觉",

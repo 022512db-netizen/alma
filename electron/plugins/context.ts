@@ -9,6 +9,7 @@ import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 import { statusBarManager } from './statusBarManager';
 import { providerRegistry } from './providerRegistry';
+import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
 import { getMainWindow } from '../main-window-ref';
 
 // ============================================================================
@@ -515,6 +516,8 @@ export interface ProviderChatResponse {
 export interface ProviderAuthResult {
     success: boolean;
     error?: string;
+    /** The user cancelled the sign-in; not an error to report. */
+    cancelled?: boolean;
 }
 
 /** Per-model quota information */
@@ -1342,6 +1345,8 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
             },
             async openExternal(url: string): Promise<boolean> {
                 logger.info(`openExternal called with URL: ${url}`);
+                // No browser here (alma-server): hand a sign-in link to the web UI.
+                if (offerLink(plugin.id, url)) return true;
                 try {
                     await shell.openExternal(url);
                     logger.info('openExternal succeeded');
@@ -1408,9 +1413,11 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         }
                     };
 
+                    let withdrawRemotePrompt: (() => void) | null = null;
                     const safeResolve = (value: { code: string; state?: string } | null) => {
                         if (!isResolved) {
                             isResolved = true;
+                            withdrawRemotePrompt?.();
                             cleanup();
                             resolve(value);
                         }
@@ -1502,6 +1509,12 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
 
                     const openBrowser = () => {
                         logger.info(`OAuth callback server listening on port ${callbackPort}`);
+                        // No browser here (alma-server): the web UI opens the link on the
+                        // user's computer and completes the callback from the pasted address.
+                        if (isRemoteSignInHost()) {
+                            withdrawRemotePrompt ??= offerCallback(plugin.id, authUrl, `http://localhost:${callbackPort}${callbackPath}`, safeResolve);
+                            return;
+                        }
                         // Open browser to auth URL
                         shell.openExternal(authUrl).catch(err => {
                             logger.error('Failed to open browser:', err);
@@ -1530,6 +1543,11 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                             return;
                         }
                         logger.error('OAuth server error:', err);
+                        // A pasted callback address does not need the local port.
+                        if (isRemoteSignInHost() && !isResolved) {
+                            openBrowser();
+                            return;
+                        }
                         safeResolve(null);
                     });
 

@@ -62,6 +62,13 @@ ssh -N -L 23001:127.0.0.1:23001 you@your-server
 It is the full Alma interface: add providers and models in Settings, then chat.
 Files the agent produces download to your computer when you open them.
 
+Subscription providers (Codex, Cursor) sign in through a browser. On a server,
+Connect opens a dialog with the sign-in link to open on your computer (the link
+is also printed in the server log). Codex then sends your browser to
+`localhost:1455`, which fails to load; paste that page's address into the
+dialog to finish. Forwarding the port as well (`-L 1455:127.0.0.1:1455`) makes
+that redirect complete on its own.
+
 ## Chat from your phone
 
 The phone reaches the server through the Alma relay, end-to-end encrypted.

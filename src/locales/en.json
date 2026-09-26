@@ -2445,6 +2445,19 @@
             "deleteMatching": "Delete Matching"
         },
         "providersUi": {
+            "remoteSignIn": {
+                "title": "Sign in to {{name}}",
+                "description": "Alma is running on a server without a browser, so you sign in here, on this computer.",
+                "openStep": "Open the sign-in page and sign in",
+                "openButton": "Open sign-in page",
+                "copyLink": "Copy link",
+                "copied": "Copied",
+                "copyFailed": "Could not copy the link",
+                "pasteStep": "Paste the address you land on",
+                "pasteHint": "After signing in, your browser goes to {{host}} and shows a page that can't be reached. That's expected: copy that page's full address from the address bar and paste it here.",
+                "finish": "Finish sign-in",
+                "waiting": "Alma connects as soon as you've signed in."
+            },
             "versionHintBefore": "Some providers require a version path (e.g.",
             "versionHintAfter": ") at the end of the URL. If requests fail, try appending one.",
             "capVision": "Vision",
