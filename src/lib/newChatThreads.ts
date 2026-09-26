@@ -74,8 +74,13 @@ class NewChatThreadManager {
             // sat above everything, and deleting it promoted the next one.
             return sortedThreads;
         } catch (error) {
+            // Rethrow instead of answering []: SWR caches a resolved [] as the
+            // real list and never retries, so a fetch that raced a server
+            // still starting (first launch after an update) left every
+            // project empty until a restart. An error keeps the last list and
+            // lets SWR retry.
             console.error('Failed to get threads:', error);
-            return [];
+            throw error;
         }
     }
 
