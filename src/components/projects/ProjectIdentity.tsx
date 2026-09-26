@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import EmojiPicker, { EmojiStyle, Theme } from 'emoji-picker-react';
 import useSWR from 'swr';
-import { AppWindow, Pencil } from 'lucide-react';
+import { AppWindow, Globe, Pencil } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { workspaceApiClient, type Workspace } from '@/services';
 import { projectGlyph } from '@/lib/workspaceDisplay';
 import { cn } from '@/lib/utils';
 import { AppIconPicker } from './AppIconPicker';
+import { SiteIconPicker } from './SiteIconPicker';
 
 /**
  * The project card's title row: the icon opens an emoji picker (or, on its
@@ -24,7 +25,7 @@ export function ProjectIdentity({ workspace }: { workspace: Workspace }) {
     useEffect(() => setName(workspace.name), [workspace.name]);
 
     const [pickerOpen, setPickerOpen] = useState(false);
-    const [pickerView, setPickerView] = useState<'emoji' | 'apps'>('emoji');
+    const [pickerView, setPickerView] = useState<'emoji' | 'apps' | 'site'>('emoji');
     // Fetched while the picker is open, so the apps page opens already filled and the entry only shows where supported.
     const { data: installed } = useSWR(pickerOpen ? ['installed-apps'] : null, () => workspaceApiClient.getInstalledApps(), {
         revalidateOnFocus: false,
@@ -102,6 +103,8 @@ export function ProjectIdentity({ workspace }: { workspace: Workspace }) {
                 <PopoverContent className="w-auto overflow-hidden p-0" align="start" sideOffset={6}>
                     {pickerView === 'apps' ? (
                         <AppIconPicker apps={installed?.apps} onBack={() => setPickerView('emoji')} onPick={dataUrl => void saveIcon(dataUrl)} />
+                    ) : pickerView === 'site' ? (
+                        <SiteIconPicker onBack={() => setPickerView('emoji')} onPick={dataUrl => void saveIcon(dataUrl)} />
                     ) : (
                         <>
                             <EmojiPicker
@@ -134,6 +137,14 @@ export function ProjectIdentity({ workspace }: { workspace: Workspace }) {
                                         <span className="flex-1 truncate text-left">{t('projectCard.fromApp')}</span>
                                     </button>
                                 )}
+                                <button
+                                    type="button"
+                                    onClick={() => setPickerView('site')}
+                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                >
+                                    <Globe size={13} className="shrink-0" />
+                                    <span className="flex-1 truncate text-left">{t('projectCard.fromWebsite')}</span>
+                                </button>
                                 {icon && (
                                     <button
                                         type="button"

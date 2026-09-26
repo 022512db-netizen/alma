@@ -384,6 +384,7 @@ import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/hand
 import { subscribeUserQuestions } from './user-question';
 import { subscribeToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
+import { siteIcon } from './site-icon';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -6519,6 +6520,17 @@ export class APIServer {
                 res.setHeader('Content-Type', 'image/png');
                 res.setHeader('Cache-Control', 'private, max-age=3600');
                 res.end(png);
+            } catch (error) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+
+        // A website's icon, for using it as a project icon
+        this.app.get('/api/system/site-icon', async (req, res) => {
+            try {
+                const dataUrl = typeof req.query.url === 'string' ? await siteIcon(req.query.url) : null;
+                if (!dataUrl) return res.status(404).json({ error: 'No icon found' });
+                res.json({ dataUrl });
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }

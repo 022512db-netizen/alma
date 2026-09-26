@@ -317,6 +317,12 @@ class WorkspaceAPIClient {
         return `${this.baseURL}/api/system/installed-apps/icon?path=${encodeURIComponent(appPath)}`;
     }
 
+    /** A website's icon as a data URL (64px); rejects when the site has none that can be read. */
+    async getSiteIcon(url: string): Promise<string> {
+        const { dataUrl } = await this.request<{ dataUrl: string }>(`/api/system/site-icon?url=${encodeURIComponent(url)}`, {}, 30_000);
+        return dataUrl;
+    }
+
     async deleteWorkspace(id: string): Promise<void> {
         await this.request(`/api/workspaces/${id}`, {
             method: 'DELETE',
