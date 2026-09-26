@@ -20,12 +20,14 @@ import {
     screen,
     type WebContents,
     type Debugger,
+    session,
 } from 'electron';
 import { withOperationTimeout } from './operationTimeout';
 import { IAB_CDP_TIMEOUT_MS, sendDebuggerCommandWithTimeout } from './debuggerCommand';
 import fs from 'fs';
 import path from 'path';
-import { PREVIEW_BROWSER_PARTITION } from './chromeProfileImporter';
+import { environmentOfSession, resolveBrowserEnvironment } from '../browser-environments';
+import { DEFAULT_BROWSER_ENV_ID, partitionForEnv } from '../../src/lib/browserEnvironments';
 import { getMainWindow } from '../main-window-ref';
 import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
@@ -161,6 +163,8 @@ export interface IabPageInfo {
     title: string;
     canGoBack: boolean;
     canGoForward: boolean;
+    /** The browser environment (separate cookies) the tab is in. */
+    env?: string;
 }
 
 // A Playwright-style locator chain sent from the CLI.
@@ -313,14 +317,15 @@ export class IabManager {
     }
 
     /** List bound workspaces (for `alma iab status`). */
-    listTargets(): Array<{ workspaceId: string; webContentsId: number; url: string; hdRender?: IabHdRender; viewportOverride?: boolean }> {
-        const out: Array<{ workspaceId: string; webContentsId: number; url: string; hdRender?: IabHdRender; viewportOverride?: boolean }> = [];
+    listTargets(): Array<{ workspaceId: string; webContentsId: number; url: string; env: string; hdRender?: IabHdRender; viewportOverride?: boolean }> {
+        const out: Array<{ workspaceId: string; webContentsId: number; url: string; env: string; hdRender?: IabHdRender; viewportOverride?: boolean }> = [];
         for (const t of this.targets.values()) {
             if (t.wc.isDestroyed() || isViewerKey(t.workspaceId)) continue;
             out.push({
                 workspaceId: t.workspaceId,
                 webContentsId: t.webContentsId,
                 url: safeUrl(t.wc),
+                env: environmentOfSession(t.wc.session)?.name ?? 'Default',
                 ...(t.hdRender ? { hdRender: { ...t.hdRender } } : {}),
                 ...(t.viewportOverride ? { viewportOverride: true } : {}),
             });
@@ -432,12 +437,12 @@ export class IabManager {
      * currently bound, so "bound" here means a *different* guest showed up.
      * Returns true once bound.
      */
-    async requestAgentTab(workspaceId: string | undefined, url: string, replacing?: number, threadId?: string): Promise<boolean> {
+    async requestAgentTab(workspaceId: string | undefined, url: string, replacing?: number, threadId?: string, envId?: string): Promise<boolean> {
         const win = getMainWindow();
         if (!win || win.isDestroyed()) return false;
         // The thread lets the renderer recognize the thread on screen even while
         // its sidebar is still binding the (just provisioned) workspace.
-        win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url, threadId: threadId ?? null });
+        win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url, threadId: threadId ?? null, envId: envId ?? null });
         // The tab binds on the page's dom-ready (a webview has no webContents id
         // before it), so a slow first load delays the bind. Too short a wait sends
         // the agent to the hidden window while its sidebar tab keeps loading.
@@ -507,7 +512,12 @@ export class IabManager {
         );
     }
 
-    async navigate(workspaceId: string | undefined, url: string, thread?: { id: string; title?: string }): Promise<IabPageInfo> {
+    async navigate(workspaceId: string | undefined, url: string, thread?: { id: string; title?: string }, env?: string): Promise<IabPageInfo> {
+        // `env` names a browser environment (separate cookies). A tab's
+        // environment is fixed, so asking for a different one than the bound
+        // tab's opens a new agent tab in it; without `env` the agent keeps
+        // browsing in whatever environment its tab is in (default for a new one).
+        const envId = env ? resolveBrowserEnvironment(env) : undefined;
         // No browser open yet? Open a fresh agent tab in the sidebar and let it
         // load the URL, so the user watches the agent browse rather than hitting
         // "open the Preview panel first". A bound tab that is the USER's page
@@ -515,13 +525,18 @@ export class IabManager {
         // user is reading — it gets a tab of its own beside it.
         let openedFreshTab = false;
         const current = this.liveTarget(workspaceId);
-        if (current?.userOwned) {
-            openedFreshTab = await this.requestAgentTab(workspaceId, url, current.webContentsId, thread?.id);
+        const wrongEnv = !!current && !!envId && current.wc.session !== session.fromPartition(partitionForEnv(envId));
+        if (current?.userOwned || wrongEnv) {
+            openedFreshTab = await this.requestAgentTab(workspaceId, url, current!.webContentsId, thread?.id, envId);
             if (!openedFreshTab) {
-                throw new Error('The sidebar browser tab belongs to the user; could not open a tab for the agent.');
+                throw new Error(
+                    wrongEnv
+                        ? 'Could not open a tab in that browser environment.'
+                        : 'The sidebar browser tab belongs to the user; could not open a tab for the agent.'
+                );
             }
         } else if (!current) {
-            openedFreshTab = await this.requestAgentTab(workspaceId, url, undefined, thread?.id);
+            openedFreshTab = await this.requestAgentTab(workspaceId, url, undefined, thread?.id, envId);
         }
         // A fresh tab never opens the dock; with the dock closed the PIP is the
         // only place the user sees the page, so show it while the page loads.
@@ -627,6 +642,7 @@ export class IabManager {
             title: t.wc.getTitle(),
             canGoBack: nav?.canGoBack?.() ?? wcAny.canGoBack?.() ?? false,
             canGoForward: nav?.canGoForward?.() ?? wcAny.canGoForward?.() ?? false,
+            env: environmentOfSession(t.wc.session)?.name ?? 'Default',
         };
     }
 
@@ -1469,7 +1485,18 @@ export class IabManager {
     // preview partition and extract their content (WebFetch that carries the
     // user's login). Mirrors Codex `browser.tabs.content`.
     // ---------------------------------------------------------------------
-    async fetchUrls(urls: string[], opts?: { html?: boolean; waitMs?: number; timeoutMs?: number }): Promise<IabActionResult> {
+    async fetchUrls(
+        urls: string[],
+        opts?: { html?: boolean; waitMs?: number; timeoutMs?: number; env?: string; workspaceId?: string }
+    ): Promise<IabActionResult> {
+        // Whose login: the named environment, else the one the agent's tab is
+        // in (a fetch should see what that tab sees), else the default.
+        let partition = partitionForEnv(opts?.env ? resolveBrowserEnvironment(opts.env) : DEFAULT_BROWSER_ENV_ID);
+        if (!opts?.env) {
+            const bound = this.liveTarget(opts?.workspaceId);
+            const boundEnv = bound ? environmentOfSession(bound.wc.session) : null;
+            if (boundEnv) partition = partitionForEnv(boundEnv.id);
+        }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const out: any[] = [];
         for (const url of urls) {
@@ -1477,7 +1504,7 @@ export class IabManager {
             try {
                 win = new BrowserWindow({
                     show: false,
-                    webPreferences: { partition: PREVIEW_BROWSER_PARTITION, sandbox: true, contextIsolation: true },
+                    webPreferences: { partition, sandbox: true, contextIsolation: true },
                 });
                 const timeoutMs = opts?.timeoutMs ?? 30_000;
                 await Promise.race([win.loadURL(url), new Promise((_r, rej) => setTimeout(() => rej(new Error('load timeout')), timeoutMs))]);

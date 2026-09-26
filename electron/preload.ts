@@ -148,8 +148,9 @@ contextBridge.exposeInMainWorld('almaIab', {
     pipStatus: () => ipcRenderer.invoke('iab:pip-status'),
     // Agent-driven "open a new tab": main pushes this when the agent starts
     // browsing with no in-app browser open, so the renderer opens a visible tab.
-    onOpenTab: (callback: (payload: { workspaceId: string | null; url: string; threadId?: string | null }) => void) => {
-        const handler = (_: unknown, payload: { workspaceId: string | null; url: string; threadId?: string | null }) => callback(payload);
+    onOpenTab: (callback: (payload: { workspaceId: string | null; url: string; threadId?: string | null; envId?: string | null }) => void) => {
+        const handler = (_: unknown, payload: { workspaceId: string | null; url: string; threadId?: string | null; envId?: string | null }) =>
+            callback(payload);
         ipcRenderer.on('iab:open-tab', handler);
         return () => ipcRenderer.removeListener('iab:open-tab', handler);
     },
@@ -192,6 +193,9 @@ contextBridge.exposeInMainWorld('almaIab', {
     // Renderer → main: the enlarged element's CSS box before enlargement (the
     // page's viewport), on enlargement and on every resize.
     reportHdViewport: (webContentsId: number, width: number, height: number) => ipcRenderer.send('iab:hd-viewport', webContentsId, width, height),
+    // Renderer → main: a browser environment was deleted; wipe its cookies,
+    // storage and cache.
+    clearEnvironment: (envId: string) => ipcRenderer.invoke('iab:clear-environment', envId) as Promise<{ success: boolean; error?: string }>,
 });
 
 // Expose browser-profile import API. Lists Chromium-family profiles on disk and

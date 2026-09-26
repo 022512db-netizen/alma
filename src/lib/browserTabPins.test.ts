@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserTab } from '@/atoms/browserTabs';
-import { readPinnedBrowserTabs, setTabPinned, withPinnedTabs, writePinnedBrowserTabs } from './browserTabPins';
+import { dropPinsInEnvironment, readPinnedBrowserTabs, setTabPinned, withPinnedTabs, writePinnedBrowserTabs } from './browserTabPins';
 
 function memoryStorage(): Storage {
     const m = new Map<string, string>();
@@ -86,5 +86,32 @@ describe('browser tab pins', () => {
         const next = setTabPinned({ tabs: [agent], activeTabId: agent.id, agentTabId: agent.id }, agent.id, true);
         expect(next.tabs[0]).toMatchObject({ pinned: true, origin: 'user' });
         expect(next.agentTabId).toBeUndefined();
+    });
+});
+
+describe('browser tab pins across environments', () => {
+    it('keeps the same site pinned once per environment and restores each in its own environment', () => {
+        const storage = memoryStorage();
+        writePinnedBrowserTabs(storage, 'ws1', [tab('https://a.test/', { pinned: true }), tab('https://a.test/', { pinned: true, envId: 'work' })]);
+        const pins = readPinnedBrowserTabs(storage, 'ws1');
+        expect(pins.map(p => [p.url, p.envId])).toEqual([
+            ['https://a.test/', undefined],
+            ['https://a.test/', 'work'],
+        ]);
+        const state = withPinnedTabs(undefined, pins, makeId, blank);
+        expect(state.tabs.filter(t => t.pinned).map(t => t.envId)).toEqual([undefined, 'work']);
+        // A strip that already has the default one only gains the work one.
+        const a = tab('https://a.test/', { pinned: true });
+        const next = withPinnedTabs({ tabs: [a], activeTabId: a.id }, pins, makeId, blank);
+        expect(next.tabs.map(t => t.envId)).toEqual([undefined, 'work']);
+    });
+
+    it('drops a deleted environment’s pins from every workspace', () => {
+        const storage = memoryStorage();
+        writePinnedBrowserTabs(storage, 'ws1', [tab('https://a.test/', { pinned: true }), tab('https://b.test/', { pinned: true, envId: 'work' })]);
+        writePinnedBrowserTabs(storage, 'ws2', [tab('https://c.test/', { pinned: true, envId: 'work' })]);
+        dropPinsInEnvironment(storage, 'work');
+        expect(readPinnedBrowserTabs(storage, 'ws1').map(p => p.url)).toEqual(['https://a.test/']);
+        expect(readPinnedBrowserTabs(storage, 'ws2')).toEqual([]);
     });
 });

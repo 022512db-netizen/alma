@@ -2,7 +2,7 @@ import { memo, useCallback } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
 import { agentBrowsingWorkspacesAtom, browserTabsAtom, type BrowserTab } from '@/atoms/browserTabs';
 import { BrowserTabView } from './BrowserTabView';
-import { PREVIEW_BROWSER_PARTITION } from './PreviewContainer';
+import { partitionForEnv } from '@/lib/browserEnvironments';
 
 interface IabRegisterBridge {
     register: (workspaceId: string, webContentsId: number, meta?: { userOwned?: boolean }) => Promise<unknown>;
@@ -65,12 +65,12 @@ export const BackgroundAgentBrowsers = memo(function BackgroundAgentBrowsers({
                     style={{ position: 'fixed', left: 60, top: 60, width, height, zIndex: -1, opacity: 0, pointerEvents: 'none' }}
                 >
                     <BrowserTabView
-                        key={tab.id}
+                        key={`${tab.id}:${tab.envId ?? ''}`}
                         tab={tab}
                         active
                         keepPainting
                         interactive={false}
-                        partition={PREVIEW_BROWSER_PARTITION}
+                        partition={partitionForEnv(tab.envId)}
                         onNavState={patch => updateTab(ws, tab.id, patch)}
                         onReady={wcId => {
                             const iab = (window as unknown as { almaIab?: IabRegisterBridge }).almaIab;

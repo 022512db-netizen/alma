@@ -18,6 +18,12 @@ export const MAX_BROWSER_PINS = 16;
 export interface PinnedBrowserTab {
     url: string;
     title: string;
+    /** Browser environment; unset is the default. The same page can be pinned once per environment. */
+    envId?: string;
+}
+
+function pinKey(t: { url: string; envId?: string }): string {
+    return `${t.envId ?? ''}\u0000${t.url}`;
 }
 
 type Store = Record<string, PinnedBrowserTab[]>;
@@ -47,9 +53,14 @@ function sanitize(list: unknown): PinnedBrowserTab[] {
     const out: PinnedBrowserTab[] = [];
     for (const item of list) {
         const t = item as Partial<PinnedBrowserTab> | null;
-        if (!t || typeof t.url !== 'string' || !t.url || seen.has(t.url)) continue;
-        seen.add(t.url);
-        out.push({ url: t.url, title: typeof t.title === 'string' ? t.title : '' });
+        if (!t || typeof t.url !== 'string' || !t.url) continue;
+        const envId = typeof t.envId === 'string' && t.envId ? t.envId : undefined;
+        const key = pinKey({ url: t.url, envId });
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(
+            envId ? { url: t.url, title: typeof t.title === 'string' ? t.title : '', envId } : { url: t.url, title: typeof t.title === 'string' ? t.title : '' }
+        );
         if (out.length >= MAX_BROWSER_PINS) break;
     }
     return out;
@@ -64,17 +75,18 @@ export function readPinnedBrowserTabs(storage: Storage | null | undefined, works
 /** Remember the pinned subset of a workspace's strip. No pins clears the workspace's record. */
 export function writePinnedBrowserTabs(storage: Storage | null | undefined, workspaceId: string, tabs: readonly BrowserTab[]): void {
     if (!storage) return;
-    const pins = sanitize(tabs.filter(t => t.pinned && t.url).map(t => ({ url: t.url, title: t.title })));
+    const pins = sanitize(tabs.filter(t => t.pinned && t.url).map(t => ({ url: t.url, title: t.title, envId: t.envId })));
     const store = readStore(storage);
     const current = sanitize(store[workspaceId]);
-    if (current.length === pins.length && current.every((p, i) => p.url === pins[i].url && p.title === pins[i].title)) return;
+    if (current.length === pins.length && current.every((p, i) => p.url === pins[i].url && p.title === pins[i].title && p.envId === pins[i].envId)) return;
     if (pins.length === 0) delete store[workspaceId];
     else store[workspaceId] = pins;
     writeStore(storage, store);
 }
 
 function pinnedTab(pin: PinnedBrowserTab, makeId: () => string): BrowserTab {
-    return { id: makeId(), url: pin.url, title: pin.title, canGoBack: false, canGoForward: false, loading: true, pinned: true };
+    const tab: BrowserTab = { id: makeId(), url: pin.url, title: pin.title, canGoBack: false, canGoForward: false, loading: true, pinned: true };
+    return pin.envId ? { ...tab, envId: pin.envId } : tab;
 }
 
 /**
@@ -91,8 +103,8 @@ export function withPinnedTabs(
     blank: () => BrowserTab
 ): WorkspaceBrowserState {
     const cur = state ?? { tabs: [], activeTabId: '' };
-    const open = new Set(cur.tabs.map(t => t.url));
-    const missing = pins.filter(p => !open.has(p.url)).map(p => pinnedTab(p, makeId));
+    const open = new Set(cur.tabs.map(pinKey));
+    const missing = pins.filter(p => !open.has(pinKey(p))).map(p => pinnedTab(p, makeId));
     if (cur.tabs.length === 0) {
         const seed = blank();
         const tabs = [...missing, seed];
@@ -136,6 +148,22 @@ export function setTabPinned(state: WorkspaceBrowserState, tabId: string, pinned
     };
 }
 
+/** Forget every workspace's pins in a deleted environment. */
+export function dropPinsInEnvironment(storage: Storage | null | undefined, envId: string): void {
+    if (!storage) return;
+    const store = readStore(storage);
+    let changed = false;
+    for (const ws of Object.keys(store)) {
+        const pins = sanitize(store[ws]);
+        const kept = pins.filter(p => p.envId !== envId);
+        if (kept.length === pins.length) continue;
+        changed = true;
+        if (kept.length === 0) delete store[ws];
+        else store[ws] = kept;
+    }
+    if (changed) writeStore(storage, store);
+}
+
 function localStorageOrNull(): Storage | null {
     try {
         return typeof window !== 'undefined' ? window.localStorage : null;
@@ -150,4 +178,8 @@ export function loadPinnedBrowserTabs(workspaceId: string): PinnedBrowserTab[] {
 
 export function persistPinnedBrowserTabs(workspaceId: string, tabs: readonly BrowserTab[]): void {
     writePinnedBrowserTabs(localStorageOrNull(), workspaceId, tabs);
+}
+
+export function forgetPinsInEnvironment(envId: string): void {
+    dropPinsInEnvironment(localStorageOrNull(), envId);
 }

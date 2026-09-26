@@ -16,13 +16,17 @@ export function HomeAgentBrowsers() {
     const setAgentBrowsingWorkspaces = useSetAtom(agentBrowsingWorkspacesAtom);
 
     useEffect(() => {
-        const iab = (window as unknown as { almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string }) => void) => () => void } }).almaIab;
+        const iab = (
+            window as unknown as {
+                almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string; envId?: string | null }) => void) => () => void };
+            }
+        ).almaIab;
         if (!iab?.onOpenTab) return;
-        return iab.onOpenTab(({ workspaceId, url }) => {
+        return iab.onOpenTab(({ workspaceId, url, envId }) => {
             // A request without a workspace has nowhere to park: it belongs to
             // a workspace-less thread, which only the sidebar can host.
             if (!workspaceId) return;
-            setBrowserTabs(prev => ({ ...prev, [workspaceId]: openUrlForBackgroundAgent(prev[workspaceId], url) }));
+            setBrowserTabs(prev => ({ ...prev, [workspaceId]: openUrlForBackgroundAgent(prev[workspaceId], url, envId ?? undefined) }));
             setAgentBrowsingWorkspaces(list => withAgentBrowsingWorkspace(list, workspaceId));
         });
     }, [setBrowserTabs, setAgentBrowsingWorkspaces]);

@@ -7555,7 +7555,7 @@ Options:
         const withWs = (body = {}) => (workspace ? { ...body, workspace } : callerThread ? { ...body, thread: callerThread } : body);
         // Value flags (consume the next arg) and boolean flags — filtered out of
         // positional args for the extension subcommands below.
-        const IAB_VALUE_FLAGS = ['--workspace', '--out', '--limit', '--query', '--source', '--profile', '--auto', '--button', '--wait', '--timeout'];
+        const IAB_VALUE_FLAGS = ['--workspace', '--out', '--limit', '--query', '--source', '--profile', '--auto', '--button', '--wait', '--timeout', '--env'];
         const IAB_BOOL_FLAGS = ['--full', '--base64', '--enter', '--mobile', '--html'];
         const flagVal = name => {
             const i = args.indexOf(name);
@@ -7575,8 +7575,9 @@ Options:
             console.log(`alma iab — control the in-app browser (artifact Preview panel) via CDP
 
   alma iab status                       List open in-app browsers
-  alma iab info                         Current url / title / nav state
-  alma iab goto <url>                   Navigate
+  alma iab info                         Current url / title / nav state / environment
+  alma iab goto <url> [--env <name>]    Navigate (--env: open it in that browser environment)
+  alma iab envs                         List browser environments (separate logins)
   alma iab back | forward | reload      History / reload
   alma iab screenshot [--full] [--out <path>]   Save PNG, print path
   alma iab screenshot [--full] --base64         Print PNG base64 (advanced)
@@ -7597,7 +7598,7 @@ Options:
   alma iab download-media <selector> [--out <p>]   Download an element's media
   alma iab export <pdf|html|mhtml|md> [--out <p>]  Export the page to a file
   alma iab export-gsuite <type> [--out <p>]  Export a Google Doc/Sheet/Slide
-  alma iab fetch <url...> [--html]      Fetch URLs in background (logged-in), print content
+  alma iab fetch <url...> [--html] [--env <name>]   Fetch URLs in background (logged-in), print content
 
  Dialogs / clipboard:
   alma iab dialog watch [--auto accept|dismiss]   Capture JS dialogs
@@ -7626,7 +7627,12 @@ Options:
         if (subcmd === 'status') {
             const data = await api('GET', '/api/iab/status');
             if (!data.targets || data.targets.length === 0) console.log('No in-app browser open. Open the artifact Preview panel.');
-            else for (const t of data.targets) console.log(`  [${t.workspaceId}] ${t.url || '(blank)'}`);
+            else for (const t of data.targets) console.log(`  [${t.workspaceId}] ${t.url || '(blank)'}${t.env && t.env !== 'Default' ? `  (env: ${t.env})` : ''}`);
+            return;
+        }
+        if (subcmd === 'envs') {
+            const data = await api('GET', '/api/iab/envs');
+            for (const e of data.environments || []) console.log(`  ${e.name}${e.id === 'default' ? '  (default)' : ''}`);
             return;
         }
         if (subcmd === 'info') {
@@ -7634,14 +7640,16 @@ Options:
             return;
         }
         if (subcmd === 'goto') {
-            const url = pos[0];
+            const url = posClean[0];
             if (!url) {
-                console.error('Usage: alma iab goto <url>');
+                console.error('Usage: alma iab goto <url> [--env <name>]');
                 process.exit(1);
             }
-            const data = await api('POST', '/api/iab/navigate', withWs({ url }));
+            const env = flagVal('--env');
+            const data = await api('POST', '/api/iab/navigate', withWs(env ? { url, env } : { url }));
             console.log(`Navigated: ${data.title || ''}`);
             if (data.url) console.log(`  ${data.url}`);
+            if (data.env && data.env !== 'Default') console.log(`  environment: ${data.env}`);
             return;
         }
         if (subcmd === 'back' || subcmd === 'forward') {
@@ -7878,11 +7886,16 @@ Options:
                 console.error('Usage: alma iab fetch <url> [<url2>...] [--html]');
                 process.exit(1);
             }
-            const data = await api('POST', '/api/iab/fetch', {
-                urls,
-                html: args.includes('--html'),
-                timeoutMs: flagVal('--timeout') ? parseInt(flagVal('--timeout'), 10) : undefined,
-            });
+            const data = await api(
+                'POST',
+                '/api/iab/fetch',
+                withWs({
+                    urls,
+                    html: args.includes('--html'),
+                    timeoutMs: flagVal('--timeout') ? parseInt(flagVal('--timeout'), 10) : undefined,
+                    env: flagVal('--env'),
+                })
+            );
             if (data.success) prettyPrint(data.value);
             else {
                 console.error(`Fetch failed: ${data.error || 'unknown'}`);

@@ -398,6 +398,11 @@ export interface AppSettings {
     // Appshots — double-modifier press to grab the user's frontmost window
     // (screenshot + AX text) and attach it to the next chat message.
     // 1:1 mirror of Codex's Appshots feature. macOS-only.
+    /** In-app browser. */
+    browser?: {
+        /** Isolated environments (separate cookies/storage); the default environment is implicit. */
+        environments?: Array<{ id: string; name: string; color: string }>;
+    };
     appshots?: {
         /** `null` disables. Same vocabulary as Codex. */
         hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;

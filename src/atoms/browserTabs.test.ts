@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
     claimTabForUser,
+    closeEnvironmentTabs,
     isUserOwnedTab,
     makeBlankTab,
     MAX_BACKGROUND_AGENT_BROWSERS,
     openPopupFromTab,
+    openTabInEnvironment,
     openUrlForAgent,
     openUrlForBackgroundAgent,
     openUrlInTabs,
@@ -149,5 +151,54 @@ describe('withAgentBrowsingWorkspace', () => {
         for (let i = 0; i < MAX_BACKGROUND_AGENT_BROWSERS + 2; i++) list = withAgentBrowsingWorkspace(list, `ws${i}`);
         expect(list).toHaveLength(MAX_BACKGROUND_AGENT_BROWSERS);
         expect(withAgentBrowsingWorkspace(['a', 'b'], 'a')).toEqual(['b', 'a']);
+    });
+});
+
+describe('browser environments', () => {
+    const page = (url: string, envId?: string) => ({ ...makeBlankTab(envId), url, title: url });
+
+    it('opens a page in another environment as a new tab beside it, and just switches a blank tab', () => {
+        const a = page('https://a.test/');
+        const b = page('https://b.test/');
+        const next = openTabInEnvironment({ tabs: [a, b], activeTabId: b.id }, a.id, 'work');
+        expect(next.tabs.map(t => [t.url, t.envId])).toEqual([
+            ['https://a.test/', undefined],
+            ['https://a.test/', 'work'],
+            ['https://b.test/', undefined],
+        ]);
+        expect(next.activeTabId).toBe(next.tabs[1].id);
+
+        const blank = makeBlankTab();
+        const switched = openTabInEnvironment({ tabs: [blank], activeTabId: blank.id }, blank.id, 'work');
+        expect(switched.tabs).toHaveLength(1);
+        expect(switched.tabs[0]).toMatchObject({ id: blank.id, envId: 'work' });
+        // Back to the default environment clears the field.
+        expect(openTabInEnvironment(switched, blank.id, 'default').tabs[0].envId).toBeUndefined();
+    });
+
+    it('closing an environment keeps the other tabs, fixes the active and agent tab, and never leaves the strip empty', () => {
+        const a = page('https://a.test/');
+        const w = page('https://w.test/', 'work');
+        const state: WorkspaceBrowserState = { tabs: [a, w], activeTabId: w.id, agentTabId: w.id };
+        const next = closeEnvironmentTabs(state, 'work');
+        expect(next.tabs.map(t => t.id)).toEqual([a.id]);
+        expect(next.activeTabId).toBe(a.id);
+        expect(next.agentTabId).toBeUndefined();
+
+        const only = closeEnvironmentTabs({ tabs: [w], activeTabId: w.id }, 'work');
+        expect(only.tabs).toHaveLength(1);
+        expect(only.tabs[0].url).toBe('');
+        expect(only.tabs[0].envId).toBeUndefined();
+        expect(only.activeTabId).toBe(only.tabs[0].id);
+        // Nothing in that environment: the same object back.
+        expect(closeEnvironmentTabs(state, 'other')).toBe(state);
+    });
+
+    it('the agent opens its page in the environment it asked for, and a popup inherits the opener’s', () => {
+        const { state } = openUrlForAgent(undefined, 'https://x.test/', { userReading: false, envId: 'work' });
+        expect(state.tabs[0]).toMatchObject({ url: 'https://x.test/', envId: 'work', origin: 'agent' });
+        const popup = openPopupFromTab(state, state.tabs[0].id, 'https://login.test/');
+        expect(popup.tabs[1]).toMatchObject({ url: 'https://login.test/', envId: 'work' });
+        expect(openUrlForBackgroundAgent(undefined, 'https://y.test/', 'work').tabs[0].envId).toBe('work');
     });
 });

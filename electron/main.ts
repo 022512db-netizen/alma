@@ -62,6 +62,7 @@ import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
 import { applyProxyToSession, TOOL_BROWSER_PARTITION } from './network';
+import { clearBrowserEnvironment, onBrowserGuestCreated } from './browser-environments';
 import { pluginHooks } from './plugins/hooks';
 import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
 import { initNotificationsManager } from './notifications-manager';
@@ -1951,6 +1952,8 @@ app.on('web-contents-created', (_event, contents) => {
         webPreferences.preload = WEBVIEW_GUEST_PRELOAD;
     });
     if (contents.getType() !== 'webview') return;
+    // Browser environments each have their own session; keep the proxy on all of them.
+    onBrowserGuestCreated(contents);
     contents.setWindowOpenHandler(({ url, disposition }) => {
         const host = contents.hostWebContents;
         if (host && !host.isDestroyed() && /^(https?|file):/i.test(url)) {
@@ -1961,6 +1964,15 @@ app.on('web-contents-created', (_event, contents) => {
 });
 ipcMain.handle('iab:register', (_event, workspaceId: string, webContentsId: number, meta?: { userOwned?: boolean }) => {
     return iabManager.bindGuest(workspaceId, webContentsId, meta);
+});
+ipcMain.handle('iab:clear-environment', async (_event, envId: string) => {
+    try {
+        await clearBrowserEnvironment(String(envId));
+        return { success: true };
+    } catch (err) {
+        // Reported to the renderer, which tells the user.
+        return { success: false, error: err instanceof Error ? err.message : String(err) };
+    }
 });
 ipcMain.handle('iab:unregister', (_event, workspaceId: string) => {
     iabManager.unbindGuest(workspaceId);

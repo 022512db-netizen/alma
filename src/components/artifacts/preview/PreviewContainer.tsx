@@ -28,6 +28,7 @@ import {
     Film,
     Languages,
     MessageSquareQuote,
+    Layers,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
@@ -43,6 +44,7 @@ import {
     makeBlankTab,
     makeTabId,
     openPopupFromTab,
+    openTabInEnvironment,
     openUrlInTabs,
     tabLabel,
     type BrowserTab,
@@ -56,8 +58,20 @@ import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Pin, PinOff, Plus, X } from 'lucide-react';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import {
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuItem,
+    ContextMenuSeparator,
+    ContextMenuSub,
+    ContextMenuSubContent,
+    ContextMenuSubTrigger,
+    ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { loadPinnedBrowserTabs, persistPinnedBrowserTabs, setTabPinned, withPinnedTabs } from '@/lib/browserTabPins';
+import { DEFAULT_BROWSER_PARTITION, envColorHex, nextBrowserEnvColor, partitionForEnv, type BrowserEnvironment } from '@/lib/browserEnvironments';
+import { DeleteEnvironmentDialog, EnvDot, EnvironmentDialog, EnvironmentsSection } from './BrowserEnvironments';
+import { useBrowserEnvironments } from './useBrowserEnvironments';
 import {
     guestTranslatorScript,
     shouldOfferTranslation,
@@ -108,7 +122,7 @@ const STRIP_BUTTON = 'flex items-center gap-1.5 px-2 py-1 transition-colors firs
 // A stable empty list: `?? []` would be a fresh array per render and re-run the tab-report effect.
 const NO_TABS: BrowserTab[] = [];
 
-export const PREVIEW_BROWSER_PARTITION = 'persist:alma-browser';
+export const PREVIEW_BROWSER_PARTITION = DEFAULT_BROWSER_PARTITION;
 
 // Chromium-family profile importer bridge exposed by preload (electron/preload.ts).
 interface ImportableProfile {
@@ -563,7 +577,8 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 const res = await bridge.import({
                     source: profile.source,
                     profilePath: profile.profilePath,
-                    targetPartition: PREVIEW_BROWSER_PARTITION,
+                    // Into the environment of the tab on screen: that is the one being signed in.
+                    targetPartition: partitionForEnv(activeTab?.envId),
                 });
                 if (res.success) {
                     toast.success(i18n.t('artifactsUi.importedCookies', { n: res.imported, app: profile.appName }), {
@@ -581,7 +596,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 setImportingId(null);
             }
         },
-        [currentUrl, activeTabId]
+        [currentUrl, activeTabId, activeTab?.envId]
     );
 
     useEffect(() => {
@@ -753,11 +768,42 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
         [setWsBrowser]
     );
 
-    const handleNewTab = useCallback(() => {
-        const t = makeBlankTab();
-        setWsBrowser(s => ({ ...s, tabs: [...s.tabs, t], activeTabId: t.id }));
-        setTimeout(() => addressInputRef.current?.focus(), 0);
-    }, [setWsBrowser]);
+    const handleNewTab = useCallback(
+        (envId?: string) => {
+            const t = makeBlankTab(envId);
+            setWsBrowser(s => ({ ...s, tabs: [...s.tabs, t], activeTabId: t.id }));
+            setTimeout(() => addressInputRef.current?.focus(), 0);
+        },
+        [setWsBrowser]
+    );
+
+    // Environments (Been): separate sign-ins, like Firefox containers.
+    const browserEnvs = useBrowserEnvironments();
+    const envById = useMemo(() => new Map(browserEnvs.envs.map(e => [e.id, e])), [browserEnvs.envs]);
+    const activeEnv = activeTab?.envId ? envById.get(activeTab.envId) : undefined;
+    // The create/edit dialog; `then` runs with a freshly created environment
+    // (the tab or new tab that asked for it opens in it).
+    const [envDialog, setEnvDialog] = useState<{ env: BrowserEnvironment | null; then?: (env: BrowserEnvironment) => void } | null>(null);
+    const [envToDelete, setEnvToDelete] = useState<BrowserEnvironment | null>(null);
+    const handleOpenTabInEnv = useCallback(
+        (tabId: string, envId: string | undefined) => {
+            setWsBrowser(s => openTabInEnvironment(s, tabId, envId ?? 'default'));
+        },
+        [setWsBrowser]
+    );
+    const handleEnvDialogSubmit = useCallback(
+        async (name: string, color: string) => {
+            const dialog = envDialog;
+            if (!dialog) return;
+            if (dialog.env) {
+                await browserEnvs.update(dialog.env.id, { name, color });
+                return;
+            }
+            const env = await browserEnvs.create(name, color);
+            dialog.then?.(env);
+        },
+        [envDialog, browserEnvs]
+    );
 
     const handleSelectTab = useCallback(
         (tabId: string) => {
@@ -998,6 +1044,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                 {tabs.map(tab => {
                     const isActive = tab.id === activeTabId;
                     const pinned = !!tab.pinned;
+                    const env = tab.envId ? envById.get(tab.envId) : undefined;
                     return (
                         <ContextMenu key={tab.id}>
                             <ContextMenuTrigger asChild>
@@ -1010,12 +1057,24 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                         if (e.button === 1) handleCloseTab(tab.id);
                                     }}
                                     className={cn(
-                                        'group flex items-center gap-1.5 h-6 pl-2.5 pr-1 rounded-md cursor-default select-none shrink-0 transition-colors',
+                                        'group relative flex items-center gap-1.5 h-6 pl-2.5 pr-1 rounded-md cursor-default select-none shrink-0 transition-colors',
                                         pinned ? 'max-w-[132px]' : 'max-w-[160px]',
                                         isActive ? 'bg-background border border-border shadow-sm' : 'hover:bg-muted/60 border border-transparent'
                                     )}
-                                    title={(tab.origin === 'agent' ? i18n.t('artifactsUi.openedByAgent') + ' · ' : '') + (tab.url || tabLabel(tab))}
+                                    title={
+                                        (env ? env.name + ' · ' : '') +
+                                        (tab.origin === 'agent' ? i18n.t('artifactsUi.openedByAgent') + ' · ' : '') +
+                                        (tab.url || tabLabel(tab))
+                                    }
                                 >
+                                    {/* A tab in a non-default environment carries its color along the bottom edge. */}
+                                    {env && (
+                                        <span
+                                            aria-hidden
+                                            className="pointer-events-none absolute inset-x-2 -bottom-px h-0.5 rounded-full"
+                                            style={{ backgroundColor: envColorHex(env.color) }}
+                                        />
+                                    )}
                                     {tab.loading ? (
                                         <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
                                     ) : tab.origin === 'agent' ? (
@@ -1057,11 +1116,41 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                     )}
                                 </div>
                             </ContextMenuTrigger>
-                            <ContextMenuContent className="w-44">
+                            <ContextMenuContent className="min-w-48">
                                 <ContextMenuItem className="gap-2" disabled={!tab.url} onClick={() => handleTogglePin(tab.id)}>
                                     {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
                                     {i18n.t(pinned ? 'artifactsUi.unpinTab' : 'artifactsUi.pinTab')}
                                 </ContextMenuItem>
+                                <ContextMenuSub>
+                                    <ContextMenuSubTrigger className="gap-2 whitespace-nowrap">
+                                        <Layers className="size-3.5" />
+                                        {i18n.t(tab.url ? 'artifactsUi.envOpenIn' : 'artifactsUi.envSwitchTo')}
+                                    </ContextMenuSubTrigger>
+                                    <ContextMenuSubContent className="min-w-44 max-w-64">
+                                        {tab.envId && (
+                                            <ContextMenuItem className="gap-2" onClick={() => handleOpenTabInEnv(tab.id, undefined)}>
+                                                <EnvDot color={undefined} />
+                                                <span className="flex-1 truncate text-left">{i18n.t('artifactsUi.envDefault')}</span>
+                                            </ContextMenuItem>
+                                        )}
+                                        {browserEnvs.envs
+                                            .filter(e => e.id !== tab.envId)
+                                            .map(e => (
+                                                <ContextMenuItem key={e.id} className="gap-2" onClick={() => handleOpenTabInEnv(tab.id, e.id)}>
+                                                    <EnvDot color={e.color} />
+                                                    <span className="flex-1 truncate text-left">{e.name}</span>
+                                                </ContextMenuItem>
+                                            ))}
+                                        {(tab.envId || browserEnvs.envs.some(e => e.id !== tab.envId)) && <ContextMenuSeparator />}
+                                        <ContextMenuItem
+                                            className="gap-2"
+                                            onClick={() => setEnvDialog({ env: null, then: created => handleOpenTabInEnv(tab.id, created.id) })}
+                                        >
+                                            <Plus className="size-3.5" />
+                                            {i18n.t('artifactsUi.envNewEllipsis')}
+                                        </ContextMenuItem>
+                                    </ContextMenuSubContent>
+                                </ContextMenuSub>
                                 <ContextMenuSeparator />
                                 <ContextMenuItem className="gap-2" disabled={pinned} onClick={() => handleCloseTab(tab.id)}>
                                     <X className="size-3.5" />
@@ -1071,14 +1160,36 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         </ContextMenu>
                     );
                 })}
-                <button
-                    type="button"
-                    onClick={handleNewTab}
-                    className="flex items-center justify-center size-6 rounded-md shrink-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
-                    title={i18n.t('artifactsUi.newTab')}
-                >
-                    <Plus className="size-3.5" />
-                </button>
+                {/* Right-click "+" for a new tab in another environment. */}
+                <ContextMenu>
+                    <ContextMenuTrigger asChild>
+                        <button
+                            type="button"
+                            onClick={() => handleNewTab()}
+                            className="flex items-center justify-center size-6 rounded-md shrink-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                            title={i18n.t('artifactsUi.newTab')}
+                        >
+                            <Plus className="size-3.5" />
+                        </button>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent className="w-48">
+                        <ContextMenuItem className="gap-2" onClick={() => handleNewTab()}>
+                            <EnvDot color={undefined} />
+                            <span className="flex-1 truncate text-left">{i18n.t('artifactsUi.envDefault')}</span>
+                        </ContextMenuItem>
+                        {browserEnvs.envs.map(e => (
+                            <ContextMenuItem key={e.id} className="gap-2" onClick={() => handleNewTab(e.id)}>
+                                <EnvDot color={e.color} />
+                                <span className="flex-1 truncate text-left">{e.name}</span>
+                            </ContextMenuItem>
+                        ))}
+                        <ContextMenuSeparator />
+                        <ContextMenuItem className="gap-2" onClick={() => setEnvDialog({ env: null, then: created => handleNewTab(created.id) })}>
+                            <Plus className="size-3.5" />
+                            {i18n.t('artifactsUi.envNewEllipsis')}
+                        </ContextMenuItem>
+                    </ContextMenuContent>
+                </ContextMenu>
             </div>
 
             {/* Browser Chrome - Control Bar. Below ~30rem the address bar (with
@@ -1183,10 +1294,31 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                                 <KeyRound className="size-3.5" />
                             </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="w-72 p-0" align="start">
+                        <PopoverContent className="w-72 p-0" align="start" onOpenAutoFocus={e => e.preventDefault()}>
+                            <EnvironmentsSection
+                                envs={browserEnvs.envs}
+                                onNew={() => {
+                                    setShowProfilePicker(false);
+                                    setEnvDialog({ env: null });
+                                }}
+                                onEdit={env => {
+                                    setShowProfilePicker(false);
+                                    setEnvDialog({ env });
+                                }}
+                                onDelete={env => {
+                                    setShowProfilePicker(false);
+                                    setEnvToDelete(env);
+                                }}
+                            />
                             <div className="px-3 py-2.5 border-b border-border">
                                 <p className="text-xs font-medium text-left">{i18n.t('artifactsUi.reuseBrowserLogin')}</p>
                                 <p className="text-[11px] text-muted-foreground text-left mt-0.5">{i18n.t('artifactsUi.reuseBrowserLoginDesc')}</p>
+                                {activeEnv && (
+                                    <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground text-left mt-1.5">
+                                        <EnvDot color={activeEnv.color} />
+                                        <span className="min-w-0 truncate">{i18n.t('artifactsUi.envImportInto', { name: activeEnv.name })}</span>
+                                    </p>
+                                )}
                             </div>
                             <div className="max-h-64 overflow-y-auto py-1">
                                 {profilesLoading ? (
@@ -1226,6 +1358,26 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                             </div>
                         </PopoverContent>
                     </Popover>
+                    <EnvironmentDialog
+                        open={!!envDialog}
+                        onOpenChange={open => {
+                            if (!open) setEnvDialog(null);
+                        }}
+                        env={envDialog?.env}
+                        nameTaken={browserEnvs.nameTaken}
+                        defaultColor={nextBrowserEnvColor(browserEnvs.envs)}
+                        onSubmit={handleEnvDialogSubmit}
+                    />
+                    <DeleteEnvironmentDialog
+                        env={envToDelete}
+                        onOpenChange={open => {
+                            if (!open) setEnvToDelete(null);
+                        }}
+                        onConfirm={env => {
+                            setEnvToDelete(null);
+                            void browserEnvs.remove(env.id);
+                        }}
+                    />
                     <Button
                         variant="ghost"
                         size="icon"
@@ -1348,7 +1500,9 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                     behind the active one so its screenshots and PIP mirror stay live. */}
                 {tabs.map(tab => (
                     <BrowserTabView
-                        key={tab.id}
+                        // A <webview>'s partition is fixed once it loads: a blank
+                        // tab switched to another environment needs a fresh one.
+                        key={`${tab.id}:${tab.envId ?? ''}`}
                         ref={node => {
                             if (node) tabRefs.current.set(tab.id, node);
                             else tabRefs.current.delete(tab.id);
@@ -1357,7 +1511,7 @@ export const PreviewContainer = memo(function PreviewContainer({ isVisible = tru
                         active={tab.id === activeTabId}
                         keepPainting={tab.id === boundTabId && tab.origin === 'agent'}
                         interactive={isVisible}
-                        partition={PREVIEW_BROWSER_PARTITION}
+                        partition={partitionForEnv(tab.envId)}
                         onNavState={patch => updateTab(tab.id, patch)}
                         onReady={id => handleTabReady(tab.id, id)}
                         onDidNavigate={() => {

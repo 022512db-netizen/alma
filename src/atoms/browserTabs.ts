@@ -30,6 +30,13 @@ export interface BrowserTab {
      * workspace across relaunches (lib/browserTabPins.ts).
      */
     pinned?: boolean;
+    /**
+     * The browser environment (lib/browserEnvironments.ts) whose cookies and
+     * storage the tab uses; unset is the default environment. Fixed once the
+     * tab's page has loaded — a mounted <webview> cannot change partition — so
+     * "open in another environment" opens a new tab instead.
+     */
+    envId?: string;
 }
 
 export interface WorkspaceBrowserState {
@@ -67,11 +74,11 @@ export function withAgentBrowsingWorkspace(list: string[], workspaceId: string):
  * agent's previous tab, if any, is replaced rather than piling up — only one
  * of a workspace's tabs is ever the agent's.
  */
-export function openUrlForBackgroundAgent(state: WorkspaceBrowserState | undefined, url: string): WorkspaceBrowserState {
+export function openUrlForBackgroundAgent(state: WorkspaceBrowserState | undefined, url: string, envId?: string): WorkspaceBrowserState {
     const cur = state ?? { tabs: [], activeTabId: '' };
     const old = cur.tabs.find(t => t.id === cur.agentTabId && t.origin === 'agent' && !t.pinned);
     const rest = old ? { ...cur, tabs: cur.tabs.filter(t => t.id !== old.id), agentTabId: undefined } : cur;
-    return openUrlForAgent(rest, url, { userReading: false }).state;
+    return openUrlForAgent(rest, url, { userReading: false, envId }).state;
 }
 
 let tabSeq = 0;
@@ -82,8 +89,44 @@ export function makeTabId(): string {
 }
 
 /** A blank "new tab" with no URL yet. */
-export function makeBlankTab(): BrowserTab {
-    return { id: makeTabId(), url: '', title: '', canGoBack: false, canGoForward: false, loading: false };
+export function makeBlankTab(envId?: string): BrowserTab {
+    const tab: BrowserTab = { id: makeTabId(), url: '', title: '', canGoBack: false, canGoForward: false, loading: false };
+    return envId ? { ...tab, envId } : tab;
+}
+
+/** The environment id for a tab: unset means the default environment. */
+function envField(envId: string | undefined): string | undefined {
+    return envId && envId !== 'default' ? envId : undefined;
+}
+
+/**
+ * "Open in environment": the page opens again in a new tab right after the
+ * original, in the other environment (a loaded tab's partition is fixed), and
+ * comes to the front. A blank tab simply switches environment.
+ */
+export function openTabInEnvironment(state: WorkspaceBrowserState, tabId: string, envId: string | undefined): WorkspaceBrowserState {
+    const idx = state.tabs.findIndex(t => t.id === tabId);
+    if (idx < 0) return state;
+    const src = state.tabs[idx];
+    const env = envField(envId);
+    if (!src.url) {
+        return { ...state, tabs: state.tabs.map(t => (t.id === tabId ? { ...t, envId: env } : t)), activeTabId: tabId };
+    }
+    const tab: BrowserTab = { ...makeBlankTab(env), url: src.url, title: src.title, loading: true, origin: 'user' };
+    return { ...state, tabs: [...state.tabs.slice(0, idx + 1), tab, ...state.tabs.slice(idx + 1)], activeTabId: tab.id };
+}
+
+/** Close every tab of a deleted environment, keeping at least one (blank) tab. */
+export function closeEnvironmentTabs(state: WorkspaceBrowserState, envId: string, blank: () => BrowserTab = makeBlankTab): WorkspaceBrowserState {
+    if (!state.tabs.some(t => t.envId === envId)) return state;
+    const tabs = state.tabs.filter(t => t.envId !== envId);
+    if (tabs.length === 0) {
+        const seed = blank();
+        return { tabs: [seed], activeTabId: seed.id };
+    }
+    const activeTabId = tabs.some(t => t.id === state.activeTabId) ? state.activeTabId : tabs[tabs.length - 1].id;
+    const agentTabId = tabs.some(t => t.id === state.agentTabId) ? state.agentTabId : undefined;
+    return agentTabId ? { ...state, tabs, activeTabId, agentTabId } : { tabs, activeTabId };
 }
 
 /**
@@ -142,15 +185,16 @@ export function claimTabForUser(state: WorkspaceBrowserState, tabId: string, pat
 export function openUrlForAgent(
     state: WorkspaceBrowserState | undefined,
     url: string,
-    options: { userReading: boolean }
+    options: { userReading: boolean; envId?: string }
 ): { state: WorkspaceBrowserState; background: boolean } {
     const cur = state ?? { tabs: [], activeTabId: '' };
+    const envId = envField(options.envId);
     const active = cur.tabs.find(t => t.id === cur.activeTabId);
     if (active && !active.url) {
         return {
             state: {
                 ...cur,
-                tabs: cur.tabs.map(t => (t.id === active.id ? { ...t, url, loading: true, origin: 'agent' as const } : t)),
+                tabs: cur.tabs.map(t => (t.id === active.id ? { ...t, url, loading: true, origin: 'agent' as const, envId } : t)),
                 agentTabId: active.id,
             },
             background: false,
@@ -162,14 +206,14 @@ export function openUrlForAgent(
         return {
             state: {
                 ...cur,
-                tabs: cur.tabs.map(t => (t.id === blank.id ? { ...t, url, loading: true, origin: 'agent' as const } : t)),
+                tabs: cur.tabs.map(t => (t.id === blank.id ? { ...t, url, loading: true, origin: 'agent' as const, envId } : t)),
                 activeTabId: userReading ? cur.activeTabId : blank.id,
                 agentTabId: blank.id,
             },
             background: userReading,
         };
     }
-    const tab: BrowserTab = { ...makeBlankTab(), url, loading: true, origin: 'agent' };
+    const tab: BrowserTab = { ...makeBlankTab(envId), url, loading: true, origin: 'agent' };
     return {
         state: { ...cur, tabs: [...cur.tabs, tab], activeTabId: userReading ? cur.activeTabId : tab.id, agentTabId: tab.id },
         background: userReading,
@@ -181,7 +225,8 @@ export function openUrlForAgent(
  * Cmd/Ctrl+clicked or middle-clicked a link. Like a browser, the new tab opens
  * right after the opener; it belongs to whoever owns the opener tab, so a link
  * clicked in the agent's tab stays an agent tab and one clicked by the user
- * stays the user's. Unknown opener → appended at the end.
+ * stays the user's, and it shares the opener's environment (a sign-in popup
+ * must see the opener's cookies). Unknown opener → appended at the end.
  *
  * `background` is the browser's Cmd/Ctrl+click: the tab is added beside the
  * opener but the opener stays in front, so a same-site link can be queued for
@@ -197,7 +242,7 @@ export function openPopupFromTab(
     const cur = state ?? { tabs: [], activeTabId: '' };
     const idx = openerTabId ? cur.tabs.findIndex(t => t.id === openerTabId) : -1;
     const opener = idx >= 0 ? cur.tabs[idx] : undefined;
-    const tab: BrowserTab = { ...makeBlankTab(), url, loading: true, origin: opener?.origin };
+    const tab: BrowserTab = { ...makeBlankTab(opener?.envId), url, loading: true, origin: opener?.origin };
     const tabs = idx >= 0 ? [...cur.tabs.slice(0, idx + 1), tab, ...cur.tabs.slice(idx + 1)] : [...cur.tabs, tab];
     const stayBehind = options.background && cur.tabs.some(t => t.id === cur.activeTabId);
     return { ...cur, tabs, activeTabId: stayBehind ? cur.activeTabId : tab.id };

@@ -30,7 +30,7 @@ export interface DockSession {
     activeTab: ArtifactSidebarTab;
     selectedFilePath: string | null;
     /** Browser tabs by URL only; ids are per-process and are re-minted on restore. */
-    browserTabs: Array<{ url: string; title: string; origin?: BrowserTab['origin']; pinned?: boolean }>;
+    browserTabs: Array<{ url: string; title: string; origin?: BrowserTab['origin']; pinned?: boolean; envId?: string }>;
     /** Index into `browserTabs`, or -1 when none/blank was active. */
     activeBrowserTab: number;
     savedAt: number;
@@ -74,7 +74,7 @@ export function snapshotBrowserTabs(state: WorkspaceBrowserState | undefined): P
     const active = state?.tabs.find(t => t.id === state.activeTabId);
     const activeBrowserTab = active?.url ? tabs.findIndex(t => t.id === active.id) : -1;
     return {
-        browserTabs: tabs.map(t => ({ url: t.url, title: t.title, origin: t.origin, pinned: t.pinned || undefined })),
+        browserTabs: tabs.map(t => ({ url: t.url, title: t.title, origin: t.origin, pinned: t.pinned || undefined, envId: t.envId })),
         activeBrowserTab,
     };
 }
@@ -95,6 +95,7 @@ export function restoreBrowserTabs(session: Pick<DockSession, 'browserTabs' | 'a
         loading: true,
         origin: t.origin,
         pinned: t.pinned || undefined,
+        envId: typeof t.envId === 'string' ? t.envId : undefined,
     }));
     const active = tabs[session.activeBrowserTab] ?? tabs[tabs.length - 1];
     // The agent's own tab stays the agent's: without agentTabId the agent would

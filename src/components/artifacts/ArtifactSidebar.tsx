@@ -155,11 +155,13 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     useEffect(() => {
         const iab = (
             window as unknown as {
-                almaIab?: { onOpenTab?: (cb: (p: { workspaceId: string | null; url: string; threadId?: string | null }) => void) => () => void };
+                almaIab?: {
+                    onOpenTab?: (cb: (p: { workspaceId: string | null; url: string; threadId?: string | null; envId?: string | null }) => void) => () => void;
+                };
             }
         ).almaIab;
         if (!iab?.onOpenTab) return;
-        return iab.onOpenTab(({ workspaceId: pushedWs, url, threadId: pushedThreadId }) => {
+        return iab.onOpenTab(({ workspaceId: pushedWs, url, threadId: pushedThreadId, envId }) => {
             // The thread on screen is foreground even when the sidebar has not
             // bound its workspace yet (a fresh chat's workspace is provisioned by
             // its first turn). Parking that tab in the background would hand it
@@ -170,14 +172,14 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             // viewing: its agent tab opens in that thread's own browser, kept
             // alive off-stage by BackgroundAgentBrowsers (main shows the PIP).
             if (pushedWs && pushedWs !== workspaceId && !onScreen) {
-                setBrowserTabs(prev => ({ ...prev, [pushedWs]: openUrlForBackgroundAgent(prev[pushedWs], url) }));
+                setBrowserTabs(prev => ({ ...prev, [pushedWs]: openUrlForBackgroundAgent(prev[pushedWs], url, envId ?? undefined) }));
                 setAgentBrowsingWorkspaces(list => withAgentBrowsingWorkspace(list, pushedWs));
                 return;
             }
             const key = pushedWs || workspaceId || '__none__';
             let background = false;
             setBrowserTabs(prev => {
-                const next = openUrlForAgent(prev[key], url, { userReading: browserReadingRef.current });
+                const next = openUrlForAgent(prev[key], url, { userReading: browserReadingRef.current, envId: envId ?? undefined });
                 background = next.background;
                 return { ...prev, [key]: next.state };
             });

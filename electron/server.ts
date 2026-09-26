@@ -340,6 +340,7 @@ import { parseSidebarPinSlot } from '../src/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager } from './tools/iabManager';
+import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-environments';
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
@@ -386,6 +387,18 @@ import { subscribeToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
+
+/** An agent-supplied environment name that does not exist, as a message for a 400; null when fine. */
+function unknownBrowserEnvError(env: string | undefined): string | null {
+    if (!env) return null;
+    try {
+        resolveBrowserEnvironment(env);
+        return null;
+    } catch (err) {
+        // resolveBrowserEnvironment throws a message listing the environments.
+        return err instanceof Error ? err.message : String(err);
+    }
+}
 
 const AUTO_TOOL_SELECTION = '__auto__';
 const AUTO_SKILL_SELECTION = '__auto_skill__';
@@ -4384,6 +4397,10 @@ export class APIServer {
             }
             next();
         });
+        // Browser environments (separate cookie jars) the agent can name with --env.
+        this.app.get('/api/iab/envs', (_req, res) => {
+            res.json({ environments: [{ id: 'default', name: 'Default' }, ...getBrowserEnvironments().map(e => ({ id: e.id, name: e.name }))] });
+        });
         this.app.get('/api/iab/status', (_req, res) => {
             res.json({ targets: iabManager.listTargets() });
         });
@@ -4398,7 +4415,10 @@ export class APIServer {
             try {
                 const threadId = typeof req.body?.thread === 'string' ? req.body.thread : undefined;
                 const thread = threadId ? { id: threadId, title: databaseService.getThreadById(threadId)?.title ?? undefined } : undefined;
-                res.json(await iabManager.navigate(req.body?.workspace, req.body?.url, thread));
+                const env = typeof req.body?.env === 'string' && req.body.env.trim() ? req.body.env.trim() : undefined;
+                const envError = unknownBrowserEnvError(env);
+                if (envError) return void res.status(400).json({ error: envError });
+                res.json(await iabManager.navigate(req.body?.workspace, req.body?.url, thread, env));
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
@@ -4573,7 +4593,17 @@ export class APIServer {
         this.app.post('/api/iab/fetch', async (req, res) => {
             try {
                 const urls = Array.isArray(req.body?.urls) ? req.body.urls : req.body?.url ? [req.body.url] : [];
-                res.json(await iabManager.fetchUrls(urls, { html: req.body?.html, waitMs: req.body?.waitMs, timeoutMs: req.body?.timeoutMs }));
+                const envError = unknownBrowserEnvError(typeof req.body?.env === 'string' && req.body.env.trim() ? req.body.env.trim() : undefined);
+                if (envError) return void res.status(400).json({ error: envError });
+                res.json(
+                    await iabManager.fetchUrls(urls, {
+                        html: req.body?.html,
+                        waitMs: req.body?.waitMs,
+                        timeoutMs: req.body?.timeoutMs,
+                        env: typeof req.body?.env === 'string' && req.body.env.trim() ? req.body.env.trim() : undefined,
+                        workspaceId: req.body?.workspace,
+                    })
+                );
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }

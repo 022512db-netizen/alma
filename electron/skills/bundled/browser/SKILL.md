@@ -117,6 +117,18 @@ alma iab fetch https://app.example.com/orders https://app.example.com/invoices
 alma iab fetch https://example.com/article --html            # include raw HTML too
 ```
 
+### Browser environments (separate logins)
+
+The user can create **environments** in the browser (like Firefox containers): each has its own cookies and storage, so the same site can be signed in to different accounts side by side. Tabs show their environment's color. Without `--env` you use the default environment (or, for `goto`, the environment of the tab you are driving).
+
+```bash
+alma iab envs                                          # list environments
+alma iab goto https://github.com --env "Work"          # open in that environment (new tab if needed)
+alma iab fetch https://app.example.com/me --env "Work" # background fetch with that environment's login
+```
+
+Only use `--env` when the user names an account/environment or the task needs a specific login. Never create or delete environments yourself; the user manages them from the browser's key menu.
+
 ### JavaScript dialogs (alert / confirm / prompt / beforeunload)
 
 By default a page's `alert()`/`confirm()`/`prompt()` are not automatically answered. Arm dialog handling before an action that triggers one:
