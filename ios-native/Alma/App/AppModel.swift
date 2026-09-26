@@ -18,7 +18,11 @@ enum ConnectionStatus: Sendable, Equatable {
 @MainActor
 @Observable
 final class AppModel {
+    /// The Mac on screen. A phone can be paired with several; one is
+    /// connected at a time.
     private(set) var pairing: Pairing?
+    /// Every paired Mac, in the order they were paired.
+    private(set) var pairings: [Pairing] = []
     private(set) var backend: (any Backend)?
     private(set) var api: AlmaAPI?
     private(set) var socket: ThreadSocket?
@@ -76,10 +80,18 @@ final class AppModel {
         Log.app.info("launch \(Log.deviceLine)")
         selectedModel = UserDefaults.standard.string(forKey: "composer.model")
         reasoningEffort = UserDefaults.standard.string(forKey: "composer.effort")
-        pairing = Pairing.load()
+        pairings = PairingStore.loadAll()
+        pairing = pairings.first { $0.id == PairingStore.activeId } ?? pairings.first
         #if DEBUG
         if pairing == nil, let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BASE_URL"], let link = PairingLink.parse("alma://connect?u=\(dev)") {
-            pairing = Pairing(link: link, pairedAt: Date())
+            pairing = Pairing(id: "dev", link: link, pairedAt: Date())
+        }
+        if let id = ProcessInfo.processInfo.environment["ALMA_DEV_SWITCH"] {
+            // Headless runs: switch to another paired Mac 3s in.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                self?.switchTo(id)
+            }
         }
         #endif
         if pairing != nil { connect() }
@@ -87,27 +99,62 @@ final class AppModel {
 
     // MARK: Pairing
 
+    /// Pair with a Mac (again, if it is already on the list) and show it.
     func pair(with link: PairingLink) throws {
-        let p = try Pairing.save(link)
+        let p = try PairingStore.save(link)
+        pairings = PairingStore.loadAll()
+        switchTo(p.id, force: true)
+    }
+
+    /// Show another paired Mac. Its conversations replace this one's; the
+    /// Mac left behind keeps pushing, so its notifications still arrive.
+    func switchTo(_ id: String, force: Bool = false) {
+        guard let p = pairings.first(where: { $0.id == id }) else { return }
+        guard force || p.id != pairing?.id else { return }
+        Log.app.info("switch to Mac \(p.id)")
+        PairingStore.activeId = p.id
         disconnect()
+        resetMacState()
         pairing = p
         connect()
     }
 
+    /// Forget the Mac on screen.
     func unpair() {
+        if let id = pairing?.id { forget(id) }
+    }
+
+    /// Forget a paired Mac. The one on screen hands over to another
+    /// paired Mac, or back to the pairing screen when it was the last.
+    func forget(_ id: String) {
+        let isActive = pairing?.id == id
         // Say goodbye first: that Mac must stop pushing to a phone that no
-        // longer shows its conversations.
-        if let api, let token = pushToken {
+        // longer shows its conversations. Only the connected Mac can be
+        // told; another one learns when a push to this phone bounces.
+        if isActive, let api, let token = pushToken {
             Task { _ = try? await api.backend.delete("/api/mobile/push-devices/\(token)") }
         }
+        PairingStore.remove(id)
+        pairings = PairingStore.loadAll()
+        guard isActive else { return }
+        if let next = pairings.first {
+            switchTo(next.id, force: true)
+        } else {
+            disconnect()
+            resetMacState()
+            pairing = nil
+        }
+    }
+
+    /// Everything that belongs to the Mac being left.
+    private func resetMacState() {
         pushCapable = nil
-        disconnect()
-        Pairing.clear()
-        pairing = nil
         threads = []
         workspaces = []
         threadsLoaded = false
         models = []
+        generatingIds = []
+        requestedThreadId = nil
         status = .unpaired
     }
 
@@ -214,6 +261,7 @@ final class AppModel {
                 selectedModel = settings.defaultModel ?? models.first?.id
             }
             status = .online
+            learnMacName(api)
             // This Mac is reachable: tell it where to push, and ask the
             // reader once, now that there is something worth hearing about.
             await refreshNotificationStatus()
@@ -222,6 +270,19 @@ final class AppModel {
         } catch {
             Log.app.error("bootstrap failed: \(error.localizedDescription)")
             status = .offline(error.localizedDescription)
+        }
+    }
+
+    /// Label the pairing with the Mac's own name; every relay pairing
+    /// shares the relay's host, so the host alone cannot tell two apart.
+    private func learnMacName(_ api: AlmaAPI) {
+        guard let id = pairing?.id else { return }
+        Task { [weak self] in
+            guard let name = try? await api.macName(), let self else { return }
+            guard let i = self.pairings.firstIndex(where: { $0.id == id }), self.pairings[i].name != name else { return }
+            PairingStore.setName(name, for: id)
+            self.pairings[i].name = name
+            if self.pairing?.id == id { self.pairing?.name = name }
         }
     }
 
@@ -382,8 +443,12 @@ final class AppModel {
         }
     }
 
-    /// A tapped notification: the list shows this conversation next.
-    func open(threadId: String) {
+    /// A tapped notification: the list shows this conversation next,
+    /// switching first when it came from another paired Mac.
+    func open(threadId: String, mac: String? = nil) {
+        if let mac, pairing?.pushKey != mac, let other = pairings.first(where: { $0.pushKey == mac }) {
+            switchTo(other.id)
+        }
         requestedThreadId = threadId
     }
 

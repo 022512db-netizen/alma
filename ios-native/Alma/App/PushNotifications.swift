@@ -35,11 +35,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 struct PushInfo: Sendable {
     let threadId: String
     let kind: String
+    /// Which paired Mac sent it (`Pairing.pushKey`); absent from older Macs.
+    let mac: String?
 
     init?(_ userInfo: [AnyHashable: Any]) {
         guard let alma = userInfo["alma"] as? [String: Any], let threadId = alma["threadId"] as? String, !threadId.isEmpty else { return nil }
         self.threadId = threadId
         kind = alma["kind"] as? String ?? "reply"
+        mac = alma["mac"] as? String
     }
 }
 
@@ -110,7 +113,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             if tapped, let info {
                 MainActor.assumeIsolated {
                     Log.app.info("notification tapped → thread \(info.threadId)")
-                    AppDelegate.app?.open(threadId: info.threadId)
+                    AppDelegate.app?.open(threadId: info.threadId, mac: info.mac)
                 }
             }
             completionHandler()

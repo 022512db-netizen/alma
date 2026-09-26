@@ -44,6 +44,13 @@ final class AlmaAPI: Sendable {
         return r.isOK && r.json?["status"]?.string == "ok"
     }
 
+    /// The Mac's own name, for telling paired Macs apart. Nil from a Mac
+    /// too old to say.
+    func macName() async throws -> String? {
+        let name = try check(await backend.get("/api/health")).json?["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name?.isEmpty == false ? name : nil
+    }
+
     func settings() async throws -> AppSettings {
         AppSettings(try check(await backend.get("/api/settings")).json)
     }

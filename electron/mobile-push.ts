@@ -66,6 +66,12 @@ export interface MobilePushResultFrame {
 export interface MobilePushTransport {
     /** Hand the frame to the relay. False when there is no live relay socket. */
     send(frame: MobilePushFrame): boolean;
+    /**
+     * Names this Mac to a phone paired with several: a short hash of the
+     * relay connect code, which the phone hashes the same way. Tapping a
+     * notification from a Mac the phone is not showing switches to it.
+     */
+    pairingKey?(): string | null;
 }
 
 export interface MobilePushContent {
@@ -157,13 +163,14 @@ export class MobilePushService {
         const body = clamp(content.body, BODY_MAX);
         if (!body) return null;
         const collapseId = `${content.kind}:${content.threadId}`.slice(0, 64);
+        const mac = this.transport.pairingKey?.() ?? null;
         const payload: Record<string, unknown> = {
             aps: {
                 alert: { title, body },
                 sound: 'default',
                 'thread-id': content.threadId,
             },
-            alma: { kind: content.kind, threadId: content.threadId, ...(content.data ?? {}) },
+            alma: { kind: content.kind, threadId: content.threadId, ...(mac ? { mac } : {}), ...(content.data ?? {}) },
         };
         if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > PAYLOAD_MAX_BYTES) {
             (payload.aps as { alert: { body: string } }).alert.body = clamp(body, 100);

@@ -176,7 +176,7 @@ struct ThreadsView: View {
                 #if DEBUG
                 // Headless screenshot runs: open a thread straight away.
                 if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { path.append(id) }
-                if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" { showSettings = true }
+                if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
                 #endif
                 // A notification tapped before this list existed (cold launch).
                 openRequestedThread()

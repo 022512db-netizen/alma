@@ -9,7 +9,10 @@ struct RootView: View {
             if app.pairing == nil {
                 PairingView()
             } else {
+                // A new identity per Mac: the stack and any sheet on it
+                // belong to the Mac being left.
                 ThreadsView()
+                    .id(app.pairing?.id)
             }
         }
         .foregroundStyle(Theme.Text.primary)

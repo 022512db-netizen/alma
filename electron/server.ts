@@ -12,6 +12,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+import { macDisplayName, mobilePairingKey } from './mobile-identity';
 import imageSize from 'image-size';
 import JSZip from 'jszip';
 import { app, BrowserWindow, powerMonitor } from 'electron';
@@ -5043,7 +5044,8 @@ export class APIServer {
 
         // Health check
         this.app.get('/api/health', (_req, res) => {
-            res.json({ status: 'ok', timestamp: new Date().toISOString() });
+            // `name` labels this Mac on a phone paired with several.
+            res.json({ status: 'ok', timestamp: new Date().toISOString(), name: macDisplayName() });
         });
 
         // The phone app has no copy of the widget stylesheet: it asks for the
@@ -6807,6 +6809,7 @@ export class APIServer {
         // whenever the relay settings change).
         mobilePush = new MobilePushService(databaseService, {
             send: frame => this.mobileRelay?.push(frame) ?? false,
+            pairingKey: () => mobilePairingKey(this.readMobileRelaySettings().connectCode),
         });
         subscribeUserQuestions(event => {
             if (event.type !== 'show' || !event.request.threadId) return;

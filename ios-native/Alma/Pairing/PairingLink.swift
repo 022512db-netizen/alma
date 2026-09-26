@@ -4,6 +4,7 @@
 //   plaintext: alma://connect?u=<https relay connect URL>
 //   encrypted: alma://connect?u=<relay origin>&k=<connect code>&e2e=1
 
+import CryptoKit
 import Foundation
 
 struct PairingLink: Equatable, Sendable {
@@ -31,46 +32,145 @@ struct PairingLink: Equatable, Sendable {
     }
 }
 
-/// Persisted pairing. The connect code lives in the Keychain; the target and
-/// mode live in UserDefaults because they are not secret.
-struct Pairing: Equatable, Sendable {
+/// One Mac this phone is paired with. The phone can hold several and shows
+/// one at a time. The connect code lives in the Keychain; everything else in
+/// UserDefaults because it is not secret.
+struct Pairing: Equatable, Sendable, Identifiable {
+    let id: String
     let link: PairingLink
     let pairedAt: Date
+    /// The Mac's own name, learned from /api/health once it answers.
+    var name: String?
 
-    private static let targetKey = "pairing.target"
-    private static let e2eKey = "pairing.e2e"
-    private static let dateKey = "pairing.date"
-    private static let codeKey = "connectCode"
+    /// What the phone calls this Mac: its name, else the host it dials.
+    var title: String { name ?? link.host }
 
-    static func load() -> Pairing? {
-        let d = UserDefaults.standard
-        guard let raw = d.string(forKey: targetKey), let target = URL(string: raw) else { return nil }
-        let e2e = d.bool(forKey: e2eKey)
-        let code = e2e ? (Keychain.get(codeKey) ?? "") : ""
-        if e2e && code.isEmpty { return nil }
-        let date = d.object(forKey: dateKey) as? Date ?? .distantPast
-        return Pairing(link: PairingLink(target: target, e2e: e2e, code: code), pairedAt: date)
+    /// Matches the `mac` field of a push notification: the desktop hashes
+    /// its connect code the same way (electron/mobile-identity.ts).
+    var pushKey: String? {
+        guard link.e2e, !link.code.isEmpty else { return nil }
+        let digest = SHA256.hash(data: Data(link.code.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
+        return String(digest.map { String(format: "%02x", $0) }.joined().prefix(16))
     }
 
-    static func save(_ link: PairingLink) throws -> Pairing {
-        let d = UserDefaults.standard
-        d.set(link.target.absoluteString, forKey: targetKey)
-        d.set(link.e2e, forKey: e2eKey)
-        let now = Date()
-        d.set(now, forKey: dateKey)
-        if link.e2e {
-            try Keychain.set(link.code, for: codeKey)
-        } else {
-            Keychain.remove(codeKey)
+    /// Two links name the same Mac when they dial the same place with the
+    /// same code; every relay pairing shares the relay's host.
+    func isSameMac(as other: PairingLink) -> Bool {
+        link.target == other.target && link.code == other.code
+    }
+}
+
+/// The saved pairings and which one is on screen.
+enum PairingStore {
+    private struct Row: Codable {
+        let id: String
+        let target: String
+        let e2e: Bool
+        let pairedAt: Date
+        var name: String?
+    }
+
+    private static let listKey = "pairings.v2"
+    private static let activeKey = "pairings.active"
+
+    // The single pairing builds up to 1.35 kept.
+    private static let legacyTargetKey = "pairing.target"
+    private static let legacyE2EKey = "pairing.e2e"
+    private static let legacyDateKey = "pairing.date"
+    private static let legacyCodeKey = "connectCode"
+
+    private static func codeKey(_ id: String) -> String { "connectCode.\(id)" }
+
+    static func loadAll() -> [Pairing] {
+        migrateLegacy()
+        return loadRows()
+    }
+
+    private static func loadRows() -> [Pairing] {
+        rows().compactMap { row in
+            guard let target = URL(string: row.target) else { return nil }
+            let code = row.e2e ? (Keychain.get(codeKey(row.id)) ?? "") : ""
+            if row.e2e && code.isEmpty { return nil }
+            return Pairing(id: row.id, link: PairingLink(target: target, e2e: row.e2e, code: code), pairedAt: row.pairedAt, name: row.name)
         }
-        return Pairing(link: link, pairedAt: now)
     }
 
-    static func clear() {
+    static var activeId: String? {
+        get { UserDefaults.standard.string(forKey: activeKey) }
+        set { UserDefaults.standard.set(newValue, forKey: activeKey) }
+    }
+
+    /// Saves a link, reusing the row of a Mac already paired with it.
+    static func save(_ link: PairingLink) throws -> Pairing {
+        var all = rows()
+        let existing = loadAll().first { $0.isSameMac(as: link) }
+        let id = existing?.id ?? UUID().uuidString
+        if link.e2e {
+            try Keychain.set(link.code, for: codeKey(id))
+        } else {
+            Keychain.remove(codeKey(id))
+        }
+        let now = Date()
+        let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name)
+        if let i = all.firstIndex(where: { $0.id == id }) { all[i] = row } else { all.append(row) }
+        write(all)
+        return Pairing(id: id, link: link, pairedAt: now, name: existing?.name)
+    }
+
+    static func setName(_ name: String, for id: String) {
+        var all = rows()
+        guard let i = all.firstIndex(where: { $0.id == id }), all[i].name != name else { return }
+        all[i].name = name
+        write(all)
+    }
+
+    static func remove(_ id: String) {
+        write(rows().filter { $0.id != id })
+        Keychain.remove(codeKey(id))
+        if activeId == id { activeId = nil }
+    }
+
+    private static func rows() -> [Row] {
+        guard let data = UserDefaults.standard.data(forKey: listKey) else { return [] }
+        return (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+    }
+
+    private static func write(_ rows: [Row]) {
+        guard let data = try? JSONEncoder().encode(rows) else { return }
+        UserDefaults.standard.set(data, forKey: listKey)
+    }
+
+    /// Moves the one pairing an older build saved into the list, once.
+    private static func migrateLegacy() {
         let d = UserDefaults.standard
-        d.removeObject(forKey: targetKey)
-        d.removeObject(forKey: e2eKey)
-        d.removeObject(forKey: dateKey)
-        Keychain.remove(codeKey)
+        guard let raw = d.string(forKey: legacyTargetKey) else { return }
+        let e2e = d.bool(forKey: legacyE2EKey)
+        let code = Keychain.get(legacyCodeKey) ?? ""
+        if let target = URL(string: raw), !(e2e && code.isEmpty) {
+            if let same = loadRows().first(where: { $0.isSameMac(as: PairingLink(target: target, e2e: e2e, code: code)) }) {
+                // Already on the list: only which Mac is on screen carries over.
+                activeId = same.id
+                clearLegacy(d)
+                return
+            }
+            let id = UUID().uuidString
+            do {
+                if e2e { try Keychain.set(code, for: codeKey(id)) }
+            } catch {
+                // Keep the old entry: it is moved on a later launch instead of lost.
+                return
+            }
+            let date = d.object(forKey: legacyDateKey) as? Date ?? Date()
+            write(rows() + [Row(id: id, target: raw, e2e: e2e, pairedAt: date, name: nil)])
+            activeId = id
+        }
+        clearLegacy(d)
+    }
+
+    private static func clearLegacy(_ d: UserDefaults) {
+        d.removeObject(forKey: legacyTargetKey)
+        d.removeObject(forKey: legacyE2EKey)
+        d.removeObject(forKey: legacyDateKey)
+        Keychain.remove(legacyCodeKey)
     }
 }

@@ -8,7 +8,18 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
-    @State private var confirmUnpair = false
+    /// The Mac a Forget is waiting to be confirmed for.
+    @State private var forgetting: Pairing?
+    @State private var adding = false
+
+    private var statusText: Text {
+        switch app.status {
+        case .online: Text("Connected").foregroundStyle(Theme.accent)
+        case .connecting: Text("Connecting…").foregroundStyle(.secondary)
+        case .offline(let m): Text(m).foregroundStyle(.orange)
+        case .unpaired: Text("Not paired").foregroundStyle(.secondary)
+        }
+    }
 
     /// One sentence that says when the phone will hear from the Mac, and
     /// the one thing standing in the way when something does.
@@ -29,21 +40,61 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Your Mac") {
-                    if let p = app.pairing {
+                Section {
+                    ForEach(app.pairings) { p in
+                        Button {
+                            guard p.id != app.pairing?.id else { return }
+                            Haptics.selection()
+                            dismiss()
+                            app.switchTo(p.id)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "desktopcomputer")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 24)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.title).foregroundStyle(Theme.Text.primary).lineLimit(1)
+                                    if p.id == app.pairing?.id {
+                                        statusText.font(.footnote).lineLimit(1)
+                                    } else {
+                                        Text("Paired \(p.pairedAt.formatted(date: .abbreviated, time: .omitted))")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                if p.id == app.pairing?.id {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.accent)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .swipeActions {
+                            Button("Forget", role: .destructive) { forgetting = p }
+                        }
+                    }
+                    Button {
+                        adding = true
+                    } label: {
+                        Label("Add a Mac", systemImage: "plus")
+                    }
+                } header: {
+                    Text(app.pairings.count > 1 ? "Your Macs" : "Your Mac")
+                } footer: {
+                    if app.pairings.count > 1 {
+                        Text("Alma shows one Mac at a time. Notifications arrive from all of them; tapping one opens its Mac.")
+                    }
+                }
+                if let p = app.pairing {
+                    Section(app.pairings.count > 1 ? p.title : "Connection") {
                         LabeledContent("Host", value: p.link.host)
                         LabeledContent("Encryption", value: p.link.e2e ? "End-to-end" : "Transport only")
-                        LabeledContent("Status") {
-                            switch app.status {
-                            case .online: Text("Connected").foregroundStyle(Theme.accent)
-                            case .connecting: Text("Connecting…").foregroundStyle(.secondary)
-                            case .offline(let m): Text(m).foregroundStyle(.orange).lineLimit(1)
-                            case .unpaired: Text("Not paired")
-                            }
-                        }
                         LabeledContent("Paired", value: p.pairedAt.formatted(date: .abbreviated, time: .shortened))
+                        Button("Forget this Mac", role: .destructive) { forgetting = p }
+                            .foregroundStyle(.red)
                     }
-                    Button("Forget this Mac", role: .destructive) { confirmUnpair = true }
                 }
                 Section {
                     switch app.notificationStatus {
@@ -99,14 +150,31 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .confirmationDialog("Forget this Mac?", isPresented: $confirmUnpair, titleVisibility: .visible) {
-                Button("Forget", role: .destructive) { app.unpair(); dismiss() }
-            } message: {
+            .confirmationDialog(
+                "Forget \(forgetting?.title ?? "this Mac")?",
+                isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                titleVisibility: .visible,
+                presenting: forgetting
+            ) { p in
+                Button("Forget", role: .destructive) {
+                    // Leaving the Mac on screen rebuilds the list behind this sheet.
+                    if p.id == app.pairing?.id { dismiss() }
+                    app.forget(p.id)
+                }
+            } message: { _ in
                 Text("You'll need to scan the QR code again to reconnect.")
+            }
+            .sheet(isPresented: $adding) {
+                PairingView(onDone: { adding = false; dismiss() })
             }
         }
         .presentationDetents([.large])
-        .task { await app.refreshNotificationStatus() }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { adding = true }
+            #endif
+            await app.refreshNotificationStatus()
+        }
         // The sheet is its own presentation: it has to state the scheme
         // itself to follow the switch it hosts.
         .preferredColorScheme(Appearance.scheme(appearance))

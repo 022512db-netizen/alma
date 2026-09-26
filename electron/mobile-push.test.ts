@@ -4,7 +4,7 @@ import { MobilePushService, isValidDeviceToken, type MobilePushDevice, type Mobi
 const TOKEN_A = 'a'.repeat(64);
 const TOKEN_B = 'b'.repeat(64);
 
-function harness(opts: { connected?: boolean } = {}) {
+function harness(opts: { connected?: boolean; pairingKey?: string } = {}) {
     const rows = new Map<string, MobilePushDevice>();
     const sent: MobilePushFrame[] = [];
     const store = {
@@ -18,6 +18,7 @@ function harness(opts: { connected?: boolean } = {}) {
             sent.push(frame);
             return true;
         },
+        pairingKey: () => opts.pairingKey ?? null,
     };
     const service = new MobilePushService(store, transport, () => new Date('2026-09-21T10:00:00Z'));
     return { rows, sent, service };
@@ -71,6 +72,13 @@ describe('MobilePushService.notify', () => {
             aps: { alert: { title: 'Fix the build', body: 'Done — 3 files changed.' }, sound: 'default', 'thread-id': 't1' },
             alma: { kind: 'reply', threadId: 't1' },
         });
+    });
+
+    it('names the Mac it came from, so a phone paired with several can switch to it', () => {
+        const { service } = harness({ pairingKey: '0123456789abcdef' });
+        service.registerDevice({ token: TOKEN_A });
+        const frame = service.notify({ threadId: 't1', title: 'x', body: 'y', kind: 'reply' });
+        expect(frame!.notifications[0].payload.alma).toEqual({ kind: 'reply', threadId: 't1', mac: '0123456789abcdef' });
     });
 
     it('sends nothing without phones, without a body, or without a relay socket', () => {
