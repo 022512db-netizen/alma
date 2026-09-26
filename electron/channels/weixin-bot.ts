@@ -66,7 +66,16 @@ interface QrStatusResponse {
     ilink_user_id?: string;
 }
 
+/** getupdates errcode for a stale/expired bot token (see openclaw-weixin session-guard.ts). */
+const STALE_TOKEN_ERRCODE = -14;
+const STALE_TOKEN_PAUSE_MS = 60 * 60 * 1000;
+/** How often a stale-token pause checks whether a re-login replaced the token. */
+const STALE_TOKEN_RECHECK_MS = 5000;
+/** Floor for an empty poll that returned without long-polling. */
+const MIN_EMPTY_POLL_MS = 1000;
+
 interface GetUpdatesResponse {
+    ret?: number;
     errcode: number;
     errmsg: string;
     get_updates_buf: string;
@@ -370,6 +379,8 @@ export class WeixinBot {
     private running = false;
     private seenMessages = new BoundedSeenSet();
     private loggedIn = false;
+    /** Set when getupdates answers -14 until a poll succeeds or a new login lands. */
+    private tokenStale = false;
     private startedAt: number | null = null;
     private lastEventTime: number | null = null;
     private abortController: AbortController | null = null;
@@ -435,6 +446,7 @@ export class WeixinBot {
             saveCredentials(creds);
             this.credentials = creds;
             this.loggedIn = true;
+            this.tokenStale = false;
             this.loginInProgress = false;
             debugLog('[WeixinBot] Login confirmed, bot:', creds.bot_id);
         } else if (resp.status === 'expired') {
@@ -468,14 +480,18 @@ export class WeixinBot {
         this.startedAt = Date.now();
         this.abortController = new AbortController();
 
-        const { base_url, bot_token } = this.credentials;
         let cursor = loadCursor();
         let consecutiveErrors = 0;
 
-        debugLog('[WeixinBot] Starting poll loop, base:', base_url);
+        debugLog('[WeixinBot] Starting poll loop, base:', this.credentials.base_url);
 
         const loop = async () => {
             while (this.running && !this.abortController?.signal.aborted) {
+                const pollStartedAt = Date.now();
+                // Read the credentials every poll: a QR re-login replaces them while
+                // this loop keeps running (start() is a no-op when already running).
+                if (!this.credentials) break;
+                const { base_url, bot_token } = this.credentials;
                 try {
                     const resp: GetUpdatesResponse = await apiPost(
                         base_url,
@@ -485,8 +501,21 @@ export class WeixinBot {
                     );
                     consecutiveErrors = 0;
 
-                    // errcode -14 = long-poll timeout (no messages), just retry
-                    if (resp.errcode === -14) continue;
+                    // -14 is a stale/expired bot token, not a long-poll timeout: the
+                    // server answers it at once, so retrying immediately spun this
+                    // loop at ~2 requests/s for as long as the app ran. The official
+                    // plugin (session-guard.ts) pauses the account for an hour.
+                    if (resp.errcode === STALE_TOKEN_ERRCODE || resp.ret === STALE_TOKEN_ERRCODE) {
+                        if (!this.tokenStale) {
+                            debugLog('[WeixinBot] Bot token is stale (errcode -14), pausing polls for 1h; scan the QR again to resume sooner');
+                        }
+                        this.tokenStale = true;
+                        const pauseUntil = Date.now() + STALE_TOKEN_PAUSE_MS;
+                        while (this.running && !this.abortController?.signal.aborted && Date.now() < pauseUntil && this.credentials?.bot_token === bot_token) {
+                            await this.sleep(STALE_TOKEN_RECHECK_MS);
+                        }
+                        continue;
+                    }
 
                     // Log responses that have messages (skip empty polls)
                     if (resp.msgs?.length > 0) {
@@ -506,7 +535,16 @@ export class WeixinBot {
                         saveCursor(cursor);
                     }
 
-                    for (const msg of resp.msgs) {
+                    this.tokenStale = false;
+                    const msgs = resp.msgs ?? [];
+                    // A healthy empty poll is held open by the server (~35s). One
+                    // that comes back at once means the server is refusing to long-poll
+                    // for a reason we don't recognise; never let that become a hot loop.
+                    if (msgs.length === 0 && Date.now() - pollStartedAt < MIN_EMPTY_POLL_MS) {
+                        await this.sleep(MIN_EMPTY_POLL_MS);
+                    }
+
+                    for (const msg of msgs) {
                         if (msg.message_type !== MSG_TYPE_USER) continue;
                         // getupdates is at-least-once: cursor races redeliver the same
                         // message on the next poll, which used to persist it twice
@@ -1052,6 +1090,11 @@ export class WeixinBot {
     isQrExpired(): boolean {
         return this.qrExpired;
     }
+    /** The saved bot token was rejected as stale (-14); a new QR login is needed. */
+    isTokenStale(): boolean {
+        return this.tokenStale;
+    }
+
     isLoginInProgress(): boolean {
         return this.loginInProgress;
     }
@@ -1060,7 +1103,9 @@ export class WeixinBot {
         const date = new Date().toISOString().slice(0, 10);
         return {
             running: this.running,
-            loggedIn: this.isUserLoggedIn(),
+            // A stale token still has credentials on disk but cannot receive
+            // anything; report it as logged out so Settings offers the QR again.
+            loggedIn: this.isUserLoggedIn() && !this.tokenStale,
             startedAt: this.startedAt,
             lastEventTime: this.lastEventTime,
             logFile: path.join(os.tmpdir(), 'alma-logs', `weixin-bot-${date}.log`),

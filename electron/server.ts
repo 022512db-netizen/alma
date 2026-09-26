@@ -5530,8 +5530,8 @@ export class APIServer {
 
                 const bot = this.weixinBridge.getBot();
 
-                // If already logged in, no QR needed
-                if (bot?.isUserLoggedIn()) {
+                // If already logged in, no QR needed (unless that login's token went stale)
+                if (bot?.isUserLoggedIn() && !bot.isTokenStale()) {
                     return res.json({ qrcode: null, expired: false, loggedIn: true });
                 }
 
