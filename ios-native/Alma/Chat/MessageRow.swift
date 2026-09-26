@@ -133,6 +133,7 @@ private struct UserRow: View {
     let message: ChatMessage
     let generating: Bool
     @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @State private var selecting = false
 
     private var files: [Part] { message.parts.filter { $0.kind == .file } }
 
@@ -187,8 +188,11 @@ private struct UserRow: View {
                 } label: { Label("Retry", systemImage: "arrow.clockwise") }
                 Divider()
             }
-            MessageMenu(text: parsed.plain)
+            MessageMenu(text: parsed.plain) { selecting = true }
+        } preview: {
+            MessagePreview(text: parsed.plain, user: true)
         }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: parsed.plain) }
     }
 }
 
@@ -507,6 +511,7 @@ private struct AssistantRow: View {
     let streaming: Bool
     let generating: Bool
     @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @State private var selecting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -548,8 +553,11 @@ private struct AssistantRow: View {
                 } label: { Label("Retry", systemImage: "arrow.clockwise") }
                 Divider()
             }
-            MessageMenu(text: message.plainText)
+            MessageMenu(text: message.plainText) { selecting = true }
+        } preview: {
+            MessagePreview(text: message.plainText, user: false)
         }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.plainText) }
     }
 
     enum Group: Identifiable {
@@ -596,12 +604,182 @@ private struct AssistantRow: View {
 
 struct MessageMenu: View {
     let text: String
+    var onSelect: (() -> Void)?
     var body: some View {
         Button {
             UIPasteboard.general.string = text
             Haptics.impact(.light)
         } label: { Label("Copy", systemImage: "doc.on.doc") }
+        if let onSelect, !text.isEmpty {
+            Button(action: onSelect) { Label("Select Text", systemImage: "character.cursor.ibeam") }
+        }
         ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+    }
+}
+
+/// What a long press lifts: the message at reading size, cut off with a
+/// fade when it runs long. Lifting the row itself shrank a long answer
+/// (tool calls and all) into an unreadable thumbnail.
+struct MessagePreview: View {
+    let text: String
+    let user: Bool
+    @State private var height: CGFloat?
+
+    private static let maxHeight: CGFloat = 380
+
+    private var fill: Color { user ? Theme.Bubble.user : Theme.Surface.background }
+    private var tall: Bool { (height ?? 0) > Self.maxHeight }
+
+    var body: some View {
+        let width = min(UIScreen.main.bounds.width - 32, 560)
+        content(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .frame(height: height.map { min($0, Self.maxHeight) }, alignment: .top)
+            .clipped()
+            .overlay(alignment: .bottom) {
+                // Only a message past the cap fades out, saying there is more.
+                if tall {
+                    LinearGradient(colors: [fill.opacity(0), fill], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 56)
+                }
+            }
+            .background(fill)
+    }
+
+    @ViewBuilder
+    private func content(width: CGFloat) -> some View {
+        if user {
+            // A short message keeps its bubble width; a long one wraps.
+            let fits = (text as NSString).boundingRect(
+                with: CGSize(width: width - 28, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: UIFont.preferredFont(forTextStyle: .body)],
+                context: nil).width
+            Text(text)
+                .font(.message)
+                .foregroundStyle(Theme.Bubble.userText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(width: min(width, ceil(fits) + 28 + 1), alignment: .leading)
+        } else {
+            MarkdownText(text: MessageText.stripToolPlaceholderLines(text))
+                .padding(16)
+                .frame(width: width, alignment: .leading)
+        }
+    }
+}
+
+/// The message as plain selectable text: drag the handles to copy any part.
+struct SelectTextSheet: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SelectableText(text: text)
+                .background(Theme.Surface.background)
+                .navigationTitle("Select Text")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Copy All") {
+                            UIPasteboard.general.string = text
+                            Haptics.impact(.light)
+                            dismiss()
+                        }
+                    }
+                }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct SelectableText: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.backgroundColor = .clear
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = .label
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 32, right: 16)
+        view.textContainer.lineFragmentPadding = 0
+        view.alwaysBounceVertical = true
+        view.dataDetectorTypes = [.link]
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        guard context.coordinator.shown != text else { return }
+        context.coordinator.shown = text
+        view.attributedText = Self.styled(text)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var shown: String? }
+
+    /// Markdown read as text: headings bold, emphasis and code set in their
+    /// faces, the markup characters gone. What is copied is what is seen.
+    static func styled(_ markdown: String) -> NSAttributedString {
+        let body = UIFont.preferredFont(forTextStyle: .body)
+        let mono = UIFont.monospacedSystemFont(ofSize: body.pointSize * 0.92, weight: .regular)
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = 3
+        para.paragraphSpacing = 10
+        let base: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: UIColor.label, .paragraphStyle: para]
+        let out = NSMutableAttributedString()
+        var inFence = false
+        let lines = markdown.components(separatedBy: "\n")
+        for raw in lines {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") { inFence.toggle(); continue }
+            // Paragraph spacing already parts the blocks; a blank line on top doubles it.
+            if trimmed.isEmpty, !inFence { continue }
+            var line: NSAttributedString
+            if inFence {
+                line = NSAttributedString(string: raw, attributes: base.merging([.font: mono]) { $1 })
+            } else if let m = trimmed.firstMatch(of: /^(#{1,6})\s+(.*)$/) {
+                let size = body.pointSize + CGFloat(max(0, 4 - m.1.count)) * 2
+                line = inline(String(m.2), font: .systemFont(ofSize: size, weight: .semibold), mono: mono, base: base)
+            } else {
+                line = inline(raw, font: body, mono: mono, base: base)
+            }
+            if out.length > 0 { out.append(NSAttributedString(string: "\n", attributes: base)) }
+            out.append(line)
+        }
+        return out
+    }
+
+    private static func inline(_ text: String, font: UIFont, mono: UIFont, base: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard let parsed = try? AttributedString(markdown: text, options: opts) else {
+            return NSAttributedString(string: text, attributes: base.merging([.font: font]) { $1 })
+        }
+        let out = NSMutableAttributedString()
+        for run in parsed.runs {
+            var f = font
+            let intent = run.inlinePresentationIntent ?? []
+            if intent.contains(.code) {
+                f = mono
+            } else {
+                var traits = f.fontDescriptor.symbolicTraits
+                if intent.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
+                if intent.contains(.emphasized) { traits.insert(.traitItalic) }
+                if let d = f.fontDescriptor.withSymbolicTraits(traits) { f = UIFont(descriptor: d, size: f.pointSize) }
+            }
+            var attrs = base.merging([.font: f]) { $1 }
+            if let link = run.link { attrs[.link] = link }
+            out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attrs))
+        }
+        return out
     }
 }
 
