@@ -66,6 +66,15 @@ export interface MobileRelayStatus {
 
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
+/**
+ * Nothing on the Cloudflare relay pings the agent, so a connection that died
+ * silently (sleep, a network switch, a proxy or NAT dropping it while idle)
+ * stayed "connected" here while the relay had no agent — every phone request
+ * then got a 502 until something happened to reset the socket. The agent
+ * pings on this interval (the runtime answers without waking the DO) and
+ * drops the socket when a ping goes unanswered for a whole interval.
+ */
+const HEARTBEAT_INTERVAL_MS = 15_000;
 /** Relay close code: another agent registered the same pairing. */
 export const RELAY_CLOSE_REPLACED = 4000;
 export const REPLACED_MESSAGE = 'Another Alma desktop took over this pairing';
@@ -82,6 +91,7 @@ export class MobileRelayClient {
     private stopped = true;
     private reconnectTimer: NodeJS.Timeout | null = null;
     private reconnectDelay = RECONNECT_MIN_MS;
+    private heartbeatTimer: NodeJS.Timeout | null = null;
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
     private e2eResponders = new Map<string, RelayE2EResponder>();
@@ -127,6 +137,7 @@ export class MobileRelayClient {
         }
         this.reconnectDelay = RECONNECT_MIN_MS;
         this.stopped = false;
+        this.stopHeartbeat();
         if (this.ws) {
             const ws = this.ws;
             this.ws = null;
@@ -143,6 +154,7 @@ export class MobileRelayClient {
 
     stop(): void {
         this.stopped = true;
+        this.stopHeartbeat();
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -202,6 +214,7 @@ export class MobileRelayClient {
         this.ws = ws;
 
         ws.on('open', () => {
+            this.startHeartbeat(ws);
             this.send({
                 t: 'register',
                 tokenHash,
@@ -223,6 +236,7 @@ export class MobileRelayClient {
         ws.on('close', (code, reason) => {
             if (this.ws !== ws) return;
             this.ws = null;
+            this.stopHeartbeat();
             if (code === RELAY_CLOSE_REPLACED) {
                 this.onReplaced();
                 return;
@@ -233,6 +247,38 @@ export class MobileRelayClient {
         ws.on('error', error => {
             this.lastError = error instanceof Error ? error.message : String(error);
         });
+    }
+
+    private startHeartbeat(ws: WebSocket): void {
+        this.stopHeartbeat();
+        let awaitingPong = false;
+        ws.on('pong', () => {
+            awaitingPong = false;
+        });
+        this.heartbeatTimer = setInterval(() => {
+            if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+            if (awaitingPong) {
+                console.warn('[MobileRelay] Relay stopped answering pings; reconnecting');
+                // terminate() fires 'close' (1006), which schedules the reconnect.
+                ws.terminate();
+                return;
+            }
+            awaitingPong = true;
+            try {
+                ws.ping();
+            } catch (error) {
+                // The socket is already failing; its 'close' drives the reconnect.
+                this.lastError = error instanceof Error ? error.message : String(error);
+            }
+        }, HEARTBEAT_INTERVAL_MS);
+        this.heartbeatTimer.unref?.();
+    }
+
+    private stopHeartbeat(): void {
+        if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+        }
     }
 
     /** Another desktop registered this pairing: stand down, don't fight back. */

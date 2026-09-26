@@ -65,6 +65,19 @@ actor RelayTunnel {
     /// socket for its open acknowledgement, over a live tunnel. Past this
     /// the caller gets an error it can retry instead of a spinner forever.
     static let headTimeout: Duration = .seconds(45)
+    /// Waits between attempts to open the tunnel (see `connect`).
+    static let dialRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(3)]
+
+    static func dialFailureReason(status: Int?, error: Error) -> String {
+        switch status {
+        case 502?, 503?:
+            return "Your Mac isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
+        case let code?:
+            return "The relay refused the connection (HTTP \(code))."
+        case nil:
+            return "Couldn't reach the relay: \(error.localizedDescription)"
+        }
+    }
 
     private(set) var state: TunnelState = .idle
     private var readyWaiters: [CheckedContinuation<Void, Error>] = []
@@ -135,27 +148,51 @@ actor RelayTunnel {
         comps.query = nil
         guard let url = comps.url else { throw RelayError.invalidPairing }
 
-        let config = URLSessionConfiguration.default
-        config.waitsForConnectivity = false
-        config.timeoutIntervalForRequest = 20
-        let session = URLSession(configuration: config)
-        let task = session.webSocketTask(with: url)
-        task.maximumMessageSize = 64 * 1024 * 1024
-        self.session = session
-        self.task = task
-        task.resume()
+        // The relay answers the upgrade itself; a 502 means the Mac is not on
+        // the relay right now. A Mac that was asleep or whose connection
+        // just dropped dials back in within seconds, so try again briefly
+        // before giving up. Surfaced raw, a refused upgrade reads as iOS's
+        // "There was a bad response from the server." and says nothing.
+        var attempt = 0
+        var dialTask: URLSessionWebSocketTask
+        while true {
+            let config = URLSessionConfiguration.default
+            config.waitsForConnectivity = false
+            config.timeoutIntervalForRequest = 20
+            let session = URLSession(configuration: config)
+            let task = session.webSocketTask(with: url)
+            dialTask = task
+            task.maximumMessageSize = 64 * 1024 * 1024
+            self.session = session
+            self.task = task
+            task.resume()
 
-        // First frame on the wire is our handshake hello.
-        let eph = P256.KeyAgreement.PrivateKey()
-        ephemeral = eph
-        myNonce = RelayCrypto.randomNonce16()
-        let hi: [String: Any] = ["t": "hi", "epk": Base64URL.encode(eph.publicKey.x963Representation), "n": Base64URL.encode(myNonce)]
-        do {
-            try await task.send(.string(Self.json(hi)))
-        } catch {
-            fail("Failed to open relay tunnel: \(error.localizedDescription)")
-            throw RelayError.closed(error.localizedDescription)
+            // First frame on the wire is our handshake hello.
+            let eph = P256.KeyAgreement.PrivateKey()
+            ephemeral = eph
+            myNonce = RelayCrypto.randomNonce16()
+            let hi: [String: Any] = ["t": "hi", "epk": Base64URL.encode(eph.publicKey.x963Representation), "n": Base64URL.encode(myNonce)]
+            do {
+                try await task.send(.string(Self.json(hi)))
+                break
+            } catch {
+                let status = (task.response as? HTTPURLResponse)?.statusCode
+                guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+                if attempt < Self.dialRetryDelays.count {
+                    Log.relay.info("tunnel dial failed (status \(status.map(String.init) ?? "none")): \(error.localizedDescription); retrying")
+                    task.cancel(with: .normalClosure, reason: nil)
+                    session.invalidateAndCancel()
+                    try? await Task.sleep(for: Self.dialRetryDelays[attempt])
+                    attempt += 1
+                    guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+                    continue
+                }
+                let reason = Self.dialFailureReason(status: status, error: error)
+                fail(reason)
+                throw RelayError.closed(reason)
+            }
         }
+        let task = dialTask
 
         receiveLoop = Task { [weak self] in
             guard let self else { return }

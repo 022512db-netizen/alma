@@ -13,6 +13,8 @@ const { sockets, FakeSocket } = await vi.hoisted(async () => {
         bufferedAmount = 0;
         sent: string[] = [];
         closed: Array<[number | undefined, string | undefined]> = [];
+        pings = 0;
+        terminated = false;
         constructor(public url: string) {
             super();
             sockets.push(this);
@@ -22,6 +24,14 @@ const { sockets, FakeSocket } = await vi.hoisted(async () => {
         }
         close(code?: number, reason?: string) {
             this.closed.push([code, reason]);
+        }
+        ping() {
+            this.pings++;
+        }
+        terminate() {
+            this.terminated = true;
+            this.readyState = 3;
+            this.emit('close', 1006, Buffer.from(''));
         }
     }
     return { sockets, FakeSocket };
@@ -128,6 +138,39 @@ describe('MobileRelayClient replaced by another desktop', () => {
         expect(JSON.parse(ws.sent[ws.sent.length - 1])).toEqual(frame);
         ws.emit('message', JSON.stringify({ t: 'pushed', id: 'p1', results: [{ token: 'a'.repeat(64), status: 200 }] }));
         expect(results).toEqual([{ t: 'pushed', id: 'p1', results: [{ token: 'a'.repeat(64), status: 200 }] }]);
+        client.stop();
+    });
+
+    it('keeps a live connection while the relay answers pings', async () => {
+        const { client, ws } = await connectedClient();
+        for (let i = 0; i < 4; i++) {
+            await vi.advanceTimersByTimeAsync(15_000);
+            ws.emit('pong');
+        }
+        expect(ws.pings).toBe(4);
+        expect(ws.terminated).toBe(false);
+        expect(client.getStatus().state).toBe('connected');
+        client.stop();
+    });
+
+    it('drops and redials a connection that stopped answering pings', async () => {
+        const { client, ws } = await connectedClient();
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(ws.pings).toBe(1);
+        // No pong: the next beat gives up on the socket.
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(ws.terminated).toBe(true);
+        expect(client.getStatus().state).toBe('error');
+        await vi.advanceTimersByTimeAsync(1_000);
+        await flush();
+        expect(sockets).toHaveLength(2);
+        // The dead socket's timer is gone; only the new one pings.
+        const next = sockets[1];
+        next.emit('open');
+        next.emit('message', JSON.stringify({ t: 'registered' }));
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(ws.pings).toBe(1);
+        expect(next.pings).toBe(1);
         client.stop();
     });
 });
