@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import './ws-proxy-patch';
+import { resolveReasoningEffort } from './effective-reasoning-effort';
 import { isStreamTerminationError } from './stream-termination';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
@@ -20584,6 +20585,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // For plugin providers, check model capabilities from the plugin provider first
                 let modelSupportsImageOutput = false;
                 let modelSupportsReasoning = false;
+                let modelReasoningLevels: string[] | undefined;
                 // Define providerTypeForCapabilities for later use (e.g., pricing info lookup)
                 const providerTypeForCapabilities = isPluginProvider ? 'plugin' : (provider?.type ?? 'openai');
 
@@ -20595,6 +20597,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         if (pluginModel?.capabilities) {
                             modelSupportsImageOutput = pluginModel.capabilities.imageOutput ?? false;
                             modelSupportsReasoning = pluginModel.capabilities.reasoning ?? false;
+                            modelReasoningLevels = (pluginModel.capabilities as { reasoningLevels?: string[] }).reasoningLevels;
                         }
                     } catch (error) {
                         console.error('Error getting plugin provider model capabilities:', error);
@@ -20624,6 +20627,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         } else if (caps?.reasoning !== undefined) {
                             modelSupportsReasoning = caps.reasoning;
                         }
+                        modelReasoningLevels = overrides?.reasoningLevels ?? caps?.reasoningLevels;
                     }
                     // Fall back to global capability detection (models.dev) if no overrides
                     if (!modelSupportsImageOutput) {
@@ -20662,12 +20666,19 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 }
 
                 // Determine effective reasoning effort based on model capability and user preference
-                // Callers that carry no effort of their own (CLI, channels) fall
-                // back to the project's run default before the global `medium`.
+                // Callers that carry no effort of their own (CLI, channels, background
+                // resume) use the thread's chosen level, then the project's run default,
+                // then `medium` — snapped to a level the model lists.
                 const projectDefaultEffort = getProjectRunDefaults(databaseService.getThreadById(threadId)?.workspaceId)?.reasoningEffort as
                     | ReasoningEffort
                     | undefined;
-                const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? projectDefaultEffort ?? 'medium') : 'off';
+                const effectiveReasoningEffort = resolveReasoningEffort({
+                    supportsReasoning: modelSupportsReasoning,
+                    requested: opts?.reasoningEffort,
+                    threadEffort: databaseService.getThreadById(threadId)?.reasoningEffort as ReasoningEffort | undefined,
+                    projectDefault: projectDefaultEffort,
+                    levels: modelReasoningLevels,
+                });
                 const reasoningEnabled = effectiveReasoningEffort !== 'off';
 
                 // Map reasoning effort to thinking budget
