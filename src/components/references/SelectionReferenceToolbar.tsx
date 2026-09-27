@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSetAtom } from 'jotai';
 import { AtSign, Languages, Loader2, MessageSquareQuote, Paperclip, Quote } from 'lucide-react';
@@ -25,6 +25,19 @@ interface SelectionState {
 
 const MIN_SELECTION_CHARS = 3;
 const MAX_SELECTION_CHARS = 20000;
+/** Keeps a floating pill this far from the window's edges. */
+const EDGE_MARGIN = 8;
+
+/**
+ * The left edge that centers a pill of `width` over `anchor` while keeping it
+ * whole inside the window. Positioning by `left` + `translateX(-50%)` instead
+ * let the browser shrink the pill to the room left of the window's right edge,
+ * so near the edge its labels wrapped one character per line (Discord report).
+ */
+function pillLeft(anchor: number, width: number): number {
+    const max = window.innerWidth - EDGE_MARGIN - width;
+    return Math.max(EDGE_MARGIN, Math.min(anchor - width / 2, max));
+}
 
 interface SelectionSource {
     /** The message the passage came from, when it can be told. */
@@ -83,6 +96,17 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
     // Where the toolbar stood when 「翻译」 was clicked: a quiet pill waits there
     // while the tool model works, so a slow answer does not look like a dead click.
     const [translating, setTranslating] = useState<{ left: number; top: number } | null>(null);
+    // Measured before paint, so the toolbar first draws already inside the window.
+    const toolbarRef = useRef<HTMLDivElement>(null);
+    const [toolbarWidth, setToolbarWidth] = useState(0);
+    const statusRef = useRef<HTMLDivElement>(null);
+    const [statusWidth, setStatusWidth] = useState(0);
+    useLayoutEffect(() => {
+        setToolbarWidth(toolbarRef.current?.offsetWidth ?? 0);
+    }, [state, actions.length]);
+    useLayoutEffect(() => {
+        setStatusWidth(statusRef.current?.offsetWidth ?? 0);
+    }, [translating]);
 
     useEffect(() => {
         if (!threadId) return;
@@ -222,7 +246,7 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
     }, [state, translateRange]);
 
     const top = state ? Math.max(8, state.top - 36) : 0;
-    const left = state ? Math.min(Math.max(60, state.left), window.innerWidth - 60) : 0;
+    const left = state ? pillLeft(state.left, toolbarWidth) : 0;
 
     return (
         <>
@@ -232,10 +256,12 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
             {state
                 ? createPortal(
                       <div
+                          ref={toolbarRef}
                           role="toolbar"
                           onMouseDown={e => e.preventDefault()}
-                          style={{ position: 'fixed', top, left, transform: 'translateX(-50%)', zIndex: 60 }}
-                          className="flex items-stretch divide-x divide-border rounded-md border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md"
+                          style={{ position: 'fixed', top, left, zIndex: 60, maxWidth: `calc(100vw - ${2 * EDGE_MARGIN}px)` }}
+                          // A window narrower than the actions wraps them onto a second row whole.
+                          className="flex w-max flex-wrap items-stretch [&>*]:whitespace-nowrap divide-x divide-border rounded-md border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md"
                       >
                           <button
                               ref={buttonRef}
@@ -285,15 +311,15 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
             {translating
                 ? createPortal(
                       <div
+                          ref={statusRef}
                           role="status"
                           style={{
                               position: 'fixed',
                               top: Math.max(8, translating.top - 36),
-                              left: Math.min(Math.max(60, translating.left), window.innerWidth - 60),
-                              transform: 'translateX(-50%)',
+                              left: pillLeft(translating.left, statusWidth),
                               zIndex: 60,
                           }}
-                          className="flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs text-muted-foreground shadow-md"
+                          className="flex w-max items-center whitespace-nowrap gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs text-muted-foreground shadow-md"
                       >
                           <Loader2 size={12} className="animate-spin" />
                           {t('translate.busy')}
