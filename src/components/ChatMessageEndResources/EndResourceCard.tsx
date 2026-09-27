@@ -74,10 +74,13 @@ type CardShellProps = {
     subtitle?: ReactNode;
     ariaLabel: string;
     onOpen: () => void;
+    /** When set, the trailing arrow is its own target (e.g. open in the default app while the card previews in the sidebar). */
+    onArrowClick?: () => void;
+    arrowLabel?: string;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'>;
 
 const CardShell = forwardRef<HTMLButtonElement, CardShellProps>(function CardShell(
-    { icon, title, titleAttr, badge, subtitle, ariaLabel, onOpen, ...rest },
+    { icon, title, titleAttr, badge, subtitle, ariaLabel, onOpen, onArrowClick, arrowLabel, ...rest },
     ref
 ) {
     return (
@@ -103,7 +106,37 @@ const CardShell = forwardRef<HTMLButtonElement, CardShellProps>(function CardShe
                 </span>
                 {subtitle && <span className="mt-0.5 truncate text-[11px] leading-tight text-muted-foreground">{subtitle}</span>}
             </span>
-            <ArrowUpRight className="size-4 shrink-0 text-muted-foreground/40 transition-colors group-hover/end-resource:text-muted-foreground" aria-hidden />
+            {onArrowClick ? (
+                // A <span role="button"> because a <button> may not nest inside the card's <button>.
+                <span
+                    role="button"
+                    tabIndex={0}
+                    title={arrowLabel}
+                    aria-label={arrowLabel}
+                    onClick={e => {
+                        e.stopPropagation();
+                        onArrowClick();
+                    }}
+                    onKeyDown={e => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onArrowClick();
+                    }}
+                    className={cn(
+                        '-mr-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground/40 transition-colors',
+                        'group-hover/end-resource:text-muted-foreground hover:!text-foreground hover:bg-foreground/[0.06]',
+                        'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
+                    )}
+                >
+                    <ArrowUpRight className="size-4" aria-hidden />
+                </span>
+            ) : (
+                <ArrowUpRight
+                    className="size-4 shrink-0 text-muted-foreground/40 transition-colors group-hover/end-resource:text-muted-foreground"
+                    aria-hidden
+                />
+            )}
         </button>
     );
 });
@@ -236,6 +269,8 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
                     subtitle={subtitle}
                     ariaLabel={ariaLabel}
                     onOpen={openDefault}
+                    onArrowClick={canReviewInSidebar && platform !== 'connected' ? openExternally : undefined}
+                    arrowLabel={t('chat.endResource.openInApp')}
                 />
             </ContextMenuTrigger>
             <ContextMenuContent className="w-52">
