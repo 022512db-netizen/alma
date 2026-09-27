@@ -12,6 +12,15 @@ import { useI18n } from '@/hooks';
 
 // The official relay + the community web app that mints access tokens for it.
 const DEFAULT_RELAY_URL = 'https://relay.alma.now';
+function relayHost(url: string): string {
+    try {
+        return new URL(url).host;
+    } catch {
+        // A malformed stored URL: show it as typed.
+        return url;
+    }
+}
+
 const COMMUNITY_CONNECT_URL = 'https://community.alma.now/connect-desktop';
 
 interface MobileRelaySettingsProps {
@@ -135,6 +144,8 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     const [baseURL, setBaseURL] = useState<string | null>(null);
     const [tokenInput, setTokenInput] = useState('');
     const [showManualToken, setShowManualToken] = useState(false);
+    const [showCustomRelay, setShowCustomRelay] = useState(false);
+    const [customRelayInput, setCustomRelayInput] = useState('');
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -180,8 +191,8 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
             .catch(() => setQrDataUrl(null));
     }, [status?.pairingLink, status?.enabled]);
 
-    const post = async (path: string, body?: unknown) => {
-        if (!baseURL) return;
+    const post = async (path: string, body?: unknown): Promise<boolean> => {
+        if (!baseURL) return false;
         setBusy(true);
         setError(null);
         try {
@@ -193,21 +204,36 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
             const data = await res.json().catch(() => null);
             if (!res.ok) {
                 setError((data as { error?: string })?.error || `Request failed (${res.status})`);
-            } else {
-                await mutateStatus();
+                return false;
             }
+            await mutateStatus();
+            return true;
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
+            return false;
         } finally {
             setBusy(false);
         }
     };
 
+    // A self-hosted relay (relay-server/) is kept across disable/enable; phones
+    // follow whichever relay this desktop uses, since the pairing link carries it.
+    const relayUrl = (status?.serverUrl || DEFAULT_RELAY_URL).replace(/\/+$/, '');
+    const usingCustomRelay = relayUrl !== DEFAULT_RELAY_URL;
+    const customRelayUrl = customRelayInput.trim().replace(/\/+$/, '');
+    const customRelayValid = /^https?:\/\/[^\s/]+/.test(customRelayUrl) && customRelayUrl !== relayUrl;
     const handleEnable = () =>
         post('/api/mobile-relay/enable', {
-            serverUrl: DEFAULT_RELAY_URL,
+            serverUrl: relayUrl,
             ...(tokenInput.trim() ? { relayToken: tokenInput.trim() } : {}),
         });
+    const handleUseCustomRelay = async () => {
+        if (!customRelayValid) return;
+        if (!(await post('/api/mobile-relay/enable', { serverUrl: customRelayUrl }))) return;
+        setCustomRelayInput('');
+        setShowCustomRelay(false);
+    };
+    const handleUseOfficialRelay = () => post('/api/mobile-relay/enable', { serverUrl: DEFAULT_RELAY_URL });
     const handleDisable = () => post('/api/mobile-relay/disable');
     const handleReconnect = () => post('/api/mobile-relay/reconnect');
     const handleToggleE2E = (enabled: boolean) => post('/api/mobile-relay/e2e', { enabled });
@@ -331,10 +357,31 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                         <div>
                             <div className="text-left text-sm font-medium">{t('settings.mobileRelay.relayConnection', 'Relay connection')}</div>
                             <p className="mt-1 text-left text-xs text-muted-foreground">
-                                {t('settings.mobileRelay.officialRelayHint', 'Uses the Alma relay ({{host}}).', {
-                                    host: new URL(DEFAULT_RELAY_URL).host,
-                                })}
+                                {usingCustomRelay
+                                    ? t('settings.mobileRelay.customRelayHint', 'Uses your self-hosted relay ({{host}}).', { host: relayHost(relayUrl) })
+                                    : t('settings.mobileRelay.officialRelayHint', 'Uses the Alma relay ({{host}}).', {
+                                          host: new URL(DEFAULT_RELAY_URL).host,
+                                      })}
                             </p>
+                            <div className="mt-1.5 flex items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCustomRelay(v => !v)}
+                                    className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                                >
+                                    {t('settings.mobileRelay.selfHostedToggle', 'Use a self-hosted relay')}
+                                </button>
+                                {usingCustomRelay && (
+                                    <button
+                                        type="button"
+                                        onClick={handleUseOfficialRelay}
+                                        disabled={busy}
+                                        className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                                    >
+                                        {t('settings.mobileRelay.useOfficialRelay', 'Switch back to the Alma relay')}
+                                    </button>
+                                )}
+                            </div>
                         </div>
                         {status?.enabled ? (
                             <Button
@@ -353,6 +400,33 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             </Button>
                         )}
                     </div>
+
+                    {showCustomRelay && (
+                        <div className="space-y-2 rounded-md border border-border p-3">
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={customRelayInput}
+                                    onChange={e => setCustomRelayInput(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleUseCustomRelay();
+                                    }}
+                                    placeholder={usingCustomRelay ? relayUrl : 'https://relay.example.com'}
+                                    aria-label={t('settings.mobileRelay.selfHostedToggle', 'Use a self-hosted relay')}
+                                    className="flex-1 font-mono text-xs"
+                                    spellCheck={false}
+                                />
+                                <Button size="sm" onClick={() => void handleUseCustomRelay()} disabled={busy || !customRelayValid}>
+                                    {t('settings.mobileRelay.useThisRelay', 'Use this relay')}
+                                </Button>
+                            </div>
+                            <p className="text-left text-xs text-muted-foreground">
+                                {t(
+                                    'settings.mobileRelay.selfHostedHint',
+                                    "Run relay-server from Alma's repository (Node, Docker or Cloudflare Workers) behind HTTPS, then enter its address. Paired phones follow this desktop's relay; re-pair after switching. If your relay sets a registration key, paste it as the token below."
+                                )}
+                            </p>
+                        </div>
+                    )}
 
                     {/* Alma account — required by the relay */}
                     <div className="space-y-3 rounded-md border border-border p-3">
