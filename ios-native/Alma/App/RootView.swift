@@ -66,6 +66,14 @@ private struct DevMessageSurfaces: View {
     var body: some View {
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
+            if screen == "msgsource", let path = ProcessInfo.processInfo.environment["ALMA_DEV_SOURCE_FILE"],
+               let text = try? String(contentsOfFile: path, encoding: .utf8) {
+                NavigationStack {
+                    SourceView(text: text, language: "ini")
+                        .navigationTitle((path as NSString).lastPathComponent)
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            }
             if screen == "msgpreview" {
                 Color.black.opacity(0.25).ignoresSafeArea()
                 VStack(spacing: 24) {

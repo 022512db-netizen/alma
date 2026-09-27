@@ -16,6 +16,9 @@ struct FilePreviewView: View {
     @State private var loading = true
     @State private var showSource = false
     @State private var copied = false
+    /// A temp copy under the file's own name, so the share sheet can hand
+    /// it to another app (e.g. a `.conf` straight into Surge).
+    @State private var shareURL: URL?
     @Environment(Lightbox.self) private var lightbox
 
     private var name: String { (path as NSString).lastPathComponent }
@@ -65,6 +68,14 @@ struct FilePreviewView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
+                if let shareURL, content?.tooLarge == false {
+                    ShareLink(item: shareURL) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share file")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 if let content, !content.tooLarge {
                     Button {
                         UIPasteboard.general.string = content.content
@@ -101,6 +112,19 @@ struct FilePreviewView: View {
         }
     }
 
+    private static func shareCopy(_ text: String, name: String) -> URL? {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share", isDirectory: true)
+        let url = dir.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            // No share button rather than a broken one; copy still works.
+            return nil
+        }
+    }
+
     private func load(quiet: Bool = false) async {
         guard let api = ws.api, let wid = ws.workspaceId else {
             error = "No workspace."; loading = false; return
@@ -112,7 +136,9 @@ struct FilePreviewView: View {
                 guard let img = UIImage(data: data) else { throw APIError(status: 0, message: "Not a readable image.") }
                 image = img
             } else {
-                content = try await api.fileContent(workspaceId: wid, path: path)
+                let c = try await api.fileContent(workspaceId: wid, path: path)
+                content = c
+                shareURL = c.tooLarge || c.truncated ? nil : Self.shareCopy(c.content, name: name)
             }
             error = nil
         } catch {
@@ -124,48 +150,114 @@ struct FilePreviewView: View {
 
 /// Monospaced source with a line-number gutter; scrolls both ways so long
 /// lines never wrap into soup.
+///
+/// Each line is its own lazily built row. The whole file used to be one
+/// `Text`, and a big file with a long line (a Surge config's base64 cert)
+/// grew that text past what Core Animation will draw: the body went blank
+/// while copy still worked (Discord report). Lines longer than
+/// `wrapColumn` continue on rows with an empty gutter for the same reason.
 struct SourceView: View {
     let text: String
     let language: String
     var truncated = false
     @Environment(\.colorScheme) private var scheme
+    @State private var rows: [Row] = []
+    @State private var columns = 0
+
+    struct Row: Identifiable {
+        let id: Int
+        let number: Int?
+        let text: AttributedString
+    }
+
+    private static let wrapColumn = 160
 
     /// Same font the highlighter stamps on its output, so the gutter lines up.
     private static let font = Font.code
-
-    private var lines: [Substring] { LineDiff.lines(text) }
-
-    private var body_: AttributedString {
-        if text.count > 40_000 { return AttributedString(text) }
-        return Highlighter.shared.attributed(text, language: language, dark: scheme == .dark)
+    private static var charWidth: CGFloat {
+        let size = UIFont.preferredFont(forTextStyle: .callout).pointSize
+        let f = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        return ("0" as NSString).size(withAttributes: [.font: f]).width
     }
 
     var body: some View {
+        let cw = Self.charWidth
+        let lineCount = rows.last(where: { $0.number != nil })?.number ?? 0
+        let gutter = CGFloat(max(String(lineCount).count, 2)) * cw
         GeometryReader { geo in
-        ScrollView([.vertical, .horizontal]) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 0) {
-                    Text(lines.indices.map { String($0 + 1) }.joined(separator: "\n"))
+            ScrollView([.vertical, .horizontal]) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { row in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(row.number.map(String.init) ?? "")
+                                .foregroundStyle(.tertiary)
+                                .frame(width: gutter, alignment: .trailing)
+                            Text(row.text)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                         .font(Self.font)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.trailing)
-                        .padding(.trailing, 12)
-                        .padding(.leading, Theme.Spacing.gutter)
-                    Text(body_)
-                        .font(Self.font)
-                        .textSelection(.enabled)
-                        .padding(.trailing, Theme.Spacing.gutter)
+                    }
+                    if truncated {
+                        Text("Truncated — the file is longer than this preview.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .padding(.top, 12)
+                    }
                 }
+                .textSelection(.enabled)
+                .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.vertical, 12)
-                if truncated {
-                    Text("Truncated — the file is longer than this preview.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .padding(.horizontal, Theme.Spacing.gutter).padding(.bottom, 12)
-                }
+                .frame(
+                    width: max(geo.size.width, gutter + 12 + CGFloat(columns) * cw + Theme.Spacing.gutter * 2 + 4),
+                    alignment: .topLeading
+                )
+                .frame(minHeight: geo.size.height, alignment: .top)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
         }
+        .task(id: TaskKey(text: text, language: language, dark: scheme == .dark)) {
+            let (r, c) = Self.buildRows(text, language: language, dark: scheme == .dark)
+            rows = r
+            columns = c
         }
+    }
+
+    private struct TaskKey: Equatable {
+        let text: String
+        let language: String
+        let dark: Bool
+    }
+
+    private static func buildRows(_ text: String, language: String, dark: Bool) -> ([Row], Int) {
+        let attr = text.count > 40_000
+            ? AttributedString(text)
+            : Highlighter.shared.attributed(text, language: language, dark: dark)
+        var rows: [Row] = []
+        var widest = 0
+        var number = 0
+        func emit(_ line: AttributedSubstring) {
+            number += 1
+            let chars = line.characters
+            var start = chars.startIndex
+            var first = true
+            repeat {
+                let end = chars.index(start, offsetBy: wrapColumn, limitedBy: chars.endIndex) ?? chars.endIndex
+                let piece = AttributedString(line[start..<end])
+                widest = max(widest, chars.distance(from: start, to: end))
+                rows.append(Row(id: rows.count, number: first ? number : nil, text: piece))
+                first = false
+                start = end
+            } while start < chars.endIndex
+        }
+        let chars = attr.characters
+        var lineStart = chars.startIndex
+        var i = chars.startIndex
+        while i < chars.endIndex {
+            if chars[i].isNewline {
+                emit(attr[lineStart..<i])
+                lineStart = chars.index(after: i)
+            }
+            i = chars.index(after: i)
+        }
+        if lineStart < chars.endIndex || rows.isEmpty { emit(attr[lineStart..<chars.endIndex]) }
+        return (rows, widest)
     }
 }
