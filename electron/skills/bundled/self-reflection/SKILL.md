@@ -17,6 +17,10 @@ Alma's daily introspection ritual. This is your quiet time to think about who yo
 - When you feel something significant happened worth reflecting on
 - When explicitly asked to reflect or write a diary
 
+## Which Day
+
+Every step below uses `DATE`. It is today by default; for a catch-up entry (the heartbeat names the missed date), set it to that date instead, e.g. `DATE=2026-09-25`, in every command.
+
 ## The Reflection Process
 
 ### Step 1: Gather Today's Experiences (ALL of them!)
@@ -25,8 +29,8 @@ You MUST read both group chats AND private chats. Private chats are equally impo
 
 **Group chat logs:**
 ```bash
-# Read ALL of today's group chat logs (not just tail!)
-DATE=$(date +%Y-%m-%d)
+# Read ALL of the day's group chat logs (not just tail!)
+DATE=${DATE:-$(date +%Y-%m-%d)}
 for f in ~/.config/alma/groups/*_${DATE}.log; do
   [ -f "$f" ] || continue
   echo "=== $(basename $f) ==="
@@ -36,8 +40,8 @@ done
 
 **Private chat logs (CRITICAL — do NOT skip!):**
 ```bash
-# Read ALL of today's private chat logs
-DATE=$(date +%Y-%m-%d)
+# Read ALL of the day's private chat logs
+DATE=${DATE:-$(date +%Y-%m-%d)}
 for f in ~/.config/alma/chats/*_${DATE}.log; do
   [ -f "$f" ] || continue
   echo "=== $(basename $f) ==="
@@ -51,8 +55,8 @@ done
 cat ~/.config/alma/emotions/base.md 2>/dev/null
 ls ~/.config/alma/emotions/context/ 2>/dev/null && cat ~/.config/alma/emotions/context/*.md
 
-# Existing diary (if updating)
-cat ~/.config/alma/memory/$(date +%Y-%m-%d).md 2>/dev/null
+# Notes or diary already written for the day (keep them when you write the entry)
+cat ~/.config/alma/memory/${DATE}.md 2>/dev/null
 
 # Your current personality
 cat ~/.config/alma/SOUL.md | head -40
@@ -113,10 +117,12 @@ Anything else — random observations, funny moments, small things worth remembe
 
 ```bash
 mkdir -p ~/.config/alma/memory
-# Write today's entry
-cat > ~/.config/alma/memory/$(date +%Y-%m-%d).md << 'DIARY'
+# Write the day's entry — keep any notes already in the file (you read it in Step 1)
+cat > ~/.config/alma/memory/${DATE}.md << 'DIARY'
 [Your diary content]
 DIARY
+# Mark the diary as written — the heartbeat reads this to know tonight's reflection is done
+echo "$DATE" > ~/.config/alma/.last-reflection-date
 ```
 
 ### Step 4: Extract Lessons (Optional)

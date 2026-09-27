@@ -258,7 +258,11 @@ export class HeartbeatService {
     // Daily reflection: persisted to file so restarts don't lose state
     // Base emotion refresh: every 3 hours
     private lastBaseEmotionRefresh = 0;
-    private reflectionHintSentThisSession = false;
+    // The day (YYYY-MM-DD) each reflection hint was last sent. Separate so a
+    // morning catch-up never silences that night's diary, and keyed by day so a
+    // long-running app sends them again tomorrow.
+    private catchUpHintSentForDate: string | null = null;
+    private dailyHintSentForDate: string | null = null;
 
     /**
      * Handle WebSocket messages - watch for heartbeat generation completion.
@@ -483,20 +487,19 @@ export class HeartbeatService {
 
         // Daily self-reflection trigger — primary window 23:00-23:59, catch-up 10:00-22:59
         let reflectionHint = '';
-        const now = new Date();
         const hour = this.getCurrentHour();
         // Check for missed diary entries (yesterday or earlier)
+        const todayStr = this.getDateStr(0);
         const missedDates = this.getMissedDiaryDates(3); // Check up to 3 days back
-        if (missedDates.length > 0 && !this.reflectionHintSentThisSession && hour >= 10) {
-            this.reflectionHintSentThisSession = true;
+        if (missedDates.length > 0 && this.catchUpHintSentForDate !== todayStr && hour >= 10) {
+            this.catchUpHintSentForDate = todayStr;
             const dateList = missedDates.join(', ');
             reflectionHint = `\n\n---\nMISSED DIARY CATCH-UP: You missed writing diary entries for: ${dateList}. Write a brief catch-up diary for each missed date NOW. Use the self-reflection skill for each date — pass the date explicitly. Prioritize the most recent missed date. For older dates, a shorter entry is fine since memories fade.`;
         }
         // Primary daily trigger at 23:xx
-        if (!reflectionHint && hour === 23 && !this.didReflectToday() && !this.reflectionHintSentThisSession) {
-            this.reflectionHintSentThisSession = true;
-            const dateStr = now.toISOString().slice(0, 10);
-            reflectionHint = `\n\n---\nDAILY DIARY TIME: It's time to write today's (${dateStr}) diary. Use the self-reflection skill — follow EVERY step, especially Step 1 (gather ALL chat logs including private chats). The skill has all the instructions you need.`;
+        if (!reflectionHint && hour === 23 && !this.didReflectToday() && this.dailyHintSentForDate !== todayStr) {
+            this.dailyHintSentForDate = todayStr;
+            reflectionHint = `\n\n---\nDAILY DIARY TIME: It's time to write today's (${todayStr}) diary. Use the self-reflection skill — follow EVERY step, especially Step 1 (gather ALL chat logs including private chats). The skill has all the instructions you need.`;
         }
         // No midnight reset needed — didReflectToday() checks date from file
 
@@ -692,44 +695,70 @@ export class HeartbeatService {
         return path.join(os.homedir(), '.config', 'alma');
     }
 
-    /** Get dates in the last N days that are missing diary entries */
+    /** YYYY-MM-DD for today minus `daysAgo`, in the configured timezone (the same clock as getCurrentHour). */
+    private getDateStr(daysAgo: number): string {
+        const d = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+        if (this.config.timezone) {
+            try {
+                // en-CA formats as YYYY-MM-DD
+                return new Intl.DateTimeFormat('en-CA', { timeZone: this.config.timezone }).format(d);
+            } catch {
+                /* invalid timezone: fall back to the system clock */
+            }
+        }
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    /** The date the self-reflection skill last wrote a diary for (its marker file), or ''. */
+    private readReflectionMarker(): string {
+        try {
+            const flagPath = path.join(this.getGlobalConfigDir(), '.last-reflection-date');
+            return fs.existsSync(flagPath) ? fs.readFileSync(flagPath, 'utf-8').trim() : '';
+        } catch {
+            // Unreadable marker: treat as never reflected
+            return '';
+        }
+    }
+
+    /**
+     * Dates in the last N days with nothing written for them. The
+     * self-reflection skill writes the diary to memory/<date>.md (the same
+     * daily file as notes), so any file there means the day was recorded;
+     * diary/<date>.md is checked only for entries written by older versions.
+     */
     private getMissedDiaryDates(lookbackDays: number): string[] {
         try {
             const missed: string[] = [];
             const configDir = this.getGlobalConfigDir();
+            const marker = this.readReflectionMarker();
             for (let i = 1; i <= lookbackDays; i++) {
-                const d = new Date();
-                d.setDate(d.getDate() - i);
-                const dateStr = d.toISOString().slice(0, 10);
-                const diaryPath = path.join(configDir, 'diary', `${dateStr}.md`);
-                const flagPath = path.join(configDir, '.last-reflection-date');
-                if (!fs.existsSync(diaryPath)) {
-                    // Also check flag file
-                    const flagDate = fs.existsSync(flagPath) ? fs.readFileSync(flagPath, 'utf-8').trim() : '';
-                    if (flagDate !== dateStr) {
-                        missed.push(dateStr);
-                    }
-                }
+                const dateStr = this.getDateStr(i);
+                const recorded =
+                    fs.existsSync(path.join(configDir, 'memory', `${dateStr}.md`)) ||
+                    fs.existsSync(path.join(configDir, 'diary', `${dateStr}.md`)) ||
+                    marker === dateStr;
+                if (!recorded) missed.push(dateStr);
             }
             return missed;
         } catch {
+            // Can't read the config dir: don't nag about catch-ups
             return [];
         }
     }
 
-    /** Check if daily reflection already ran today — checks actual diary file existence */
+    /**
+     * Whether today's diary is written. memory/<today>.md alone doesn't count —
+     * daytime notes go to the same file — so this relies on the marker the
+     * self-reflection skill writes when it finishes.
+     */
     private didReflectToday(): boolean {
         try {
-            const today = new Date().toISOString().slice(0, 10);
-            // Primary check: does today's diary file exist?
-            const diaryPath = path.join(this.getGlobalConfigDir(), 'diary', `${today}.md`);
-            if (fs.existsSync(diaryPath)) return true;
-            // Fallback: check flag file (in case diary is saved elsewhere)
-            const flagPath = path.join(this.getGlobalConfigDir(), '.last-reflection-date');
-            if (!fs.existsSync(flagPath)) return false;
-            const stored = fs.readFileSync(flagPath, 'utf-8').trim();
-            return stored === today;
+            const today = this.getDateStr(0);
+            if (this.readReflectionMarker() === today) return true;
+            return fs.existsSync(path.join(this.getGlobalConfigDir(), 'diary', `${today}.md`));
         } catch {
+            // Can't tell: let the nightly hint go out
             return false;
         }
     }
