@@ -261,6 +261,7 @@ import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { withUsageTracking } from './usage-tracking';
+import { applyGatewayModelHints } from './gateway-model-hints';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
@@ -9189,13 +9190,19 @@ export class APIServer {
                         if (response?.ok) {
                             const data = await response.json();
                             // Both OpenAI and Anthropic list endpoints return { data: [{ id }] }.
-                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            const items: Array<{ id?: unknown }> = Array.isArray(data.data) ? data.data : [];
                             modelsWithCapabilities = await Promise.all(
-                                modelIds.map(async (id: string) => ({
-                                    id,
-                                    name: id,
-                                    capabilities: await getModelCapabilitiesForApi(id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom'),
-                                }))
+                                items
+                                    .filter((item): item is { id: string } => typeof item?.id === 'string' && item.id.length > 0)
+                                    .map(async item => ({
+                                        id: item.id,
+                                        name: item.id,
+                                        // The gateway's own hints (reasoning levels, context window) win over models.dev.
+                                        capabilities: applyGatewayModelHints(
+                                            await getModelCapabilitiesForApi(item.id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom'),
+                                            item
+                                        ),
+                                    }))
                             );
                         } else {
                             // Fall through to stored models fallback below
