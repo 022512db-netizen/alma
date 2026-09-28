@@ -24,6 +24,7 @@ import {
     type ManagedAgentCategory,
     type ManagedAgentExecutionMode,
     type ManagedAgentProfile,
+    type SubagentFastMode,
 } from '@/lib/managedAgents';
 
 interface AgentsSettingsProps {
@@ -240,6 +241,28 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                         disabled={!orchestration.enabled}
                                     />
                                 </label>
+
+                                <div className="flex items-center justify-between gap-4 rounded-2xl border border-black/10 bg-background/70 px-4 py-3 dark:border-white/10 dark:bg-white/5">
+                                    <div>
+                                        <div className="text-sm font-medium">{t('settings.agents.subagentFast', 'Fast for subagents')}</div>
+                                        <p className="text-xs text-muted-foreground">
+                                            {t('settings.agents.subagentFastDesc', 'On models with a Fast tier. Fast uses plan limits faster.')}
+                                        </p>
+                                    </div>
+                                    <Select
+                                        value={orchestration.subagentFastMode}
+                                        onValueChange={value => commitAgents({ ...orchestration, subagentFastMode: value as SubagentFastMode })}
+                                    >
+                                        <SelectTrigger className="w-[150px] shrink-0" aria-label={t('settings.agents.subagentFast', 'Fast for subagents')}>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="inherit">{t('settings.agents.subagentFastInherit', 'Follow chat')}</SelectItem>
+                                            <SelectItem value="off">{t('settings.agents.subagentFastOff', 'Off')}</SelectItem>
+                                            <SelectItem value="on">{t('settings.agents.subagentFastOn', 'On')}</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
 
                                 <div className="rounded-2xl border border-dashed border-black/15 px-4 py-3 text-xs leading-5 text-foreground/70 dark:border-white/15 dark:text-white/65">
                                     {t(

@@ -58,7 +58,7 @@ function resolveLocalAgentCwd(workspacePath: string | undefined): string {
     }
     return cwd;
 }
-import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './managedAgents';
+import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings } from './managedAgents';
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
@@ -1854,7 +1854,7 @@ export async function executeAgent(
             appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
         }
         const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
-        // Fast mode follows the parent chat, on models that offer the priority tier.
+        // Fast mode: the Settings → Agents pin, else the parent chat's choice.
         const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId);
 
         /**
@@ -2308,14 +2308,19 @@ export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord,
     return true;
 }
 
-/** The parent chat's Fast choice, as a header for a plugin model that offers the priority tier. */
+/**
+ * Fast as a header for a plugin model that offers the priority tier: the
+ * Settings → Agents pin when set, otherwise the parent chat's choice.
+ */
 async function resolveSubagentServiceTierHeader(modelString: string | null, parentThreadId: string | null | undefined): Promise<Record<string, string>> {
     const parsed = modelString ? parseModelString(modelString) : null;
-    if (!parsed || !parentThreadId || !providerRegistry.isPluginProvider(parsed.providerId)) return {};
+    if (!parsed || !providerRegistry.isPluginProvider(parsed.providerId)) return {};
+    const pinned = getManagedAgentsSettings().subagentFastMode;
+    const fastMode = pinned === 'on' ? true : pinned === 'off' ? false : parentThreadId ? databaseService.getThreadById(parentThreadId)?.fastMode : null;
     try {
         const models = await providerRegistry.getModels(parsed.providerId);
         const tiers = models.find(m => m.id === parsed.modelId)?.capabilities?.serviceTiers;
-        return serviceTierHeader(tiers, databaseService.getThreadById(parentThreadId)?.fastMode);
+        return serviceTierHeader(tiers, fastMode);
     } catch (error) {
         // No model list: run at the provider's default tier rather than fail the subagent.
         console.warn('[Subagent] Could not resolve service tiers:', error);

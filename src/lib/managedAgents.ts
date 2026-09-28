@@ -4,6 +4,7 @@ export type ManagedAgentCategory = 'design' | 'product' | 'engineering' | 'resea
 
 /** Mirrors ReasoningEffort in electron/database-schema.ts (kept local: this file is shared by both processes). */
 export type ManagedAgentReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+export type SubagentFastMode = 'inherit' | 'on' | 'off';
 const MANAGED_AGENT_REASONING_EFFORTS: readonly ManagedAgentReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
 export interface ManagedAgentProfile {
@@ -30,6 +31,11 @@ export interface ManagedAgentProfile {
 export interface AgentOrchestrationSettings {
     enabled: boolean;
     allowSubagentDelegation: boolean;
+    /**
+     * Fast (priority tier) for subagents: follow the parent chat's choice, or pin
+     * it on or off so a Fast chat does not bill every subagent at the fast rate.
+     */
+    subagentFastMode: SubagentFastMode;
     profiles: ManagedAgentProfile[];
 }
 
@@ -311,6 +317,7 @@ export function createDefaultManagedAgentsSettings(): AgentOrchestrationSettings
     return {
         enabled: true,
         allowSubagentDelegation: true,
+        subagentFastMode: 'inherit',
         profiles: DEFAULT_MANAGED_AGENT_PROFILES.map(cloneProfile),
     };
 }
@@ -347,6 +354,7 @@ export function normalizeManagedAgentsSettings(
     return {
         enabled: typeof input?.enabled === 'boolean' ? input.enabled : true,
         allowSubagentDelegation: typeof input?.allowSubagentDelegation === 'boolean' ? input.allowSubagentDelegation : true,
+        subagentFastMode: input?.subagentFastMode === 'on' || input?.subagentFastMode === 'off' ? input.subagentFastMode : 'inherit',
         profiles: sortProfiles(normalizedProfiles),
     };
 }

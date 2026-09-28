@@ -64,3 +64,12 @@ describe('normalizeManagedAgentsSettings id collisions', () => {
         expect(ids).toContain('report-bot-2');
     });
 });
+
+describe('subagentFastMode', () => {
+    it('defaults to following the chat and keeps only known pins', () => {
+        expect(normalizeManagedAgentsSettings(null).subagentFastMode).toBe('inherit');
+        expect(normalizeManagedAgentsSettings({ subagentFastMode: 'off' }).subagentFastMode).toBe('off');
+        expect(normalizeManagedAgentsSettings({ subagentFastMode: 'on' }).subagentFastMode).toBe('on');
+        expect(normalizeManagedAgentsSettings({ subagentFastMode: 'turbo' as never }).subagentFastMode).toBe('inherit');
+    });
+});

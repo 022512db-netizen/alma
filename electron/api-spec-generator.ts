@@ -343,6 +343,7 @@ interface AppSettings {
   agents: {
     enabled: boolean;
     allowSubagentDelegation: boolean;
+    subagentFastMode: 'inherit' | 'on' | 'off'; // Fast for subagents: follow the chat, or pin on/off
     profiles: Array<{
       id: string;
       name: string;
