@@ -35,9 +35,23 @@ enum ThreadGrouping {
         return map[rootId(of: wid, in: map)]
     }
 
-    /// Non-empty groups, projects A→Z by name, "No project" last. Threads
-    /// inside a group are newest first.
-    static func groups(threads: [ChatThread], workspaces: [Workspace]) -> [Group] {
+    /// Projects in `order` first, in that order; the rest A→Z by name after
+    /// them, as the desktop sidebar ranks them.
+    static func ordered<T>(_ items: [T], order: [String], id: (T) -> String, name: (T) -> String) -> [T] {
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        return items.sorted { a, b in
+            switch (rank[id(a)], rank[id(b)]) {
+            case let (x?, y?): return x < y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            case (nil, nil): return name(a).localizedCaseInsensitiveCompare(name(b)) == .orderedAscending
+            }
+        }
+    }
+
+    /// Non-empty groups, projects in `order` (then A→Z by name), "No
+    /// project" last. Threads inside a group are newest first.
+    static func groups(threads: [ChatThread], workspaces: [Workspace], order: [String] = []) -> [Group] {
         let map = Dictionary(workspaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var buckets: [String: [ChatThread]] = [:]
         for t in threads {
@@ -49,7 +63,7 @@ enum ThreadGrouping {
         for (key, ts) in buckets where key != uncategorized {
             out.append(Group(id: key, workspace: map[key], threads: ts.sorted { $0.updatedAt > $1.updatedAt }))
         }
-        out.sort { ($0.workspace?.name ?? "").localizedCaseInsensitiveCompare($1.workspace?.name ?? "") == .orderedAscending }
+        out = ordered(out, order: order, id: \.id, name: { $0.workspace?.name ?? "" })
         if let rest = buckets[uncategorized], !rest.isEmpty {
             out.append(Group(id: uncategorized, workspace: nil, threads: rest.sorted { $0.updatedAt > $1.updatedAt }))
         }

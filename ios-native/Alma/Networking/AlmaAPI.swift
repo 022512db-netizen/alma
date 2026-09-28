@@ -10,6 +10,8 @@ struct AppSettings: Sendable, Equatable {
     /// The base46 theme the Mac uses per appearance (nil = Alma's stock look).
     var darkTheme: String?
     var lightTheme: String?
+    /// The Mac sidebar's project order (workspace ids), as dragged there.
+    var projectOrder: [String]
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -17,6 +19,7 @@ struct AppSettings: Sendable, Equatable {
         language = json?["general"]?["language"]?.string ?? "en"
         darkTheme = json?["themeConfig"]?["darkTheme"]?.string
         lightTheme = json?["themeConfig"]?["lightTheme"]?.string
+        projectOrder = json?["ui"]?["projectSidebarOrder"]?.array?.compactMap(\.string) ?? []
     }
 }
 

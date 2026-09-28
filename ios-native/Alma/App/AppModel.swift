@@ -251,6 +251,7 @@ final class AppModel {
             async let w = api.workspaces()
             let (settings, models, threads) = try await (s, m, t)
             self.settings = settings
+            loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(dark: settings.darkTheme, light: settings.lightTheme)
             self.models = models
             self.threads = threads.sorted { $0.updatedAt > $1.updatedAt }
@@ -289,13 +290,42 @@ final class AppModel {
     func refreshThreads() async {
         guard let api else { return }
         async let w = api.workspaces()
+        async let s = api.settings()
         if let t = try? await api.threads() { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
         if let w = try? await w { workspaces = w }
+        if let s = try? await s { settings = s }
     }
 
     func refreshWorkspaces() async {
         guard let api, let w = try? await api.workspaces() else { return }
         workspaces = w
+    }
+
+    // MARK: Project order
+
+    /// This phone's own project order for the Mac on screen, or nil to
+    /// follow the Mac's sidebar. Kept per Mac: workspace ids are per Mac,
+    /// and so is the reader's sense of which projects matter there.
+    private(set) var phoneProjectOrder: [String]?
+
+    private var projectOrderKey: String? { pairing.map { "threads.projectOrder.\($0.id)" } }
+
+    private func loadPhoneProjectOrder() {
+        phoneProjectOrder = projectOrderKey.flatMap { UserDefaults.standard.stringArray(forKey: $0) }
+    }
+
+    /// The order the list shows projects in: the phone's own once the
+    /// reader has arranged them, the Mac's otherwise.
+    /// Root, durable workspaces: the projects a chat can be started in.
+    var projectWorkspaces: [Workspace] {
+        workspaces.filter { !$0.isSession && !$0.isTemporary && !$0.isWorktree && $0.parentWorkspaceId == nil }
+    }
+    var projectOrder: [String] { phoneProjectOrder ?? settings.projectOrder }
+
+    func setPhoneProjectOrder(_ ids: [String]?) {
+        phoneProjectOrder = ids
+        guard let key = projectOrderKey else { return }
+        if let ids { UserDefaults.standard.set(ids, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     func workspace(for thread: ChatThread) -> Workspace? {

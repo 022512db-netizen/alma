@@ -14,6 +14,7 @@ struct ThreadsView: View {
     @State private var path: [String] = []
     @State private var query = ""
     @State private var showSettings = false
+    @State private var reordering = false
     @State private var rename = RenameDraft()
 
     /// A tapped notification lands on its conversation, whatever was open:
@@ -43,9 +44,7 @@ struct ThreadsView: View {
 
     /// Projects a new chat can be started in: root, durable workspaces.
     private var projects: [Workspace] {
-        app.workspaces
-            .filter { !$0.isSession && !$0.isTemporary && !$0.isWorktree && $0.parentWorkspaceId == nil }
-            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
     }
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -60,7 +59,7 @@ struct ThreadsView: View {
         }
     }
 
-    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces) }
+    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder) }
     private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
     /// With no projects at all, section headers would only add noise.
     private var showsGroups: Bool { layout == .projects && groups.contains(where: \.isProject) }
@@ -151,6 +150,9 @@ struct ThreadsView: View {
                             Button { setCollapsed(g.id, !isCollapsed) } label: {
                                 Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
                             }
+                            if g.isProject && projects.count > 1 {
+                                Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
+                            }
                         }
                         .pullProbe(pinned.isEmpty && g.id == groups.first?.id) { pulled(to: $0) }
                         .listRowInsets(Self.rowInsets)
@@ -177,6 +179,7 @@ struct ThreadsView: View {
                 // Headless screenshot runs: open a thread straight away.
                 if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { path.append(id) }
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
+                if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
                 #endif
                 // A notification tapped before this list existed (cold launch).
                 openRequestedThread()
@@ -235,6 +238,7 @@ struct ThreadsView: View {
                 ChatView(model: app.threadModel(for: id))
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $reordering) { ProjectOrderView() }
             .renameThreadAlert($rename)
         }
         .tint(Theme.accent)
