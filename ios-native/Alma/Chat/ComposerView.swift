@@ -2,6 +2,7 @@
 // button. Photos are downscaled and inlined as data URLs; other files are
 // inlined as-is (text-like ones become text on the Mac side).
 
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -146,7 +147,7 @@ struct ComposerView: View {
         .onChange(of: pickerItems) { _, items in
             Task {
                 for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self), let ui = UIImage(data: data) { add(ui) }
+                    if let data = try? await item.loadTransferable(type: Data.self) { await addImage { AttachmentImage.jpeg(from: data) } }
                 }
                 pickerItems = []
             }
@@ -155,7 +156,7 @@ struct ComposerView: View {
             if case .success(let urls) = result { for url in urls { add(fileAt: url) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
-            CameraPicker { ui in if let ui { add(ui) } }.ignoresSafeArea()
+            CameraPicker { ui in if let ui { Task { await addImage { AttachmentImage.jpeg(from: ui) } } } }.ignoresSafeArea()
         }
         .alert("Couldn't attach", isPresented: Binding(get: { attachError != nil }, set: { if !$0 { attachError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -179,12 +180,21 @@ struct ComposerView: View {
         }
     }
 
-    private func add(_ ui: UIImage) {
-        let scaled = ui.downscaled(maxDimension: 1600)
-        guard let jpeg = scaled.jpegData(compressionQuality: 0.85) else { return }
+    /// Shrinks and encodes off the main thread: a full-size photo used to be
+    /// decoded, redrawn and base64'd on it, which froze the composer.
+    private func addImage(_ make: @escaping @Sendable () -> Data?) async {
+        let encoded = await Task.detached(priority: .userInitiated) { () -> (Data, String)? in
+            guard let jpeg = make() else { return nil }
+            return (jpeg, "data:image/jpeg;base64," + jpeg.base64EncodedString())
+        }.value
+        guard let (jpeg, dataURL) = encoded, let preview = UIImage(data: jpeg) else {
+            attachError = "The photo couldn't be read."
+            return
+        }
+        Log.view.debug("attached photo \(Int(preview.size.width * preview.scale))×\(Int(preview.size.height * preview.scale)) \(jpeg.count) bytes")
         Haptics.selection()
         let n = attachments.count + 1
-        attachments.append(ComposerAttachment(kind: .image(scaled), dataURL: "data:image/jpeg;base64," + jpeg.base64EncodedString(), mediaType: "image/jpeg", filename: "photo-\(n).jpg"))
+        attachments.append(ComposerAttachment(kind: .image(preview), dataURL: dataURL, mediaType: "image/jpeg", filename: "photo-\(n).jpg"))
     }
 
     private func add(fileAt url: URL) {
@@ -200,8 +210,8 @@ struct ComposerView: View {
         }
         let type = UTType(filenameExtension: url.pathExtension)
         let mime = type?.preferredMIMEType ?? (type?.conforms(to: .text) == true ? "text/plain" : "application/octet-stream")
-        if mime.hasPrefix("image/"), let ui = UIImage(data: data) {
-            add(ui)
+        if mime.hasPrefix("image/"), AttachmentImage.isDecodable(data) {
+            Task { await addImage { AttachmentImage.jpeg(from: data) } }
             return
         }
         Haptics.selection()
@@ -474,13 +484,42 @@ private struct AttachmentThumb: View {
     }
 }
 
-extension UIImage {
-    func downscaled(maxDimension: CGFloat) -> UIImage {
-        let longest = max(size.width, size.height)
-        guard longest > maxDimension else { return self }
-        let scale = maxDimension / longest
-        let target = CGSize(width: size.width * scale, height: size.height * scale)
-        return UIGraphicsImageRenderer(size: target).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+/// Photos leave the phone at most 1600 px on the long side, as JPEG.
+/// Sizes are in pixels: a UIGraphicsImageRenderer left at the screen scale
+/// turned "1600" into 4800 px and multi-megabyte uploads.
+enum AttachmentImage {
+    static let maxPixels = 1600
+
+    static func isDecodable(_ data: Data) -> Bool {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(src) > 0
+    }
+
+    /// Decodes straight to the target size, so a 48 MP original is never
+    /// held in memory at full resolution. Honors EXIF orientation.
+    static func jpeg(from data: Data) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg).jpegData(compressionQuality: 0.85)
+    }
+
+    /// For camera captures, which arrive as a decoded UIImage.
+    static func jpeg(from image: UIImage) -> Data? {
+        let width = image.size.width * image.scale, height = image.size.height * image.scale
+        guard width > 0, height > 0 else { return nil }
+        let k = min(1, CGFloat(maxPixels) / max(width, height))
+        let target = CGSize(width: (width * k).rounded(), height: (height * k).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).jpegData(withCompressionQuality: 0.85) { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
     }
 }
 
