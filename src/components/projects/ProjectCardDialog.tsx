@@ -429,11 +429,18 @@ export function ProjectCardDialog({ workspace, threads, open, onClose }: Project
                                             {proposal.focus}
                                         </div>
                                     )}
-                                    {proposal.resume?.map(p => (
-                                        <div key={p.uri} className="truncate text-left text-xs text-muted-foreground">
-                                            → {p.label} ({p.uri})
+                                    {proposal.resume && proposal.resume.length > 0 && (
+                                        <div className="text-sm">
+                                            <span className="text-muted-foreground">{t('projectCard.resume')}: </span>
+                                            {/* Names only, like the saved list below; the alma:// link is the tooltip. */}
+                                            {proposal.resume.map((p, i) => (
+                                                <span key={`${p.uri}-${i}`} title={p.uri}>
+                                                    {i > 0 && ' · '}
+                                                    {p.label}
+                                                </span>
+                                            ))}
                                         </div>
-                                    ))}
+                                    )}
                                     <div className="text-xs text-muted-foreground">
                                         {proposal.source === 'draft' && proposal.reason === 'Drafted from your consultation'
                                             ? t('projectCard.draftedFromConsult')

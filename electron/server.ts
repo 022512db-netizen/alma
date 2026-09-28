@@ -111,6 +111,7 @@ import {
     checkModelAgainstBoundary,
     getSkillAllowList,
     getProjectRunDefaults,
+    parseProjectCard,
 } from './projectCard';
 import { consultDigestForDraft, registerProjectCardConsultRoutes } from './projectCardConsult';
 import { registerEmailRoutes } from './channels/email-api';
@@ -6766,9 +6767,13 @@ export class APIServer {
                     return res.status(502).json({ error: 'Draft model returned unparseable output — try again.' });
                 }
                 if (!draft.brief && !draft.focus) return res.status(502).json({ error: 'Draft came back empty — try again.' });
-                const resume = recentThreads[0]
-                    ? [{ uri: `alma://thread/${recentThreads[0].id}`, label: recentThreads[0].title || recentThreads[0].id }]
-                    : undefined;
+                // Resume pointers are picked by the person; a draft only offers the
+                // latest thread when there are none yet, never swaps out their picks.
+                const savedResume = parseProjectCard((ws as { projectCard?: string | null }).projectCard)?.resume ?? [];
+                const resume =
+                    savedResume.length === 0 && recentThreads[0]
+                        ? [{ uri: `alma://thread/${recentThreads[0].id}`, label: recentThreads[0].title || recentThreads[0].id }]
+                        : undefined;
                 const proposeRes = await fetch(`http://localhost:${this.port}/api/workspaces/${ws.id}/project-card/propose`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
