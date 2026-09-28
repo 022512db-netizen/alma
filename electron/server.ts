@@ -8601,13 +8601,17 @@ export class APIServer {
 
                         if (response.ok) {
                             const data = await response.json();
-                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            const items: Array<{ id?: unknown }> = Array.isArray(data.data) ? data.data : [];
                             modelsWithCapabilities = await Promise.all(
-                                modelIds.map(async (id: string) => ({
-                                    id,
-                                    name: id,
-                                    capabilities: await getModelCapabilitiesForApi(id, 'openai'),
-                                }))
+                                items
+                                    .filter((item): item is { id: string } => typeof item?.id === 'string' && item.id.length > 0)
+                                    .map(async item => ({
+                                        id: item.id,
+                                        name: item.id,
+                                        // An OpenAI-type provider pointed at a gateway (magpie, LiteLLM)
+                                        // gets the gateway's own reasoning levels and limits, as custom does.
+                                        capabilities: applyGatewayModelHints(await getModelCapabilitiesForApi(item.id, 'openai'), item),
+                                    }))
                             );
                         } else {
                             const errorText = await response.text().catch(() => response.statusText);
