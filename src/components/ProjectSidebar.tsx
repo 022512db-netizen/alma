@@ -13,6 +13,7 @@ import {
     ChevronRight,
     ChevronUp,
     Copy,
+    FolderOpen,
     FolderPlus,
     IdCard,
     MoreHorizontal,
@@ -1532,19 +1533,33 @@ export function ProjectSidebar({
             </div>
         );
 
-        // Uncategorized and the built-in default project cannot be deleted.
-        if (!workspace || workspace.isDefault) return header;
+        if (!workspace) return header;
+        // A project on an SSH host has no folder on this machine to open.
+        const canOpenFolder = !workspace.remoteHostId && Boolean(window.systemFile?.openExternal);
+        // The built-in default project cannot be deleted.
+        const canDelete = !workspace.isDefault;
+        if (!canOpenFolder && !canDelete) return header;
         return (
             <ContextMenu>
                 <ContextMenuTrigger asChild>{header}</ContextMenuTrigger>
                 <ContextMenuContent className="w-48">
-                    <ContextMenuItem
-                        onClick={() => setDeleteConfirmWorkspace({ workspace, threadCount: groupThreadCount })}
-                        className="gap-2 text-destructive focus:text-destructive"
-                    >
-                        <Trash2 size={14} />
-                        {t('workspace.deleteKeepThreads.menu')}
-                    </ContextMenuItem>
+                    {canOpenFolder && (
+                        // Open the folder itself (not its parent) so files can be dropped straight in.
+                        <ContextMenuItem onClick={() => void window.systemFile?.openExternal(`file://${workspace.path}`)} className="gap-2">
+                            <FolderOpen size={14} />
+                            {isMac ? t('workspace.openInFinder') : t('workspace.openInExplorer')}
+                        </ContextMenuItem>
+                    )}
+                    {canOpenFolder && canDelete && <ContextMenuSeparator />}
+                    {canDelete && (
+                        <ContextMenuItem
+                            onClick={() => setDeleteConfirmWorkspace({ workspace, threadCount: groupThreadCount })}
+                            className="gap-2 text-destructive focus:text-destructive"
+                        >
+                            <Trash2 size={14} />
+                            {t('workspace.deleteKeepThreads.menu')}
+                        </ContextMenuItem>
+                    )}
                 </ContextMenuContent>
             </ContextMenu>
         );
