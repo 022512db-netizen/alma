@@ -76,6 +76,7 @@ import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUt
 import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import { type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { getLastReasoningEffort, rememberReasoningEffort } from '@/lib/lastReasoningEffort';
+import { rememberFastMode } from '@/lib/lastFastMode';
 import { DebugPanelToggle } from '@/components/DebugPanelToggle';
 import { DebugPanel } from '@/components/DebugPanel';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
@@ -378,6 +379,13 @@ export function Chat({
     const pendingSkillReleaseRef = useRef<Set<string>>(new Set());
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
+    // This thread's Fast choice; the local value covers the gap until the
+    // thread row comes back with it. null = the provider's default.
+    const [fastModeLocal, setFastModeLocal] = useState<{ threadId: string; value: boolean } | null>(null);
+    const fastMode: boolean | null = fastModeLocal && fastModeLocal.threadId === threadId ? fastModeLocal.value : (currentThread?.fastMode ?? null);
+    // Read at send time so the send callbacks need not depend on it.
+    const fastModeRef = useRef(fastMode);
+    fastModeRef.current = fastMode;
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
     // Queued messages submitted while generation is in progress
@@ -1685,6 +1693,16 @@ export function Chat({
         [threadId, saveThreadState]
     );
 
+    const handleFastModeChange = useCallback(
+        (fast: boolean) => {
+            if (!threadId) return;
+            setFastModeLocal({ threadId, value: fast });
+            rememberFastMode(fast);
+            chatThreadManager.updateThread(threadId, { fastMode: fast });
+        },
+        [threadId]
+    );
+
     const handleIncognitoChange = useCallback(
         async (value: boolean) => {
             if (threadId) {
@@ -2548,6 +2566,7 @@ export function Chat({
             await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
                 tools: toolsForApi,
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                ...(fastModeRef.current !== null ? { fastMode: fastModeRef.current } : {}),
                 enabledMCPServerIds: mcpServerIdsForApi,
                 // Exact-id reconciliation of the optimistic bubble (threadStateLedger).
                 userMessageMetadata: { optimisticId: optimisticMessageId },
@@ -2643,6 +2662,7 @@ export function Chat({
                 await chatThreadManager.steerGeneration(activeThreadId, selectedModel, userMessage, {
                     tools: toolsForApi,
                     reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                    ...(fastModeRef.current !== null ? { fastMode: fastModeRef.current } : {}),
                     enabledMCPServerIds: mcpServerIdsForApi,
                     // Exact-id reconciliation of the optimistic bubble (threadStateLedger).
                     userMessageMetadata: { optimisticId: optimisticMessageId },
@@ -2975,6 +2995,7 @@ export function Chat({
                 replaceMessageId: editingTargetIdSnapshot ?? undefined,
                 tools: toolsForApi,
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                ...(fastModeRef.current !== null ? { fastMode: fastModeRef.current } : {}),
                 enabledMCPServerIds: mcpServerIdsForApi,
                 ...(skillsSnapshot || optimisticEcho
                     ? { userMessageMetadata: { ...(skillsSnapshot ? { slashSelectedSkills: skillsSnapshot } : {}), ...(optimisticEcho ?? {}) } }
@@ -3771,6 +3792,8 @@ export function Chat({
                             onSkillsChange={handleSkillsChange}
                             reasoningEffort={reasoningEffort}
                             onReasoningEffortChange={handleReasoningEffortChange}
+                            fastMode={fastMode}
+                            onFastModeChange={handleFastModeChange}
                             workspaceId={currentThread?.workspaceId}
                             onWorkspaceChange={handleWorkspaceChange}
                             enableArtifacts={currentThread?.enableArtifacts ?? false}

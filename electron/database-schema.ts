@@ -447,6 +447,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     enableArtifacts: integer('enable_artifacts', { mode: 'boolean' }).default(false), // Artifacts mode: enables rich content preview
     parentThreadId: text('parent_thread_id'), // Thread this was forked/branched from (for context continuity)
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
+    fastMode: integer('fast_mode', { mode: 'boolean' }), // Priority service tier on models that offer it; null = the provider's default
     skillIds: text('skill_ids', { mode: 'json' }).$type<string[] | '__auto_skill__'>(), // Skill selection: array of skill IDs or '__auto_skill__'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     metadata: text('metadata', { mode: 'json' }).$type<any>().default({}),
@@ -607,6 +608,8 @@ export interface StoredModelCapabilities {
     jsonMode?: boolean;
     streaming?: boolean;
     reasoning?: boolean;
+    /** Thinking levels the model offers (gateway hints); absent = the standard scale */
+    reasoningLevels?: string[];
     /** Model is an embedding model (for generating vector embeddings) */
     embedding?: boolean;
     contextWindow?: number;

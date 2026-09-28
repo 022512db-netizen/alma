@@ -478,6 +478,10 @@ export interface ProviderModelInfo {
         imageOutput?: boolean;
         /** Thinking levels the model offers (e.g. ['low','medium','high','xhigh','max','ultra']) */
         reasoningLevels?: string[];
+        /** Service tiers offered beyond the default (e.g. ['priority'] = Fast mode) */
+        serviceTiers?: string[];
+        /** The tier used when a chat makes no choice (e.g. the plugin's own Fast setting). */
+        defaultServiceTier?: string;
     };
     /** Provider-specific options (e.g., reasoning effort level) */
     providerOptions?: Record<string, unknown>;

@@ -104,6 +104,9 @@ export interface ChatComposerProps {
     reasoningEffort: ReasoningEffort;
     /** `auto` marks a clamp to the model's supported levels, not a user choice. */
     onReasoningEffortChange: (effort: ReasoningEffort, options?: { auto?: boolean }) => void;
+    /** Fast (priority tier) choice for this chat; null = the provider's default. */
+    fastMode?: boolean | null;
+    onFastModeChange?: (fast: boolean) => void;
     workspaceId?: string | null;
     onWorkspaceChange: (id: string | null) => void;
     enableArtifacts: boolean;
@@ -198,6 +201,8 @@ function ChatComposerInner({
     onSkillsChange,
     reasoningEffort,
     onReasoningEffortChange,
+    fastMode,
+    onFastModeChange,
     workspaceId,
     onWorkspaceChange,
     enableArtifacts,
@@ -636,6 +641,11 @@ function ChatComposerInner({
         }
     }, [supportsReasoning, reasoningEffort, availableEfforts, onReasoningEffortChange]);
 
+    // Fast shows only for models that offer the priority tier; with no choice
+    // on the chat it reflects what the provider will do by default.
+    const supportsFast = selectedModelMeta?.capabilities?.serviceTiers?.includes('priority') === true;
+    const effectiveFast = fastMode ?? selectedModelMeta?.capabilities?.defaultServiceTier === 'priority';
+
     const modelOptions = useMemo(() => buildModelOptions(models), [models]);
 
     const placeholder = textareaPlaceholder ?? t('chat.typing');
@@ -729,6 +739,8 @@ function ChatComposerInner({
                                 onChange={onReasoningEffortChange}
                                 disabled={isStreaming || isSubmitting}
                                 availableEfforts={availableEfforts}
+                                fast={effectiveFast}
+                                onFastChange={supportsFast ? onFastModeChange : undefined}
                             />
                         )}
                         {supportsImageOutput && (

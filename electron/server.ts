@@ -208,7 +208,7 @@ import {
     addSSEActivityListener,
     getNetworkSettings,
 } from './network';
-import { ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER } from './network-hints';
+import { ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 import { parseStoredSettings } from './services/storedSettings';
@@ -8217,6 +8217,9 @@ export class APIServer {
                                     // Per-model thinking levels (e.g. gpt-5.6-* expose max/ultra)
                                     // so the composer can render a model-aware effort selector.
                                     reasoningLevels: (fullModelInfo?.capabilities as Record<string, unknown> | undefined)?.reasoningLevels,
+                                    // 'priority' here puts the Fast toggle in the composer.
+                                    serviceTiers: fullModelInfo?.capabilities?.serviceTiers,
+                                    defaultServiceTier: fullModelInfo?.capabilities?.defaultServiceTier,
                                     contextWindow: fullModelInfo?.contextWindow,
                                     maxOutputTokens: fullModelInfo?.maxOutputTokens,
                                 },
@@ -15321,6 +15324,7 @@ export class APIServer {
                                 replaceMessageId,
                                 tools,
                                 reasoningEffort,
+                                fastMode,
                                 enabledMCPServerIds,
                                 source,
                                 noTools,
@@ -15384,6 +15388,7 @@ export class APIServer {
                                 replaceMessageId,
                                 toolKeys: tools,
                                 reasoningEffort,
+                                fastMode: typeof fastMode === 'boolean' ? fastMode : undefined,
                                 enabledMCPServerIds,
                                 sourceClient: ws,
                                 source,
@@ -17840,6 +17845,8 @@ ${memoryList}`;
             replaceMessageId?: string | null;
             toolKeys?: string[];
             reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+            /** Fast mode for this turn; undefined = the thread's setting */
+            fastMode?: boolean;
             enabledMCPServerIds?: string[];
             sourceClient?: WebSocket;
             source?: string;
@@ -20595,6 +20602,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 let modelSupportsImageOutput = false;
                 let modelSupportsReasoning = false;
                 let modelReasoningLevels: string[] | undefined;
+                let modelServiceTiers: string[] | undefined;
                 // Define providerTypeForCapabilities for later use (e.g., pricing info lookup)
                 const providerTypeForCapabilities = isPluginProvider ? 'plugin' : (provider?.type ?? 'openai');
 
@@ -20607,6 +20615,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             modelSupportsImageOutput = pluginModel.capabilities.imageOutput ?? false;
                             modelSupportsReasoning = pluginModel.capabilities.reasoning ?? false;
                             modelReasoningLevels = (pluginModel.capabilities as { reasoningLevels?: string[] }).reasoningLevels;
+                            modelServiceTiers = pluginModel.capabilities.serviceTiers;
                         }
                     } catch (error) {
                         console.error('Error getting plugin provider model capabilities:', error);
@@ -21875,7 +21884,10 @@ Never:
                         model: aiModel,
                         instructions: systemWithCache,
                         messages: currentModelMessages,
-                        headers: llmRequestHints(),
+                        headers: {
+                            ...llmRequestHints(),
+                            ...serviceTierHeader(modelServiceTiers, opts?.fastMode ?? databaseService.getThreadById(threadId)?.fastMode),
+                        },
                         // Defensive: v7 throws InvalidPromptError if any history
                         // entry carries role:'system' (legacy threads can) — that
                         // must degrade gracefully, not kill the whole turn.

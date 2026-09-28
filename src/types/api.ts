@@ -10,6 +10,10 @@ export interface ModelCapabilities {
     reasoning?: boolean;
     /** Thinking levels the model offers; absent = the standard low…xhigh scale */
     reasoningLevels?: string[];
+    /** Service tiers offered beyond the default; 'priority' = Fast mode */
+    serviceTiers?: string[];
+    /** The tier used when a chat makes no choice (e.g. the plugin's own Fast setting). */
+    defaultServiceTier?: string;
     /** Model is an embedding model (for generating vector embeddings) */
     embedding?: boolean;
     contextWindow?: number;

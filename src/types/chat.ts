@@ -307,6 +307,8 @@ export interface ChatThread {
     isIncognito?: boolean;
     enableArtifacts?: boolean;
     reasoningEffort?: ReasoningEffort;
+    /** Fast mode: priority service tier on models that offer it */
+    fastMode?: boolean;
     skillIds?: string[] | '__auto_skill__';
     metadata?: ChatThreadMetadata;
     createdAt: string;

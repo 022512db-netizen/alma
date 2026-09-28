@@ -517,6 +517,8 @@ export class ChatAPIClient {
             retryOfMessageId?: string;
             tools?: string[];
             reasoningEffort?: ReasoningEffort;
+            /** Priority service tier for this turn; omitted = the thread's choice */
+            fastMode?: boolean;
             enabledMCPServerIds?: string[];
             replaceMessageId?: string;
             userMessageMetadata?: Record<string, unknown>;
@@ -540,6 +542,7 @@ export class ChatAPIClient {
                         replaceMessageId: options?.replaceMessageId,
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
+                        fastMode: options?.fastMode,
                         enabledMCPServerIds: options?.enabledMCPServerIds,
                         userMessageMetadata: { ...options?.userMessageMetadata, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
                         fromQuickChat: options?.fromQuickChat,
@@ -562,6 +565,8 @@ export class ChatAPIClient {
         options?: {
             tools?: string[];
             reasoningEffort?: ReasoningEffort;
+            /** Priority service tier for this turn; omitted = the thread's choice */
+            fastMode?: boolean;
             enabledMCPServerIds?: string[];
             userMessageMetadata?: Record<string, unknown>;
         }
@@ -577,6 +582,7 @@ export class ChatAPIClient {
                         userMessage,
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
+                        fastMode: options?.fastMode,
                         enabledMCPServerIds: options?.enabledMCPServerIds,
                         userMessageMetadata: { ...options?.userMessageMetadata, sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
                     },

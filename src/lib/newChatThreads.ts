@@ -279,6 +279,7 @@ class NewChatThreadManager {
             retryOfMessageId?: string;
             tools?: string[];
             reasoningEffort?: ReasoningEffort;
+            fastMode?: boolean;
             enabledMCPServerIds?: string[];
             replaceMessageId?: string;
             fromQuickChat?: boolean;
@@ -324,6 +325,7 @@ class NewChatThreadManager {
         options?: {
             tools?: string[];
             reasoningEffort?: ReasoningEffort;
+            fastMode?: boolean;
             enabledMCPServerIds?: string[];
             userMessageMetadata?: Record<string, unknown>;
         }

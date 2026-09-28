@@ -629,6 +629,8 @@
         "duration": "思考了 {{duration}} 秒",
         "button": "推理",
         "description": "调整支持扩展思考的模型的推理强度。",
+        "fast": "Fast",
+        "fastDesc": "约快 1.5 倍，额度消耗也更快。子 Agent 跟随。",
         "effortDesc": {
             "off": "禁用扩展思考",
             "low": "快速响应，最少推理",

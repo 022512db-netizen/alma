@@ -1710,6 +1710,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
         } catch {}
+        // Migration: per-thread Fast mode (priority service tier)
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN fast_mode INTEGER');
+        } catch {}
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN prompt_app_id TEXT REFERENCES prompt_apps(id) ON DELETE SET NULL');
         } catch {}

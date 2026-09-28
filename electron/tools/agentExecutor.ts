@@ -72,6 +72,8 @@ import { estimateTokensFromText } from '../token-counter';
 import { resolveAutoCompactSettings } from '../../src/lib/autoCompactDefaults';
 import { createSubagentCompactionStep } from './subagentCompaction';
 import { resolveSubagentVisionInput } from './subagentVision';
+import { providerRegistry } from '../plugins/providerRegistry';
+import { serviceTierHeader } from '../network-hints';
 import { injectPtcExecutor } from './ptcExecutorTool';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1852,6 +1854,8 @@ export async function executeAgent(
             appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
         }
         const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
+        // Fast mode follows the parent chat, on models that offer the priority tier.
+        const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId);
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a
@@ -1940,6 +1944,7 @@ export async function executeAgent(
         const result = streamText({
             model: executionModel,
             ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
+            headers: subagentServiceTierHeader,
             instructions: systemPrompt,
             messages: [
                 {
@@ -2301,4 +2306,19 @@ export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord,
 
     executeAgentInBackground(task, model, options);
     return true;
+}
+
+/** The parent chat's Fast choice, as a header for a plugin model that offers the priority tier. */
+async function resolveSubagentServiceTierHeader(modelString: string | null, parentThreadId: string | null | undefined): Promise<Record<string, string>> {
+    const parsed = modelString ? parseModelString(modelString) : null;
+    if (!parsed || !parentThreadId || !providerRegistry.isPluginProvider(parsed.providerId)) return {};
+    try {
+        const models = await providerRegistry.getModels(parsed.providerId);
+        const tiers = models.find(m => m.id === parsed.modelId)?.capabilities?.serviceTiers;
+        return serviceTierHeader(tiers, databaseService.getThreadById(parentThreadId)?.fastMode);
+    } catch (error) {
+        // No model list: run at the provider's default tier rather than fail the subagent.
+        console.warn('[Subagent] Could not resolve service tiers:', error);
+        return {};
+    }
 }

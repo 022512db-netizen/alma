@@ -1,9 +1,10 @@
 import { useCallback, useMemo, memo } from 'react';
-import { BanIcon, Lightbulb } from 'lucide-react';
+import { BanIcon, Lightbulb, Zap } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
@@ -17,6 +18,10 @@ type ReasoningEffortActionProps = {
     // renders exactly these (plus Off) — so max/ultra appear only for models like
     // gpt-5.6-* that declare them. Falls back to the standard set otherwise.
     availableEfforts?: ReasoningEffort[];
+    // Fast (priority service tier). The row shows only when onFastChange is
+    // given, i.e. the selected model offers the tier.
+    fast?: boolean;
+    onFastChange?: (fast: boolean) => void;
 };
 
 // Standard efforts shown for models that don't declare their supported levels.
@@ -52,7 +57,14 @@ const EFFORT_SHORT_LABEL: Record<ReasoningEffort, string> = {
     ultra: 'Ultra',
 };
 
-export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value, onChange, disabled, availableEfforts }: ReasoningEffortActionProps) {
+export const ReasoningEffortAction = memo(function ReasoningEffortAction({
+    value,
+    onChange,
+    disabled,
+    availableEfforts,
+    fast,
+    onFastChange,
+}: ReasoningEffortActionProps) {
     const { t } = useI18n();
 
     const handleSelect = useCallback(
@@ -69,6 +81,8 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
     }, [availableEfforts]);
 
     const isActive = value !== 'off';
+    const showFast = !!onFastChange;
+    const fastOn = showFast && !!fast;
 
     return (
         <HoverCard openDelay={80} closeDelay={120}>
@@ -77,10 +91,11 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                     <Action
                         label={t('reasoning.button')}
                         disabled={disabled}
-                        className={cn('composer-action', isActive ? 'text-foreground/85' : 'text-muted-foreground')}
+                        className={cn('composer-action', isActive || fastOn ? 'text-foreground/85' : 'text-muted-foreground')}
                     >
                         <Lightbulb className="size-4" />
                         {isActive && <span className="text-[11px] font-medium leading-none">{EFFORT_SHORT_LABEL[value]}</span>}
+                        {fastOn && <Zap className="size-3 fill-current" aria-label={t('reasoning.fast')} />}
                     </Action>
                 </div>
             </HoverCardTrigger>
@@ -120,6 +135,26 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                         );
                     })}
                 </div>
+                {showFast && (
+                    <div className="shrink-0 border-t px-4 py-2">
+                        <div className="flex items-start gap-3 -mx-2 px-2 py-1.5">
+                            <label htmlFor="reasoning-fast" className="flex-1 cursor-pointer select-none">
+                                <div className="flex items-center gap-2">
+                                    <Zap className={cn('size-4 shrink-0', fastOn ? 'fill-current text-foreground' : 'text-muted-foreground')} />
+                                    <span className="block text-sm font-medium leading-tight text-foreground">{t('reasoning.fast')}</span>
+                                </div>
+                                <span className="block text-xs text-muted-foreground leading-snug">{t('reasoning.fastDesc')}</span>
+                            </label>
+                            <Switch
+                                id="reasoning-fast"
+                                checked={fastOn}
+                                onCheckedChange={checked => onFastChange?.(checked)}
+                                disabled={disabled}
+                                className="mt-0.5 h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span]:data-[state=checked]:translate-x-4"
+                            />
+                        </div>
+                    </div>
+                )}
             </HoverCardContent>
         </HoverCard>
     );

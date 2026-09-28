@@ -45,6 +45,10 @@ export interface ModelCapabilities {
      * DeepSeek folds to low/high/max). Absent = the standard low…xhigh scale.
      */
     reasoningLevels?: string[];
+    /** Service tiers offered beyond the default; 'priority' = Fast mode */
+    serviceTiers?: string[];
+    /** The tier used when a chat makes no choice (e.g. the plugin's own Fast setting). */
+    defaultServiceTier?: string;
     /** Context window size in tokens */
     contextWindow?: number;
     /** Maximum output tokens */

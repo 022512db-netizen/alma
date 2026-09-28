@@ -14,6 +14,7 @@ import type { PromptInputTextareaRef } from '@/components/ai-elements/prompt-inp
 import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { getLastReasoningEffort, rememberReasoningEffort } from '@/lib/lastReasoningEffort';
+import { getLastFastMode, rememberFastMode } from '@/lib/lastFastMode';
 import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import {
@@ -126,6 +127,8 @@ export function Main() {
     const [toolsCompactView, setToolsCompactView] = useState(false);
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(getLastReasoningEffort);
+    // null = no choice yet: the model's provider decides (see lib/lastFastMode)
+    const [fastMode, setFastMode] = useState<boolean | null>(getLastFastMode);
     const [selectedSkillIds, setSelectedSkillIds] = useState<SkillSelectionMode>(AUTO_SKILL_SELECTION);
     const [workspaceId, setWorkspaceId] = useState<string | null>(null);
     // null = follow the workspace's autoWorktree setting; true/false = explicit choice for this chat
@@ -136,6 +139,11 @@ export function Main() {
     const handleReasoningEffortChange = useCallback((effort: ReasoningEffort, options?: { auto?: boolean }) => {
         setReasoningEffort(effort);
         if (!options?.auto) rememberReasoningEffort(effort);
+    }, []);
+
+    const handleFastModeChange = useCallback((fast: boolean) => {
+        setFastMode(fast);
+        rememberFastMode(fast);
     }, []);
 
     const handleWorkspaceChange = useCallback((id: string | null) => {
@@ -481,6 +489,7 @@ export function Main() {
                     // with; store it so reopening the thread shows the same thing
                     // instead of the column default.
                     reasoningEffort,
+                    ...(fastMode !== null ? { fastMode } : {}),
                 };
                 if (workspaceId) {
                     updatePayload.workspaceId = workspaceId;
@@ -666,6 +675,7 @@ export function Main() {
             mutate,
             navigate,
             reasoningEffort,
+            fastMode,
             selectedMCPServers,
             selectedModel,
             selectedSkillIds,
@@ -903,6 +913,8 @@ export function Main() {
                         onSkillsChange={setSelectedSkillIds}
                         reasoningEffort={reasoningEffort}
                         onReasoningEffortChange={handleReasoningEffortChange}
+                        fastMode={fastMode}
+                        onFastModeChange={handleFastModeChange}
                         workspaceId={workspaceId}
                         onWorkspaceChange={handleWorkspaceChange}
                         enableArtifacts={enableArtifacts}
