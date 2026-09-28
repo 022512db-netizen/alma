@@ -186,6 +186,17 @@ const PROJECT_THREAD_ROW_HEIGHT = 42;
 // next header so the cut is visible, and reveal is per project, per session.
 const PROJECT_RECENT_THREAD_LIMIT = 5;
 
+/** A card proposal from Alma that the person has not accepted or dismissed yet. */
+function hasPendingCardProposal(workspace: Workspace): boolean {
+    if (!workspace.projectCard) return false;
+    try {
+        return Boolean((JSON.parse(workspace.projectCard) as { proposal?: unknown }).proposal);
+    } catch {
+        // A malformed card has nothing to review.
+        return false;
+    }
+}
+
 export function ProjectSidebar({
     className,
     collapsed = false,
@@ -1437,6 +1448,8 @@ export function ProjectSidebar({
         // Surface an unread reminder on the header only while collapsed; once
         // expanded, the per-thread dots take over.
         const showGroupUnreadDot = isGroupCollapsed && groupsWithUnread.has(workspaceId);
+        // Alma's card proposals wait for the person; the dot says one is there to review.
+        const hasCardProposal = workspace ? hasPendingCardProposal(workspace) : false;
         // Likewise surface the working spinner while collapsed so an in-progress
         // thread is visible without expanding the group.
         const showGroupWorking = isGroupCollapsed && groupsWithWorking.has(workspaceId);
@@ -1489,6 +1502,20 @@ export function ProjectSidebar({
                     {workspace?.remoteHostId && <Server size={10} className="flex-shrink-0 text-muted-foreground/60" />}
                     {showGroupUnreadDot && <span className="w-1.5 h-1.5 rounded-full bg-sky-400/70 flex-shrink-0" title={t('sidebar.unreadCompletion')} />}
                     {showGroupWorking && <WorkingIndicator className="flex-shrink-0" />}
+                    {hasCardProposal && workspace && (
+                        <button
+                            type="button"
+                            className="flex h-[18px] w-3 flex-shrink-0 items-center justify-center"
+                            onClick={e => {
+                                e.stopPropagation();
+                                setCardWorkspace(workspace);
+                            }}
+                            title={t('projectCard.proposalWaiting')}
+                            aria-label={t('projectCard.proposalWaiting')}
+                        >
+                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500/85 dark:bg-amber-400/85" />
+                        </button>
+                    )}
                     {/* One trailing slot closes the row: the count at rest, the project-card
                         and new-thread buttons on hover, swapped in place. Nothing is reserved
                         for the hover state, so the count ends at the row's edge instead of
@@ -1510,7 +1537,7 @@ export function ProjectSidebar({
                                         e.stopPropagation();
                                         setCardWorkspace(workspace);
                                     }}
-                                    title={t('projectCard.open')}
+                                    title={hasCardProposal ? t('projectCard.proposalWaiting') : t('projectCard.open')}
                                 >
                                     <IdCard size={12} />
                                 </Button>

@@ -3262,6 +3262,7 @@
         "agents": "agents",
         "configHint": "Edit via: alma project config set <id> --json '{…}' (user shell)",
         "pendingProposal": "Alma proposed an update — confirm or dismiss (your confirmed card is untouched until you accept)",
+        "proposalWaiting": "Alma suggested an update to this project card",
         "accept": "Accept",
         "dismiss": "Dismiss",
         "proposalAccepted": "Proposal applied",

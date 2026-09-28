@@ -3157,6 +3157,7 @@
         "agents": "エージェント",
         "configHint": "変更: alma project config set <id> --json '{…}'（ユーザーのシェル）",
         "pendingProposal": "Alma が更新を提案しています — 承認または却下（承認まで確定カードは変わりません）",
+        "proposalWaiting": "Alma がこのプロジェクトカードの更新を提案しています",
         "accept": "承認",
         "dismiss": "却下",
         "proposalAccepted": "提案を適用しました",
