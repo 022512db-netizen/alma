@@ -180,6 +180,11 @@ struct ThreadsView: View {
                 if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { path.append(id) }
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
+                // Stand-in for tapping a notification (the headless simulator
+                // shows no banners): the same call the delegate makes.
+                if let id = ProcessInfo.processInfo.environment["ALMA_DEV_NOTIFY_THREAD"], !id.isEmpty {
+                    Task { try? await Task.sleep(for: .seconds(2)); app.open(threadId: id) }
+                }
                 #endif
                 // A notification tapped before this list existed (cold launch).
                 openRequestedThread()

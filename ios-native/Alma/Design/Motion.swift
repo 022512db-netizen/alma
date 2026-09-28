@@ -44,9 +44,11 @@ struct FloatingChrome<S: Shape>: ViewModifier {
 
     // Concrete return type on purpose: an opaque `some View` whose underlying
     // type depends on `#available` crashes in swift_getOpaqueTypeMetadata on
-    // the iOS 26.0 runtime when built with a newer SDK.
+    // the iOS 26.0 runtime when built with a newer SDK. Even behind AnyView,
+    // 26.0 still faults resolving glassEffect's own result type, so glass
+    // starts at 26.1 and 26.0 keeps the material.
     func body(content: Content) -> AnyView {
-        if #available(iOS 26, *) {
+        if #available(iOS 26.1, *) {
             var glass: Glass = .regular
             if let tint { glass = glass.tint(tint) }
             if interactive { glass = glass.interactive() }

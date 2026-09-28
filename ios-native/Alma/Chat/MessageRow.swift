@@ -515,26 +515,15 @@ private struct AssistantRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(groupedParts(), id: \.id) { group in
-                switch group {
-                case .text(let p):
-                    MarkdownText(text: MessageText.stripToolPlaceholderLines(p.text), streaming: streaming && p.state == "streaming")
-                case .reasoning(let parts):
-                    let stamped = parts.compactMap(\.reasoningDuration)
-                    ReasoningRow(parts: parts,
-                                 streaming: streaming && parts.last?.state == "streaming",
-                                 duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
-                case .tools(let parts):
-                    ToolGroupRow(parts: parts)
-                case .widget(let p, let html):
-                    WidgetView(part: p, html: html)
-                case .completion(let p):
-                    MarkdownText(text: p.completionResult ?? "", streaming: streaming && p.state == "input-streaming")
-                case .question(let p):
-                    QuestionCard(part: p.withThread(message.threadId))
-                case .image(let p):
-                    RemoteImage(url: p.url ?? "")
-                }
+            let groups = groupedParts()
+            let answer = answerStart(groups)
+            ForEach(groups, id: \.id) { group in
+                // A marker, not an `.id` on the row: the row keeps its
+                // identity when a later tool call moves the answer on.
+                groupView(group)
+                    .background(alignment: .top) {
+                        if group.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
+                    }
             }
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
@@ -558,6 +547,42 @@ private struct AssistantRow: View {
             MessagePreview(text: message.plainText, user: false)
         }
         .sheet(isPresented: $selecting) { SelectTextSheet(text: message.plainText) }
+    }
+
+    @ViewBuilder
+    private func groupView(_ group: Group) -> some View {
+        switch group {
+        case .text(let p):
+            MarkdownText(text: MessageText.stripToolPlaceholderLines(p.text), streaming: streaming && p.state == "streaming")
+        case .reasoning(let parts):
+            let stamped = parts.compactMap(\.reasoningDuration)
+            ReasoningRow(parts: parts,
+                         streaming: streaming && parts.last?.state == "streaming",
+                         duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
+        case .tools(let parts):
+            ToolGroupRow(parts: parts)
+        case .widget(let p, let html):
+            WidgetView(part: p, html: html)
+        case .completion(let p):
+            MarkdownText(text: p.completionResult ?? "", streaming: streaming && p.state == "input-streaming")
+        case .question(let p):
+            QuestionCard(part: p.withThread(message.threadId))
+        case .image(let p):
+            RemoteImage(url: p.url ?? "")
+        }
+    }
+
+    /// Where the reply itself begins: the first text after the last
+    /// thinking or tool row. A tapped notification lands here, so the
+    /// reader starts at the answer, not at the work that led to it.
+    private func answerStart(_ groups: [Group]) -> String? {
+        let lastWork = groups.lastIndex { g in
+            switch g { case .reasoning, .tools: return true; default: return false }
+        }
+        let from = lastWork.map { $0 + 1 } ?? 0
+        return groups[from...].first { g in
+            switch g { case .text, .completion: return true; default: return false }
+        }?.id
     }
 
     enum Group: Identifiable {

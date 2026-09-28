@@ -60,6 +60,9 @@ final class AppModel {
     weak var visibleThread: ThreadModel?
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
+    /// A thread a tapped notification opened, whose page should land on the
+    /// start of the last reply rather than its end; the chat consumes it.
+    var landOnAnswerThreadId: String?
     private var pushRegistrationTask: Task<Void, Never>?
 
     /// Model the composer uses for new threads (persisted per phone).
@@ -155,6 +158,7 @@ final class AppModel {
         models = []
         generatingIds = []
         requestedThreadId = nil
+        landOnAnswerThreadId = nil
         status = .unpaired
     }
 
@@ -480,6 +484,7 @@ final class AppModel {
             switchTo(other.id)
         }
         requestedThreadId = threadId
+        landOnAnswerThreadId = threadId
     }
 
     // MARK: Questions

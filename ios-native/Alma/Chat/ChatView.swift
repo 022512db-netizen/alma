@@ -99,6 +99,32 @@ struct ChatView: View {
         }
     }
 
+    /// The marker `AssistantRow` puts where a reply's answer begins (the
+    /// first text after its last thinking or tool row).
+    static func answerAnchor(_ messageId: String) -> String { "answer-\(messageId)" }
+
+    /// Re-runs the landing once the page has a loaded conversation.
+    private var landingKey: String { "\(app.landOnAnswerThreadId == model.threadId)-\(model.loaded)-\(model.messages.isEmpty)" }
+
+    /// A tapped notification: the reader came for the reply, so the page
+    /// opens at the start of its answer, with the thinking and tool rows
+    /// above it, not at the end of a long answer (Been). A reply still
+    /// being written, or one that is all tool rows, keeps the end.
+    private func landOnAnswer(_ proxy: ScrollViewProxy) {
+        guard !model.isGenerating,
+              let last = model.messages.last, last.role == .assistant,
+              last.parts.contains(where: { $0.kind == .reasoning || $0.kind == .tool }) else { return }
+        Log.view.info("landing on answer \(model.threadId.suffix(8)) message=\(last.id.suffix(8))")
+        pinToBubble = false
+        follow = false
+        proxy.scrollTo(Self.answerAnchor(last.id), anchor: .top)
+        // Again once the rows above have re-measured.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            if !dragging { proxy.scrollTo(Self.answerAnchor(last.id), anchor: .top) }
+        }
+    }
+
     /// One line of layout truth for the connection log, so a "no
     /// messages" report from a phone carries the numbers that decide
     /// whether anything was on screen.
@@ -359,6 +385,14 @@ struct ChatView: View {
                     if follow, !dragging { pin(proxy) }
                 }
                 .onAppear { rescueProxy = proxy }
+                .task(id: landingKey) {
+                    guard app.landOnAnswerThreadId == model.threadId, model.loaded, !model.messages.isEmpty else { return }
+                    // After the rows have laid out from the bottom anchor.
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled, app.landOnAnswerThreadId == model.threadId else { return }
+                    app.landOnAnswerThreadId = nil
+                    landOnAnswer(proxy)
+                }
                 .onChange(of: model.messages.count) { old, new in
                     // A new row mid-turn (the reply after a tool call) must
                     // not yank a reader who has scrolled up to re-read.
