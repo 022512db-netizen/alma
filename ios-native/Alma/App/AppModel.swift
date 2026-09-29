@@ -398,6 +398,21 @@ final class AppModel {
         try? await api.updateThread(id, fields: ["title": .string(name), "skipUpdatedAt": .bool(true)])
     }
 
+    /// Switch an existing chat's model. The chat's own model wins over the
+    /// composer default when sending, so changing only `selectedModel` left
+    /// an open chat on its old (possibly disabled) model.
+    func setThreadModel(_ id: String, to model: String) async {
+        guard let api else { return }
+        if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].model = model }
+        threadModels[id]?.applyModel(model)
+        do {
+            try await api.updateThread(id, fields: ["model": .string(model), "skipUpdatedAt": .bool(true)])
+        } catch {
+            // Keep the local choice; the next send carries it explicitly too.
+            Log.app.error("setThreadModel failed: \(error.localizedDescription)")
+        }
+    }
+
     func toggleFavorite(_ t: ChatThread) async {
         guard let api else { return }
         try? await api.updateThread(t.id, fields: ["isFavorited": .bool(!t.isFavorited)])

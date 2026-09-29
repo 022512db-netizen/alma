@@ -6,6 +6,10 @@ import SwiftUI
 struct ModelPickerView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    /// The open chat, when there is one: picking then switches that chat,
+    /// not just the default for new chats.
+    var threadId: String? = nil
+    var threadModel: String? = nil
     @State private var query = ""
 
     private var grouped: [(provider: String, models: [ModelInfo])] {
@@ -15,7 +19,8 @@ struct ModelPickerView: View {
         return dict.keys.sorted().map { ($0, dict[$0]!) }
     }
 
-    private var selected: ModelInfo? { app.models.first { $0.id == app.selectedModel } }
+    private var currentId: String? { threadModel ?? app.selectedModel }
+    private var selected: ModelInfo? { app.models.first { $0.id == currentId } }
 
     var body: some View {
         @Bindable var app = app
@@ -36,6 +41,7 @@ struct ModelPickerView: View {
                         ForEach(group.models) { m in
                             Button {
                                 app.selectedModel = m.id
+                                if let threadId { Task { await app.setThreadModel(threadId, to: m.id) } }
                                 Haptics.selection()
                                 dismiss()
                             } label: {
@@ -48,7 +54,7 @@ struct ModelPickerView: View {
                                         }
                                     }
                                     Spacer()
-                                    if m.id == app.selectedModel {
+                                    if m.id == currentId {
                                         Image(systemName: "checkmark").foregroundStyle(Theme.accent).fontWeight(.semibold)
                                     }
                                 }

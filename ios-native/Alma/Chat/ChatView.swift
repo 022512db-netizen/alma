@@ -524,7 +524,7 @@ struct ChatView: View {
                 }
             }
         }
-        .sheet(isPresented: $showModelPicker) { ModelPickerView() }
+        .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model) }
         .renameThreadAlert($rename)
         .sheet(isPresented: $showWorkspace) { WorkspaceSheet(ws: model.workspace, initialTab: DevFlags.workspaceTab) }
         .task(id: workspaceId) {

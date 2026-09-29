@@ -100,6 +100,7 @@ final class ThreadModel {
 
     /// A rename made on this phone, shown before the Mac echoes it back.
     func applyTitle(_ title: String) { thread?.title = title }
+    func applyModel(_ id: String) { thread?.model = id }
 
     /// The project the thread lives in (a draft knows it before the row exists).
     var workspaceId: String? { thread?.workspaceId ?? draftWorkspaceId }
