@@ -1049,18 +1049,31 @@ export function ProjectSidebar({
                 if (group.threads.length === 0) {
                     items.push({ type: 'group-empty', workspaceId });
                 } else {
-                    // The open thread is never folded away: landing on an old
-                    // thread (search, a link, history) reveals its project so the
-                    // highlighted row is on screen.
-                    const activeIndex = activeThreadId ? group.threads.findIndex(thread => thread.id === activeThreadId) : -1;
-                    const revealed = revealedProjects.has(workspaceId) || activeIndex >= PROJECT_RECENT_THREAD_LIMIT;
+                    const revealed = revealedProjects.has(workspaceId);
                     const folds = group.threads.length > PROJECT_RECENT_THREAD_LIMIT;
-                    const visible = folds && !revealed ? group.threads.slice(0, PROJECT_RECENT_THREAD_LIMIT) : group.threads;
-                    visible.forEach((thread, indexInGroup) => {
-                        items.push({ type: 'thread', thread, workspaceId, indexInGroup });
-                    });
-                    if (folds) {
-                        items.push({ type: 'group-more', workspaceId, hiddenCount: group.threads.length - PROJECT_RECENT_THREAD_LIMIT, revealed });
+                    if (folds && !revealed) {
+                        group.threads.slice(0, PROJECT_RECENT_THREAD_LIMIT).forEach((thread, indexInGroup) => {
+                            items.push({ type: 'thread', thread, workspaceId, indexInGroup });
+                        });
+                        // The open thread is never folded away: an old thread
+                        // (search, a link, history) sits under the recent ones
+                        // so the highlighted row is on screen. It used to force
+                        // the whole project open instead, which left "Show recent
+                        // only" doing nothing for as long as that thread was open.
+                        const activeIndex = activeThreadId ? group.threads.findIndex(thread => thread.id === activeThreadId) : -1;
+                        const pinsActive = activeIndex >= PROJECT_RECENT_THREAD_LIMIT;
+                        if (pinsActive) {
+                            items.push({ type: 'thread', thread: group.threads[activeIndex], workspaceId, indexInGroup: activeIndex });
+                        }
+                        const hiddenCount = group.threads.length - PROJECT_RECENT_THREAD_LIMIT - (pinsActive ? 1 : 0);
+                        items.push({ type: 'group-more', workspaceId, hiddenCount, revealed });
+                    } else {
+                        group.threads.forEach((thread, indexInGroup) => {
+                            items.push({ type: 'thread', thread, workspaceId, indexInGroup });
+                        });
+                        if (folds) {
+                            items.push({ type: 'group-more', workspaceId, hiddenCount: group.threads.length - PROJECT_RECENT_THREAD_LIMIT, revealed });
+                        }
                     }
                 }
             }
@@ -1307,6 +1320,23 @@ export function ProjectSidebar({
             return `thread-${item.thread.id}`;
         },
     });
+
+    // Toggle a project between all threads and the recent few. Folding a long
+    // project from deep inside it would drop the view into whatever follows it,
+    // so a fold whose header has scrolled away first brings the header back to
+    // the top; rows above the header don't change, so its offset holds.
+    const toggleProjectFold = useCallback(
+        (workspaceId: string) => {
+            const el = listParentRef.current;
+            if (el && revealedProjects.has(workspaceId)) {
+                const headerIndex = virtualItems.findIndex(item => item.type === 'group-header' && item.workspaceId === workspaceId);
+                const headerStart = headerIndex >= 0 ? rowVirtualizer.measurementsCache[headerIndex]?.start : undefined;
+                if (headerStart !== undefined && headerStart < el.scrollTop) el.scrollTop = headerStart;
+            }
+            toggleProjectRevealed(workspaceId);
+        },
+        [revealedProjects, virtualItems, rowVirtualizer, toggleProjectRevealed]
+    );
 
     // The sidebar only needs the last persisted PR state. Refreshing every
     // worktree here used to launch one `gh` subprocess per workspace (and do it
@@ -1840,6 +1870,21 @@ export function ProjectSidebar({
                             <div className="absolute top-0 left-0 right-0.5 z-30 pointer-events-none">
                                 <div className="pb-1 pointer-events-auto">
                                     {renderProjectGroupHeader(stickyHeader.workspaceId, stickyHeader.workspace, true)}
+                                    {/* Deep inside a fully listed project the fold at its end is a
+                                        long scroll away; offer it right under the pinned header. */}
+                                    {revealedProjects.has(stickyHeader.workspaceId) && !collapsedProjects.has(stickyHeader.workspaceId) && (
+                                        <div className="pointer-events-auto rounded-b-lg bg-background pl-[18px] pb-1 pt-0.5 shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:bg-sidebar">
+                                            <button
+                                                type="button"
+                                                data-testid="project-sticky-fold"
+                                                className="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-left text-[11px] text-muted-foreground/65 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+                                                onClick={() => toggleProjectFold(stickyHeader.workspaceId)}
+                                            >
+                                                <ChevronUp className="size-3 shrink-0 opacity-70" />
+                                                <span className="truncate">{t('sidebar.project.showRecent', { defaultValue: 'Show recent only' })}</span>
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -1903,7 +1948,7 @@ export function ProjectSidebar({
                                                             'flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left text-[11px] text-muted-foreground/65 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none',
                                                             collapsingGroup === item.workspaceId && 'project-row-exit'
                                                         )}
-                                                        onClick={() => toggleProjectRevealed(item.workspaceId)}
+                                                        onClick={() => toggleProjectFold(item.workspaceId)}
                                                     >
                                                         {item.revealed ? (
                                                             <ChevronUp className="size-3 shrink-0 opacity-70" />
