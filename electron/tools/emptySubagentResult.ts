@@ -27,3 +27,24 @@ export function describeEmptySubagentResult(opts: { toolNames: string[]; finishR
     parts.push('Treat this as an INCOMPLETE result: inspect what it changed, or re-run with a more specific instruction.');
     return parts.join(' ');
 }
+
+const FINAL_REPORT_NUDGE =
+    'You have reached the step limit for this task. Do not call any more tools. ' +
+    'Write your final answer now: what you did, what you found, and anything left unfinished.';
+
+/**
+ * The last step a subagent is allowed. A run that is still calling tools when
+ * `stopWhen` cuts it off never gets to write its report — every long task
+ * ended as "finished without writing a final answer". So the last step is
+ * reserved for the report: tools stay defined (providers reject tool history
+ * without tool definitions) but the model may not call them, and it is told
+ * why.
+ */
+export function finalReportStep<M extends { role: string; content: unknown }>(
+    stepNumber: number,
+    maxSteps: number,
+    messages: M[]
+): { toolChoice: 'none'; messages: M[] } | null {
+    if (maxSteps < 2 || stepNumber !== maxSteps - 1) return null;
+    return { toolChoice: 'none', messages: [...messages, { role: 'user', content: FINAL_REPORT_NUDGE } as M] };
+}

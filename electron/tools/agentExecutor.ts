@@ -11,7 +11,7 @@ import {
     type ToolSet,
     type UIMessage,
 } from 'ai';
-import { describeEmptySubagentResult } from './emptySubagentResult';
+import { describeEmptySubagentResult, finalReportStep } from './emptySubagentResult';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 
 // Must match the value in server.ts — duplicated here to avoid circular imports
@@ -1960,11 +1960,11 @@ export async function executeAgent(
             prepareStep: async (stepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
                 const compacted = compactionStep ? await compactionStep(stepArgs) : undefined;
                 const messages = compacted ?? stepArgs.messages;
-                return statelessResponseProviderKeys.length > 0
-                    ? { messages: stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) }
-                    : compacted
-                      ? { messages }
-                      : {};
+                const stepMessages =
+                    statelessResponseProviderKeys.length > 0 ? stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) : messages;
+                const reportStep = finalReportStep(stepArgs.stepNumber, maxSteps, stepMessages);
+                if (reportStep) return reportStep;
+                return statelessResponseProviderKeys.length > 0 || compacted ? { messages: stepMessages } : {};
             },
             abortSignal,
             onStepEnd: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
