@@ -65,9 +65,13 @@ export function useLiveHeightFloor(
             parseFloat(boxStyle.paddingTop) + parseFloat(boxStyle.paddingBottom) + parseFloat(boxStyle.borderTopWidth) + parseFloat(boxStyle.borderBottomWidth);
         let scroller: HTMLElement | null | undefined;
         let floor = 0;
+        // Content height at the last observation — what the turn-end release
+        // compares against to spot a shrink that landed in the same commit.
+        let seen = content.getBoundingClientRect().height;
         const observer = new ResizeObserver(entries => {
             const entry = entries[entries.length - 1];
             if (!entry) return;
+            seen = entry.borderBoxSize?.[0]?.blockSize ?? content.getBoundingClientRect().height;
             // min-height beats max-height, so an uncapped floor grew a
             // capped scroll box (a subagent card) past its cap for the whole
             // run, then snapped it back — scrolled to the top — when it ended.
@@ -100,9 +104,39 @@ export function useLiveHeightFloor(
             // style recalc, so the transition applies to this change.
             box.style.transition = `min-height ${RELEASE_MS}ms ease-out`;
             box.style.minHeight = '0px';
-            window.setTimeout(() => {
+            // The ease is only for slack the floor was ALREADY holding. The
+            // turn's own end-of-run shrinks (the activity segment folding back
+            // to one row) land right after this, while the eased floor is still
+            // near its high-water mark: that turned the fold into a fresh gap
+            // under the reply — the reply shot up by the height of the fold and
+            // then slid back down (the taller the run, the bigger the jump). So
+            // any content shrink inside the release window — including one in
+            // the very commit that ended the turn — drops the floor at once, in
+            // the same frame, and the bottom-anchored list keeps the reply where
+            // it was.
+            let last = seen;
+            const dropFloor = () => {
                 box.style.transition = '';
                 box.style.minHeight = '';
+            };
+            if (content.getBoundingClientRect().height < last - 0.5) {
+                dropFloor();
+                return;
+            }
+            const shrinkWatch = new ResizeObserver(entries => {
+                const entry = entries[entries.length - 1];
+                if (!entry) return;
+                const size = entry.borderBoxSize?.[0]?.blockSize ?? content.getBoundingClientRect().height;
+                if (size < last - 0.5) {
+                    shrinkWatch.disconnect();
+                    dropFloor();
+                }
+                last = size;
+            });
+            shrinkWatch.observe(content);
+            window.setTimeout(() => {
+                shrinkWatch.disconnect();
+                dropFloor();
             }, RELEASE_MS + 50);
         };
     }, [boxRef, contentRef, live, release]);
