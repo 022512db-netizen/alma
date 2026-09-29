@@ -2652,6 +2652,15 @@
             "modelCapabilities": "模型能力",
             "resetToDefault": "重置为默认",
             "overrideCapabilitiesHint": "覆盖该模型自动检测的能力",
+            "reasoningLevels": "思考档位",
+            "reasoningLevelsHint": "该模型 API 接受的档位。推理菜单只提供这些档位，其他档位会按最接近的一档发送。",
+            "reasoningLevel": {
+                "low": "低",
+                "medium": "中",
+                "high": "高",
+                "xhigh": "超高",
+                "max": "最大"
+            },
             "imageOutput": "图片输出",
             "toolCalling": "工具调用",
             "autoSuffix": "（自动）",

@@ -1039,6 +1039,13 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
 /** Unit prices the Model Options dialog lets the user set (USD per million tokens). */
 const PRICING_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 
+// Thinking levels a user can declare for a model. `ultra` is left out: it is a
+// Codex client preset, not a wire value, and bare endpoints reject it.
+const CONFIGURABLE_REASONING_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const STANDARD_REASONING_LEVELS = ['low', 'medium', 'high', 'xhigh'];
+const normalizeLevels = (levels: string[] | undefined) => CONFIGURABLE_REASONING_LEVELS.filter(l => levels?.includes(l));
+const sameLevels = (a: string[], b: string[]) => a.length === b.length && a.every((l, i) => l === b[i]);
+
 export function NewProvidersSettings() {
     const { t } = useI18n();
     const { track } = useAnalytics();
@@ -1125,6 +1132,15 @@ export function NewProvidersSettings() {
     const [editingCapabilities, setEditingCapabilities] = useState<ModelCapabilities>({});
     // Auto-detected capabilities from models.dev (for showing defaults in UI)
     const [autoDetectedCapabilities, setAutoDetectedCapabilities] = useState<ModelCapabilities>({});
+    // The model's default thinking levels, and the ones being edited (both in scale order)
+    const autoReasoningLevels = useMemo(() => {
+        const auto = normalizeLevels(autoDetectedCapabilities.reasoningLevels);
+        return auto.length ? auto : STANDARD_REASONING_LEVELS;
+    }, [autoDetectedCapabilities.reasoningLevels]);
+    const editingReasoningLevels = useMemo(() => {
+        const edited = normalizeLevels(editingCapabilities.reasoningLevels);
+        return edited.length ? edited : autoReasoningLevels;
+    }, [editingCapabilities.reasoningLevels, autoReasoningLevels]);
 
     // Fetch models from provider API and store in database
     const fetchProviderModels = useCallback(async (providerId: string) => {
@@ -1787,6 +1803,10 @@ export function NewProvidersSettings() {
             if (editedValue !== undefined && editedValue !== autoDetectedCapabilities.pricing?.[key]) pricingOverride[key] = editedValue;
         }
         if (Object.keys(pricingOverride).length > 0) userOverrides.pricing = pricingOverride;
+        // Thinking levels: saved only when they differ from the model's default scale.
+        if (editingCapabilities.reasoning && !sameLevels(editingReasoningLevels, autoReasoningLevels)) {
+            userOverrides.reasoningLevels = editingReasoningLevels;
+        }
 
         // Use null (not undefined) to explicitly clear capabilityOverrides when reset to default.
         // undefined gets stripped by JSON.stringify, but null is preserved and signals "clear".
@@ -4594,6 +4614,7 @@ export function NewProvidersSettings() {
                                     editingCapabilities.imageOutput !== autoDetectedCapabilities.imageOutput ||
                                     editingCapabilities.functionCalling !== autoDetectedCapabilities.functionCalling ||
                                     editingCapabilities.reasoning !== autoDetectedCapabilities.reasoning ||
+                                    !sameLevels(editingReasoningLevels, autoReasoningLevels) ||
                                     editingCapabilities.embedding !== autoDetectedCapabilities.embedding ||
                                     editingCapabilities.contextWindow !== autoDetectedCapabilities.contextWindow ||
                                     editingCapabilities.maxOutputTokens !== autoDetectedCapabilities.maxOutputTokens ||
@@ -4678,6 +4699,47 @@ export function NewProvidersSettings() {
                                     />
                                 </div>
                             </div>
+                            {editingCapabilities.reasoning && (
+                                <div className="space-y-1.5">
+                                    <div className="flex items-baseline justify-between gap-3">
+                                        <label className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.reasoningLevels')}</label>
+                                        {sameLevels(editingReasoningLevels, autoReasoningLevels) && (
+                                            <span className="text-[10px] text-muted-foreground/60">{i18n.t('settings.providersUi.autoSuffix')}</span>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {CONFIGURABLE_REASONING_LEVELS.map(level => {
+                                            const on = editingReasoningLevels.includes(level);
+                                            return (
+                                                <button
+                                                    key={level}
+                                                    type="button"
+                                                    aria-pressed={on}
+                                                    // Keep at least one level: an empty list would mean "the standard scale"
+                                                    disabled={on && editingReasoningLevels.length === 1}
+                                                    onClick={() =>
+                                                        setEditingCapabilities(prev => {
+                                                            const current = new Set(prev.reasoningLevels ?? autoReasoningLevels);
+                                                            if (current.has(level)) current.delete(level);
+                                                            else current.add(level);
+                                                            return { ...prev, reasoningLevels: CONFIGURABLE_REASONING_LEVELS.filter(l => current.has(l)) };
+                                                        })
+                                                    }
+                                                    className={cn(
+                                                        'h-7 rounded-md border px-2.5 text-xs transition-colors disabled:cursor-not-allowed',
+                                                        on
+                                                            ? 'border-foreground/20 bg-foreground/[0.07] text-foreground'
+                                                            : 'border-border/70 bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
+                                                    )}
+                                                >
+                                                    {i18n.t(`settings.providersUi.reasoningLevel.${level}`)}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <p className="text-xs text-muted-foreground/80">{i18n.t('settings.providersUi.reasoningLevelsHint')}</p>
+                                </div>
+                            )}
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="space-y-1">
                                     <label className="text-xs text-muted-foreground">{i18n.t('settings.providersUi.contextWindow')}</label>

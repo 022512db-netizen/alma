@@ -8154,7 +8154,10 @@ export class APIServer {
                             // DeepSeek folds the OpenAI-style scale down to three real
                             // levels; list those so the composer offers Max (and does not
                             // offer medium/xhigh, which DeepSeek treats as high).
-                            ...(provider.type === 'deepseek' && mergedCapabilities.reasoning ? { reasoningLevels: [...DEEPSEEK_REASONING_LEVELS] } : {}),
+                            // A user's own level list (model options) wins over both.
+                            ...(provider.type === 'deepseek' && mergedCapabilities.reasoning && !modelData?.capabilityOverrides?.reasoningLevels
+                                ? { reasoningLevels: [...DEEPSEEK_REASONING_LEVELS] }
+                                : {}),
                             // gpt-5.6-* / gpt-6-* accept Max on any OpenAI-style endpoint
                             // (API, relay, custom); without this the composer capped at xhigh.
                             ...(provider.type !== 'deepseek' && mergedCapabilities.reasoning && !mergedCapabilities.reasoningLevels
@@ -8323,20 +8326,25 @@ export class APIServer {
                     forApiResponse: true,
                     autoCapabilities: autoDetectedCapabilities,
                 });
+                // The levels the model gets without a user list: the same DeepSeek
+                // fold / id inference as GET /api/models. Reported as auto so the
+                // model options dialog shows (and resets to) the real default.
+                const autoLevels =
+                    provider.type === 'deepseek'
+                        ? [...DEEPSEEK_REASONING_LEVELS]
+                        : (autoDetectedCapabilities.reasoningLevels ?? withInferredReasoningLevels(m.id).reasoningLevels);
+                const userLevels = m.capabilityOverrides?.reasoningLevels;
 
                 return {
                     id: m.id,
                     name: m.name,
                     capabilities: {
                         ...mergedCapabilities,
-                        // Same DeepSeek fold as GET /api/models, so the settings
-                        // pickers offer the real low/high/max scale too.
-                        ...(provider.type === 'deepseek' && mergedCapabilities.reasoning ? { reasoningLevels: [...DEEPSEEK_REASONING_LEVELS] } : {}),
-                        ...(provider.type !== 'deepseek' && mergedCapabilities.reasoning && !mergedCapabilities.reasoningLevels
-                            ? withInferredReasoningLevels(m.id)
-                            : {}),
+                        // So the settings pickers offer the model's real scale too;
+                        // a user's own level list wins.
+                        ...(mergedCapabilities.reasoning && (userLevels ?? autoLevels) ? { reasoningLevels: userLevels ?? autoLevels } : {}),
                     },
-                    autoDetectedCapabilities,
+                    autoDetectedCapabilities: autoLevels ? { ...autoDetectedCapabilities, reasoningLevels: autoLevels } : autoDetectedCapabilities,
                     isManual: m.isManual,
                     apiFormat: m.apiFormat,
                 };

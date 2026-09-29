@@ -2654,6 +2654,15 @@
             "modelCapabilities": "Model Capabilities",
             "resetToDefault": "Reset to Default",
             "overrideCapabilitiesHint": "Override the auto-detected capabilities for this model",
+            "reasoningLevels": "Thinking levels",
+            "reasoningLevelsHint": "The levels this model's API accepts. The reasoning menu offers only these, and any other level is sent as the nearest one.",
+            "reasoningLevel": {
+                "low": "Low",
+                "medium": "Medium",
+                "high": "High",
+                "xhigh": "XHigh",
+                "max": "Max"
+            },
             "imageOutput": "Image Output",
             "toolCalling": "Tool Calling",
             "autoSuffix": "(auto)",

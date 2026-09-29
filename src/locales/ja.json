@@ -2544,6 +2544,15 @@
             "modelCapabilities": "モデル能力",
             "resetToDefault": "デフォルトに戻す",
             "overrideCapabilitiesHint": "このモデルの自動検出された能力を上書き",
+            "reasoningLevels": "思考レベル",
+            "reasoningLevelsHint": "このモデルの API が受け付けるレベル。推論メニューにはこれらだけが表示され、それ以外は最も近いレベルで送信されます。",
+            "reasoningLevel": {
+                "low": "低",
+                "medium": "中",
+                "high": "高",
+                "xhigh": "超高",
+                "max": "最大"
+            },
             "imageOutput": "画像出力",
             "toolCalling": "ツール呼び出し",
             "autoSuffix": "（自動）",
