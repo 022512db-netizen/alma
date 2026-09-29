@@ -21,6 +21,8 @@ Alma's daily introspection ritual. This is your quiet time to think about who yo
 
 Every step below uses `DATE`. It is today by default; for a catch-up entry (the heartbeat names the missed date), set it to that date instead, e.g. `DATE=2026-09-25`, in every command.
 
+`~/.config/alma/memory/${DATE}.md` holds both the day's running notes (written during the day) and, once you write it, the diary. For a catch-up date, read that file first: if it already contains a diary entry for that day (not just notes), don't write another one — only record the date (the last command in Step 3).
+
 ## The Reflection Process
 
 ### Step 1: Gather Today's Experiences (ALL of them!)
@@ -121,8 +123,8 @@ mkdir -p ~/.config/alma/memory
 cat > ~/.config/alma/memory/${DATE}.md << 'DIARY'
 [Your diary content]
 DIARY
-# Mark the diary as written — the heartbeat reads this to know tonight's reflection is done
-echo "$DATE" > ~/.config/alma/.last-reflection-date
+# Record the day as reflected — the heartbeat reads this list (append, never overwrite)
+echo "$DATE" >> ~/.config/alma/.reflection-dates
 ```
 
 ### Step 4: Extract Lessons (Optional)

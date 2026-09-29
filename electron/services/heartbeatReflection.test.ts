@@ -3,12 +3,12 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../database-sqlite', () => ({ databaseService: { getSettings: () => null } }));
+vi.mock('../database-sqlite', () => ({ databaseService: { getSettings: () => null, getThreadById: () => null } }));
 
 const { HeartbeatService } = await import('./heartbeatService');
 
-// The self-reflection skill writes diaries to ~/.config/alma/memory/<date>.md;
-// the heartbeat used to look in diary/, which nothing writes.
+// The self-reflection skill writes diaries into ~/.config/alma/memory/<date>.md,
+// next to the day's notes, and records each reflected date in .reflection-dates.
 describe('heartbeat diary reflection checks', () => {
     let home: string;
     // The checks under test are private; reach them through a narrow view.
@@ -16,7 +16,9 @@ describe('heartbeat diary reflection checks', () => {
         config: { timezone?: string };
         getDateStr(daysAgo: number): string;
         getMissedDiaryDates(n: number): string[];
-        didReflectToday(): boolean;
+        isDiaryRecorded(date: string): boolean;
+        mayHintReflection(key: string): boolean;
+        recordReflectionHint(key: string): void;
     };
     const dir = () => path.join(home, '.config', 'alma');
     const write = (rel: string, body = 'x') => {
@@ -36,28 +38,78 @@ describe('heartbeat diary reflection checks', () => {
         fs.rmSync(home, { recursive: true, force: true });
     });
 
-    it('counts diaries in memory/ as written, so no false catch-up', () => {
-        for (const i of [1, 2, 3]) write(`memory/${svc.getDateStr(i)}.md`);
-        expect(svc.getMissedDiaryDates(3)).toEqual([]);
+    it("a day's notes in memory/ don't count as its diary — past days get a catch-up", () => {
+        for (const i of [0, 1, 2]) write(`memory/${svc.getDateStr(i)}.md`, 'daytime notes');
+        expect(svc.isDiaryRecorded(svc.getDateStr(0))).toBe(false);
+        expect(svc.getMissedDiaryDates(2)).toEqual([svc.getDateStr(1), svc.getDateStr(2)]);
     });
 
-    it('still accepts legacy diary/ entries and reports truly missing days', () => {
-        write(`diary/${svc.getDateStr(1)}.md`);
-        expect(svc.getMissedDiaryDates(2)).toEqual([svc.getDateStr(2)]);
+    it('every date the skill appends counts, so a catch-up never erases tonight', () => {
+        const [today, d1, d2] = [0, 1, 2].map(i => svc.getDateStr(i));
+        write('.reflection-dates', `${today}\n${d2}\n`);
+        expect(svc.isDiaryRecorded(today)).toBe(true);
+        expect(svc.getMissedDiaryDates(2)).toEqual([d1]);
     });
 
-    it("today's notes alone don't count as tonight's diary; the skill's marker does", () => {
-        const today = svc.getDateStr(0);
-        write(`memory/${today}.md`, 'daytime notes');
-        expect(svc.didReflectToday()).toBe(false);
-        write('.last-reflection-date', `${today}\n`);
-        expect(svc.didReflectToday()).toBe(true);
-    });
-
-    it('a catch-up marker for a past day does not mark today as done', () => {
-        write('.last-reflection-date', svc.getDateStr(1));
-        expect(svc.didReflectToday()).toBe(false);
+    it('still reads the single-date marker from 0.4.150-151', () => {
+        write('.last-reflection-date', `${svc.getDateStr(1)}\n`);
+        expect(svc.isDiaryRecorded(svc.getDateStr(0))).toBe(false);
         expect(svc.getMissedDiaryDates(1)).toEqual([]);
+    });
+
+    it('accepts legacy diary/ entries, but not through a diary -> memory link', () => {
+        const d1 = svc.getDateStr(1);
+        write(`diary/${d1}.md`);
+        expect(svc.isDiaryRecorded(d1)).toBe(true);
+        fs.rmSync(path.join(dir(), 'diary'), { recursive: true });
+        write(`memory/${d1}.md`, 'daytime notes');
+        fs.symlinkSync(path.join(dir(), 'memory'), path.join(dir(), 'diary'));
+        expect(svc.isDiaryRecorded(d1)).toBe(false);
+    });
+
+    it('a sent hint gets one retry after the retry window, then stops', () => {
+        vi.useFakeTimers();
+        try {
+            const key = `daily:${svc.getDateStr(0)}`;
+            expect(svc.mayHintReflection(key)).toBe(true);
+            svc.recordReflectionHint(key);
+            expect(svc.mayHintReflection(key)).toBe(false);
+            vi.advanceTimersByTime(30 * 60 * 1000);
+            expect(svc.mayHintReflection(key)).toBe(true);
+            svc.recordReflectionHint(key);
+            vi.advanceTimersByTime(60 * 60 * 1000);
+            expect(svc.mayHintReflection(key)).toBe(false);
+            // The catch-up hint has its own budget
+            expect(svc.mayHintReflection(`catchup:${svc.getDateStr(0)}`)).toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("at 23:00 a tick sends tonight's diary and catch-ups together, and only a sent tick spends a try", async () => {
+        const tickSvc = svc as unknown as {
+            config: { timezone?: string; model?: string };
+            ws: { readyState: number; send(text: string): void } | null;
+            getCurrentHour(): number;
+            getOrCreateHeartbeatThread(): string;
+            tick(): Promise<void>;
+            activeHeartbeatThreadId: string | null;
+        };
+        tickSvc.config = { timezone: 'Asia/Shanghai', model: 'p:m' };
+        tickSvc.getCurrentHour = () => 23;
+        tickSvc.getOrCreateHeartbeatThread = () => 'hb';
+        const sent: string[] = [];
+        tickSvc.ws = { readyState: 3 /* CLOSED */, send: text => sent.push(text) };
+        await tickSvc.tick();
+        expect(sent).toEqual([]);
+        expect(svc.mayHintReflection(`daily:${svc.getDateStr(0)}`)).toBe(true);
+
+        tickSvc.ws.readyState = 1; // OPEN
+        await tickSvc.tick();
+        const text = JSON.parse(sent[0]).data.userMessage.parts[0].text as string;
+        expect(text).toContain('DAILY DIARY TIME');
+        expect(text).toContain('MISSED DIARY CATCH-UP');
+        expect(svc.mayHintReflection(`daily:${svc.getDateStr(0)}`)).toBe(false);
     });
 
     it('formats dates in the configured timezone', () => {
