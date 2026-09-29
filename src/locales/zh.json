@@ -3557,6 +3557,7 @@
         "goToQuestion": "跳转到第 {{index}} 题"
     },
     "commandPalette": {
+        "openBeside": "在侧边分屏打开",
         "placeholder": "搜索对话、设置、操作...",
         "searching": "搜索中...",
         "noResults": "没有找到结果。",
@@ -3568,6 +3569,7 @@
             "actions": "操作"
         },
         "hint": {
+            "openBeside": "侧边分屏打开",
             "navigate": "导航",
             "select": "选择",
             "close": "关闭"

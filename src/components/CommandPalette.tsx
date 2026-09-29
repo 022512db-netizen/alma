@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Command, CommandInput, CommandList, CommandGroup, CommandItem, CommandEmpty, CommandSeparator } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
@@ -11,7 +11,10 @@ import {
     type ResolvedSettingsNav,
 } from '@/hooks/useCommandPaletteItems';
 import { useResetLayout } from '@/hooks/useResetLayout';
-import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings } from 'lucide-react';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { getChatSplitTreeStore, insertPane } from '@/lib/chatSplitTrees';
+import { Button } from '@/components/ui/button';
+import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings, Columns2 } from 'lucide-react';
 
 interface CommandPaletteProps {
     open: boolean;
@@ -20,6 +23,11 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const navigate = useNavigate();
+    const location = useLocation();
+    const { isMac } = usePlatformContext();
+    // The chat the window is showing; a thread result can open beside it.
+    const routeThreadId = matchPath('/chat/:threadId', location.pathname)?.params.threadId ?? null;
+    const canOpenBeside = routeThreadId !== null;
     const resetLayout = useResetLayout();
     const { t } = useTranslation();
     const [query, setQuery] = useState('');
@@ -105,6 +113,38 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         },
         [onOpenChange, navigate]
     );
+
+    // Open a result as a split pane to the right of the current chat instead
+    // of leaving it — the same tree a drag onto the chat's edge builds.
+    const handleThreadOpenBeside = useCallback(
+        (threadId: string) => {
+            if (!routeThreadId || threadId === routeThreadId) {
+                handleThreadSelect(threadId);
+                return;
+            }
+            onOpenChange(false);
+            const store = getChatSplitTreeStore();
+            store.set(insertPane(store.get(), routeThreadId, threadId, 'right'));
+        },
+        [routeThreadId, handleThreadSelect, onOpenChange]
+    );
+
+    // ⌘↵ / Ctrl+↵ on a highlighted thread opens it beside. Capture phase so
+    // cmdk's own Enter handling (plain navigate) never sees the key.
+    useEffect(() => {
+        if (!open || !routeThreadId) return;
+        const handler = (e: KeyboardEvent) => {
+            if (e.key !== 'Enter' || !(isMac ? e.metaKey : e.ctrlKey)) return;
+            const row = containerRef.current?.querySelector<HTMLElement>('[cmdk-item][data-selected="true"][data-thread-id]');
+            const threadId = row?.dataset.threadId;
+            if (!threadId) return;
+            e.preventDefault();
+            e.stopPropagation();
+            handleThreadOpenBeside(threadId);
+        };
+        document.addEventListener('keydown', handler, true);
+        return () => document.removeEventListener('keydown', handler, true);
+    }, [open, routeThreadId, isMac, handleThreadOpenBeside]);
 
     const onToggleSelect = useCallback(
         (item: ResolvedSettingsToggle) => {
@@ -239,13 +279,35 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                                         </div>
                                     )}
                                     {threadResults.map(item => (
-                                        <CommandItem key={item.id} value={item.id} onSelect={() => handleThreadSelect(item.threadId)}>
+                                        <CommandItem
+                                            key={item.id}
+                                            value={item.id}
+                                            data-thread-id={item.threadId}
+                                            className="group"
+                                            onSelect={() => handleThreadSelect(item.threadId)}
+                                        >
                                             <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
                                             <div className="flex-1 min-w-0 text-left">
                                                 <div className="text-sm truncate">{item.title}</div>
                                                 {item.snippet && <div className="text-xs text-muted-foreground truncate">{item.snippet}</div>}
                                             </div>
                                             <span className="shrink-0 text-[10px] text-muted-foreground/60">{item.matchCount} matches</span>
+                                            {canOpenBeside && item.threadId !== routeThreadId && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon-xs"
+                                                    title={t('commandPalette.openBeside', 'Open beside')}
+                                                    aria-label={t('commandPalette.openBeside', 'Open beside')}
+                                                    className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-data-[selected=true]:opacity-100"
+                                                    onPointerDown={e => e.stopPropagation()}
+                                                    onClick={e => {
+                                                        e.stopPropagation();
+                                                        handleThreadOpenBeside(item.threadId);
+                                                    }}
+                                                >
+                                                    <Columns2 className="size-3.5" />
+                                                </Button>
+                                            )}
                                         </CommandItem>
                                     ))}
                                 </CommandGroup>
@@ -263,6 +325,12 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                             <kbd className="px-1 py-0.5 rounded border border-border/50 text-[10px] font-mono">↵</kbd>{' '}
                             {t('commandPalette.hint.select', 'select')}
                         </span>
+                        {canOpenBeside && threadResults.length > 0 && (
+                            <span>
+                                <kbd className="px-1 py-0.5 rounded border border-border/50 text-[10px] font-mono">{isMac ? '⌘↵' : 'Ctrl+↵'}</kbd>{' '}
+                                {t('commandPalette.hint.openBeside', 'open beside')}
+                            </span>
+                        )}
                         <span>
                             <kbd className="px-1 py-0.5 rounded border border-border/50 text-[10px] font-mono">esc</kbd>{' '}
                             {t('commandPalette.hint.close', 'close')}

@@ -3404,6 +3404,7 @@
         "goToQuestion": "質問{{index}}へ移動"
     },
     "commandPalette": {
+        "openBeside": "横に分割して開く",
         "placeholder": "スレッド、設定、アクションを検索...",
         "searching": "検索中...",
         "noResults": "結果が見つかりません。",
@@ -3415,6 +3416,7 @@
             "actions": "アクション"
         },
         "hint": {
+            "openBeside": "横に分割して開く",
             "navigate": "移動",
             "select": "選択",
             "close": "閉じる"

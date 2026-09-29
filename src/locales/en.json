@@ -3559,6 +3559,7 @@
         "goToQuestion": "Go to question {{index}}"
     },
     "commandPalette": {
+        "openBeside": "Open beside",
         "placeholder": "Search threads, settings, actions...",
         "searching": "Searching...",
         "noResults": "No results found.",
@@ -3570,6 +3571,7 @@
             "actions": "Actions"
         },
         "hint": {
+            "openBeside": "open beside",
             "navigate": "navigate",
             "select": "select",
             "close": "close"
