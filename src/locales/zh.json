@@ -3558,7 +3558,8 @@
     },
     "commandPalette": {
         "openBeside": "在侧边分屏打开",
-        "placeholder": "搜索对话、设置、操作...",
+        "removeRecent": "从历史中移除",
+        "placeholder": "搜索对话、文件、设置、操作...",
         "searching": "搜索中...",
         "noResults": "没有找到结果。",
         "group": {
@@ -3566,6 +3567,9 @@
             "settings": "设置页面",
             "allSettings": "所有设置",
             "threads": "对话",
+            "recent": "最近搜索",
+            "projectFiles": "项目文件",
+            "projectFilesIn": "{{name}} 中的文件",
             "actions": "操作"
         },
         "hint": {

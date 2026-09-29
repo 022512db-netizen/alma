@@ -3405,7 +3405,8 @@
     },
     "commandPalette": {
         "openBeside": "横に分割して開く",
-        "placeholder": "スレッド、設定、アクションを検索...",
+        "removeRecent": "履歴から削除",
+        "placeholder": "スレッド、ファイル、設定、アクションを検索...",
         "searching": "検索中...",
         "noResults": "結果が見つかりません。",
         "group": {
@@ -3413,6 +3414,9 @@
             "settings": "設定ページ",
             "allSettings": "すべての設定",
             "threads": "スレッド",
+            "recent": "最近の検索",
+            "projectFiles": "プロジェクトファイル",
+            "projectFilesIn": "{{name}} のファイル",
             "actions": "アクション"
         },
         "hint": {

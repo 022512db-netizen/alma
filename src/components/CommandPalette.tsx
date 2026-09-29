@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Command, CommandInput, CommandList, CommandGroup, CommandItem, CommandEmpty, CommandSeparator } from '@/components/ui/command';
@@ -14,7 +14,9 @@ import { useResetLayout } from '@/hooks/useResetLayout';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { getChatSplitTreeStore, insertPane } from '@/lib/chatSplitTrees';
 import { Button } from '@/components/ui/button';
-import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings, Columns2 } from 'lucide-react';
+import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings, Columns2, History, X, FileText } from 'lucide-react';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { forgetQuery, loadRecentQueries, matchProjectFiles, rememberQuery } from '@/lib/commandPaletteSearch';
 
 interface CommandPaletteProps {
     open: boolean;
@@ -33,6 +35,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const [query, setQuery] = useState('');
     const [visible, setVisible] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
+    const [recentQueries, setRecentQueries] = useState<string[]>([]);
+    const ws = useArtifactWorkspaceContext();
 
     const { actionItems, settingsNavItems, toggleItems, deepSettingsItems, threadResults, isSearchingThreads, handleToggle } = useCommandPaletteItems(
         query,
@@ -43,6 +47,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     useEffect(() => {
         if (open) {
             setVisible(true);
+            setRecentQueries(loadRecentQueries());
             const id = setTimeout(() => {
                 const input = containerRef.current?.querySelector<HTMLInputElement>('[data-slot="command-input"]');
                 input?.focus();
@@ -85,33 +90,65 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         return () => document.removeEventListener('keydown', handler);
     }, [open, onOpenChange]);
 
+    // A query that led somewhere is worth offering again next time.
+    const rememberCurrentQuery = useCallback(() => {
+        rememberQuery(query);
+    }, [query]);
+
+    // The open chat's project files, searched in the tree the dock already loaded.
+    const projectName = ws.workspacePath
+        ? (ws.workspacePath
+              .replace(/[\\/]+$/, '')
+              .split(/[\\/]/)
+              .pop() ?? '')
+        : '';
+    const canSearchFiles = routeThreadId !== null && ws.workspaceId !== null && ws.fileTree.length > 0;
+    const fileMatches = useMemo(
+        () => (canSearchFiles && query.trim().length >= 2 ? matchProjectFiles(ws.fileTree, query.trim()) : []),
+        [canSearchFiles, ws.fileTree, query]
+    );
+
+    const handleFileSelect = useCallback(
+        (path: string) => {
+            rememberCurrentQuery();
+            onOpenChange(false);
+            ws.setActiveTab('files');
+            ws.selectFile(path);
+            ws.setIsOpen(true);
+        },
+        [ws, onOpenChange, rememberCurrentQuery]
+    );
+
     const handleSettingsNav = useCallback(
         (tabId: string) => {
+            rememberCurrentQuery();
             onOpenChange(false);
             if (window.settingsWindow) {
                 window.settingsWindow.open(tabId).catch(console.error);
             }
         },
-        [onOpenChange]
+        [onOpenChange, rememberCurrentQuery]
     );
 
     const handleDeepSettingsNav = useCallback(
         (item: ResolvedSettingsDeep) => {
+            rememberCurrentQuery();
             onOpenChange(false);
             if (window.settingsWindow) {
                 const target = item.anchor ? `${item.tab}#${item.anchor}` : item.tab;
                 window.settingsWindow.open(target).catch(console.error);
             }
         },
-        [onOpenChange]
+        [onOpenChange, rememberCurrentQuery]
     );
 
     const handleThreadSelect = useCallback(
         (threadId: string) => {
+            rememberCurrentQuery();
             onOpenChange(false);
             navigate(`/chat/${threadId}`);
         },
-        [onOpenChange, navigate]
+        [onOpenChange, navigate, rememberCurrentQuery]
     );
 
     // Open a result as a split pane to the right of the current chat instead
@@ -122,11 +159,12 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 handleThreadSelect(threadId);
                 return;
             }
+            rememberCurrentQuery();
             onOpenChange(false);
             const store = getChatSplitTreeStore();
             store.set(insertPane(store.get(), routeThreadId, threadId, 'right'));
         },
-        [routeThreadId, handleThreadSelect, onOpenChange]
+        [routeThreadId, handleThreadSelect, onOpenChange, rememberCurrentQuery]
     );
 
     // ⌘↵ / Ctrl+↵ on a highlighted thread opens it beside. Capture phase so
@@ -155,10 +193,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
     const handleActionSelect = useCallback(
         (item: ResolvedAction) => {
+            rememberCurrentQuery();
             onOpenChange(false);
             void Promise.resolve(item.run({ navigate, resetLayout })).catch(console.error);
         },
-        [onOpenChange, navigate, resetLayout]
+        [onOpenChange, navigate, resetLayout, rememberCurrentQuery]
     );
 
     if (!open) return null;
@@ -194,7 +233,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     shouldFilter={true}
                     filter={(value, search, keywords) => {
                         // Always show thread results (server-side filtered)
-                        if (value.startsWith('thread:')) return 1;
+                        if (value.startsWith('thread:') || value.startsWith('file:')) return 1;
                         // Client-side filter for settings items
                         const haystack = [value, ...(keywords ?? [])].join(' ').toLowerCase();
                         const needle = search.toLowerCase();
@@ -204,7 +243,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     }}
                 >
                     <CommandInput
-                        placeholder={t('commandPalette.placeholder', 'Search threads, settings, actions...')}
+                        placeholder={t('commandPalette.placeholder', 'Search threads, files, settings, actions...')}
                         value={query}
                         onValueChange={setQuery}
                         className="h-12 text-base"
@@ -221,6 +260,32 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                                 t('commandPalette.noResults', 'No results found.')
                             )}
                         </CommandEmpty>
+
+                        {/* Recent searches — picking one runs it again */}
+                        {!hasQuery && recentQueries.length > 0 && (
+                            <CommandGroup heading={t('commandPalette.group.recent', 'Recent Searches')}>
+                                {recentQueries.map(q => (
+                                    <CommandItem key={q} value={`recent:${q}`} className="group" onSelect={() => setQuery(q)}>
+                                        <History className="size-4 text-muted-foreground" />
+                                        <span className="flex-1 text-left truncate">{q}</span>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            title={t('commandPalette.removeRecent', 'Remove from history')}
+                                            aria-label={t('commandPalette.removeRecent', 'Remove from history')}
+                                            className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-data-[selected=true]:opacity-100"
+                                            onPointerDown={e => e.stopPropagation()}
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                setRecentQueries(forgetQuery(q));
+                                            }}
+                                        >
+                                            <X className="size-3.5" />
+                                        </Button>
+                                    </CommandItem>
+                                ))}
+                            </CommandGroup>
+                        )}
 
                         {/* Actions — every directly-invocable feature. Always
                             listed; cmdk's filter narrows them while typing. */}
@@ -265,6 +330,28 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                                     <SettingsNavCommandItem key={item.id} item={item} onSelect={handleSettingsNav} />
                                 ))}
                             </CommandGroup>
+                        )}
+
+                        {/* Files in the open chat's project */}
+                        {fileMatches.length > 0 && (
+                            <>
+                                <CommandSeparator />
+                                <CommandGroup
+                                    heading={
+                                        projectName
+                                            ? t('commandPalette.group.projectFilesIn', { name: projectName, defaultValue: 'Files in {{name}}' })
+                                            : t('commandPalette.group.projectFiles', 'Project Files')
+                                    }
+                                >
+                                    {fileMatches.map(file => (
+                                        <CommandItem key={file.path} value={`file:${file.path}`} onSelect={() => handleFileSelect(file.path)}>
+                                            <FileText className="size-4 shrink-0 text-muted-foreground" />
+                                            <span className="shrink-0 max-w-[60%] truncate text-left">{file.name}</span>
+                                            <span className="flex-1 min-w-0 truncate text-left text-xs text-muted-foreground/70">{file.dir}</span>
+                                        </CommandItem>
+                                    ))}
+                                </CommandGroup>
+                            </>
                         )}
 
                         {/* Thread results */}

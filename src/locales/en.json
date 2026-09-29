@@ -3560,7 +3560,8 @@
     },
     "commandPalette": {
         "openBeside": "Open beside",
-        "placeholder": "Search threads, settings, actions...",
+        "removeRecent": "Remove from history",
+        "placeholder": "Search threads, files, settings, actions...",
         "searching": "Searching...",
         "noResults": "No results found.",
         "group": {
@@ -3568,6 +3569,9 @@
             "settings": "Settings Pages",
             "allSettings": "All Settings",
             "threads": "Threads",
+            "recent": "Recent Searches",
+            "projectFiles": "Project Files",
+            "projectFilesIn": "Files in {{name}}",
             "actions": "Actions"
         },
         "hint": {
