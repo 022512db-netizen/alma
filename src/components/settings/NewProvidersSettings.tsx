@@ -1088,7 +1088,19 @@ export function NewProvidersSettings() {
     const [searchQuery, setSearchQuery] = useState('');
     const [providerSearchQuery, setProviderSearchQuery] = useState('');
     const deferredProviderSearchQuery = useDeferredValue(providerSearchQuery);
-    const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
+    // A record a built-in card does not claim (e.g. type "openai" on a gateway's
+    // base URL, or a second record of a built-in type) is listed with the custom
+    // providers — otherwise it exists and serves models but no row shows it.
+    const customProvidersList = useMemo(() => {
+        const claimed = new Set<string>();
+        for (const predefined of PREDEFINED_PROVIDERS) {
+            const match =
+                providers.find(p => p.id === predefined.id) ??
+                (predefined.type === 'acp' ? undefined : providers.find(p => p.type === predefined.type && (!p.baseURL || p.baseURL === predefined.baseURL)));
+            if (match) claimed.add(match.id);
+        }
+        return providers.filter(p => p.type === 'custom' || (p.type !== 'acp' && p.type !== 'plugin' && !claimed.has(p.id)));
+    }, [providers]);
     const customACPProvidersList = useMemo(() => providers.filter(p => p.type === 'acp' && !PREDEFINED_PROVIDERS.some(pp => pp.id === p.id)), [providers]);
     const pluginProvidersList = useMemo(() => providers.filter(p => p.type === 'plugin'), [providers]);
     // Providers that support Anthropic-compatible API (can be used as API source for Claude Code ACP)

@@ -857,13 +857,24 @@ Environment:
         const fs = await import('fs');
         const { fileURLToPath } = await import('url');
         const dir = path.dirname(fileURLToPath(import.meta.url));
-        const pkgPath = path.resolve(dir, '..', 'package.json');
         try {
-            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+            const pkg = JSON.parse(fs.readFileSync(path.resolve(dir, '..', 'package.json'), 'utf-8'));
             console.log(`Alma v${pkg.version}`);
+            return;
         } catch {
-            console.log('Alma (version unknown)');
+            // Not a source checkout — try the alma-server layout next.
         }
+        try {
+            // alma-server: <root>/resources/cli/alma, with <root>/VERSION.
+            const version = fs.readFileSync(path.resolve(dir, '..', '..', 'VERSION'), 'utf-8').trim();
+            if (version) {
+                console.log(`Alma v${version}`);
+                return;
+            }
+        } catch {
+            // No VERSION file either — fall through to unknown.
+        }
+        console.log('Alma (version unknown)');
         return;
     }
 
@@ -1105,12 +1116,17 @@ Environment:
             console.log(usage);
             return;
         }
-        let limit = 10, all = false, json = false, workspaceId, limitSet = false;
+        let limit = 10,
+            all = false,
+            json = false,
+            workspaceId,
+            limitSet = false;
         for (let index = 0; index < options.length; index++) {
             const arg = options[index];
             if (arg === '--json' && !json) json = true;
             else if (arg === '--all' && !all && !limitSet) all = true;
-            else if ((arg === '--project' || arg === '--workspace') && workspaceId === undefined && options[index + 1] && !options[index + 1].startsWith('--')) workspaceId = options[++index];
+            else if ((arg === '--project' || arg === '--workspace') && workspaceId === undefined && options[index + 1] && !options[index + 1].startsWith('--'))
+                workspaceId = options[++index];
             else if (!arg.startsWith('-') && !limitSet && !all && Number.isSafeInteger(Number(arg)) && Number(arg) >= 1 && Number(arg) <= 10000) {
                 limit = Number(arg);
                 limitSet = true;
@@ -1127,19 +1143,29 @@ Environment:
             const scoped = workspaceId === undefined ? threads : threads.filter(t => t.workspaceId === workspaceId);
             const selected = all ? scoped : scoped.slice(0, limit);
             if (json) {
-                prettyPrint(selected.map(t => ({
-                    id: t.id, title: t.title, workspaceId: t.workspaceId, workspaceName: t.workspaceName,
-                    createdAt: t.createdAt, updatedAt: t.updatedAt, parentThreadId: t.parentThreadId,
-                })));
+                prettyPrint(
+                    selected.map(t => ({
+                        id: t.id,
+                        title: t.title,
+                        workspaceId: t.workspaceId,
+                        workspaceName: t.workspaceName,
+                        createdAt: t.createdAt,
+                        updatedAt: t.updatedAt,
+                        parentThreadId: t.parentThreadId,
+                    }))
+                );
                 return;
             }
-            console.log(`SOURCE DISCOVERY ONLY — ${selected.length}/${scoped.length} visible thread metadata rows${workspaceId ? ` in project ${workspaceId}` : ''}; not a transcript or external-thread inventory.`);
+            console.log(
+                `SOURCE DISCOVERY ONLY — ${selected.length}/${scoped.length} visible thread metadata rows${workspaceId ? ` in project ${workspaceId}` : ''}; not a transcript or external-thread inventory.`
+            );
             for (const t of selected) {
                 const date = t.updatedAt || t.createdAt || '';
                 const parent = t.parentThreadId ? ` ← ${t.parentThreadId.slice(0, 8)}…` : '';
                 console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}`);
             }
-            if (selected.length < scoped.length) console.log('MORE VISIBLE THREADS — use --all to inspect the remaining metadata; this list is not exhaustive.');
+            if (selected.length < scoped.length)
+                console.log('MORE VISIBLE THREADS — use --all to inspect the remaining metadata; this list is not exhaustive.');
         } else {
             console.error('Unexpected thread-list response; cannot establish source discovery coverage.');
             process.exit(1);
@@ -1204,7 +1230,9 @@ Environment:
         if (subcmd === 'search') {
             const searchArgs = args.slice(2);
             if (searchArgs.length === 1 && (searchArgs[0] === '--help' || searchArgs[0] === '-h')) {
-                console.log('Usage: alma thread search <query> [--project <id>] [--json]. Source discovery metadata only; read scoped original messages separately.');
+                console.log(
+                    'Usage: alma thread search <query> [--project <id>] [--json]. Source discovery metadata only; read scoped original messages separately.'
+                );
                 return;
             }
             const projectIndex = searchArgs.indexOf('--project');
@@ -1229,19 +1257,26 @@ Environment:
                 console.error('Usage: alma thread search <query>');
                 process.exit(1);
             }
-            const results = await api('GET', `/api/search/threads?q=${encodeURIComponent(query)}&metadataOnly=1${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`);
+            const results = await api(
+                'GET',
+                `/api/search/threads?q=${encodeURIComponent(query)}&metadataOnly=1${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`
+            );
             if (json) {
                 // Older servers may ignore metadataOnly. Never turn source
                 // discovery into an implicit dump of matching message bodies.
-                prettyPrint(Array.isArray(results) ? results.map(t => ({
-                    id: t.id,
-                    title: t.title,
-                    workspaceId: t.workspaceId,
-                    workspaceName: t.workspaceName,
-                    matchCount: t.matchCount,
-                    createdAt: t.createdAt,
-                    updatedAt: t.updatedAt,
-                })) : results);
+                prettyPrint(
+                    Array.isArray(results)
+                        ? results.map(t => ({
+                              id: t.id,
+                              title: t.title,
+                              workspaceId: t.workspaceId,
+                              workspaceName: t.workspaceName,
+                              matchCount: t.matchCount,
+                              createdAt: t.createdAt,
+                              updatedAt: t.updatedAt,
+                          }))
+                        : results
+                );
                 return;
             }
             console.log('SOURCE DISCOVERY ONLY — project membership is metadata, not a matching thread title; read scoped originals before claiming coverage.');
@@ -1289,10 +1324,20 @@ Environment:
                 process.exit(1);
             }
             if (args.includes('--json')) {
-                prettyPrint({ ...page, contentMode: 'original', sourceTextTruncated: false, coverageNote: 'Source pagination only; outer tool compaction may omit content. Inspect compaction markers before claiming full model-visible coverage.' });
+                prettyPrint({
+                    ...page,
+                    contentMode: 'original',
+                    sourceTextTruncated: false,
+                    coverageNote:
+                        'Source pagination only; outer tool compaction may omit content. Inspect compaction markers before claiming full model-visible coverage.',
+                });
                 return;
             }
-            console.log(full ? 'FULL SOURCE TEXT — outer tool compaction may still omit content; this is not a complete-read receipt.' : 'PREVIEW ONLY — each message is clipped to 80 characters; NOT a full transcript.');
+            console.log(
+                full
+                    ? 'FULL SOURCE TEXT — outer tool compaction may still omit content; this is not a complete-read receipt.'
+                    : 'PREVIEW ONLY — each message is clipped to 80 characters; NOT a full transcript.'
+            );
             console.log(`Scope: ${page.scope}. Page offset=${offset}, total=${page.total}.`);
             if (Array.isArray(messages)) {
                 for (const m of messages) {
@@ -1327,7 +1372,10 @@ Environment:
                 if (page.missingMessageIds?.length) console.log(`WARNING: missing stored rows: ${page.missingMessageIds.join(', ')}. Coverage is incomplete.`);
                 if (!full) console.log(`Read original text: alma thread messages ${id} ${limit} --full --offset ${offset}`);
                 if (page.hasMore) console.log(`MORE MESSAGES — continue: alma thread messages ${id} ${limit} --full --offset ${page.nextOffset}`);
-                else console.log('END OF MESSAGE PAGES — source pagination only, NOT full model-visible read coverage. If output is compacted, read the existing archive through every Read page; grep/filter results cover excerpts only. Text does not inline images or expand tool outputs; use --json or specific references for those.');
+                else
+                    console.log(
+                        'END OF MESSAGE PAGES — source pagination only, NOT full model-visible read coverage. If output is compacted, read the existing archive through every Read page; grep/filter results cover excerpts only. Text does not inline images or expand tool outputs; use --json or specific references for those.'
+                    );
             } else {
                 prettyPrint(messages);
             }
@@ -4067,7 +4115,9 @@ Environment:
             const st = await api('GET', '/api/team/status');
             if (wantsJson) return console.log(JSON.stringify(st, null, 2));
             if (st.mode === 'host') {
-                console.log(`hosting "${st.host.name}" on port ${st.host.port} — ${st.host.members} member(s), ${st.host.connectedMembers.length} online, ${st.host.channels} channel(s)`);
+                console.log(
+                    `hosting "${st.host.name}" on port ${st.host.port} — ${st.host.members} member(s), ${st.host.connectedMembers.length} online, ${st.host.channels} channel(s)`
+                );
                 const relay = st.host.relay || {};
                 if (relay.url) console.log(`  relay: ${relay.url}${relay.accountEmail ? ` (${relay.accountEmail})` : ''}`);
                 else if (!relay.enabled) console.log('  relay: off (alma team relay on)');
@@ -4075,7 +4125,9 @@ Environment:
                 else console.log(`  relay: ${relay.state}${relay.lastError ? ` (${relay.lastError})` : ''}`);
                 if (st.host.lanAddresses.length) console.log(`  LAN: ${st.host.lanAddresses.map(ip => `http://${ip}:${st.host.port}`).join(', ')}`);
             } else if (st.mode === 'member') {
-                console.log(`member "${st.client.name}" of "${st.client.teamName}" at ${st.client.hostUrl} — ${st.client.state}${st.client.lastError ? ` (${st.client.lastError})` : ''}`);
+                console.log(
+                    `member "${st.client.name}" of "${st.client.teamName}" at ${st.client.hostUrl} — ${st.client.state}${st.client.lastError ? ` (${st.client.lastError})` : ''}`
+                );
             } else {
                 console.log('not in a team (alma team host | alma team join <invite-link>)');
             }
@@ -4091,7 +4143,8 @@ Environment:
             if (name) body.name = name;
             const h = await api('POST', '/api/team/host/enable', body);
             console.log(`✅ hosting on port ${h.port}${h.lanAddresses.length ? ` — ${h.lanAddresses.map(ip => `http://${ip}:${h.port}`).join(', ')}` : ''}`);
-            if (h.relay && h.relay.enabled && !h.relay.signedIn) console.log('   relay not signed in: run `alma team relay sign-in` so people outside your LAN can join');
+            if (h.relay && h.relay.enabled && !h.relay.signedIn)
+                console.log('   relay not signed in: run `alma team relay sign-in` so people outside your LAN can join');
             return;
         }
 
@@ -4101,7 +4154,9 @@ Environment:
             const what = args[2];
             if (what === 'on' || what === 'off') {
                 const h = await api('PUT', '/api/team/host/relay', { enabled: what === 'on' });
-                console.log(`✅ relay ${h.relay.enabled ? 'on' : 'off'}${h.relay.url ? ` — ${h.relay.url}` : h.relay.enabled && !h.relay.signedIn ? ' (sign in first: alma team relay sign-in)' : ''}`);
+                console.log(
+                    `✅ relay ${h.relay.enabled ? 'on' : 'off'}${h.relay.url ? ` — ${h.relay.url}` : h.relay.enabled && !h.relay.signedIn ? ' (sign in first: alma team relay sign-in)' : ''}`
+                );
                 return;
             }
             if (what === 'sign-in') {
@@ -4155,7 +4210,10 @@ Environment:
         if (subcmd === 'channels') {
             const r = await api('GET', '/api/team/channels');
             if (wantsJson) return console.log(JSON.stringify(r, null, 2));
-            for (const c of r.channels) console.log(`${c.threadId}  ${c.kind === 'thread' ? '' : '#'}${c.name}  ${c.messageCount} msg${c.kind === 'thread' ? '  (shared thread)' : ''}${c.generating ? '  (generating)' : ''}`);
+            for (const c of r.channels)
+                console.log(
+                    `${c.threadId}  ${c.kind === 'thread' ? '' : '#'}${c.name}  ${c.messageCount} msg${c.kind === 'thread' ? '  (shared thread)' : ''}${c.generating ? '  (generating)' : ''}`
+                );
             return;
         }
 
@@ -4178,13 +4236,19 @@ Environment:
             userOnly("changing the team Alma's policy");
             const body = {};
             if (flagValue('--mode') !== undefined) body.mode = flagValue('--mode');
-            if (flagValue('--topics') !== undefined) body.topics = flagValue('--topics').split(',').map(t => t.trim()).filter(Boolean);
+            if (flagValue('--topics') !== undefined)
+                body.topics = flagValue('--topics')
+                    .split(',')
+                    .map(t => t.trim())
+                    .filter(Boolean);
             const rate = {};
             if (flagValue('--rate-member') !== undefined) rate.perMember = flagValue('--rate-member') === 'off' ? null : Number(flagValue('--rate-member'));
             if (flagValue('--rate-channel') !== undefined) rate.perChannel = flagValue('--rate-channel') === 'off' ? null : Number(flagValue('--rate-channel'));
             if (Object.keys(rate).length) body.rate = rate;
             if (!Object.keys(body).length) {
-                console.error('Usage: alma team policy set [--mode silent|on_mention|topics] [--topics a,b,alma://…] [--rate-member N|off] [--rate-channel N|off]');
+                console.error(
+                    'Usage: alma team policy set [--mode silent|on_mention|topics] [--topics a,b,alma://…] [--rate-member N|off] [--rate-channel N|off]'
+                );
                 process.exit(1);
             }
             const r = await api('PUT', '/api/team/policy', body);
@@ -4280,7 +4344,9 @@ Environment:
                 return;
             }
             if (process.env.ALMA_TOOL_CALL_ID) {
-                console.error('Refused: posting to a team channel requires the user. Use `alma team submit <threadId> <text…> --draft` to put it in their composer instead.');
+                console.error(
+                    'Refused: posting to a team channel requires the user. Use `alma team submit <threadId> <text…> --draft` to put it in their composer instead.'
+                );
                 process.exit(1);
             }
             const r = await api('POST', `/api/team/channels/${encodeURIComponent(id)}/submit`, {
@@ -4289,12 +4355,26 @@ Environment:
                 quote: flagValue('--quote') || null,
                 askTeamAlma: args.includes('--ask'),
             });
-            const why = { silent: "team Alma is silent for members (organizer's policy)", rate_member: 'your hourly limit for team Alma is reached', rate_channel: "this channel's hourly limit for team Alma is reached" }[r.reason];
-            console.log(r.asked ? (r.steered ? '✅ posted, folded into the running answer' : '✅ posted, team Alma is answering') : why ? `✅ posted — ${why}` : '✅ posted');
+            const why = {
+                silent: "team Alma is silent for members (organizer's policy)",
+                rate_member: 'your hourly limit for team Alma is reached',
+                rate_channel: "this channel's hourly limit for team Alma is reached",
+            }[r.reason];
+            console.log(
+                r.asked
+                    ? r.steered
+                        ? '✅ posted, folded into the running answer'
+                        : '✅ posted, team Alma is answering'
+                    : why
+                      ? `✅ posted — ${why}`
+                      : '✅ posted'
+            );
             return;
         }
 
-        console.error('Usage: alma team <status|host|unhost|relay|invite|members|revoke|channels|channel create|share|unshare|policy|join|leave|messages|submit> [--json]');
+        console.error(
+            'Usage: alma team <status|host|unhost|relay|invite|members|revoke|channels|channel create|share|unshare|policy|join|leave|messages|submit> [--json]'
+        );
         console.error('  status                              host / member / none');
         console.error('  host [--port 23111] [--name me]     start hosting from this Alma');
         console.error('  relay <on|off|sign-in>              publish the host through relay.alma.now (no port forwarding)');
@@ -4577,8 +4657,7 @@ Environment:
                         process.exit(1);
                     }
                     body.payload.deliveryPlatform = platform;
-                }
-                else if (args[i] === '--model' && args[i + 1]) body.payload.model = args[++i];
+                } else if (args[i] === '--model' && args[i + 1]) body.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
             }
             if (body.payload.deliveryPlatform && !['telegram', 'discord'].includes(body.payload.deliveryPlatform)) {
@@ -4619,8 +4698,7 @@ Environment:
                         process.exit(1);
                     }
                     patch.payload.deliveryPlatform = platform;
-                }
-                else if (args[i] === '--mode' && args[i + 1]) patch.executionMode = args[++i];
+                } else if (args[i] === '--mode' && args[i + 1]) patch.executionMode = args[++i];
                 else if (args[i] === '--model' && args[i + 1]) patch.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
             }
@@ -4630,7 +4708,8 @@ Environment:
             }
             const deliveryTarget = patch.payload.deliverTo ?? match.payload?.deliverTo;
             const deliveryPlatform = patch.payload.deliveryPlatform ?? match.payload?.deliveryPlatform;
-            if (deliveryTarget && (patch.payload.deliverTo !== undefined || patch.payload.deliveryPlatform !== undefined)) await validateDeliverTo(deliveryTarget, deliveryPlatform);
+            if (deliveryTarget && (patch.payload.deliverTo !== undefined || patch.payload.deliveryPlatform !== undefined))
+                await validateDeliverTo(deliveryTarget, deliveryPlatform);
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
             const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
@@ -7627,7 +7706,9 @@ Options:
         if (subcmd === 'status') {
             const data = await api('GET', '/api/iab/status');
             if (!data.targets || data.targets.length === 0) console.log('No in-app browser open. Open the artifact Preview panel.');
-            else for (const t of data.targets) console.log(`  [${t.workspaceId}] ${t.url || '(blank)'}${t.env && t.env !== 'Default' ? `  (env: ${t.env})` : ''}`);
+            else
+                for (const t of data.targets)
+                    console.log(`  [${t.workspaceId}] ${t.url || '(blank)'}${t.env && t.env !== 'Default' ? `  (env: ${t.env})` : ''}`);
             return;
         }
         if (subcmd === 'envs') {

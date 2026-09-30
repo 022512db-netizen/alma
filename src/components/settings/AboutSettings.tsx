@@ -93,7 +93,8 @@ export function AboutSettings(props: AboutSettingsProps) {
             if (!window.almaApp) return;
             const info = await window.almaApp.getInfo();
             setAppInfo(info);
-            setStatus(info.autoUpdateStatus);
+            // The web (alma-server) and iOS shims report no updater snapshot at all.
+            setStatus(info.autoUpdateStatus ?? { status: 'unsupported', detail: t('settings.about.unsupportedHint') });
             // Sync the optimistic isDownloading flag with the persisted
             // snapshot so opening the settings panel mid-download doesn't
             // hide the progress UI until the next event arrives.

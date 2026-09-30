@@ -9967,33 +9967,36 @@ export class APIServer {
                 const existingProvider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
                 const existingModelsMap = new Map(((existingProvider?.availableModels || []) as StoredProviderModel[]).map(m => [m.id, m]));
 
-                const convertedModels = availableModels.map((m: any) => {
-                    const existing = existingModelsMap.get(m.id);
-                    // Check if frontend explicitly sent capabilityOverrides (means user edited this model)
-                    // Note: 'capabilityOverrides' in m checks for property existence, works with null
-                    const hasExplicitOverrides = 'capabilityOverrides' in m;
+                // Entries without an id would be stored as blank rows that every later save keeps.
+                const convertedModels = availableModels
+                    .filter((m: any) => typeof m?.id === 'string' && m.id.length > 0)
+                    .map((m: any) => {
+                        const existing = existingModelsMap.get(m.id);
+                        // Check if frontend explicitly sent capabilityOverrides (means user edited this model)
+                        // Note: 'capabilityOverrides' in m checks for property existence, works with null
+                        const hasExplicitOverrides = 'capabilityOverrides' in m;
 
-                    return {
-                        id: m.id,
-                        name: m.name,
-                        isManual: m.isManual,
-                        apiFormat: m.apiFormat ?? existing?.apiFormat,
-                        providerOptions: m.providerOptions,
-                        customHeaders: 'customHeaders' in m ? m.customHeaders : existing?.customHeaders,
-                        extraBody: 'extraBody' in m ? m.extraBody : existing?.extraBody,
-                        imageGenerationMode: 'imageGenerationMode' in m ? m.imageGenerationMode : existing?.imageGenerationMode,
-                        // If frontend explicitly set capabilityOverrides:
-                        // - null means "reset to default" (clear overrides) -> store undefined
-                        // - object means user customizations -> store the object
-                        // Otherwise, preserve existing capabilityOverrides from database.
-                        capabilityOverrides: hasExplicitOverrides
-                            ? m.capabilityOverrides === null
-                                ? undefined
-                                : m.capabilityOverrides
-                            : existing?.capabilityOverrides,
-                        capabilities: existing?.capabilities,
-                    };
-                });
+                        return {
+                            id: m.id,
+                            name: m.name,
+                            isManual: m.isManual,
+                            apiFormat: m.apiFormat ?? existing?.apiFormat,
+                            providerOptions: m.providerOptions,
+                            customHeaders: 'customHeaders' in m ? m.customHeaders : existing?.customHeaders,
+                            extraBody: 'extraBody' in m ? m.extraBody : existing?.extraBody,
+                            imageGenerationMode: 'imageGenerationMode' in m ? m.imageGenerationMode : existing?.imageGenerationMode,
+                            // If frontend explicitly set capabilityOverrides:
+                            // - null means "reset to default" (clear overrides) -> store undefined
+                            // - object means user customizations -> store the object
+                            // Otherwise, preserve existing capabilityOverrides from database.
+                            capabilityOverrides: hasExplicitOverrides
+                                ? m.capabilityOverrides === null
+                                    ? undefined
+                                    : m.capabilityOverrides
+                                : existing?.capabilityOverrides,
+                            capabilities: existing?.capabilities,
+                        };
+                    });
                 updatedProvider = databaseService.updateProviderAvailableModels(providerId, convertedModels) || updatedProvider;
             }
 
