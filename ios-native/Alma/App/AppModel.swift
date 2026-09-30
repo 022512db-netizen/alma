@@ -300,6 +300,12 @@ final class AppModel {
         if let s = try? await s { settings = s }
     }
 
+    /// Re-read settings alone (e.g. a star added on the Mac since launch).
+    func refreshSettings() async {
+        guard let api, let s = try? await api.settings() else { return }
+        settings = s
+    }
+
     func refreshWorkspaces() async {
         guard let api, let w = try? await api.workspaces() else { return }
         workspaces = w

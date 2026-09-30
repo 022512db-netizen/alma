@@ -12,11 +12,16 @@ struct ModelPickerView: View {
     var threadModel: String? = nil
     @State private var query = ""
 
-    private var grouped: [(provider: String, models: [ModelInfo])] {
+    /// Favorites first (as starred on the Mac), then providers A→Z. A starred
+    /// model also stays in its provider's section, like the Mac picker.
+    private var grouped: [(key: String, title: String, models: [ModelInfo])] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let filtered = q.isEmpty ? app.models : app.models.filter { $0.name.lowercased().contains(q) || $0.modelId.lowercased().contains(q) || $0.providerName.lowercased().contains(q) }
+        let byId = Dictionary(filtered.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let favorites = app.settings.favoriteModels.compactMap { byId[$0] }
         let dict = Dictionary(grouping: filtered, by: \.providerName)
-        return dict.keys.sorted().map { ($0, dict[$0]!) }
+        let providers = dict.keys.sorted().map { (key: "provider:\($0)", title: $0, models: dict[$0]!) }
+        return favorites.isEmpty ? providers : [(key: "favorites", title: "Favorites", models: favorites)] + providers
     }
 
     private var currentId: String? { threadModel ?? app.selectedModel }
@@ -36,8 +41,8 @@ struct ModelPickerView: View {
                         .pickerStyle(.segmented)
                     }
                 }
-                ForEach(grouped, id: \.provider) { group in
-                    Section(group.provider) {
+                ForEach(grouped, id: \.key) { group in
+                    Section(group.title) {
                         ForEach(group.models) { m in
                             Button {
                                 app.selectedModel = m.id
@@ -71,6 +76,7 @@ struct ModelPickerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .task { await app.refreshSettings() }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }

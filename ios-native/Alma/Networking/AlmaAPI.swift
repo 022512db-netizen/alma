@@ -12,6 +12,8 @@ struct AppSettings: Sendable, Equatable {
     var lightTheme: String?
     /// The Mac sidebar's project order (workspace ids), as dragged there.
     var projectOrder: [String]
+    /// Models starred on the Mac (`providerId:modelId`), in starred order.
+    var favoriteModels: [String]
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -20,6 +22,7 @@ struct AppSettings: Sendable, Equatable {
         darkTheme = json?["themeConfig"]?["darkTheme"]?.string
         lightTheme = json?["themeConfig"]?["lightTheme"]?.string
         projectOrder = json?["ui"]?["projectSidebarOrder"]?.array?.compactMap(\.string) ?? []
+        favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
     }
 }
 
