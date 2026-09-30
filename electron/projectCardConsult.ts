@@ -318,7 +318,10 @@ export async function buildReferencedSection(refs: Array<{ uri: string; label: s
 // Model
 // ---------------------------------------------------------------------------
 
-async function resolveConsultModel(requested: string | undefined, savedConfig: ProjectConfig | null): Promise<{ id: string; model: unknown } | null> {
+/** Model for the card's one-shot helpers (consult + draft): the pick, the
+ *  project default, the chat default, the tool model, then any enabled model
+ *  (a one-model setup may have none of the defaults set). */
+export async function resolveConsultModel(requested: string | undefined, savedConfig: ProjectConfig | null): Promise<{ id: string; model: unknown } | null> {
     const candidates: string[] = [];
     if (requested) candidates.push(requested);
     if (savedConfig?.defaultModel) candidates.push(savedConfig.defaultModel);
@@ -331,6 +334,10 @@ async function resolveConsultModel(requested: string | undefined, savedConfig: P
     }
     const tool = await getEffectiveToolModel();
     if (tool.model) candidates.push(tool.model);
+    for (const p of databaseService.getAllProviders()) {
+        if (!p.enabled || p.type === 'acp' || !Array.isArray(p.models) || !p.models[0]) continue;
+        candidates.push(`${p.id}:${p.models[0]}`);
+    }
     for (const id of candidates) {
         const parsed = parseModelString(id);
         if (!parsed) continue;
@@ -338,6 +345,12 @@ async function resolveConsultModel(requested: string | undefined, savedConfig: P
         if (model) return { id, model };
     }
     return null;
+}
+
+/** Why a one-shot call came back without text, in words the pane can show. */
+export function emptyAnswerError(modelId: string, finishReason: string | undefined, reasoningText: string | undefined): string {
+    const thought = reasoningText && reasoningText.trim() ? ' (it only produced thinking)' : '';
+    return `${modelId} returned no answer${thought}, finish reason: ${finishReason ?? 'unknown'}. Try again or pick another model.`;
 }
 
 function retained(transcript: ConsultTranscript): ConsultMessage[] {
@@ -482,7 +495,14 @@ export function registerProjectCardConsultRoutes(app: Application): void {
                 abortSignal: AbortSignal.timeout(120_000),
             });
             const text = result.text?.trim();
-            if (!text) return res.status(502).json({ error: 'The model returned an empty answer — try again.' });
+            if (!text) {
+                console.warn('[ProjectCardConsult] empty answer', {
+                    model: resolved.id,
+                    finishReason: result.finishReason,
+                    reasoningChars: result.reasoningText?.length ?? 0,
+                });
+                return res.status(502).json({ error: emptyAnswerError(resolved.id, result.finishReason, result.reasoningText), transcript });
+            }
             const answer: ConsultMessage = { id: newId(), role: 'assistant', content: text, at: new Date().toISOString(), model: resolved.id };
             transcript = { ...transcript, messages: [...transcript.messages, answer] };
             writeConsultTranscript(ws, transcript);

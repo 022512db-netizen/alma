@@ -45,12 +45,25 @@ export async function getEffectiveToolModel(): Promise<ToolModelResult> {
     };
 }
 
+const OFFICIAL_HOSTS = ['api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com'];
+
+function isOfficialBaseURL(baseURL: string | null | undefined): boolean {
+    if (!baseURL) return true;
+    try {
+        return OFFICIAL_HOSTS.includes(new URL(baseURL).hostname);
+    } catch {
+        // Unparseable base URL: treat as third-party so its model list decides.
+        return false;
+    }
+}
+
 // Extended provider info for unified handling of database and plugin providers
 interface ExtendedProviderInfo {
     id: string;
     type: Provider['type'] | 'plugin';
     enabled: boolean;
     hasCredentials: boolean; // apiKey for DB providers, isAuthenticated for plugin providers
+    knownModels?: Set<string>; // enabled + listed model ids, only for a DB provider on a third-party base URL
     sdkType?: 'openai' | 'openai-compatible' | 'google' | 'anthropic'; // SDK type for plugin providers
 }
 
@@ -66,6 +79,13 @@ export async function getAutoDetectedToolModel(): Promise<string | null> {
         type: p.type,
         enabled: p.enabled,
         hasCredentials: !!p.apiKey,
+        knownModels: isOfficialBaseURL(p.baseURL)
+            ? undefined
+            : new Set(
+                  [...(Array.isArray(p.models) ? p.models : []), ...(Array.isArray(p.availableModels) ? p.availableModels.map(m => m?.id) : [])].filter(
+                      (id): id is string => typeof id === 'string'
+                  )
+              ),
     }));
 
     // Get plugin providers
@@ -102,9 +122,12 @@ export async function getAutoDetectedToolModel(): Promise<string | null> {
         const preferredModels = providerTypeForModels ? PREFERRED_TOOL_MODELS[providerTypeForModels] : undefined;
         if (!preferredModels || preferredModels.length === 0) continue;
 
-        // Use the first (most preferred) model for this provider type
-        // These are well-known model IDs that should always work with the provider
-        const toolModel = preferredModels[0];
+        // An OpenAI-type provider pointed at another vendor (GLM, a proxy…)
+        // doesn't serve gpt-4o-mini: on a third-party base URL, only pick a
+        // preferred model its model list actually has, else skip it.
+        const known = provider.knownModels;
+        const toolModel = known && known.size > 0 ? preferredModels.find(m => known.has(m)) : preferredModels[0];
+        if (!toolModel) continue;
         return `${provider.id}:${toolModel}`;
     }
 

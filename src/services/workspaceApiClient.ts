@@ -469,10 +469,14 @@ class WorkspaceAPIClient {
 
     /** `fromConsult` also feeds the consult pane's conversation to the drafter. */
     async draftProjectCard(workspaceId: string, hint: string, opts?: { fromConsult?: boolean }): Promise<{ card: ProjectCard }> {
-        return this.request(`/api/workspaces/${workspaceId}/project-card/draft`, {
-            method: 'POST',
-            body: JSON.stringify({ hint, fromConsult: opts?.fromConsult === true }),
-        });
+        return this.request(
+            `/api/workspaces/${workspaceId}/project-card/draft`,
+            {
+                method: 'POST',
+                body: JSON.stringify({ hint, fromConsult: opts?.fromConsult === true }),
+            },
+            150_000
+        );
     }
 
     async resolveProjectCardProposal(workspaceId: string, accept: boolean): Promise<{ card: ProjectCard }> {

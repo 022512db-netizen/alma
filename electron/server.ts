@@ -112,8 +112,9 @@ import {
     getSkillAllowList,
     getProjectRunDefaults,
     parseProjectCard,
+    parseProjectConfig,
 } from './projectCard';
-import { consultDigestForDraft, registerProjectCardConsultRoutes } from './projectCardConsult';
+import { consultDigestForDraft, emptyAnswerError, registerProjectCardConsultRoutes, resolveConsultModel } from './projectCardConsult';
 import { registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
 import { rearview } from './rearview';
@@ -6742,14 +6743,15 @@ export class APIServer {
                 const hint = typeof req.body?.hint === 'string' ? req.body.hint.trim().slice(0, 500) : '';
                 // Drafting from the consult pane: what was discussed there is the best input.
                 const consult = req.body?.fromConsult === true ? consultDigestForDraft(ws) : '';
-                const toolModelResult = await getEffectiveToolModel();
-                const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
-                const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(() => null) : null;
-                if (!aiModel) return res.status(503).json({ error: 'No tool model available to draft — configure one in Settings → General.' });
+                // Same model chain as the consult pane: a single-model setup (e.g.
+                // only GLM) has no auto-detected tool model but still has a default.
+                const resolved = await resolveConsultModel(undefined, parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig));
+                if (!resolved) return res.status(503).json({ error: 'No model available to draft — set a default chat model or a tool model in Settings.' });
                 const recentThreads = databaseService.getThreadsByWorkspaceId(ws.id).slice(0, 10);
                 const { generateText } = await import('ai');
                 const result = await generateText({
-                    model: aiModel,
+                    model: resolved.model as never,
+                    abortSignal: AbortSignal.timeout(120_000),
                     system: 'You draft project cards. Reply with ONLY a JSON object {"brief": string, "focus": string} — brief: one or two sentences on what this project IS (its long-term purpose); focus: one sentence on where the work currently stands or should start. Write in the same language as the hint (else the consultation, else the thread titles). No markdown, no extra keys.',
                     prompt: [
                         `Project name: ${ws.name || path.basename(ws.path)}`,
@@ -6761,11 +6763,14 @@ export class APIServer {
                         .filter(Boolean)
                         .join('\n'),
                 });
+                if (!result.text?.trim()) return res.status(502).json({ error: emptyAnswerError(resolved.id, result.finishReason, result.reasoningText) });
                 let draft: { brief?: string; focus?: string } = {};
                 try {
-                    draft = JSON.parse(result.text.replace(/^```(?:json)?\n?|```$/g, '').trim());
+                    // Reasoning models may wrap the object in prose or fences.
+                    const json = result.text.match(/\{[\s\S]*\}/)?.[0] ?? result.text;
+                    draft = JSON.parse(json);
                 } catch {
-                    return res.status(502).json({ error: 'Draft model returned unparseable output — try again.' });
+                    return res.status(502).json({ error: `${resolved.id} returned unparseable output — try again.` });
                 }
                 if (!draft.brief && !draft.focus) return res.status(502).json({ error: 'Draft came back empty — try again.' });
                 // Resume pointers are picked by the person; a draft only offers the
