@@ -26,6 +26,11 @@ export interface ManagedAgentProfile {
      * way to pick its thinking level).
      */
     reasoningEffort?: ManagedAgentReasoningEffort;
+    /**
+     * Fast (priority tier) for this agent alone. Unset = the global
+     * "Fast for subagents" setting decides.
+     */
+    fastMode?: Exclude<SubagentFastMode, 'inherit'>;
 }
 
 export interface AgentOrchestrationSettings {
@@ -285,6 +290,7 @@ function normalizeProfile(profile: Partial<ManagedAgentProfile>, fallbackIndex: 
         ),
         model: normalizeOptionalString(profile.model) ?? defaultProfile?.model,
         reasoningEffort: normalizeReasoningEffort(profile.reasoningEffort) ?? defaultProfile?.reasoningEffort,
+        fastMode: profile.fastMode === 'on' || profile.fastMode === 'off' ? profile.fastMode : undefined,
     };
 }
 

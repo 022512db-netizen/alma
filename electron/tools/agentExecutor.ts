@@ -1854,8 +1854,8 @@ export async function executeAgent(
             appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
         }
         const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
-        // Fast mode: the Settings → Agents pin, else the parent chat's choice.
-        const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId);
+        // Fast mode: the agent's own pin, else the Settings → Agents pin, else the parent chat's choice.
+        const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId, task.agentProfileId);
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a
@@ -2310,12 +2310,20 @@ export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord,
 
 /**
  * Fast as a header for a plugin model that offers the priority tier: the
- * Settings → Agents pin when set, otherwise the parent chat's choice.
+ * agent profile's own pin, then the Settings → Agents pin, otherwise the
+ * parent chat's choice. Read at run time so a resumed task follows the
+ * current setting.
  */
-async function resolveSubagentServiceTierHeader(modelString: string | null, parentThreadId: string | null | undefined): Promise<Record<string, string>> {
+async function resolveSubagentServiceTierHeader(
+    modelString: string | null,
+    parentThreadId: string | null | undefined,
+    agentProfileId: string | undefined
+): Promise<Record<string, string>> {
     const parsed = modelString ? parseModelString(modelString) : null;
     if (!parsed || !providerRegistry.isPluginProvider(parsed.providerId)) return {};
-    const pinned = getManagedAgentsSettings().subagentFastMode;
+    const settings = getManagedAgentsSettings();
+    const profilePin = agentProfileId ? settings.profiles.find(profile => profile.id === agentProfileId)?.fastMode : undefined;
+    const pinned = profilePin ?? settings.subagentFastMode;
     const fastMode = pinned === 'on' ? true : pinned === 'off' ? false : parentThreadId ? databaseService.getThreadById(parentThreadId)?.fastMode : null;
     try {
         const models = await providerRegistry.getModels(parsed.providerId);

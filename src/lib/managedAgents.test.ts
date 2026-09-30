@@ -73,3 +73,16 @@ describe('subagentFastMode', () => {
         expect(normalizeManagedAgentsSettings({ subagentFastMode: 'turbo' as never }).subagentFastMode).toBe('inherit');
     });
 });
+
+describe('per-agent fastMode', () => {
+    const developerFast = (fastMode: unknown) =>
+        normalizeManagedAgentsSettings({ profiles: [{ id: 'developer', fastMode } as never] }).profiles.find(p => p.id === 'developer')?.fastMode;
+
+    it('keeps an on/off pin on a profile and drops anything else to the default', () => {
+        expect(developerFast('on')).toBe('on');
+        expect(developerFast('off')).toBe('off');
+        expect(developerFast('inherit')).toBeUndefined();
+        expect(developerFast('turbo')).toBeUndefined();
+        expect(developerFast(undefined)).toBeUndefined();
+    });
+});

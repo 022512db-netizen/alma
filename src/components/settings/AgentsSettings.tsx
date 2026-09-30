@@ -478,6 +478,30 @@ export function AgentsSettings({ settings, onUpdate, onNavigateToProviders }: Ag
                                                           )
                                                         : t('settings.agents.preferredModelDesc', 'Leave empty to inherit the parent conversation model.')}
                                                 </p>
+                                                <label className="mb-3 mt-6 block text-sm font-medium">{t('settings.agents.profileFast', 'Fast')}</label>
+                                                <Select
+                                                    value={selectedProfile.fastMode ?? 'inherit'}
+                                                    onValueChange={value =>
+                                                        updateSelectedProfile('fastMode', value === 'on' || value === 'off' ? value : undefined)
+                                                    }
+                                                >
+                                                    <SelectTrigger className="w-full" aria-label={t('settings.agents.profileFast', 'Fast')}>
+                                                        <SelectValue />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        <SelectItem value="inherit">
+                                                            {t('settings.agents.profileFastInherit', 'Use subagent default')}
+                                                        </SelectItem>
+                                                        <SelectItem value="off">{t('settings.agents.subagentFastOff', 'Off')}</SelectItem>
+                                                        <SelectItem value="on">{t('settings.agents.subagentFastOn', 'On')}</SelectItem>
+                                                    </SelectContent>
+                                                </Select>
+                                                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                                                    {t(
+                                                        'settings.agents.profileFastDesc',
+                                                        'On models with a Fast tier. The default follows “Fast for subagents” in the overview.'
+                                                    )}
+                                                </p>
                                             </div>
                                         </div>
 
