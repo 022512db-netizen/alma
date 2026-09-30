@@ -4,6 +4,7 @@ import type { ModelMessage, UIMessage } from 'ai';
 
 import {
     capSummaryInput,
+    compactableKeepTurns,
     compactContext,
     extractSummaryBody,
     compactModelMessages,
@@ -107,6 +108,26 @@ describe('getKeepIndexByTurns', () => {
 
         // All 8 messages are a single turn — keeping 1 turn keeps everything
         expect(getKeepIndexByTurns(messages, 1)).toBe(0);
+    });
+});
+
+describe('compactableKeepTurns', () => {
+    it('caps the keep setting by turns, not rows, so a few long turns still compact', () => {
+        // Three agentic turns = six rows; "keep 4" used to be capped at 5 rows,
+        // which kept all three turns and compacted nothing.
+        const messages = [{ role: 'user' }, { role: 'assistant' }, { role: 'user' }, { role: 'assistant' }, { role: 'user' }, { role: 'assistant' }];
+        const keep = compactableKeepTurns(messages, 4);
+        expect(keep).toBe(2);
+        expect(getKeepIndexByTurns(messages, keep)).toBe(2);
+    });
+
+    it('keeps the configured count when there are more turns than that', () => {
+        const messages = Array.from({ length: 10 }, (_, i) => ({ role: i % 2 === 0 ? 'user' : 'assistant' }));
+        expect(compactableKeepTurns(messages, 4)).toBe(4);
+    });
+
+    it('never goes below one turn', () => {
+        expect(compactableKeepTurns([{ role: 'user' }, { role: 'assistant' }], 4)).toBe(1);
     });
 });
 

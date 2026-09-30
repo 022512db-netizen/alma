@@ -376,6 +376,7 @@ import {
     wireToEstimateRatio,
     firstToolCallIdOfKeptTail,
     keptAssistantStepCount,
+    compactableKeepTurns,
     type CompactionResult,
     type LiveTurnCompaction,
 } from './context-compactor';
@@ -13222,10 +13223,10 @@ export class APIServer {
                 messageCount: dbMessages.length,
             });
 
-            // For manual compact, use a more aggressive value than auto-compact
-            // Cap at messages.length - 1 to ensure at least some compaction when user explicitly requests it
+            // For manual compact, use a more aggressive value than auto-compact:
+            // keep at most (turns - 1) so an explicit request always folds a turn.
             const configuredKeep = autoCompactSettings?.keepRecentMessages || 4;
-            const keepRecentMessages = Math.min(configuredKeep, Math.max(messages.length - 1, 1));
+            const keepRecentMessages = compactableKeepTurns(messages, configuredKeep);
 
             // Perform compaction. The budget is for the kept rows only; the system
             // prompt and tool definitions ride along on every send.
@@ -20408,7 +20409,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 });
 
                                 const targetTokenLimit = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
-                                const keepRecentMessages = Math.min(configuredKeepRecentMessages, Math.max(messagesWithMemory.length - 1, 1));
+                                const keepRecentMessages = compactableKeepTurns(messagesWithMemory, configuredKeepRecentMessages);
 
                                 try {
                                     compactionResult = await compactContext(messagesWithMemory, systemPrompt, {

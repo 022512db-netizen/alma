@@ -217,6 +217,18 @@ export function getKeepIndexByTurns(messages: Array<{ role: string }>, keepTurns
 }
 
 /**
+ * How many recent turns a compaction may keep so that it still folds something.
+ * The keep setting counts TURNS (a user message plus every reply and tool step
+ * after it), not rows; capping it by the row count meant a thread of a few long
+ * agentic turns (2 rows each) kept every turn and a manual "Compact now" always
+ * answered "nothing to compact".
+ */
+export function compactableKeepTurns(messages: Array<{ role: string }>, configuredKeepTurns: number): number {
+    const turns = messages.filter(m => isTurnStart(m)).length;
+    return Math.min(Math.max(configuredKeepTurns, 1), Math.max(turns - 1, 1));
+}
+
+/**
  * Budget-aware keep boundary: start from the turn-based split, then shrink the kept tail
  * (whole turns at a time, never below the final turn) until it fits within targetTokenLimit.
  * Keeping N recent turns verbatim is pointless when those turns alone overflow the target —
