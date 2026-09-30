@@ -49,6 +49,7 @@ import { useI18n } from '@/hooks/useI18n';
 import i18n from '@/lib/i18n';
 import { useToolGroupSummary, pickToolGroupTitle } from '@/hooks/useToolGroupSummary';
 import { CollapseRegion } from './collapse-region';
+import { joinReasoningParts } from '@/lib/joinReasoningParts';
 import { LoadingOrb } from '@/components/ui/loading-orb';
 
 type UIPart = UIMessage['parts'][number];
@@ -707,7 +708,7 @@ export const ActivitySegment = memo(function ActivitySegment({
         if (phase.kind === 'thinking') {
             return (
                 <div className="text-muted-foreground [&_p]:my-1 text-sm" {...hoverProps}>
-                    <Response>{phase.items.map(({ part }) => (isReasoning(part) ? (part as ReasoningUIPart).text : '')).join('\n\n')}</Response>
+                    <Response>{joinReasoningParts(phase.items.map(({ part }) => (isReasoning(part) ? (part as ReasoningUIPart).text : '')))}</Response>
                 </div>
             );
         }
