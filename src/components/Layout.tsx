@@ -391,14 +391,14 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                     top: isIOS ? 'max(4px, env(safe-area-inset-top))' : '4px',
                     // Phone: a nav-bar row — drawer button left, actions right.
                     // Expanded desktop: offset chosen so the compose button's right edge lines up
-                    // with the sidebar cards' right edge below it (was -100, which left a ~14px gap).
-                    left: `${resolveChromeActionsLeft({
+                    // with the sidebar cards' right edge below it at every UI font size.
+                    left: resolveChromeActionsLeft({
                         isIOS,
                         isMac,
                         isRetroTheme: isWin98Theme,
                         sidebarCollapsed,
                         sidebarWidth,
-                    })}px`,
+                    }),
                     right: isIOS ? '0px' : undefined,
                     paddingLeft: '8px',
                     paddingRight: '8px',

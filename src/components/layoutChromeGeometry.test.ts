@@ -11,7 +11,7 @@ describe('resolveChromeActionsLeft', () => {
                 sidebarCollapsed: true,
                 sidebarWidth: 260,
             })
-        ).toBe(COLLAPSED_CHROME_LEFT_RESERVE_PX);
+        ).toBe(`${COLLAPSED_CHROME_LEFT_RESERVE_PX}px`);
     });
 
     it('keeps plain Windows collapsed actions against the window edge', () => {
@@ -23,7 +23,7 @@ describe('resolveChromeActionsLeft', () => {
                 sidebarCollapsed: true,
                 sidebarWidth: 260,
             })
-        ).toBe(0);
+        ).toBe('0px');
     });
 
     it('preserves the macOS title-bar reserve', () => {
@@ -35,7 +35,7 @@ describe('resolveChromeActionsLeft', () => {
                 sidebarCollapsed: true,
                 sidebarWidth: 260,
             })
-        ).toBe(COLLAPSED_CHROME_LEFT_RESERVE_PX);
+        ).toBe(`${COLLAPSED_CHROME_LEFT_RESERVE_PX}px`);
     });
 
     it('aligns expanded actions to the sidebar cards on every desktop theme', () => {
@@ -47,7 +47,7 @@ describe('resolveChromeActionsLeft', () => {
                 sidebarCollapsed: false,
                 sidebarWidth: 260,
             })
-        ).toBe(174);
+        ).toBe('max(74px, calc(248.75px - 5.75rem))');
     });
 
     it('keeps the phone action row anchored to both viewport edges', () => {
@@ -59,6 +59,6 @@ describe('resolveChromeActionsLeft', () => {
                 sidebarCollapsed: true,
                 sidebarWidth: 260,
             })
-        ).toBe(0);
+        ).toBe('0px');
     });
 });
