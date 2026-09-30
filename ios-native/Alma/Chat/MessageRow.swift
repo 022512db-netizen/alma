@@ -822,6 +822,31 @@ struct ReasoningRow: View {
         return "Thought"
     }
 
+    /// Mirrors the desktop `joinReasoningParts`: summary parts are whole
+    /// paragraphs and keep a blank line between them, but some OpenAI-compatible
+    /// proxies open a new reasoning part per streamed token, so a short
+    /// single-line fragment on either side of a seam is glued back verbatim.
+    static func joined(_ texts: [String]) -> String {
+        let fragmentMax = 32
+        func isFragment(_ t: String) -> Bool { t.count <= fragmentMax && !t.contains("\n") }
+        func opensParagraph(_ t: String) -> Bool { t.drop(while: \.isWhitespace).hasPrefix("**") || t.drop(while: \.isWhitespace).hasPrefix("#") }
+        var out = ""
+        var prev: String?
+        for text in texts where !text.isEmpty {
+            if let p = prev {
+                if out.hasSuffix("\n") || text.hasPrefix("\n") || (!opensParagraph(text) && (isFragment(p) || isFragment(text))) {
+                    out += text
+                } else {
+                    out += "\n\n" + text
+                }
+            } else {
+                out = text
+            }
+            prev = text
+        }
+        return out
+    }
+
     static func format(_ seconds: Double) -> String {
         seconds < 60 ? "\(Int(seconds.rounded()))s" : "\(Int(seconds / 60))m \(Int(seconds.truncatingRemainder(dividingBy: 60)))s"
     }
@@ -846,7 +871,7 @@ struct ReasoningRow: View {
             }
             .buttonStyle(.plain)
             if expanded {
-                Text(parts.map(\.text).joined(separator: "\n\n"))
+                Text(Self.joined(parts.map(\.text)))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 12)
