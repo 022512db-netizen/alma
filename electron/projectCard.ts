@@ -26,6 +26,7 @@
 import type { Application, Request, Response } from 'express';
 import { databaseService } from './database-sqlite';
 import { parseReferenceUri } from '../src/lib/references/core';
+import { resolveReference } from './references/registry';
 
 export interface ProjectResumePointer {
     uri: string;
@@ -112,6 +113,36 @@ function cleanResume(v: unknown): ProjectResumePointer[] {
         });
     }
     return out;
+}
+
+// A pointer's label is what the card shows. The agent CLI (and older saves)
+// fall back to the raw URI — or a pasted `@thread/<id>` — when no name was
+// given, so the field read as `alma://thread/…`. Name those from the object.
+function isRawResumeLabel(p: ProjectResumePointer): boolean {
+    const label = p.label.trim();
+    return !label || label === p.uri || label.startsWith('alma://') || label === p.uri.replace(/^alma:\/\//, '@');
+}
+
+async function nameResumePointers(pointers: ProjectResumePointer[], workspaceId: string): Promise<ProjectResumePointer[]> {
+    return Promise.all(
+        pointers.map(async p => {
+            if (!isRawResumeLabel(p)) return p;
+            try {
+                const resolved = await resolveReference(p.uri, {}, { workspaceId });
+                const title = resolved?.exists ? cleanText(resolved.title, 200) : '';
+                return title ? { ...p, label: title } : p;
+            } catch {
+                // Unresolvable pointer keeps its URI label; the card still links.
+                return p;
+            }
+        })
+    );
+}
+
+async function nameCardPointers(card: ProjectCard, workspaceId: string): Promise<ProjectCard> {
+    const resume = await nameResumePointers(card.resume, workspaceId);
+    const proposalResume = card.proposal?.resume ? await nameResumePointers(card.proposal.resume, workspaceId) : undefined;
+    return { ...card, resume, ...(card.proposal ? { proposal: { ...card.proposal, resume: proposalResume } } : {}) };
 }
 
 export function parseProjectCard(raw: string | null | undefined): ProjectCard | null {
@@ -391,7 +422,7 @@ export function renderProjectContext(threadId: string): string {
     }
     lines.push(
         `Card updates: the confirmed card is the user's. To suggest changes run ` +
-            `\`alma project card propose ${ws.id} --focus "..." [--brief "..."] [--resume alma://... ...] --reason "..."\` — ` +
+            `\`alma project card propose ${ws.id} --focus "..." [--brief "..."] [--resume alma://kind/id "<title>" ...] --reason "..."\` — ` +
             `it becomes a pending proposal the user confirms in the project card UI. Never present a proposal as applied.`
     );
     if (card?.proposal) {
@@ -414,25 +445,26 @@ export function registerProjectCardRoutes(app: Application, broadcast?: (type: s
         }
     };
 
-    app.get('/api/workspaces/:id/project-card', (req: Request, res: Response) => {
+    app.get('/api/workspaces/:id/project-card', async (req: Request, res: Response) => {
         const ws = databaseService.getWorkspaceById(req.params.id);
         if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+        const card = parseProjectCard((ws as { projectCard?: string | null }).projectCard);
         res.json({
-            card: parseProjectCard((ws as { projectCard?: string | null }).projectCard),
+            card: card ? await nameCardPointers(card, ws.id) : null,
             config: parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig),
         });
     });
 
     // Confirmed write — the USER's entry (project card UI / user-run CLI).
     // Applying replaces the card and clears any pending proposal.
-    app.put('/api/workspaces/:id/project-card', (req: Request, res: Response) => {
+    app.put('/api/workspaces/:id/project-card', async (req: Request, res: Response) => {
         const ws = databaseService.getWorkspaceById(req.params.id);
         if (!ws) return res.status(404).json({ error: 'Workspace not found' });
         const now = new Date().toISOString();
         const card: ProjectCard = {
             brief: cleanText(req.body?.brief),
             focus: cleanText(req.body?.focus),
-            resume: cleanResume(req.body?.resume),
+            resume: await nameResumePointers(cleanResume(req.body?.resume), ws.id),
             updatedAt: now,
             confirmedAt: now,
         };
@@ -442,14 +474,14 @@ export function registerProjectCardRoutes(app: Application, broadcast?: (type: s
     });
 
     // Agent-side proposal: never touches confirmed fields.
-    app.post('/api/workspaces/:id/project-card/propose', (req: Request, res: Response) => {
+    app.post('/api/workspaces/:id/project-card/propose', async (req: Request, res: Response) => {
         const ws = databaseService.getWorkspaceById(req.params.id);
         if (!ws) return res.status(404).json({ error: 'Workspace not found' });
         const existing = parseProjectCard((ws as { projectCard?: string | null }).projectCard) ?? { brief: '', focus: '', resume: [] };
         const proposal: ProjectCardProposal = {
             brief: cleanText(req.body?.brief) || undefined,
             focus: cleanText(req.body?.focus) || undefined,
-            resume: req.body?.resume !== undefined ? cleanResume(req.body?.resume) : undefined,
+            resume: req.body?.resume !== undefined ? await nameResumePointers(cleanResume(req.body?.resume), ws.id) : undefined,
             reason: cleanText(req.body?.reason, 500) || 'proposed update',
             proposedAt: new Date().toISOString(),
             source: cleanText(req.body?.source, 100) || undefined,
@@ -464,7 +496,7 @@ export function registerProjectCardRoutes(app: Application, broadcast?: (type: s
     });
 
     // Confirm or dismiss the pending proposal (user act, from the UI).
-    app.post('/api/workspaces/:id/project-card/resolve-proposal', (req: Request, res: Response) => {
+    app.post('/api/workspaces/:id/project-card/resolve-proposal', async (req: Request, res: Response) => {
         const ws = databaseService.getWorkspaceById(req.params.id);
         if (!ws) return res.status(404).json({ error: 'Workspace not found' });
         const existing = parseProjectCard((ws as { projectCard?: string | null }).projectCard);
@@ -475,7 +507,7 @@ export function registerProjectCardRoutes(app: Application, broadcast?: (type: s
             ? {
                   brief: existing.proposal.brief ?? existing.brief,
                   focus: existing.proposal.focus ?? existing.focus,
-                  resume: existing.proposal.resume ?? existing.resume,
+                  resume: await nameResumePointers(existing.proposal.resume ?? existing.resume, ws.id),
                   updatedAt: now,
                   confirmedAt: now,
               }
