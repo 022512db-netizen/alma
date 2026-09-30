@@ -2653,14 +2653,8 @@
             "resetToDefault": "重置为默认",
             "overrideCapabilitiesHint": "覆盖该模型自动检测的能力",
             "reasoningLevels": "思考档位",
-            "reasoningLevelsHint": "该模型 API 接受的档位。推理菜单只提供这些档位，其他档位会按最接近的一档发送。",
-            "reasoningLevel": {
-                "low": "低",
-                "medium": "中",
-                "high": "高",
-                "xhigh": "超高",
-                "max": "最大"
-            },
+            "reasoningLevelsHint": "勾选该模型 API 实际接受的档位，输入框的思考菜单只列出这些档位。",
+            "reasoningLevelsMapping": "未勾选的档位会这样发送：",
             "imageOutput": "图片输出",
             "toolCalling": "工具调用",
             "autoSuffix": "（自动）",

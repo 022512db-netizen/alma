@@ -9,8 +9,7 @@
  * a level the model does not list is snapped to the nearest one it does.
  */
 import type { ReasoningEffort } from './database-schema';
-
-const ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+import { snapReasoningLevel } from '../src/lib/reasoningLevelSnap';
 
 export function resolveReasoningEffort(input: {
     supportsReasoning: boolean;
@@ -22,16 +21,6 @@ export function resolveReasoningEffort(input: {
 }): ReasoningEffort {
     if (!input.supportsReasoning) return 'off';
     const effort = (input.requested ?? input.threadEffort ?? input.projectDefault ?? 'medium') as ReasoningEffort;
-    const levels = (input.levels ?? []).filter(l => ORDER.includes(l));
-    if (effort === 'off' || levels.length === 0 || levels.includes(effort)) return effort;
-    const want = ORDER.indexOf(effort);
-    if (want < 0) return effort;
-    // Nearest listed level; on a tie the higher one, so a resumed turn never thinks less than asked.
-    let best = levels[0];
-    for (const l of levels) {
-        const d = Math.abs(ORDER.indexOf(l) - want);
-        const bd = Math.abs(ORDER.indexOf(best) - want);
-        if (d < bd || (d === bd && ORDER.indexOf(l) > ORDER.indexOf(best))) best = l;
-    }
-    return best as ReasoningEffort;
+    if (effort === 'off' || !input.levels?.length) return effort;
+    return snapReasoningLevel(effort, input.levels) as ReasoningEffort;
 }

@@ -22,6 +22,7 @@ import { useMCPServers } from '@/hooks/useMCPServers';
 import { useFavoriteModels } from '@/hooks/useFavoriteModels';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
+import { snapReasoningLevel } from '@/lib/reasoningLevelSnap';
 import {
     Search,
     Trash2,
@@ -57,6 +58,7 @@ import {
     Plug,
     ChevronLeft,
     Star,
+    ArrowRight,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -1042,6 +1044,8 @@ const PRICING_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 // Thinking levels a user can declare for a model. `ultra` is left out: it is a
 // Codex client preset, not a wire value, and bare endpoints reject it.
 const CONFIGURABLE_REASONING_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Shown as the API names in every locale: they are what the endpoint's docs list.
+const REASONING_LEVEL_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' };
 const STANDARD_REASONING_LEVELS = ['low', 'medium', 'high', 'xhigh'];
 const normalizeLevels = (levels: string[] | undefined) => CONFIGURABLE_REASONING_LEVELS.filter(l => levels?.includes(l));
 const sameLevels = (a: string[], b: string[]) => a.length === b.length && a.every((l, i) => l === b[i]);
@@ -4732,12 +4736,28 @@ export function NewProvidersSettings() {
                                                             : 'border-border/70 bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
                                                     )}
                                                 >
-                                                    {i18n.t(`settings.providersUi.reasoningLevel.${level}`)}
+                                                    {REASONING_LEVEL_LABELS[level]}
                                                 </button>
                                             );
                                         })}
                                     </div>
                                     <p className="text-xs text-muted-foreground/80">{i18n.t('settings.providersUi.reasoningLevelsHint')}</p>
+                                    {editingReasoningLevels.length < CONFIGURABLE_REASONING_LEVELS.length && (
+                                        <div className="space-y-1 pt-0.5">
+                                            <p className="text-xs text-muted-foreground/80">{i18n.t('settings.providersUi.reasoningLevelsMapping')}</p>
+                                            <div className="divide-y divide-border/50 rounded-md border border-border/60">
+                                                {CONFIGURABLE_REASONING_LEVELS.filter(level => !editingReasoningLevels.includes(level)).map(level => (
+                                                    <div key={level} className="flex items-center gap-2 px-2.5 py-1 text-xs">
+                                                        <span className="w-14 text-left text-muted-foreground">{REASONING_LEVEL_LABELS[level]}</span>
+                                                        <ArrowRight className="size-3 text-muted-foreground/60" />
+                                                        <span className="text-foreground">
+                                                            {REASONING_LEVEL_LABELS[snapReasoningLevel(level, editingReasoningLevels)]}
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             )}
                             <div className="grid grid-cols-2 gap-3">
