@@ -520,7 +520,7 @@ private struct AssistantRow: View {
             ForEach(groups, id: \.id) { group in
                 // A marker, not an `.id` on the row: the row keeps its
                 // identity when a later tool call moves the answer on.
-                groupView(group)
+                groupView(group, isLast: group.id == groups.last?.id)
                     .background(alignment: .top) {
                         if group.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
                     }
@@ -550,14 +550,19 @@ private struct AssistantRow: View {
     }
 
     @ViewBuilder
-    private func groupView(_ group: Group) -> some View {
+    private func groupView(_ group: Group, isLast: Bool) -> some View {
         switch group {
         case .text(let p):
             MarkdownText(text: MessageText.stripToolPlaceholderLines(p.text), streaming: streaming && p.state == "streaming")
         case .reasoning(let parts):
             let stamped = parts.compactMap(\.reasoningDuration)
+            // Some providers (DeepSeek through OpenAI-compatible proxies) close
+            // and reopen a reasoning part per chunk, so between chunks the
+            // last part reads "done" and the label flipped Thinking…/Thought.
+            // While the reply streams, the reasoning group nothing has followed
+            // yet is the one still thinking.
             ReasoningRow(parts: parts,
-                         streaming: streaming && parts.last?.state == "streaming",
+                         streaming: streaming && isLast,
                          duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
         case .tools(let parts):
             ToolGroupRow(parts: parts)
