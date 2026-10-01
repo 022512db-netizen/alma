@@ -238,6 +238,10 @@ final class ThreadModel {
         // message_added truncates the old tail through the ledger, so no
         // optimistic row is needed (and one would double up the slot).
         let optimisticId = replacing == nil ? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))" : nil
+        // Sent while a reply is streaming: it joins that turn at the next
+        // step (as on the Mac) rather than waiting or racing a second turn.
+        // An edit branches the tree, so it is never a steer.
+        let steer = isGenerating && replacing == nil
         if let optimisticId {
             ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files), into: &messages)
         }
@@ -250,7 +254,8 @@ final class ThreadModel {
         // message the reader typed is never silently thrown away.
         func fail(_ reason: String) {
             pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files) }
-            isGenerating = false
+            // A failed steer leaves the running reply running.
+            if !steer { isGenerating = false }
             lastError = reason
         }
         guard await ensureCreated() else {
@@ -267,8 +272,8 @@ final class ThreadModel {
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? app.reasoningEffort : nil
         do {
-            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: files, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort))
-            Log.chat.info("send: generate_response sent after \(Date().timeIntervalSince(t0).secs)")
+            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: files, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer))
+            Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until
             // the Mac echoes it back (message_added with our optimistic id)
@@ -278,7 +283,7 @@ final class ThreadModel {
                 watchAck(optimisticId)
             }
         } catch {
-            Log.chat.error("send: generate_response failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
+            Log.chat.error("send: \(steer ? "steer_generation" : "generate_response") failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
             fail(error.localizedDescription)
         }
     }

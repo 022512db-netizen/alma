@@ -116,7 +116,7 @@ struct ComposerView: View {
                     .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
 
                 Button(action: primaryAction) {
-                    Image(systemName: model.isGenerating ? "stop.fill" : "arrow.up")
+                    Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                         .font(.body.weight(.bold))
                         .foregroundStyle(model.isGenerating || canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
                         .frame(width: 36, height: 36)
@@ -125,6 +125,7 @@ struct ComposerView: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.pressable)
+                .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
                 .disabled(!model.isGenerating && !canSend)
                 .animation(Motion.snappy, value: canSend)
                 .animation(Motion.snappy, value: model.isGenerating)
@@ -172,6 +173,14 @@ struct ComposerView: View {
         }
         #if DEBUG
         .onChange(of: focused) { _, now in NotificationCenter.default.post(name: .almaDevComposerFocus, object: now) }
+        .onChange(of: model.isGenerating) { _, generating in
+            guard generating, !DevFlags.steerText.isEmpty, text.isEmpty else { return }
+            text = DevFlags.steerText
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                if model.isGenerating { primaryAction() }
+            }
+        }
         #endif
         .task {
             #if DEBUG
@@ -240,8 +249,12 @@ struct ComposerView: View {
         text = plain
     }
 
+    /// While a reply streams, an empty field offers Stop; typed text turns
+    /// the button back into Send, which steers the running turn.
+    private var showsStop: Bool { model.isGenerating && !canSend }
+
     private func primaryAction() {
-        if model.isGenerating {
+        if showsStop {
             Haptics.impact(.rigid)
             Task { await model.stop() }
             return

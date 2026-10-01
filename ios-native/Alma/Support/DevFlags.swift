@@ -34,6 +34,9 @@ enum DevFlags {
     /// Show a drawn stand-in page as soon as the Mac browser binds, for
     /// runs against a hidden Mac instance that never paints a frame.
     nonisolated(unsafe) static let browserFakeFrame = ProcessInfo.processInfo.environment["ALMA_DEV_BROWSER_FAKE_FRAME"] == "1"
+    /// Once a reply starts streaming, type this into the composer and send
+    /// it a few seconds later: a mid-turn steer without a tap.
+    nonisolated(unsafe) static let steerText = ProcessInfo.processInfo.environment["ALMA_DEV_STEER_TEXT"] ?? ""
     #else
     static let expandAll = false
     static let openFirstTool = false
@@ -46,6 +49,7 @@ enum DevFlags {
     static let rtcDisabled = false
     static let browserZoom = 0.0
     static let browserFakeFrame = false
+    static let steerText = ""
     #endif
 }
 

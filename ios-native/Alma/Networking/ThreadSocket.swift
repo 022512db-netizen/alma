@@ -161,6 +161,10 @@ actor ThreadSocket {
         var retryOfMessageId: String?
         var replaceMessageId: String?
         var reasoningEffort: String?
+        /// Fold the message into the running turn (mid-turn steering) instead
+        /// of starting one. The Mac falls back to a normal turn if the thread
+        /// finished in the meantime, so this is safe to send on a stale flag.
+        var steer = false
     }
 
     func generate(_ r: GenerateRequest) async throws {
@@ -180,7 +184,7 @@ actor ThreadSocket {
         if let o = r.optimisticId, r.replaceMessageId == nil { meta["optimisticId"] = .string(o) }
         data["userMessageMetadata"] = .object(meta)
         data["fromQuickChat"] = false
-        try await send("generate_response", .object(data))
+        try await send(r.steer ? "steer_generation" : "generate_response", .object(data))
     }
 
     func stopGeneration(threadId: String) async throws {
