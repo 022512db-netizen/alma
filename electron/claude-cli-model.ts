@@ -15,6 +15,7 @@ import type {
 } from '@ai-sdk/provider';
 import { MCP_SERVER_NAME, writeMcpBridgeScript } from './claude-mcp-bridge';
 import { sniffImageMediaTypeFromBase64 } from './image-utils';
+import { unwrapFilePartData } from './file-part-data';
 
 /**
  * Claude Subscription provider backed by the local `claude` CLI binary, driven
@@ -148,7 +149,13 @@ function fileToBlock(part: { data: unknown; mediaType: string; filename?: string
     }
 
     let source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string } | null = null;
-    const data = part.data;
+    let data: unknown;
+    try {
+        data = unwrapFilePartData(part.data);
+    } catch {
+        // Unknown data shape — fall through to the "could not read" warning below.
+        data = undefined;
+    }
     if (data instanceof URL) {
         source = { type: 'url', url: data.toString() };
     } else if (typeof data === 'string') {

@@ -1,6 +1,7 @@
 import { type LanguageModelV3Prompt, type SharedV3ProviderOptions, UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import type { OpenAICompatibleChatPrompt } from './openai-compatible-api-types';
 import { convertToBase64 } from '@ai-sdk/provider-utils';
+import { toBareBase64, unwrapFilePartData } from '../../file-part-data';
 
 function getOpenAIMetadata(message: { providerOptions?: SharedV3ProviderOptions }) {
     return message?.providerOptions?.copilot ?? {};
@@ -41,11 +42,12 @@ export function convertToOpenAICompatibleChatMessages(prompt: LanguageModelV3Pro
                             case 'file': {
                                 if (part.mediaType.startsWith('image/')) {
                                     const mediaType = part.mediaType === 'image/*' ? 'image/jpeg' : part.mediaType;
+                                    const data = unwrapFilePartData(part.data);
 
                                     return {
                                         type: 'image_url',
                                         image_url: {
-                                            url: part.data instanceof URL ? part.data.toString() : `data:${mediaType};base64,${convertToBase64(part.data)}`,
+                                            url: data instanceof URL ? data.toString() : `data:${mediaType};base64,${toBareBase64(data, convertToBase64)}`,
                                         },
                                         ...partMetadata,
                                     };

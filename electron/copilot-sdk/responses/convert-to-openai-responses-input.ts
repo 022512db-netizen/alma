@@ -2,6 +2,7 @@ import { type LanguageModelV3Prompt, type LanguageModelV3ToolCallPart, type Shar
 import { convertToBase64, parseProviderOptions } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import type { OpenAIResponsesInput, OpenAIResponsesReasoning } from './openai-responses-api-types';
+import { toBareBase64, unwrapFilePartData } from '../../file-part-data';
 import { localShellInputSchema, localShellOutputSchema } from './tool/local-shell';
 
 /**
@@ -69,34 +70,35 @@ export async function convertToOpenAIResponsesInput({
                                 return { type: 'input_text', text: part.text };
                             }
                             case 'file': {
+                                const data = unwrapFilePartData(part.data);
                                 if (part.mediaType.startsWith('image/')) {
                                     const mediaType = part.mediaType === 'image/*' ? 'image/jpeg' : part.mediaType;
 
                                     return {
                                         type: 'input_image',
-                                        ...(part.data instanceof URL
-                                            ? { image_url: part.data.toString() }
-                                            : typeof part.data === 'string' && isFileId(part.data, fileIdPrefixes)
-                                              ? { file_id: part.data }
+                                        ...(data instanceof URL
+                                            ? { image_url: data.toString() }
+                                            : typeof data === 'string' && isFileId(data, fileIdPrefixes)
+                                              ? { file_id: data }
                                               : {
-                                                    image_url: `data:${mediaType};base64,${convertToBase64(part.data)}`,
+                                                    image_url: `data:${mediaType};base64,${toBareBase64(data, convertToBase64)}`,
                                                 }),
                                         detail: part.providerOptions?.openai?.imageDetail,
                                     };
                                 } else if (part.mediaType === 'application/pdf') {
-                                    if (part.data instanceof URL) {
+                                    if (data instanceof URL) {
                                         return {
                                             type: 'input_file',
-                                            file_url: part.data.toString(),
+                                            file_url: data.toString(),
                                         };
                                     }
                                     return {
                                         type: 'input_file',
-                                        ...(typeof part.data === 'string' && isFileId(part.data, fileIdPrefixes)
-                                            ? { file_id: part.data }
+                                        ...(typeof data === 'string' && isFileId(data, fileIdPrefixes)
+                                            ? { file_id: data }
                                             : {
                                                   filename: part.filename ?? `part-${index}.pdf`,
-                                                  file_data: `data:application/pdf;base64,${convertToBase64(part.data)}`,
+                                                  file_data: `data:application/pdf;base64,${toBareBase64(data, convertToBase64)}`,
                                               }),
                                     };
                                 } else {
