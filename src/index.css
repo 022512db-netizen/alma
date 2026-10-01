@@ -2193,6 +2193,35 @@ html [data-sonner-toaster] {
     margin: 0;
 }
 
+/* A long-lived toast's close (scratch reference about to expire): sonner's
+   default is a bordered disc hanging off the top-left corner. Sit it inside
+   the top-right instead, as a borderless glyph that only shows a surface on
+   hover; the title keeps clear of it. */
+[data-sonner-toast][data-styled='true'].alma-toast-closable [data-close-button] {
+    left: auto;
+    right: 8px;
+    top: 8px;
+    transform: none;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.5;
+}
+[data-sonner-toast][data-styled='true'].alma-toast-closable [data-close-button]:hover {
+    opacity: 1;
+    background: var(--muted);
+}
+[data-sonner-toast][data-styled='true'].alma-toast-closable [data-close-button] svg {
+    width: 12px;
+    height: 12px;
+}
+[data-sonner-toast][data-styled='true'].alma-toast-closable [data-title] {
+    padding-right: 20px;
+}
+
 /* The toast button Enter confirms (「加入当前提问」): a quiet return glyph says so. */
 [data-sonner-toast][data-styled='true'].alma-toast-enter [data-button]::after {
     content: '↵';

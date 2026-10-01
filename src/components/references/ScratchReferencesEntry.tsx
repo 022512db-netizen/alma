@@ -187,6 +187,10 @@ export function ScratchExpiryToasts() {
                 id: `scratch-expiring-${data.id}`,
                 description: t('references.scratch.expiringHint'),
                 duration: 60_000,
+                // It stays a full minute, so it needs a way out besides
+                // waiting it off (Been).
+                closeButton: true,
+                className: 'alma-toast-closable',
                 action: {
                     label: t('references.scratch.promote'),
                     onClick: event => {
