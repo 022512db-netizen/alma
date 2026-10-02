@@ -1,6 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# X is unreachable without a proxy in some regions, and the agent shell does not
+# inherit GUI proxy settings. Fall back to env proxies, then the macOS system proxy.
+if [ -z "${TWITTER_PROXY:-}" ]; then
+  for v in "${HTTPS_PROXY:-}" "${https_proxy:-}" "${ALL_PROXY:-}" "${all_proxy:-}" "${HTTP_PROXY:-}" "${http_proxy:-}"; do
+    if [ -n "$v" ]; then
+      export TWITTER_PROXY="$v"
+      break
+    fi
+  done
+fi
+if [ -z "${TWITTER_PROXY:-}" ] && command -v scutil >/dev/null 2>&1; then
+  sys_proxy=$(scutil --proxy 2>/dev/null | awk '
+    /HTTPSEnable : 1/ { hs = 1 } /HTTPSProxy :/ { hh = $3 } /HTTPSPort :/ { hp = $3 }
+    /SOCKSEnable : 1/ { ss = 1 } /SOCKSProxy :/ { sh = $3 } /SOCKSPort :/ { sp = $3 }
+    END {
+      if (hs && hh != "" && hp != "") print "http://" hh ":" hp
+      else if (ss && sh != "" && sp != "") print "socks5://" sh ":" sp
+    }' || true)
+  if [ -n "$sys_proxy" ]; then
+    export TWITTER_PROXY="$sys_proxy"
+  fi
+fi
+
 if command -v twitter >/dev/null 2>&1 && twitter --help 2>/dev/null | grep -q "Twitter/X CLI"; then
   exec twitter "$@"
 fi

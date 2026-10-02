@@ -67,12 +67,12 @@ TWITTER_BROWSER=chrome scripts/twitter status --yaml
 TWITTER_CHROME_PROFILE="Profile 2" scripts/twitter status --yaml
 ```
 
-- Network trouble or rate limiting: `TWITTER_PROXY=http://127.0.0.1:7890` (or `socks5://...`).
+- Proxy: `scripts/twitter` sets `TWITTER_PROXY` automatically when unset, from `HTTPS_PROXY` / `ALL_PROXY` / `HTTP_PROXY`, else from the enabled macOS system proxy (`scutil --proxy`, HTTPS then SOCKS). If x.com is still unreachable (DNS timeout, connection reset), ask the user for their proxy and pass it explicitly: `TWITTER_PROXY=http://127.0.0.1:7890 scripts/twitter ...` (or `socks5://...`).
 
 Common recovery paths:
 
 - `not_authenticated`: ask the user to log in to x.com in their browser, then retry `status`
-- `rate_limited`: wait a few minutes, lower `--max`, or set `TWITTER_PROXY`
+- `rate_limited`: wait a few minutes or lower `--max`
 - `not_found`: wrong handle / id, or the tweet was deleted or is protected
 
 ## Command Guide
