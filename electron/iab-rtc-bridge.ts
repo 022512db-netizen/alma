@@ -14,10 +14,13 @@
  * shortly after the last session ends.
  *
  * Bridge wire (JSON text frames over the loopback socket):
- *   main -> bridge : {t:'create', id, iceServers, relayOnly}
+ *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?}
+ *                    source {kind:'display', id, maxWidth?, maxHeight?} captures that desktop
+ *                    source as the video track directly (no canvas); frames are then ignored
  *                    {t:'frame', id, data, width, height}
  *                    {t:'answer', id, sdp} | {t:'ice', id, candidate} | {t:'close', id}
  *   bridge -> main : {t:'ready', codecs}
+ *                    {t:'source', id, kind:'display'|'canvas', width?, height?}
  *                    {t:'offer', id, sdp} | {t:'ice', id, candidate}
  *                    {t:'state', id, state} | {t:'input', id, msg} | {t:'log', id?, message} | {t:'stats', id, message}
  */
@@ -40,6 +43,16 @@ export interface RtcSessionHandlers {
     onState(state: string): void;
     /** A message the phone sent on the input data channel (JSON text). */
     onInput(msg: string): void;
+    /** Which picture source the track ended up on (a display capture may fall back to the canvas). */
+    onSource?(kind: 'display' | 'canvas', width?: number, height?: number): void;
+}
+
+/** A desktop source the bridge captures itself (id from desktopCapturer.getSources). */
+export interface RtcDisplaySource {
+    kind: 'display';
+    id: string;
+    maxWidth?: number;
+    maxHeight?: number;
 }
 
 export interface RtcSession {
@@ -72,14 +85,36 @@ function bridgeHtml(wsUrl: string): string {
   ws.onclose = () => { for (const s of sessions.values()) { try { s.pc.close(); } catch {} } sessions.clear(); };
 
   async function create(m) {
-    const canvas = document.createElement('canvas');
-    canvas.width = m.width || 1024; canvas.height = m.height || 768;
-    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const stream = canvas.captureStream(0);
-    const track = stream.getVideoTracks()[0];
+    let canvas = null, ctx = null, stream = null, track = null, sourceKind = 'canvas';
+    if (m.source && m.source.kind === 'display' && m.source.id) {
+      // The Mac screen itself: Chromium captures and encodes it with no
+      // JPEG round trip, so the phone sees the desktop at full motion.
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { mandatory: {
+            chromeMediaSource: 'desktop', chromeMediaSourceId: m.source.id,
+            maxWidth: m.source.maxWidth || 1920, maxHeight: m.source.maxHeight || 1920, maxFrameRate: 30,
+          } },
+        });
+        track = stream.getVideoTracks()[0];
+        sourceKind = 'display';
+      } catch (e) { log(m.id, 'display capture: ' + e); stream = null; track = null; }
+    }
+    if (!track) {
+      canvas = document.createElement('canvas');
+      canvas.width = m.width || 1024; canvas.height = m.height || 768;
+      ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      stream = canvas.captureStream(0);
+      track = stream.getVideoTracks()[0];
+    }
     // Screen content: keep text crisp over smooth motion.
     try { track.contentHint = 'detail'; } catch {}
+    try {
+      const st = track.getSettings ? track.getSettings() : {};
+      send({ t: 'source', id: m.id, kind: sourceKind, width: st.width, height: st.height });
+    } catch {}
     const pc = new RTCPeerConnection({
       iceServers: m.iceServers || [],
       iceTransportPolicy: m.relayOnly ? 'relay' : 'all',
@@ -138,6 +173,7 @@ function bridgeHtml(wsUrl: string): string {
   }
 
   async function draw(s, m) {
+    if (!s.canvas) return;
     s.pending = m;
     if (s.drawing) return;
     s.drawing = true;
@@ -180,6 +216,7 @@ function bridgeHtml(wsUrl: string): string {
           sessions.delete(m.id);
           try { await reportStats(s, m.id); } catch {}
           try { s.track.stop(); } catch {}
+          try { for (const t of s.pc.getSenders()) { if (t.track) t.track.stop(); } } catch {}
           try { s.pc.close(); } catch {}
           break;
       }
@@ -241,6 +278,8 @@ class IabRtcBridgeHost {
         relayOnly?: boolean;
         width?: number;
         height?: number;
+        /** Capture a desktop source in the bridge instead of painting frames. */
+        source?: RtcDisplaySource;
         handlers: RtcSessionHandlers;
     }): Promise<RtcSession> {
         if (!this.available) throw new Error('WebRTC bridge is not available');
@@ -251,7 +290,7 @@ class IabRtcBridgeHost {
             clearTimeout(this.idleTimer);
             this.idleTimer = null;
         }
-        this.post({ t: 'create', id, iceServers: opts.iceServers, relayOnly: !!opts.relayOnly, width: opts.width, height: opts.height });
+        this.post({ t: 'create', id, iceServers: opts.iceServers, relayOnly: !!opts.relayOnly, width: opts.width, height: opts.height, source: opts.source });
         return {
             id,
             sendFrame: (frame: IabFrame) => {
@@ -330,6 +369,13 @@ class IabRtcBridgeHost {
                     break;
                 case 'input':
                     if (typeof m.msg === 'string') s.handlers.onInput(m.msg);
+                    break;
+                case 'source':
+                    s.handlers.onSource?.(
+                        m.kind === 'display' ? 'display' : 'canvas',
+                        typeof m.width === 'number' ? m.width : undefined,
+                        typeof m.height === 'number' ? m.height : undefined
+                    );
                     break;
                 default:
                     break;

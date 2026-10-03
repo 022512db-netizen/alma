@@ -1,0 +1,265 @@
+// The Screen tab of the workspace sheet: the Mac's desktop, live, with
+// the phone driving it. A thin status line on top, the picture in the
+// middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
+// view locally), and a keyboard bar at the bottom: a row of keys the
+// software keyboard lacks, then a field to type into whatever has focus.
+
+import SwiftUI
+import UIKit
+import WebRTC
+
+struct ScreenLiveView: View {
+    let live: ScreenLiveModel
+
+    @State private var typed = ""
+    @FocusState private var typingFocused: Bool
+    @State private var zoom = PageZoom()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            statusLine
+            Divider().overlay(Theme.Surface.separator)
+            ZStack {
+                Theme.Surface.grouped.ignoresSafeArea()
+                content
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if live.bound { keyboardBar }
+        }
+        .onAppear { live.retain() }
+        .onDisappear { live.release() }
+    }
+
+    // MARK: - Status
+
+    private var statusLine: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
+                .frame(width: 6, height: 6)
+            Text(statusText)
+                .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if zoom.scale > 1 {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { zoom = PageZoom() }
+                } label: {
+                    Text("1×").font(.footnote.weight(.medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.Text.primary)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .frame(height: 36)
+        .background(Theme.Surface.background)
+    }
+
+    private var statusText: String {
+        if !live.connected { return live.lastError ?? "Connecting…" }
+        guard live.bound else { return live.lastError ?? "No display" }
+        let size = live.displaySize
+        let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
+        return live.rtcActive ? "\(dims) · Live" : dims
+    }
+
+    // MARK: - Picture
+
+    @ViewBuilder private var content: some View {
+        if !live.connected, let err = live.lastError, live.frame == nil {
+            ContentUnavailableView {
+                Label("Couldn't reach the Mac", systemImage: "wifi.exclamationmark")
+            } description: { Text(err) } actions: {
+                Button("Try Again") { live.reconnect() }
+            }
+        } else if live.connected, !live.bound, let err = live.lastError {
+            ContentUnavailableView {
+                Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
+            } description: { Text(err) }
+        } else if live.hasPicture {
+            // A desktop is wider than it is tall: sit it in the middle of
+            // the room rather than leaving the bottom half empty.
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                stage
+                Spacer(minLength: 0)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var stage: some View {
+        ScreenStage(live: live, zoom: $zoom)
+            .onAppear { seedZoom() }
+    }
+
+    private func seedZoom() {
+        guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
+        zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
+    }
+
+    // MARK: - Keyboard bar
+
+    private static let keys: [(label: String, symbol: String?, key: String)] = [
+        ("esc", nil, "Escape"),
+        ("tab", nil, "Tab"),
+        ("", "arrow.up", "up"),
+        ("", "arrow.down", "down"),
+        ("", "arrow.left", "left"),
+        ("", "arrow.right", "right"),
+        ("⌘ space", nil, "cmd+space"),
+        ("⌘ tab", nil, "cmd+tab"),
+        ("⌘ C", nil, "cmd+c"),
+        ("⌘ V", nil, "cmd+v"),
+        ("⌘ Z", nil, "cmd+z"),
+        ("⌘ W", nil, "cmd+w"),
+    ]
+
+    private var keyboardBar: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Self.keys, id: \.key) { k in
+                        Button {
+                            Haptics.selection()
+                            live.key(k.key)
+                        } label: {
+                            Group {
+                                if let s = k.symbol { Image(systemName: s) } else { Text(k.label) }
+                            }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.Text.primary)
+                            .frame(minWidth: 34)
+                            .frame(height: 30)
+                            .padding(.horizontal, 8)
+                            .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    Haptics.selection()
+                    live.key("Backspace")
+                } label: { Image(systemName: "delete.left") }
+                    .buttonStyle(.screenGlyph)
+
+                TextField("Type on the Mac", text: $typed)
+                    .font(.subheadline)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.send)
+                    .focused($typingFocused)
+                    .onSubmit { sendTyped() }
+                    .padding(.horizontal, 12)
+                    .frame(height: 36)
+                    .background(Theme.Surface.composer, in: Capsule())
+
+                Button {
+                    Haptics.selection()
+                    if typed.isEmpty { live.key("Enter") } else { sendTyped() }
+                } label: { Image(systemName: typed.isEmpty ? "return" : "arrow.up.circle.fill") }
+                    .buttonStyle(.screenGlyph)
+            }
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .padding(.vertical, 8)
+        }
+        .background(Theme.Surface.background)
+        .overlay(alignment: .top) { Divider().overlay(Theme.Surface.separator) }
+    }
+
+    private func sendTyped() {
+        let text = typed
+        typed = ""
+        guard !text.isEmpty else { return }
+        Haptics.impact(.light)
+        live.type(text)
+    }
+}
+
+// MARK: - Stage
+
+/// The desktop picture at the display's aspect, zoomable, taking touches.
+/// With `interactive` off it is only a picture (the floating thumbnail).
+struct ScreenStage: View {
+    let live: ScreenLiveModel
+    @Binding var zoom: PageZoom
+    var interactive = true
+
+    var body: some View {
+        let size = live.displaySize
+        let aspect = size.width > 0 && size.height > 0
+            ? size.width / size.height
+            : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9)
+        Color.clear
+            .aspectRatio(aspect, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                GeometryReader { geo in
+                    ZStack(alignment: .topLeading) {
+                        layers
+                            .frame(width: geo.size.width * zoom.scale, height: geo.size.height * zoom.scale)
+                            .offset(x: zoom.offset.width, y: zoom.offset.height)
+                        if interactive {
+                            PageTouchSurface(size: geo.size, pageSize: live.displaySize, zoom: $zoom, longPress: true) { event in
+                                switch event {
+                                case .tap(let p):
+                                    Haptics.impact(.light)
+                                    live.click(at: p)
+                                case .longPress(let p):
+                                    Haptics.impact(.medium)
+                                    live.rightClick(at: p)
+                                case .scroll(let at, let by):
+                                    live.scroll(at: at, by: by)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .clipped()
+            .background(Color.black)
+            .transaction { $0.animation = nil }
+    }
+
+    @ViewBuilder private var layers: some View {
+        ZStack {
+            if let frame = live.frame, !live.rtcActive {
+                Image(uiImage: frame).resizable()
+            }
+            if let track = live.videoTrack {
+                RTCVideoSurface(track: track) { live.videoReady = true }
+                    .opacity(live.rtcActive ? 1 : 0)
+            }
+        }
+    }
+}
+
+// MARK: - Button style
+
+private struct ScreenGlyphStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(enabled ? Theme.Text.primary : Theme.Text.tertiary)
+            .frame(width: 36, height: 36)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+private extension ButtonStyle where Self == ScreenGlyphStyle {
+    static var screenGlyph: ScreenGlyphStyle { ScreenGlyphStyle() }
+}

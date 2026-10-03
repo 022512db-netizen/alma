@@ -59,6 +59,7 @@ import {
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
+import { attachScreenLiveSocket } from './screen-live';
 import { iabRtcBridge, type RtcIceServer } from './iab-rtc-bridge';
 import { createServer } from 'http';
 import net from 'net';
@@ -15704,6 +15705,13 @@ export class APIServer {
             } else if (path.startsWith('/ws/iab/')) {
                 // Live view + remote input for a thread's in-app browser (the phone's Browser tab).
                 attachIabLiveSocket(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });
+            } else if (path === '/ws/screen') {
+                // Live view + remote control of the Mac's whole screen (the phone's Screen tab / PIP).
+                const display = Number(url.searchParams.get('display') || '');
+                attachScreenLiveSocket(ws, {
+                    iceServers: () => this.fetchTurnIceServers(),
+                    displayId: Number.isFinite(display) && display > 0 ? display : undefined,
+                });
             } else if (path.startsWith('/ws/preview/')) {
                 // Preview server status WebSocket
                 const workspaceId = path.replace('/ws/preview/', '');

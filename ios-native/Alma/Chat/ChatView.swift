@@ -25,6 +25,9 @@ struct ChatView: View {
     @State private var showModelPicker = false
     @State private var rename = RenameDraft()
     @State private var showWorkspace = false
+    @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
+    /// The floating Mac-screen thumbnail was closed for this turn.
+    @State private var screenPIPDismissed = false
     @State private var lightbox = Lightbox()
     /// After a send, the newest exchange is held at the top of the
     /// reading area (ChatGPT-style) instead of sitting at the bottom: the
@@ -65,7 +68,26 @@ struct ChatView: View {
     private static let bottomSlack: CGFloat = 48
 
     private var workspaceId: String? { model.thread?.artifactWorkspace }
-    private var showsWorkspaceButton: Bool { workspaceId != nil || model.workspace.hasChanges }
+    /// Always: the panel's Browser and Screen tabs need no project.
+    private var showsWorkspaceButton: Bool { true }
+
+    /// The agent is on the Mac's desktop right now: its newest tool call in
+    /// this turn drives the computer (the computer-use tools, or the CLI).
+    private var agentOnScreen: Bool {
+        guard model.isGenerating, let last = model.messages.last, last.role == .assistant else { return false }
+        guard let tool = last.parts.last(where: { $0.isTool }) else { return false }
+        if tool.toolName?.hasPrefix("computer-use__") == true { return true }
+        if tool.toolName == "Bash", let cmd = tool.input["command"]?.string {
+            return cmd.contains("alma cu ") || cmd.contains("alma computer-use ")
+        }
+        return false
+    }
+
+    /// Float the Mac's screen over the chat while the agent works the desktop.
+    private var showsScreenPIP: Bool {
+        if DevFlags.screenPIP { return true }
+        return agentOnScreen && !screenPIPDismissed && !showWorkspace
+    }
 
     /// The tail is the last user message and everything after it.
     private var tailStart: Int { model.messages.lastIndex(where: { $0.role == .user }) ?? 0 }
@@ -451,6 +473,17 @@ struct ChatView: View {
                 }
             }
         }
+        .overlay {
+            if showsScreenPIP {
+                ScreenPIP(live: model.workspace.screen) {
+                    workspaceTab = .screen
+                    showWorkspace = true
+                } onClose: {
+                    withAnimation(Motion.snappy) { screenPIPDismissed = true }
+                }
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerView(model: model)
         }
@@ -520,13 +553,15 @@ struct ChatView: View {
                                 }
                             }
                     }
-                    .accessibilityLabel("Files and changes")
+                    .accessibilityLabel("Workspace")
                 }
             }
         }
         .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model) }
         .renameThreadAlert($rename)
-        .sheet(isPresented: $showWorkspace) { WorkspaceSheet(ws: model.workspace, initialTab: DevFlags.workspaceTab) }
+        .sheet(isPresented: $showWorkspace, onDismiss: { workspaceTab = DevFlags.workspaceTab }) {
+            WorkspaceSheet(ws: model.workspace, tab: $workspaceTab)
+        }
         .task(id: workspaceId) {
             model.workspace.bind(workspaceId: workspaceId)
             await model.workspace.loadChanges()
@@ -537,6 +572,8 @@ struct ChatView: View {
         .onChange(of: model.isGenerating) { _, generating in
             // The turn just ended: pick up whatever it wrote.
             if !generating { Task { await model.workspace.loadChanges() } }
+            // A closed thumbnail stays closed for the turn, not for good.
+            if generating { screenPIPDismissed = false }
         }
         .onAppear {
             Log.chat.info("chat view appear \(model.threadId) messages=\(model.messages.count) loaded=\(model.loaded)")

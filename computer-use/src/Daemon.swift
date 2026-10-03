@@ -1180,6 +1180,41 @@ final class Daemon {
             }
             return reply
 
+        case "remote_input":
+            // Human remote control from the phone (`/ws/screen`). Posts
+            // through the global HID tap and moves the real cursor on
+            // purpose — see RemoteControl.swift. Not an agent action, so
+            // no lens priming and no forbidden-target gate.
+            let kind = try requireStr(req, "kind")
+            let d = RemoteControl.display(req.args.int("display_id"))
+            switch kind {
+            case "pointer":
+                guard let fx = req.args.double("x"), let fy = req.args.double("y") else {
+                    throw CUError.invalidArg("remote_input pointer requires x and y (0…1 fractions)")
+                }
+                let actionRaw = req.args.str("action") ?? "click"
+                guard let action = RemoteControl.PointerAction(rawValue: actionRaw) else {
+                    throw CUError.invalidArg("unknown pointer action \"\(actionRaw)\"")
+                }
+                let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
+                try RemoteControl.pointer(action, at: RemoteControl.point(fx: fx, fy: fy, on: d), button: button)
+            case "scroll":
+                guard let fx = req.args.double("x"), let fy = req.args.double("y") else {
+                    throw CUError.invalidArg("remote_input scroll requires x and y (0…1 fractions)")
+                }
+                try RemoteControl.scroll(
+                    at: RemoteControl.point(fx: fx, fy: fy, on: d),
+                    dx: req.args.double("dx") ?? 0, dy: req.args.double("dy") ?? 0
+                )
+            case "key":
+                try RemoteControl.key(try requireStr(req, "key"))
+            case "text":
+                try RemoteControl.text(try requireStr(req, "text"))
+            default:
+                throw CUError.invalidArg("unknown remote_input kind \"\(kind)\"")
+            }
+            return ["ok": true, "display": ["id": Int(d.id), "width": Int(d.bounds.width), "height": Int(d.bounds.height)]]
+
         case "stealth_stats":
             // Forensic counters from VictimObserver. Callers can use
             // this to verify a protected click caused zero observable

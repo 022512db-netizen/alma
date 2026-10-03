@@ -3,26 +3,30 @@
 // Mac's browser and terminals live. Files drill down folder by folder like
 // the Files app; Changes lists every path the agent touched and opens to a
 // line diff; Browser streams the sidebar browser and takes taps back;
-// Terminal mirrors the Mac's PTYs and takes keystrokes back.
+// Terminal mirrors the Mac's PTYs and takes keystrokes back; Screen shows
+// the whole Mac desktop live and drives it.
 
 import SwiftUI
 
 struct WorkspaceSheet: View {
     @Bindable var ws: WorkspaceModel
-    var initialTab: Tab = .files
+    /// The tab on show, owned by the chat so a tap on the screen thumbnail
+    /// lands on Screen (a value read in onAppear can be the stale one the
+    /// sheet was built with).
+    @Binding var tab: Tab
     @Environment(\.dismiss) private var dismiss
-    @State private var tab: Tab = .files
     @State private var path = NavigationPath()
     @State private var lightbox = Lightbox()
 
     enum Tab: String, CaseIterable {
-        case files, changes, browser, terminal
+        case files, changes, browser, terminal, screen
         var label: String {
             switch self {
             case .files: "Files"
             case .changes: "Changes"
             case .browser: "Browser"
             case .terminal: "Terminal"
+            case .screen: "Screen"
             }
         }
     }
@@ -35,6 +39,7 @@ struct WorkspaceSheet: View {
                 case .changes: ChangesListView(ws: ws)
                 case .browser: BrowserLiveView(ws: ws)
                 case .terminal: TerminalTabView(ws: ws)
+                case .screen: ScreenLiveView(live: ws.screen)
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -81,10 +86,7 @@ struct WorkspaceSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .onChange(of: tab) { _, _ in Haptics.selection() }
-        .onAppear {
-            tab = initialTab
-            consumeOpenRequest()
-        }
+        .onAppear { consumeOpenRequest() }
         .onChange(of: ws.openRequest) { _, _ in consumeOpenRequest() }
         .task(id: ws.workspaceId) {
             // Re-runs if the thread's workspace arrives after the sheet opened.

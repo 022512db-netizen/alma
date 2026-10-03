@@ -1,0 +1,310 @@
+// The Mac's whole desktop on the phone, live, with the phone's touches
+// going back as real mouse and keyboard input. Talks to `/ws/screen` on
+// the Mac: a `status` with the display's size, JPEG `frame`s until a WebRTC
+// upgrade carries the picture as video (ScreenRTC is the same BrowserRTC
+// peer the Browser tab uses), and `pointer`/`scroll`/`text`/`key` going
+// up. Positions on the wire are fractions (0…1) of the display, so a
+// phone never needs to know the Mac's point size or scale.
+//
+// The model is shared by the Screen tab and the floating thumbnail over
+// the chat, which may both be up at once: it stays connected while
+// anyone holds it (`retain`/`release`) and goes away after the last.
+
+import Foundation
+import Observation
+import SwiftUI
+import WebRTC
+
+@MainActor @Observable
+final class ScreenLiveModel {
+    private unowned let app: AppModel
+
+    /// The last JPEG frame of the display (dropped once video draws).
+    private(set) var frame: UIImage?
+    /// The display's size in Mac points: the coordinate space of input.
+    private(set) var displaySize: CGSize = .zero
+    private(set) var displayId: Int?
+    /// "jpeg", "video" (Chromium screen capture) or "video-jpeg" (video
+    /// painted from the helper's screenshots).
+    private(set) var mode = "jpeg"
+    /// The Mac has a display and the helper app to drive it.
+    private(set) var bound = false
+    /// The socket is open.
+    private(set) var connected = false
+    private(set) var lastError: String?
+
+    private(set) var videoTrack: RTCVideoTrack?
+    private(set) var rtcState = "idle"
+    var videoReady = false
+    var rtcActive: Bool { rtcState == "connected" && videoTrack != nil && videoReady }
+    /// Something to draw: a JPEG or the live track.
+    var hasPicture: Bool { frame != nil || rtcActive }
+
+    @ObservationIgnored private var rtc: BrowserRTC?
+    @ObservationIgnored private var rtcAttempts = 0
+    @ObservationIgnored private var rtcRetry: Task<Void, Never>?
+    @ObservationIgnored private var socket: (any BackendSocket)?
+    @ObservationIgnored private var socketLoop: Task<Void, Never>?
+    @ObservationIgnored private var holders = 0
+    @ObservationIgnored private var decoding = false
+    @ObservationIgnored private var pendingFrame: Data?
+    @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
+    @ObservationIgnored private var lastFrameAt: Date?
+
+    init(app: AppModel) { self.app = app }
+
+    // MARK: - Lifetime
+
+    /// A view that shows the screen came up; the first one opens the socket.
+    func retain() {
+        holders += 1
+        if holders == 1 { connect() }
+    }
+
+    /// …and went away; the last one closes it.
+    func release() {
+        holders = max(0, holders - 1)
+        if holders == 0 { disconnect() }
+    }
+
+    func reconnect() {
+        disconnect()
+        if holders > 0 { connect() }
+    }
+
+    private func connect() {
+        guard socketLoop == nil, let backend = app.api?.backend else { return }
+        lastError = nil
+        socketLoop = Task { [weak self] in
+            var attempt = 0
+            while !Task.isCancelled {
+                guard let self else { return }
+                do {
+                    let s = try await backend.socket(path: "/ws/screen")
+                    socket = s
+                    connected = true
+                    lastError = nil
+                    attempt = 0
+                    for await m in s.messages {
+                        guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
+                        handle(json)
+                    }
+                } catch {
+                    lastError = error.localizedDescription
+                }
+                guard !Task.isCancelled else { return }
+                connected = false
+                bound = false
+                stopRTC(state: "closed")
+                rtcAttempts = 0
+                attempt += 1
+                let delay = min(8.0, 1.0 * pow(1.6, Double(attempt - 1)))
+                try? await Task.sleep(for: .seconds(delay))
+            }
+        }
+    }
+
+    private func disconnect() {
+        socketLoop?.cancel()
+        socketLoop = nil
+        stopRTC(state: "closed")
+        rtcAttempts = 0
+        if let s = socket { Task { await s.close() } }
+        socket = nil
+        connected = false
+        bound = false
+        frame = nil
+    }
+
+    #if DEBUG
+    /// A drawn stand-in desktop for headless runs with no Mac picture.
+    private func seedFakeFrame() {
+        let size = CGSize(width: 1920, height: 1080)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 960, height: 540)).image { ctx in
+            UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 960, height: 540))
+            UIColor(white: 1, alpha: 0.9).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 960, height: 24))
+            UIColor(white: 1, alpha: 0.12).setFill()
+            ctx.fill(CGRect(x: 120, y: 80, width: 560, height: 380))
+            ctx.fill(CGRect(x: 700, y: 140, width: 220, height: 300))
+        }
+        frame = image
+        if displaySize == .zero { displaySize = size }
+    }
+    #else
+    private func seedFakeFrame() {}
+    #endif
+
+    private func handle(_ json: JSONValue) {
+        switch json["type"]?.string {
+        case "status":
+            bound = json["bound"]?.bool ?? false
+            if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
+                displaySize = CGSize(width: w, height: h)
+            }
+            if let id = json["displayId"]?.double { displayId = Int(id) }
+            if let m = json["mode"]?.string { mode = m }
+            if let e = json["error"]?.string { lastError = e }
+            if !bound { frame = nil }
+            if bound { requestRTC() }
+            if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }
+        case "frame":
+            guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
+            if !bound { bound = true; requestRTC() }
+            enqueue(data)
+        case "viewport":
+            if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
+                displaySize = CGSize(width: w, height: h)
+            }
+        case "rtc_offer":
+            guard let sdp = json["sdp"]?.string, let rtc else { return }
+            rtc.accept(offer: sdp, iceServers: json["iceServers"], relayOnly: DevFlags.rtcRelayOnly)
+        case "rtc_ice":
+            if let c = json["candidate"] { rtc?.add(ice: c) }
+        case "rtc":
+            let state = json["state"]?.string ?? ""
+            if state == "failed" || state == "closed" || state == "unavailable" { stopRTC(state: state) }
+        case "error":
+            lastError = json["message"]?.string
+        default:
+            break
+        }
+    }
+
+    // MARK: - WebRTC upgrade
+
+    private func requestRTC() {
+        guard !DevFlags.rtcDisabled, rtc == nil, rtcRetry == nil, connected, socket != nil else { return }
+        guard rtcAttempts < 3 else { return }
+        rtcAttempts += 1
+        videoReady = false
+        rtcState = "connecting"
+        let peer = BrowserRTC { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case .answer(let sdp):
+                sendOnSocket(["type": "rtc_answer", "sdp": .string(sdp)])
+            case .ice(let c):
+                sendOnSocket(["type": "rtc_ice", "candidate": c])
+            case .state(let state):
+                NSLog("[ScreenLive] rtc %@", state)
+                rtcState = state
+                if state == "failed" || state == "closed" {
+                    stopRTC(state: state)
+                    scheduleRTCRetry()
+                }
+            case .track(let track):
+                videoTrack = track
+            case .inputChannelOpen:
+                break
+            }
+        }
+        rtc = peer
+        sendOnSocket(["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly)])
+    }
+
+    private func scheduleRTCRetry() {
+        guard rtcRetry == nil, rtcAttempts < 3 else { return }
+        rtcRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6 * Double(self?.rtcAttempts ?? 1)))
+            guard let self, !Task.isCancelled else { return }
+            rtcRetry = nil
+            if bound { requestRTC() }
+        }
+    }
+
+    private func stopRTC(state: String) {
+        rtcRetry?.cancel()
+        rtcRetry = nil
+        let had = rtc != nil
+        rtc?.close()
+        rtc = nil
+        videoTrack = nil
+        videoReady = false
+        rtcState = had ? state : "idle"
+        if had { sendOnSocket(["type": "rtc_stop"]) }
+    }
+
+    // MARK: - Frames
+
+    private func enqueue(_ data: Data) {
+        pendingFrame = data
+        guard !decoding else { return }
+        decoding = true
+        Task { await drainFrames() }
+    }
+
+    private func drainFrames() async {
+        while let data = pendingFrame {
+            pendingFrame = nil
+            let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard let img = UIImage(data: data) else { return nil }
+                return img.preparingForDisplay() ?? img
+            }.value
+            if let image {
+                frame = image
+                lastFrameAt = Date()
+                if displaySize == .zero { displaySize = image.size }
+            }
+        }
+        decoding = false
+    }
+
+    // MARK: - Input (display points → fractions)
+
+    private func send(_ msg: JSONValue) {
+        if let rtc, rtcState == "connected", rtc.send(msg) { return }
+        sendOnSocket(msg)
+    }
+
+    private func sendOnSocket(_ msg: JSONValue) {
+        guard let socket else { return }
+        Task { try? await socket.send(text: msg.text) }
+    }
+
+    private func fraction(_ p: CGPoint) -> (JSONValue, JSONValue)? {
+        guard displaySize.width > 0, displaySize.height > 0 else { return nil }
+        let fx = min(max(p.x / displaySize.width, 0), 1)
+        let fy = min(max(p.y / displaySize.height, 0), 1)
+        return (.number((fx * 10_000).rounded() / 10_000), .number((fy * 10_000).rounded() / 10_000))
+    }
+
+    /// A tap lands as a left click (two quick ones make a double click on
+    /// the Mac, which counts them itself).
+    func click(at p: CGPoint) {
+        guard let (x, y) = fraction(p) else { return }
+        send(["type": "pointer", "action": "click", "x": x, "y": y])
+    }
+
+    func rightClick(at p: CGPoint) {
+        guard let (x, y) = fraction(p) else { return }
+        send(["type": "pointer", "action": "right", "x": x, "y": y])
+    }
+
+    /// A finger dragging the picture by `d` (display points) moves the
+    /// content the same way: the Mac scrolls naturally.
+    func scroll(at p: CGPoint, by d: CGVector) {
+        guard let (x, y) = fraction(p) else { return }
+        // `d` arrives as the page's scroll delta (finger drag reversed);
+        // the Mac wants the finger's own movement.
+        scrollRemainder.dx -= d.dx
+        scrollRemainder.dy -= d.dy
+        let dx = scrollRemainder.dx.rounded(.towardZero)
+        let dy = scrollRemainder.dy.rounded(.towardZero)
+        guard dx != 0 || dy != 0 else { return }
+        scrollRemainder.dx -= dx
+        scrollRemainder.dy -= dy
+        send(["type": "scroll", "x": x, "y": y, "dx": .number(dx), "dy": .number(dy)])
+    }
+
+    func type(_ text: String) {
+        guard !text.isEmpty else { return }
+        send(["type": "text", "text": .string(text)])
+    }
+
+    /// A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c", "up".
+    func key(_ name: String) {
+        send(["type": "key", "key": .string(name)])
+    }
+}

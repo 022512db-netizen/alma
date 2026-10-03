@@ -1,0 +1,405 @@
+/**
+ * Live view + remote control of the Mac's screen for the phone: `/ws/screen`.
+ *
+ * The phone can watch the whole desktop while the agent drives the computer
+ * (Computer Use) and take over with its own finger: taps, drags, scrolls and
+ * typing come back over the same socket (or the WebRTC data channel) and are
+ * posted through the helper's global HID tap — the real cursor moves, exactly
+ * like a mouse and keyboard plugged into the Mac. Coordinates on the wire are
+ * 0…1 fractions of the display, so neither side needs the other's pixel size.
+ *
+ * Picture, best first:
+ *   1. WebRTC H.264 video of the display captured by Chromium itself (needs
+ *      the app's Screen Recording grant; the bridge window does the capture).
+ *   2. WebRTC video painted from helper screenshots (no app grant needed, the
+ *      helper has its own; ~8 fps).
+ *   3. JPEG frames on this socket (before the peer connection is up, or when
+ *      it fails) — same screenshots, so the phone is never blank.
+ *
+ * Wire (JSON text frames):
+ *   mac -> phone : {type:'status', bound, displayId, width, height, scale, mode, error?}
+ *                  {type:'frame', data, width, height, seq}
+ *                  {type:'viewport', width, height}   // pixel size of the JPEG frames
+ *                  {type:'error', message}
+ *                  {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate} | {type:'rtc', state}
+ *   phone -> mac : {type:'pointer', action:'move'|'down'|'up'|'click'|'double'|'right'|'middle', x, y, button?}
+ *                  {type:'scroll', x, y, dx, dy}       // dx/dy in Mac points, natural direction
+ *                  {type:'text', text} | {type:'key', key}
+ *                  {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
+ */
+
+import { desktopCapturer, screen, systemPreferences } from 'electron';
+import { randomBytes } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { WebSocket } from 'ws';
+import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
+import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
+import { computerUseManager, type RemoteInputArgs } from './tools/computerUseManager';
+import type { IabFrame } from './tools/iabManager';
+
+export interface ScreenLiveOptions {
+    /** ICE servers for the WebRTC upgrade (TURN credentials come from the relay). */
+    iceServers?: () => Promise<RtcIceServer[]>;
+    /** CGDirectDisplayID to show; the main display when omitted. */
+    displayId?: number;
+}
+
+const FALLBACK_ICE_SERVERS: RtcIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+
+// Helper screenshots: each one is a ScreenCaptureKit grab plus a JPEG encode
+// in the helper process. 8 fps reads as live for a desktop while leaving the
+// helper free for the agent's own AX work.
+const JPEG_INTERVAL_MS = 125;
+const JPEG_MAX_WIDTH = 1280;
+const JPEG_QUALITY = 0.55;
+// The agent's AX traversals share the helper; right after one of its actions
+// the capture steps aside (see pipFrameSources for the same rule).
+const YIELD_TO_ACTION_MS = 400;
+const MAX_BUFFERED_BYTES = 1_500_000;
+// Chromium's own display capture is scaled to fit this box before encoding.
+const VIDEO_MAX_EDGE = 1920;
+const ERROR_THROTTLE_MS = 2_000;
+/** Log the phone's input instead of posting it (testing against a live desktop). */
+const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
+
+function displayInfo(displayId?: number) {
+    const all = screen.getAllDisplays();
+    const d = (displayId ? all.find(x => x.id === displayId) : undefined) ?? screen.getPrimaryDisplay();
+    return { id: d.id, width: d.bounds.width, height: d.bounds.height, scale: d.scaleFactor };
+}
+
+/** The desktopCapturer source for a display — only when the app already holds Screen Recording (asking prompts on the user's screen). */
+async function displaySource(displayId: number): Promise<RtcDisplaySource | undefined> {
+    if (process.platform !== 'darwin') return undefined;
+    if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
+    try {
+        const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+        const match = sources.find(s => s.display_id === String(displayId)) ?? sources[0];
+        if (!match) return undefined;
+        return { kind: 'display', id: match.id, maxWidth: VIDEO_MAX_EDGE, maxHeight: VIDEO_MAX_EDGE };
+    } catch (e) {
+        console.warn('[screen-live] desktop sources unavailable:', e instanceof Error ? e.message : e);
+        return undefined;
+    }
+}
+
+export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions = {}): void {
+    let closed = false;
+    let seq = 0;
+    let rtc: RtcSession | null = null;
+    let rtcConnected = false;
+    // The bridge captures the display itself: helper screenshots are not needed while it streams.
+    let rtcNative = false;
+    let rtcGeneration = 0;
+    let viewportW = 0;
+    let viewportH = 0;
+    let latestFrame: IabFrame | null = null;
+    let pumpTimer: NodeJS.Timeout | null = null;
+    let pumpBusy = false;
+    let captureFailures = 0;
+    let lastErrorAt = 0;
+    let inputQueue: Promise<void> = Promise.resolve();
+    const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
+    const display = displayInfo(options.displayId);
+    const helper = computerUseManager.isAvailable();
+
+    const send = (msg: Record<string, unknown>) => {
+        if (closed || ws.readyState !== ws.OPEN) return;
+        try {
+            ws.send(JSON.stringify(msg));
+        } catch {
+            // closing
+        }
+    };
+
+    const sendError = (message: string, force = false) => {
+        const now = Date.now();
+        if (!force && now - lastErrorAt < ERROR_THROTTLE_MS) return;
+        lastErrorAt = now;
+        send({ type: 'error', message });
+    };
+
+    const mode = () => (rtcConnected ? (rtcNative ? 'video' : 'video-jpeg') : 'jpeg');
+    const sendStatus = (extra: Record<string, unknown> = {}) => {
+        send({
+            type: 'status',
+            bound: helper,
+            displayId: display.id,
+            width: display.width,
+            height: display.height,
+            scale: display.scale,
+            mode: mode(),
+            ...extra,
+        });
+    };
+
+    const announceViewport = (frame: IabFrame) => {
+        if (frame.width === viewportW && frame.height === viewportH) return;
+        viewportW = frame.width;
+        viewportH = frame.height;
+        send({ type: 'viewport', width: frame.width, height: frame.height });
+    };
+
+    const sendFrame = (frame: IabFrame) => {
+        if (closed) return;
+        announceViewport(frame);
+        if (rtcConnected) return;
+        if (ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
+        seq += 1;
+        send({ type: 'frame', data: frame.data, width: frame.width, height: frame.height, seq });
+    };
+
+    const onFrame = (frame: IabFrame) => {
+        latestFrame = frame;
+        if (rtc && !rtcNative) rtc.sendFrame(frame);
+        if (rtcConnected) {
+            announceViewport(frame);
+            return;
+        }
+        sendFrame(frame);
+    };
+
+    // ---- helper screenshot pump (modes 2 and 3) ----
+    const schedule = (ms: number) => {
+        if (closed || pumpTimer) return;
+        pumpTimer = setTimeout(
+            () => {
+                pumpTimer = null;
+                void tick();
+            },
+            Math.max(ms, 0)
+        );
+    };
+
+    const tick = async () => {
+        if (closed || pumpBusy) return;
+        if (rtcConnected && rtcNative) {
+            // Chromium streams the display; wake up now and then in case the video path drops.
+            schedule(JPEG_INTERVAL_MS * 4);
+            return;
+        }
+        if (msSinceLastComputerUseAction() < YIELD_TO_ACTION_MS) {
+            schedule(80);
+            return;
+        }
+        if (!rtcConnected && ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+            schedule(40);
+            return;
+        }
+        pumpBusy = true;
+        const startedAt = Date.now();
+        try {
+            const r = await computerUseManager.shotDisplay({ out: tmpPath, max_width: JPEG_MAX_WIDTH, quality: JPEG_QUALITY, display_id: options.displayId });
+            const buf = await fs.readFile(r.path);
+            captureFailures = 0;
+            onFrame({ data: buf.toString('base64'), width: r.width, height: r.height });
+        } catch (e) {
+            captureFailures += 1;
+            const message = e instanceof Error ? e.message : String(e);
+            if (captureFailures === 1) sendError(`Screen capture failed: ${message}`, true);
+            pumpBusy = false;
+            schedule(Math.min(5_000, 500 * captureFailures));
+            return;
+        }
+        pumpBusy = false;
+        schedule(JPEG_INTERVAL_MS - (Date.now() - startedAt));
+    };
+
+    // ---- input ----
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    const frac = (v: unknown) => Math.min(1, Math.max(0, num(v)));
+    const remote = (args: RemoteInputArgs) => {
+        if (INPUT_DRY_RUN) {
+            // A developer's own machine under test: log what the phone sent
+            // instead of moving the mouse out from under them.
+            console.log('[screen-live] dry-run input', JSON.stringify(args));
+            return;
+        }
+        inputQueue = inputQueue
+            .then(() => computerUseManager.remoteInput(args))
+            .then(() => undefined)
+            .catch(e => sendError(e instanceof Error ? e.message : String(e)));
+    };
+
+    const handleInput = (msg: Record<string, unknown>) => {
+        const display_id = options.displayId;
+        switch (msg.type) {
+            case 'pointer': {
+                const action = String(msg.action || 'click');
+                if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
+                const button = msg.button === 'right' || msg.button === 'middle' ? msg.button : 'left';
+                remote({ kind: 'pointer', action: action as 'click', x: frac(msg.x), y: frac(msg.y), button, display_id });
+                break;
+            }
+            case 'scroll':
+                remote({ kind: 'scroll', x: frac(msg.x), y: frac(msg.y), dx: num(msg.dx), dy: num(msg.dy), display_id });
+                break;
+            case 'text':
+                if (typeof msg.text === 'string' && msg.text) remote({ kind: 'text', text: msg.text, display_id });
+                break;
+            case 'key':
+                if (typeof msg.key === 'string' && msg.key) remote({ kind: 'key', key: msg.key, display_id });
+                break;
+            case 'rtc_start':
+                void startRtc(msg.relayOnly === true);
+                break;
+            case 'rtc_answer':
+                if (typeof msg.sdp === 'string') rtc?.answer(msg.sdp);
+                break;
+            case 'rtc_ice':
+                if (msg.candidate && typeof msg.candidate === 'object') rtc?.addIce(msg.candidate);
+                break;
+            case 'rtc_stop':
+                stopRtc('closed');
+                break;
+            default:
+                break;
+        }
+    };
+
+    // ---- WebRTC ----
+    const stopRtc = (state: string) => {
+        const wasConnected = rtcConnected;
+        const session = rtc;
+        rtc = null;
+        rtcConnected = false;
+        rtcNative = false;
+        rtcGeneration += 1;
+        try {
+            session?.close();
+        } catch {
+            // already gone
+        }
+        if (session) send({ type: 'rtc', state });
+        if (wasConnected) {
+            sendStatus();
+            if (latestFrame) sendFrame(latestFrame);
+            // The pump idled while Chromium streamed; bring it back now.
+            if (pumpTimer) {
+                clearTimeout(pumpTimer);
+                pumpTimer = null;
+            }
+            schedule(0);
+        }
+    };
+
+    const startRtc = async (relayOnly: boolean) => {
+        stopRtc('closed');
+        if (!iabRtcBridge.available) {
+            send({ type: 'rtc', state: 'unavailable' });
+            return;
+        }
+        const generation = rtcGeneration;
+        let iceServers: RtcIceServer[] = FALLBACK_ICE_SERVERS;
+        try {
+            const fetched = options.iceServers ? await options.iceServers() : [];
+            if (fetched.length > 0) iceServers = fetched;
+        } catch (e) {
+            console.warn('[screen-live] ICE servers unavailable, STUN only:', e instanceof Error ? e.message : e);
+        }
+        if (closed || generation !== rtcGeneration) return;
+        if (relayOnly && !iceServers.some(s => (Array.isArray(s.urls) ? s.urls : [s.urls]).some(u => u.startsWith('turn')))) {
+            send({ type: 'rtc', state: 'failed' });
+            send({ type: 'error', message: 'No TURN server available for a relay-only connection' });
+            return;
+        }
+        const source = await displaySource(display.id);
+        if (closed || generation !== rtcGeneration) return;
+        try {
+            const session = await iabRtcBridge.createSession({
+                iceServers,
+                relayOnly,
+                width: latestFrame?.width,
+                height: latestFrame?.height,
+                source,
+                handlers: {
+                    onOffer: sdp => {
+                        if (rtc !== session) return;
+                        send({ type: 'rtc_offer', sdp, iceServers });
+                    },
+                    onIce: candidate => {
+                        if (rtc !== session) return;
+                        send({ type: 'rtc_ice', candidate });
+                    },
+                    onSource: kind => {
+                        if (rtc !== session) return;
+                        rtcNative = kind === 'display';
+                        console.log(`[screen-live] video source: ${kind}`);
+                    },
+                    onState: state => {
+                        if (rtc !== session) return;
+                        console.log(`[screen-live] rtc ${state}`);
+                        if (state === 'connected') {
+                            rtcConnected = true;
+                            send({ type: 'rtc', state });
+                            sendStatus();
+                            if (latestFrame && !rtcNative) {
+                                announceViewport(latestFrame);
+                                session.sendFrame(latestFrame);
+                            }
+                            return;
+                        }
+                        if (state === 'failed' || state === 'closed') {
+                            stopRtc(state);
+                            return;
+                        }
+                        rtcConnected = false;
+                        send({ type: 'rtc', state });
+                        if (state === 'disconnected' && latestFrame) sendFrame(latestFrame);
+                    },
+                    onInput: text => {
+                        let msg: Record<string, unknown>;
+                        try {
+                            msg = JSON.parse(text);
+                        } catch {
+                            return;
+                        }
+                        if (msg && typeof msg === 'object' && !String(msg.type).startsWith('rtc_')) handleInput(msg);
+                    },
+                },
+            });
+            if (closed || generation !== rtcGeneration) {
+                session.close();
+                return;
+            }
+            rtc = session;
+            if (latestFrame && !rtcNative) session.sendFrame(latestFrame);
+        } catch (e) {
+            send({ type: 'rtc', state: 'failed' });
+            send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
+        }
+    };
+
+    // ---- lifecycle ----
+    if (process.platform !== 'darwin') {
+        sendStatus({ bound: false, error: 'Screen streaming is only available on macOS' });
+    } else if (!helper) {
+        sendStatus({ bound: false, error: 'The Alma Computer Use helper is not available' });
+    } else {
+        sendStatus();
+        schedule(0);
+    }
+
+    ws.on('message', raw => {
+        let msg: Record<string, unknown>;
+        try {
+            msg = JSON.parse(String(raw));
+        } catch {
+            return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+        handleInput(msg);
+    });
+
+    ws.on('close', () => {
+        closed = true;
+        if (pumpTimer) {
+            clearTimeout(pumpTimer);
+            pumpTimer = null;
+        }
+        stopRtc('closed');
+        void fs.unlink(tmpPath).catch(() => undefined);
+    });
+}

@@ -183,6 +183,19 @@ const CONNECT_TIMEOUT_MS = 4_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const SHOT_TIMEOUT_MS = 30_000;
 
+export type RemoteInputArgs =
+    | {
+          kind: 'pointer';
+          action: 'move' | 'down' | 'up' | 'click' | 'double' | 'right' | 'middle';
+          x: number;
+          y: number;
+          button?: 'left' | 'right' | 'middle';
+          display_id?: number;
+      }
+    | { kind: 'scroll'; x: number; y: number; dx: number; dy: number; display_id?: number }
+    | { kind: 'key'; key: string; display_id?: number }
+    | { kind: 'text'; text: string; display_id?: number };
+
 type Cmd =
     | 'ping'
     | 'permissions'
@@ -206,6 +219,7 @@ type Cmd =
     | 'raise'
     | 'shot'
     | 'shot_display'
+    | 'remote_input'
     | 'lens'
     | 'appshot_monitor_start'
     | 'appshot_monitor_stop'
@@ -409,6 +423,15 @@ class ComputerUseManager {
      * the encode. Used by the Activity Recorder (see activityRecorderService).
      * `quality` is 0.0–1.0 JPEG compression factor.
      */
+    /**
+     * Human remote control from the phone (`/ws/screen`): posts through the
+     * global HID tap and moves the real cursor on purpose. Coordinates are
+     * 0…1 fractions of the display's bounds.
+     */
+    async remoteInput(args: RemoteInputArgs): Promise<{ ok: boolean; display: { id: number; width: number; height: number } }> {
+        return this.call('remote_input', args) as Promise<{ ok: boolean; display: { id: number; width: number; height: number } }>;
+    }
+
     async shotDisplay(args: {
         out: string;
         max_width?: number;

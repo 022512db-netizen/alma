@@ -37,6 +37,10 @@ enum DevFlags {
     /// Once a reply starts streaming, type this into the composer and send
     /// it a few seconds later: a mid-turn steer without a tap.
     nonisolated(unsafe) static let steerText = ProcessInfo.processInfo.environment["ALMA_DEV_STEER_TEXT"] ?? ""
+    /// Show a drawn stand-in desktop as soon as the Mac screen binds.
+    nonisolated(unsafe) static let screenFakeFrame = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FAKE_FRAME"] == "1"
+    /// Float the Mac-screen thumbnail over the chat from the start.
+    nonisolated(unsafe) static let screenPIP = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PIP"] == "1"
     #else
     static let expandAll = false
     static let openFirstTool = false
@@ -50,6 +54,8 @@ enum DevFlags {
     static let browserZoom = 0.0
     static let browserFakeFrame = false
     static let steerText = ""
+    static let screenFakeFrame = false
+    static let screenPIP = false
     #endif
 }
 

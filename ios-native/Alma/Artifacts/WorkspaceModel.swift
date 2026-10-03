@@ -41,6 +41,9 @@ final class WorkspaceModel {
 
     /// The Mac's in-app browser for this thread, streamed live (Browser tab).
     let browser: BrowserLiveModel
+    /// The Mac's whole desktop, streamed live and driven from here (Screen tab,
+    /// and the floating thumbnail over the chat while the agent uses the Mac).
+    let screen: ScreenLiveModel
 
     /// The Mac's terminals for this thread (Terminal tab); each one is a PTY
     /// on the Mac that the phone mirrors over `/ws/terminal/<id>`.
@@ -58,6 +61,7 @@ final class WorkspaceModel {
         self.threadId = threadId
         self.app = app
         browser = BrowserLiveModel(app: app)
+        screen = ScreenLiveModel(app: app)
     }
 
     var api: AlmaAPI? { app.api }
