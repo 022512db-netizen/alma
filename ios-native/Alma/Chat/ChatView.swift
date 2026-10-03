@@ -65,6 +65,9 @@ struct ChatView: View {
     @State private var rescueGeneration = 0
     /// DEBUG stand-in for the software keyboard (DevFlags.fakeKeyboard).
     @State private var devKeyboard: CGFloat = 0
+    /// Whether this visit already asked `ReadMarks` about an unread reply.
+    @State private var landingChecked = false
+    @Environment(\.scenePhase) private var scenePhase
 
     /// How close to the end still counts as "at the bottom" (points).
     private static let bottomSlack: CGFloat = 48
@@ -130,14 +133,14 @@ struct ChatView: View {
     /// Re-runs the landing once the page has a loaded conversation.
     private var landingKey: String { "\(app.landOnAnswerThreadId == model.threadId)-\(model.loaded)-\(model.messages.isEmpty)" }
 
-    /// A tapped notification: the reader came for the reply, so the page
-    /// opens at the start of its answer, with the thinking and tool rows
-    /// above it, not at the end of a long answer (Been). A reply still
-    /// being written, or one that is all tool rows, keeps the end.
+    /// A tapped notification, or a reply this phone has not shown yet: the
+    /// reader came for the reply, so the page opens at the start of its
+    /// answer, with the thinking and tool rows above it, not at the end of
+    /// a long answer (Been). A reply still being written keeps the end, and
+    /// so does one that is all tool rows (it has no answer marker).
     private func landOnAnswer(_ proxy: ScrollViewProxy) {
         guard !model.isGenerating,
-              let last = model.messages.last, last.role == .assistant,
-              last.parts.contains(where: { $0.kind == .reasoning || $0.kind == .tool }) else { return }
+              let last = model.messages.last, last.role == .assistant else { return }
         Log.view.info("landing on answer \(model.threadId.suffix(8)) message=\(last.id.suffix(8))")
         pinToBubble = false
         follow = false
@@ -145,7 +148,13 @@ struct ChatView: View {
         // Again once the rows above have re-measured.
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(250))
-            if !dragging { proxy.scrollTo(Self.answerAnchor(last.id), anchor: .top) }
+            guard !dragging else { return }
+            proxy.scrollTo(Self.answerAnchor(last.id), anchor: .top)
+            // The page sat at its end when the first scroll was asked for,
+            // and the geometry pass that saw it there handed the pin back.
+            follow = false
+            try? await Task.sleep(for: .milliseconds(300))
+            logLayout("landed")
         }
     }
 
@@ -410,11 +419,17 @@ struct ChatView: View {
                 }
                 .onAppear { rescueProxy = proxy }
                 .task(id: landingKey) {
-                    guard app.landOnAnswerThreadId == model.threadId, model.loaded, !model.messages.isEmpty else { return }
+                    guard model.loaded, !model.messages.isEmpty else { return }
+                    let fromNotification = app.landOnAnswerThreadId == model.threadId
+                    // An unread reply decides once per visit, on the first
+                    // loaded list; a notification tap always does.
+                    guard fromNotification || !landingChecked else { return }
+                    landingChecked = true
+                    guard fromNotification || ReadMarks.hasUnreadReply(model) else { return }
                     // After the rows have laid out from the bottom anchor.
                     try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled, app.landOnAnswerThreadId == model.threadId else { return }
-                    app.landOnAnswerThreadId = nil
+                    guard !Task.isCancelled else { return }
+                    if app.landOnAnswerThreadId == model.threadId { app.landOnAnswerThreadId = nil }
                     landOnAnswer(proxy)
                 }
                 .onChange(of: model.messages.count) { old, new in
@@ -597,8 +612,13 @@ struct ChatView: View {
             app.attach(model)
             if model.needsLoad { model.load() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            // Leaving the app on this page counts as having seen its reply.
+            if phase == .background { ReadMarks.markSeen(model) }
+        }
         .onDisappear {
             Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
+            ReadMarks.markSeen(model)
             if app.visibleThread === model { app.visibleThread = nil }
             app.releaseThreadModel(model)
         }
@@ -753,5 +773,50 @@ final class ScrollMemo {
     /// run (iOS 27) can show us what its layout did. Capped per view.
     var jumpLogs = 0
     var quietSince = Date.distantFuture
+}
+
+/// Which finished reply each conversation last showed on this phone, so a
+/// conversation opened from the list can tell a reply the reader has not
+/// seen (it finished after they left, or on the Mac) and open at its start.
+/// Kept per phone: what the Mac's window showed says nothing about what was
+/// read here.
+enum ReadMarks {
+    private static let seenKey = "chat.seenReplies"
+    private static let sinceKey = "chat.seenRepliesSince"
+    private static let cap = 800
+
+    /// Called as the reader leaves a page. A reply still being written is
+    /// not seen yet: its end arrives after they have gone.
+    @MainActor static func markSeen(_ model: ThreadModel) {
+        guard model.loaded, !model.isGenerating,
+              let last = model.messages.last, last.role == .assistant, !last.isOptimistic else { return }
+        var seen = UserDefaults.standard.dictionary(forKey: seenKey) as? [String: String] ?? [:]
+        guard seen[model.threadId] != last.id else { return }
+        seen[model.threadId] = last.id
+        // Bounded: a forgotten mark only means that conversation falls
+        // back to the `since` rule.
+        if seen.count > cap {
+            for key in seen.keys.shuffled().prefix(seen.count - cap * 3 / 4) where key != model.threadId { seen[key] = nil }
+        }
+        UserDefaults.standard.set(seen, forKey: seenKey)
+    }
+
+    /// The last message is a finished reply this phone has not shown. In a
+    /// conversation never opened here, only a reply written after this
+    /// phone started keeping marks counts, so updating the app does not
+    /// make every old conversation jump.
+    @MainActor static func hasUnreadReply(_ model: ThreadModel) -> Bool {
+        guard !model.isGenerating, let last = model.messages.last, last.role == .assistant else { return false }
+        let seen = UserDefaults.standard.dictionary(forKey: seenKey) as? [String: String] ?? [:]
+        if let mark = seen[model.threadId] { return mark != last.id }
+        return last.createdAt > since
+    }
+
+    private static var since: Date {
+        if let d = UserDefaults.standard.object(forKey: sinceKey) as? Date { return d }
+        let now = Date()
+        UserDefaults.standard.set(now, forKey: sinceKey)
+        return now
+    }
 }
 
