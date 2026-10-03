@@ -84,9 +84,14 @@ enum ImageAnnotation {
             let colorHex: String
             let label: String
         }
-        let png: Data
+        /// The flattened image: JPEG for opaque pictures, PNG only when the
+        /// source really has see-through pixels.
+        let data: Data
+        let mediaType: String
         let marks: [Mark]
         let note: String
+
+        var filename: String { mediaType == "image/png" ? "annotated-edit.png" : "annotated-edit.jpg" }
     }
 
     /// The desktop's palette, in the same order.
@@ -148,17 +153,53 @@ enum ImageAnnotation {
 
     // MARK: Export
 
+    /// JPEG quality for the flattened export. 0.88 keeps marks and text crisp
+    /// while a 2200 px picture lands around 300–600 KB instead of the 4–10 MB
+    /// a PNG of the same frame costs; that PNG is what made Apply crawl over
+    /// a phone uplink (the relay ships the whole body as one base64 frame).
+    static let jpegQuality: CGFloat = 0.88
+
+    /// Whether any pixel is actually see-through. Images that merely carry an
+    /// alpha channel (every Mac screenshot does) count as opaque, so they can
+    /// go out as JPEG. Samples a 64 px render: a hole big enough to matter
+    /// in the edit survives the downscale as a non-opaque sample.
+    nonisolated static func hasTransparency(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return false }
+        switch cg.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        let side = 64
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .low
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return false }
+        var i = 3
+        while i < pixels.count {
+            if pixels[i] < 250 { return true }
+            i += 4
+        }
+        return false
+    }
+
     /// The image with every mark and number painted on, at its own size
-    /// (capped), as PNG. Runs off the main actor: a 2200 px render is work.
-    nonisolated static func flatten(_ image: UIImage, regions: [Region]) -> Data? {
+    /// (capped). Runs off the main actor: a 2200 px render is work.
+    nonisolated static func flatten(_ image: UIImage, regions: [Region]) -> (data: Data, mediaType: String)? {
         let pxW = image.size.width * image.scale, pxH = image.size.height * image.scale
         guard pxW > 0, pxH > 0 else { return nil }
         let k = min(1, maxExportSide / max(pxW, pxH))
         let size = CGSize(width: (pxW * k).rounded(), height: (pxH * k).rounded())
+        let transparent = hasTransparency(image)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        format.opaque = false
-        return UIGraphicsImageRenderer(size: size, format: format).pngData { ctx in
+        format.opaque = !transparent
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let draw: (UIGraphicsImageRendererContext) -> Void = { ctx in
             image.draw(in: CGRect(origin: .zero, size: size))
             let cg = ctx.cgContext
             let width = lineWidth(for: size)
@@ -192,6 +233,8 @@ enum ImageAnnotation {
                 text.draw(at: CGPoint(x: c.x - bounds.width / 2, y: c.y - bounds.height / 2 + radius * 0.05))
             }
         }
+        if transparent { return (renderer.pngData(actions: draw), "image/png") }
+        return (renderer.jpegData(withCompressionQuality: jpegQuality, actions: draw), "image/jpeg")
     }
 }
 
@@ -293,7 +336,7 @@ struct ImageAnnotateView: View {
                     } else {
                         Image(systemName: "paperplane.fill").font(.footnote.weight(.semibold))
                     }
-                    Text("Apply").font(.subheadline.weight(.semibold))
+                    Text(applying ? "Sending" : "Apply").font(.subheadline.weight(.semibold))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
@@ -731,14 +774,14 @@ struct ImageAnnotateView: View {
             .map { ImageAnnotation.Result.Mark(index: $0.index, colorHex: $0.colorHex, label: $0.label.trimmingCharacters(in: .whitespaces)) }
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
-            let png = await Task.detached(priority: .userInitiated) { ImageAnnotation.flatten(image, regions: regions) }.value
-            guard let png else {
+            let flat = await Task.detached(priority: .userInitiated) { ImageAnnotation.flatten(image, regions: regions) }.value
+            guard let flat else {
                 applying = false
                 failure = "The image couldn't be rendered."
                 return
             }
             do {
-                try await onApply(ImageAnnotation.Result(png: png, marks: marks, note: note))
+                try await onApply(ImageAnnotation.Result(data: flat.data, mediaType: flat.mediaType, marks: marks, note: note))
             } catch {
                 Haptics.notify(.error)
                 applying = false
