@@ -56,6 +56,12 @@ struct ScreenFullView: View {
                     live.dictation.startSample()
                 }
             }
+            if DevFlags.clipboardSample {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(3000))
+                    live.debugReceive(["type": "clipboard", "text": "Copied on the Mac, now on the phone"])
+                }
+            }
             #endif
         }
         .onDisappear {
@@ -99,6 +105,8 @@ struct ScreenFullView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
                     .lineLimit(1)
+                    .contentTransition(.opacity)
+                    .animation(Motion.snappy, value: live.clipboardNotice)
                 if zoom.scale > 1 {
                     Button {
                         Haptics.selection()
@@ -139,6 +147,7 @@ struct ScreenFullView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? "Connecting…" }
         guard live.bound else { return live.lastError ?? "No display" }
+        if live.clipboardNotice { return "Copied from the Mac" }
         let size = live.displaySize
         let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
         return live.rtcActive ? "\(dims) · Live" : dims

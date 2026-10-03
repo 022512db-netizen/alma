@@ -51,6 +51,8 @@ enum DevFlags {
     nonisolated(unsafe) static let annotateSample = ProcessInfo.processInfo.environment["ALMA_DEV_ANNOTATE_SAMPLE"] == "1"
     /// The microphone plays back a scripted transcript (no mic on a simulator).
     nonisolated(unsafe) static let dictationSample = ProcessInfo.processInfo.environment["ALMA_DEV_DICTATION_SAMPLE"] == "1"
+    /// Pretend the Mac pushed its clipboard over shortly after the Screen page opens.
+    nonisolated(unsafe) static let clipboardSample = ProcessInfo.processInfo.environment["ALMA_DEV_CLIPBOARD_SAMPLE"] == "1"
     #else
     static let expandAll = false
     static let openFirstTool = false
@@ -71,6 +73,7 @@ enum DevFlags {
     static let annotate = false
     static let annotateSample = false
     static let dictationSample = false
+    static let clipboardSample = false
     #endif
 }
 

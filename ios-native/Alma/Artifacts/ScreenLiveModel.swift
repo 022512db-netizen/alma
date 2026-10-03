@@ -34,6 +34,9 @@ final class ScreenLiveModel {
     private(set) var lastError: String?
     /// Voice input, shared by the Screen tab and the full-screen page.
     let dictation = Dictation()
+    /// True for a moment after the Mac's clipboard landed on the phone.
+    private(set) var clipboardNotice = false
+    @ObservationIgnored private var clipboardNoticeTask: Task<Void, Never>?
 
     private(set) var videoTrack: RTCVideoTrack?
     private(set) var rtcState = "idle"
@@ -139,6 +142,11 @@ final class ScreenLiveModel {
     private func seedFakeFrame() {}
     #endif
 
+    #if DEBUG
+    /// Feed a message as if the Mac had sent it (screenshot runs).
+    func debugReceive(_ json: JSONValue) { handle(json) }
+    #endif
+
     private func handle(_ json: JSONValue) {
         switch json["type"]?.string {
         case "status":
@@ -170,6 +178,17 @@ final class ScreenLiveModel {
             if state == "failed" || state == "closed" || state == "unavailable" { stopRTC(state: state) }
         case "error":
             lastError = json["message"]?.string
+        case "clipboard":
+            // Copied on the Mac while we watch: it is the phone's now too.
+            guard let text = json["text"]?.string, !text.isEmpty else { return }
+            UIPasteboard.general.string = text
+            clipboardNotice = true
+            clipboardNoticeTask?.cancel()
+            clipboardNoticeTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(2400))
+                guard !Task.isCancelled else { return }
+                self?.clipboardNotice = false
+            }
         default:
             break
         }
@@ -309,5 +328,15 @@ final class ScreenLiveModel {
     /// A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c", "up".
     func key(_ name: String) {
         send(["type": "key", "key": .string(name)])
+    }
+
+    /// Put the phone's clipboard on the Mac's and paste it there. Reading
+    /// the pasteboard is what shows the system's paste notice, so this
+    /// only happens on an explicit tap.
+    @discardableResult
+    func pastePhoneClipboard() -> Bool {
+        guard let text = UIPasteboard.general.string, !text.isEmpty else { return false }
+        send(["type": "clipboard", "text": .string(text), "paste": .bool(true)])
+        return true
     }
 }

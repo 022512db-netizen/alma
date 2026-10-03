@@ -39,6 +39,12 @@ struct ScreenLiveView: View {
                     live.dictation.startSample()
                 }
             }
+            if DevFlags.clipboardSample {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(3000))
+                    live.debugReceive(["type": "clipboard", "text": "Copied on the Mac, now on the phone"])
+                }
+            }
             #endif
         }
         .onDisappear { live.release() }
@@ -53,8 +59,10 @@ struct ScreenLiveView: View {
                 .frame(width: 6, height: 6)
             Text(statusText)
                 .font(.footnote)
-                .foregroundStyle(Theme.Text.secondary)
+                .foregroundStyle(live.clipboardNotice ? Theme.Text.primary : Theme.Text.secondary)
                 .lineLimit(1)
+                .contentTransition(.opacity)
+                .animation(Motion.snappy, value: live.clipboardNotice)
             Spacer(minLength: 0)
             if zoom.scale > 1 {
                 Button {
@@ -89,6 +97,7 @@ struct ScreenLiveView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? "Connecting…" }
         guard live.bound else { return live.lastError ?? "No display" }
+        if live.clipboardNotice { return "Copied from the Mac" }
         let size = live.displaySize
         let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
         return live.rtcActive ? "\(dims) · Live" : dims
@@ -161,6 +170,7 @@ struct ScreenKeyboardBar: View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
+                    ScreenPasteButton(live: live)
                     ForEach(Self.keys, id: \.key) { k in
                         Button {
                             Haptics.selection()
@@ -308,6 +318,42 @@ struct ScreenStage: View {
 // MARK: - Button style
 
 /// The microphone: tap to start dictating. Lit while listening.
+/// The phone's clipboard, pasted on the Mac. Sits first in the key row:
+/// the one key the Mac's keyboard cannot offer. Whether there is anything
+/// to paste is known without reading the pasteboard (no system notice).
+struct ScreenPasteButton: View {
+    let live: ScreenLiveModel
+
+    @State private var hasText = UIPasteboard.general.hasStrings
+
+    var body: some View {
+        Button {
+            Haptics.impact(.light)
+            live.pastePhoneClipboard()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "doc.on.clipboard")
+                Text("Paste")
+            }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Theme.accent)
+            .frame(height: 30)
+            .padding(.horizontal, 10)
+            .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.pressable)
+        .disabled(!live.bound || !hasText)
+        .opacity(hasText ? 1 : 0.45)
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+            hasText = UIPasteboard.general.hasStrings
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            hasText = UIPasteboard.general.hasStrings
+        }
+        .accessibilityLabel("Paste the phone's clipboard on the Mac")
+    }
+}
+
 struct ScreenMicButton: View {
     let live: ScreenLiveModel
     /// On the full-screen page's dark chrome.

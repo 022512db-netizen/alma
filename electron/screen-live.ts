@@ -28,7 +28,7 @@
  *                  {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  */
 
-import { desktopCapturer, screen, systemPreferences } from 'electron';
+import { clipboard, desktopCapturer, screen, systemPreferences } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -63,6 +63,9 @@ const VIDEO_MAX_EDGE = 1920;
 const ERROR_THROTTLE_MS = 2_000;
 /** Log the phone's input instead of posting it (testing against a live desktop). */
 const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
+/** Clipboard text longer than this stays on the machine it was copied on. */
+const CLIPBOARD_MAX_CHARS = 64 * 1024;
+const CLIPBOARD_POLL_MS = 1000;
 
 function displayInfo(displayId?: number) {
     const all = screen.getAllDisplays();
@@ -101,6 +104,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let captureFailures = 0;
     let lastErrorAt = 0;
     let inputQueue: Promise<void> = Promise.resolve();
+    let clipTimer: NodeJS.Timeout | null = null;
+    let lastClip: string | null = null;
     const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
     const display = displayInfo(options.displayId);
     const helper = computerUseManager.isAvailable();
@@ -223,9 +228,53 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             .catch(e => sendError(e instanceof Error ? e.message : String(e)));
     };
 
+    // ---- clipboard ----
+    // Text copied on the Mac while the phone watches goes to the phone;
+    // the phone's clipboard comes over on request (optionally pasted at
+    // once). Only changes after the socket opened travel: whatever was on
+    // the Mac's clipboard beforehand is not the phone's business.
+    const watchClipboard = () => {
+        if (clipTimer || INPUT_DRY_RUN) return;
+        try {
+            lastClip = clipboard.readText();
+        } catch {
+            lastClip = '';
+        }
+        clipTimer = setInterval(() => {
+            let text: string;
+            try {
+                text = clipboard.readText();
+            } catch {
+                return;
+            }
+            if (text === lastClip) return;
+            lastClip = text;
+            if (text && text.length <= CLIPBOARD_MAX_CHARS) send({ type: 'clipboard', text });
+        }, CLIPBOARD_POLL_MS);
+    };
+    const acceptClipboard = (msg: Record<string, unknown>) => {
+        const text = typeof msg.text === 'string' ? msg.text : '';
+        if (!text || text.length > CLIPBOARD_MAX_CHARS) return;
+        if (INPUT_DRY_RUN) {
+            console.log('[screen-live] dry-run clipboard', JSON.stringify({ chars: text.length, paste: msg.paste === true }));
+            return;
+        }
+        try {
+            clipboard.writeText(text);
+            lastClip = text; // not echoed back to the phone
+        } catch (e) {
+            sendError(e instanceof Error ? e.message : String(e));
+            return;
+        }
+        if (msg.paste === true) remote({ kind: 'key', key: 'cmd+v', display_id: options.displayId });
+    };
+
     const handleInput = (msg: Record<string, unknown>) => {
         const display_id = options.displayId;
         switch (msg.type) {
+            case 'clipboard':
+                acceptClipboard(msg);
+                break;
             case 'pointer': {
                 const action = String(msg.action || 'click');
                 if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
@@ -381,6 +430,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         sendStatus();
         schedule(0);
     }
+    watchClipboard();
 
     ws.on('message', raw => {
         let msg: Record<string, unknown>;
@@ -398,6 +448,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (pumpTimer) {
             clearTimeout(pumpTimer);
             pumpTimer = null;
+        }
+        if (clipTimer) {
+            clearInterval(clipTimer);
+            clipTimer = null;
         }
         stopRtc('closed');
         void fs.unlink(tmpPath).catch(() => undefined);
