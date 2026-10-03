@@ -10,13 +10,14 @@
  *  - Phases are chronological occurrences, never deduped by type: an
  *    explore → edit → explore run is three phases, and the avatar stack
  *    IS the execution order.
- *  - Loud while live: the rail is open on the whole run so far, in
- *    execution order, with the live phase at its end and no chevron —
- *    you never click to see what it's doing right now. It only ever
- *    grows while the turn runs: the thread is bottom-anchored, so a rail
- *    that swapped a long thought for a one-line tool row yanked the whole
- *    thread to the previous message (or, held at its old height, showed a
- *    blank screen). Nothing above the live edge shrinks mid-turn.
+ *  - Loud while live: the run is a deck of cards — the live phase on top,
+ *    the phases before it peeking out underneath — and no chevron; you
+ *    never click to see what it's doing right now. The deck never shrinks
+ *    while the turn runs: the thread is bottom-anchored, so swapping a long
+ *    thought for a one-line tool row yanked the whole thread to the previous
+ *    message (or, held at its old height, showed a blank screen). Cards are
+ *    one size, like real cards (the tallest dealt, capped low), and a
+ *    card with more than that scrolls inside itself.
  *  - Quiet in history: when the turn ends the whole segment folds into one
  *    32px row ("N tools used"), and the reply becomes the dominant thing.
  *    That fold is the turn's single settle, and it happens under a reply
@@ -465,6 +466,120 @@ export interface ActivitySegmentProps {
 const segmentSelectionState = new Map<string, number | null>();
 const segmentOpenRowsState = new Map<string, Set<string>>();
 const segmentTimelineState = new Map<string, boolean>();
+// The live deck's card height (high-water) survives virtualized remounts too.
+const segmentDeckHeight = new Map<string, number>();
+
+/** Space reserved above the deck for the edges of the cards dealt before. */
+const DECK_PEEK = 12;
+const DECK_DEPTH = 3;
+
+/**
+ * The live run as a deck of cards: the phase running now is the card on top,
+ * the phases before it are the cards underneath, showing only their edges.
+ *
+ * Why a deck that never moves: the thread is bottom-anchored, and phases
+ * have wildly different heights (a long thought, then one Bash row). Swapping
+ * natural-height cards jittered — and every shrink either blanked the screen
+ * or threw the reader back a message. So all cards are one size, like real
+ * cards: the deck's height is the tallest card it has dealt, capped low so a
+ * one-line card after a long thought never sits in a tall empty box; it only
+ * ever grows, and a card with more than that scrolls inside itself, pinned to
+ * its newest line. (Natural-height cards in a reserved footprint were tried:
+ * the reply then started a footprint's worth of blank below the deck.)
+ */
+function LiveDeck({
+    segmentKey,
+    phases,
+    renderCard,
+    uncapped,
+}: {
+    segmentKey: string;
+    phases: ActivityPhase[];
+    renderCard: (phase: ActivityPhase, index: number) => ReactNode;
+
+    /** A pending approval is in the top card — never hide its buttons behind a scroll. */
+    uncapped: boolean;
+}) {
+    const top = phases.length - 1;
+    const [height, setHeightRaw] = useState(() => segmentDeckHeight.get(segmentKey) ?? 0);
+    const heightRef = useRef(height);
+    const contentRef = useRef<HTMLDivElement | null>(null);
+    const scrollerRef = useRef<HTMLDivElement | null>(null);
+    // Follow the newest line unless the reader scrolled up inside the card.
+    const stickRef = useRef(true);
+    const [scrolled, setScrolled] = useState(false);
+
+    useLayoutEffect(() => {
+        const content = contentRef.current;
+        const scroller = scrollerRef.current;
+        if (!content || !scroller) return;
+        const measure = () => {
+            const cap = uncapped ? Infinity : Math.min(220, Math.max(150, Math.round(window.innerHeight * 0.28)));
+            // Card chrome: py-2.5 + 1px borders.
+            const needed = Math.ceil(content.offsetHeight) + 22;
+            const next = Math.max(heightRef.current, Math.min(cap, needed));
+            if (next !== heightRef.current) {
+                heightRef.current = next;
+                segmentDeckHeight.set(segmentKey, next);
+                setHeightRaw(next);
+            }
+            if (stickRef.current) scroller.scrollTop = scroller.scrollHeight;
+        };
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(content);
+        return () => ro.disconnect();
+    }, [segmentKey, top, uncapped]);
+
+    // A newly dealt card starts at its top line... and then follows its tail.
+    useLayoutEffect(() => {
+        stickRef.current = true;
+        setScrolled(false);
+    }, [top]);
+
+    const cards: ReactNode[] = [];
+    for (let depth = Math.min(DECK_DEPTH - 1, top); depth >= 0; depth--) {
+        const i = top - depth;
+        const front = depth === 0;
+        cards.push(
+            <div
+                key={`${segmentKey}-card-${i}`}
+                className={cn(
+                    'absolute rounded-lg border duration-300 ease-out',
+                    front
+                        ? 'activity-deck-deal border-border/80 bg-background transition-[top,left,right,border-color,background-color]'
+                        : cn(
+                              'transition-[top,left,right,border-color,background-color]',
+                              depth === 1 ? 'border-foreground/15 bg-muted/70' : 'border-foreground/10 bg-muted/40'
+                          )
+                )}
+                style={{ top: DECK_PEEK - depth * 6, left: depth * 12, right: depth * 12, height, zIndex: DECK_DEPTH - depth }}
+                aria-hidden={!front}
+            >
+                {front ? (
+                    <div
+                        ref={scrollerRef}
+                        className={cn('activity-deck-scroller h-full overflow-y-auto px-3 py-2.5', scrolled && 'activity-deck-faded')}
+                        onScroll={e => {
+                            const el = e.currentTarget;
+                            stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                            setScrolled(el.scrollTop > 2);
+                        }}
+                    >
+                        <div ref={contentRef} className="space-y-1.5">
+                            {renderCard(phases[i], i)}
+                        </div>
+                    </div>
+                ) : null}
+            </div>
+        );
+    }
+    return (
+        <div className="relative mt-1.5 mb-1" style={{ height: height + DECK_PEEK }} data-activity-deck>
+            {cards}
+        </div>
+    );
+}
 
 export const ActivitySegment = memo(function ActivitySegment({
     segmentKey,
@@ -510,6 +625,7 @@ export const ActivitySegment = memo(function ActivitySegment({
     const wasHeldRef = useRef(held);
     useEffect(() => {
         if (wasHeldRef.current && !held && !holdDismissed) setSelectedPhase(null);
+        if (!held) segmentDeckHeight.delete(segmentKey);
         wasHeldRef.current = held;
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [held]);
@@ -698,6 +814,17 @@ export const ActivitySegment = memo(function ActivitySegment({
 
     const timelineOpen = held || timelineMode;
     const railOpen = timelineOpen || !!openPhase;
+    // Liveness gap row: mounted for the WHOLE live turn so its appearance
+    // never changes the thread height (bottom-anchored threads bounced on
+    // every tool-gap otherwise). Only opacity flips: visible in gaps, faded
+    // while a phase is actively running (the breathing avatar is the alive
+    // cue then).
+    const orbRow =
+        isLive && !suppressOrb ? (
+            <div className={cn('transition-opacity duration-300', livePhaseActive ? 'opacity-0' : 'opacity-100')} aria-hidden={livePhaseActive}>
+                <ActivityOrb label="Following the thread" />
+            </div>
+        ) : null;
 
     /** Rows (or thinking text) for one phase — shared by grouped and timeline views. */
     const renderPhaseBody = (phase: ActivityPhase, phaseIndex: number) => {
@@ -965,7 +1092,16 @@ export const ActivitySegment = memo(function ActivitySegment({
                 order, one flat uniform rhythm, no per-phase captions (the steps
                 speak for themselves; only thinking text keeps its label). */}
             <CollapseRegion open={railOpen}>
-                {timelineOpen ? (
+                {held ? (
+                    <LiveDeck
+                        segmentKey={segmentKey}
+                        phases={phases}
+                        renderCard={renderPhaseBody}
+                        uncapped={phases[lastPhaseIndex].items.some(
+                            ({ part }) => isToolish(part) && (forcedOpenToolCallIds?.has((part as ToolUIPart | DynamicToolUIPart).toolCallId) ?? false)
+                        )}
+                    />
+                ) : timelineOpen ? (
                     <div className="ml-3 space-y-2 border-l border-border/70 pl-4 pt-2 pb-1">
                         {phases.map((phase, i) => {
                             // A pure-thinking segment's header already reads "Thought for Ns";
@@ -1002,16 +1138,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                 )}
             </CollapseRegion>
 
-            {/* Liveness gap row: mounted for the WHOLE live turn so its
-                appearance never changes the thread height (bottom-anchored
-                threads bounced on every tool-gap otherwise). Only opacity
-                flips: visible in gaps, faded while a phase is actively
-                running (the breathing avatar is the alive cue then). */}
-            {isLive && !suppressOrb && (
-                <div className={cn('transition-opacity duration-300', livePhaseActive ? 'opacity-0' : 'opacity-100')} aria-hidden={livePhaseActive}>
-                    <ActivityOrb label="Following the thread" />
-                </div>
-            )}
+            {orbRow}
         </div>
     );
 });
