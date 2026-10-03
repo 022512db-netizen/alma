@@ -1578,6 +1578,102 @@ const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[
     return msgs;
 };
 
+/** Remove the prompt-cache keys applyCaching merged into a providerOptions object (returns a copy). */
+function stripCacheProviderOptions(providerOptions: Record<string, any> | undefined): Record<string, any> | undefined {
+    if (!providerOptions || typeof providerOptions !== 'object') return providerOptions;
+    let changed = false;
+    const result: Record<string, any> = { ...providerOptions };
+    for (const [provider, cacheOpts] of Object.entries(PROMPT_CACHE_PROVIDER_OPTIONS)) {
+        const current = result[provider];
+        if (!current || typeof current !== 'object') continue;
+        const next = { ...current };
+        for (const key of Object.keys(cacheOpts)) {
+            if (key in next) {
+                delete next[key];
+                changed = true;
+            }
+        }
+        if (Object.keys(next).length === 0) delete result[provider];
+        else result[provider] = next;
+    }
+    if (!changed) return providerOptions;
+    return Object.keys(result).length > 0 ? result : undefined;
+}
+
+/**
+ * Re-point the conversation cache breakpoints at the CURRENT end of the prompt.
+ *
+ * applyCaching() runs once before streamText, so within an agentic turn the
+ * "last 2 messages" markers stay pinned to the turn's user message while the SDK
+ * appends assistant tool calls + tool results after it. Every later step then
+ * re-bills the whole in-turn tool chain at full input price (only system + tools
+ * + older history hit the cache). Called from prepareStep with the step's input
+ * messages: strips the stale non-system markers and marks the last 2 again, so
+ * each step reads the previous step's prefix from cache. Never mutates the SDK's
+ * arrays — touched messages/parts are cloned. Total breakpoints stay ≤ 4
+ * (2 system + 2 tail), which is Anthropic's limit.
+ */
+const refreshCacheMarkers = (msgs: ModelMessage[], providerType: string): ModelMessage[] => {
+    const nonSystemIdx: number[] = [];
+    msgs.forEach((m, i) => {
+        if (m.role !== 'system') nonSystemIdx.push(i);
+    });
+    if (nonSystemIdx.length === 0) return msgs;
+
+    const next = msgs.slice();
+    for (const i of nonSystemIdx) {
+        const msg = next[i] as any;
+        let cloned: any = null;
+        const strippedMsgOpts = stripCacheProviderOptions(msg.providerOptions);
+        if (strippedMsgOpts !== msg.providerOptions) {
+            cloned = { ...msg };
+            if (strippedMsgOpts) cloned.providerOptions = strippedMsgOpts;
+            else delete cloned.providerOptions;
+        }
+        if (Array.isArray(msg.content)) {
+            let contentChanged = false;
+            const content = msg.content.map((part: any) => {
+                if (!part || typeof part !== 'object') return part;
+                const strippedPartOpts = stripCacheProviderOptions(part.providerOptions);
+                if (strippedPartOpts === part.providerOptions) return part;
+                contentChanged = true;
+                const partCopy = { ...part };
+                if (strippedPartOpts) partCopy.providerOptions = strippedPartOpts;
+                else delete partCopy.providerOptions;
+                return partCopy;
+            });
+            if (contentChanged) {
+                cloned = cloned ?? { ...msg };
+                cloned.content = content;
+            }
+        }
+        if (cloned) next[i] = cloned;
+    }
+
+    // Clone the tail messages (and their content arrays/last part) before
+    // applyCaching mutates them in place.
+    const tail = nonSystemIdx.slice(-2);
+    for (const i of tail) {
+        const msg = next[i] as any;
+        const copy = { ...msg };
+        if (Array.isArray(msg.content) && msg.content.length > 0) {
+            copy.content = msg.content.slice();
+            const lastIdx = copy.content.length - 1;
+            if (copy.content[lastIdx] && typeof copy.content[lastIdx] === 'object') {
+                copy.content[lastIdx] = { ...copy.content[lastIdx] };
+            }
+        }
+        next[i] = copy;
+    }
+    // Only the tail is passed in, so system messages (marked separately via
+    // buildSystemWithCacheControl / the initial applyCaching) are untouched.
+    applyCaching(
+        tail.map(i => next[i]),
+        providerType
+    );
+    return next;
+};
+
 /**
  * Build system prompt as SystemModelMessage[] with cache control providerOptions.
  * This is critical for prompt caching: when system is passed as a plain string to streamText(),
@@ -22026,6 +22122,11 @@ Never:
                         // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
                         prepareStep: async (stepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
                             const stepResult = await prepareStepBody(stepArgs);
+                            // Steps after the first carry tool calls/results appended
+                            // after the original cache markers — move them to the tail.
+                            if (stepArgs.stepNumber > 0) {
+                                stepResult.messages = refreshCacheMarkers(stepResult.messages ?? stepArgs.messages, effectiveProviderType);
+                            }
                             latestStepInputMessages = stepResult.messages ?? stepArgs.messages;
                             return stepResult;
                         },
