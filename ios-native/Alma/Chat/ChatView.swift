@@ -30,6 +30,12 @@ struct ChatView: View {
     @State private var screenPIPDismissed = false
     /// The Mac's screen filling the phone (the page that may turn with it).
     @State private var showScreenFull = false
+    /// The agent opened a page in the Mac's sidebar browser this turn: keep
+    /// its thumbnail floating so the user can look at what it did, through
+    /// the end of the turn, until they close it or the next turn starts.
+    @State private var browserPIPArmed = false
+    /// The floating browser thumbnail was closed for this turn.
+    @State private var browserPIPDismissed = false
     @State private var lightbox = Lightbox()
     /// After a send, the newest exchange is held at the top of the
     /// reading area (ChatGPT-style) instead of sitting at the bottom: the
@@ -92,6 +98,27 @@ struct ChatView: View {
     private var showsScreenPIP: Bool {
         if DevFlags.screenPIP { return true }
         return agentOnScreen && !screenPIPDismissed && !showWorkspace
+    }
+
+    /// The agent is in the Mac's sidebar browser right now: its newest tool
+    /// call in this turn opens or drives a page there (the Browser tools,
+    /// or `alma iab` from the CLI). Chrome Relay (`alma browser`) is the
+    /// user's own Chrome and never shows here.
+    private var agentInBrowser: Bool {
+        guard model.isGenerating, let last = model.messages.last, last.role == .assistant else { return false }
+        guard let tool = last.parts.last(where: { $0.isTool }) else { return false }
+        if let name = tool.toolName, name.hasPrefix("Browser") { return name != "BrowserClose" }
+        if tool.toolName == "Bash", let cmd = tool.input["command"]?.string {
+            return cmd.contains("alma iab ") && !cmd.contains("alma iab pip ")
+        }
+        return false
+    }
+
+    /// Float the sidebar browser over the chat once the agent has opened a
+    /// page there — and keep it after the turn, so the result can be reviewed.
+    private var showsBrowserPIP: Bool {
+        if DevFlags.browserPIP { return true }
+        return browserPIPArmed && !browserPIPDismissed && !showWorkspace && !showsScreenPIP
     }
 
     /// The tail is the last user message and everything after it.
@@ -498,7 +525,18 @@ struct ChatView: View {
                     withAnimation(Motion.snappy) { screenPIPDismissed = true }
                 }
                 .transition(.scale(scale: 0.8).combined(with: .opacity))
+            } else if showsBrowserPIP {
+                BrowserPIP(live: model.workspace.browser, threadId: model.threadId) {
+                    workspaceTab = .browser
+                    showWorkspace = true
+                } onClose: {
+                    withAnimation(Motion.snappy) { browserPIPDismissed = true }
+                }
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
+        }
+        .onChange(of: agentInBrowser) { _, now in
+            if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerView(model: model)
@@ -592,7 +630,13 @@ struct ChatView: View {
             // The turn just ended: pick up whatever it wrote.
             if !generating { Task { await model.workspace.loadChanges() } }
             // A closed thumbnail stays closed for the turn, not for good.
-            if generating { screenPIPDismissed = false }
+            if generating {
+                screenPIPDismissed = false
+                browserPIPDismissed = false
+                // The last turn's page is old news; it comes back if this
+                // turn opens one.
+                browserPIPArmed = false
+            }
         }
         .onAppear {
             Log.chat.info("chat view appear \(model.threadId) messages=\(model.messages.count) loaded=\(model.loaded)")

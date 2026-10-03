@@ -47,8 +47,8 @@ struct BrowserLiveView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { typingBar }
         }
-        .onAppear { live.connect(threadId: ws.threadId) }
-        .onDisappear { live.disconnect() }
+        .onAppear { live.retain(threadId: ws.threadId) }
+        .onDisappear { live.release() }
         .onChange(of: live.url) { _, u in if !editingAddress { address = u } }
         // A tab switch replaces whatever was being typed: the field is the
         // new tab's address, even mid-edit.

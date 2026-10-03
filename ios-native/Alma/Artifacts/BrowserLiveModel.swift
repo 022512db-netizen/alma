@@ -57,6 +57,9 @@ final class BrowserLiveModel {
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var connectedFor: String?
+    /// Views showing the page right now; the socket lives while any does.
+    @ObservationIgnored private var holders = 0
+    @ObservationIgnored private var releaseTimer: Task<Void, Never>?
     @ObservationIgnored private var decoding = false
     @ObservationIgnored private var pendingFrame: (Data, CGSize)?
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
@@ -69,6 +72,30 @@ final class BrowserLiveModel {
     }
 
     // MARK: - Socket
+
+    /// A view is showing the page: open the socket if it isn't. The Browser
+    /// tab and the floating thumbnail share one connection, counted here,
+    /// so handing the page from one to the other never drops it.
+    func retain(threadId: String) {
+        holders += 1
+        releaseTimer?.cancel()
+        releaseTimer = nil
+        connect(threadId: threadId)
+    }
+
+    /// A view stopped showing the page. The socket closes a moment later
+    /// if nothing else holds it — long enough for the thumbnail to hand
+    /// over to the tab (whose appear can land after the other's disappear).
+    func release() {
+        holders = max(0, holders - 1)
+        guard holders == 0 else { return }
+        releaseTimer?.cancel()
+        releaseTimer = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, !Task.isCancelled, holders == 0 else { return }
+            disconnect()
+        }
+    }
 
     func connect(threadId: String) {
         guard connectedFor != threadId, let backend = app.api?.backend else { return }

@@ -41,6 +41,8 @@ enum DevFlags {
     nonisolated(unsafe) static let screenFakeFrame = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FAKE_FRAME"] == "1"
     /// Float the Mac-screen thumbnail over the chat from the start.
     nonisolated(unsafe) static let screenPIP = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PIP"] == "1"
+    /// Float the sidebar-browser thumbnail over the chat from the start.
+    nonisolated(unsafe) static let browserPIP = ProcessInfo.processInfo.environment["ALMA_DEV_BROWSER_PIP"] == "1"
     /// Open the full-screen Mac screen as soon as the chat is up.
     nonisolated(unsafe) static let screenFull = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FULL"] == "1"
     /// Turn the full-screen Mac screen on its side ("landscape") once it is up.
@@ -68,6 +70,7 @@ enum DevFlags {
     static let steerText = ""
     static let screenFakeFrame = false
     static let screenPIP = false
+    static let browserPIP = false
     static let screenFull = false
     static let screenLandscape = false
     static let annotate = false
