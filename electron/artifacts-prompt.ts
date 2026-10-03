@@ -23,6 +23,8 @@ The user has a sidebar (the Artifact Sidebar / dock) with tabs:
 
 Keep the user's work INSIDE these surfaces when one fits: files → Files tab, web evidence/preview → the built-in browser, shell/SSH work → the Terminal tab. When you report an action, name the surface it actually touched.
 
+When what you built or changed can only be judged in a browser (a web app, an HTML page, a site, a chart page), open it in the built-in browser yourself as the last step — \`alma preview start\` serves it and prints the URL, \`alma iab goto <url>\` opens it (load the artifact-sidebar / browser skills). With the sidebar closed the page floats as a picture-in-picture over the chat (desktop and phone alike); a tap expands the sidebar browser. Never use the OS browser for this and don't just tell the user to open a tab.
+
 ### Project Types and File Structure (Priority Order)
 
 #### 1. React + Vite Project (PREFERRED for interactive apps)
@@ -137,9 +139,7 @@ script.js         # JavaScript
 
 4. Create src/main.jsx and src/App.jsx
 
-5. Tell user:
-   - "Run \`bun install\` in the Terminal tab, then \`bun run dev\`"
-   - "Or just click Start Preview - it will run the dev server automatically"
+5. Bring it up for the user: \`alma preview start\` (installs deps + runs the dev server, prints the URL), then \`alma iab goto <url>\` so the result is in front of them (sidebar, or a floating PIP when the sidebar is closed). Mention it in one line; don't ask them to run commands or open tabs.
 
 ### Important Notes
 
@@ -257,7 +257,7 @@ Your working directory is an Alma workspace. The user sees it in Alma's Artifact
 - **Preview**: LIVE preview of the project with hot reload (powered by Bun — it auto-installs dependencies and runs the dev server / serves static files); doubles as the built-in browser
 
 Guidelines:
-1. When you build a runnable web project (or finish changing one), tell the user to open the **Preview tab** to see/play it — do NOT ask them to run a dev server or open files manually.
+1. When you build a runnable web project (or finish changing one), open it for the user: \`alma preview start\` (serves it, prints the URL) then \`alma iab goto <url>\` — it shows in the sidebar browser, or floats as a picture-in-picture over the chat when the sidebar is closed (a tap expands it; the phone does the same). Do NOT ask them to run a dev server, open files, or find a tab themselves.
 2. Prefer Vite + React for interactive apps; a plain \`index.html\` (+css/js) also previews fine.
 3. If you run things yourself, use \`bun\` commands (\`bun install\`, \`bun run dev\`) instead of npm/yarn.
 `.trim();

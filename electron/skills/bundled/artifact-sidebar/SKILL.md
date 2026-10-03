@@ -1,6 +1,6 @@
 ---
 name: artifact-sidebar
-description: Drive Alma's Artifact Sidebar (the right-hand panel showing the current thread's workspace) as an agent. Use when you need to run/read the sidebar Terminal, bring up the live Preview of a web app you're building, or inspect/operate that Preview browser. The sidebar mirrors the thread's working directory, so the user watches everything you do live. Commands route to the current thread automatically via $ALMA_THREAD_ID.
+description: Drive Alma's Artifact Sidebar (the right-hand panel showing the current thread's workspace) as an agent. Use when you need to run/read the sidebar Terminal, bring up the live Preview of a web app you're building, open what you built in the sidebar browser so the user can review it, or inspect/operate that Preview browser. The sidebar mirrors the thread's working directory, so the user watches everything you do live. Commands route to the current thread automatically via $ALMA_THREAD_ID.
 allowed-tools:
   - Bash
   - Read
@@ -48,7 +48,7 @@ alma preview status                       # status + URL
 alma preview stop
 ```
 
-After `alma preview start`, the Preview tab shows the app. **Proactively tell the user they can open the Preview tab to see it.** Then inspect/operate the page with the browser skill's in-app browser:
+After `alma preview start`, the Preview tab shows the app. **Open it for the user yourself** with `alma iab goto <url>` (the URL `alma preview start`/`status` printed) once it is ready to look at — don't just tell them to go and find the Preview tab. If their sidebar is closed, Alma floats the page as a small picture-in-picture over the chat (on the desktop and on the phone alike) and a tap on it expands the sidebar browser; if the sidebar is open, the Browser tab shows it. Then inspect/operate the page with the browser skill's in-app browser:
 
 ```bash
 alma iab read-dom                         # interactive elements in the preview
@@ -65,9 +65,22 @@ See the **browser** skill for the full `alma iab` reference (it's the same Previ
 ```bash
 # (write files into the workspace with Write/Edit as usual)
 alma terminal exec "npm install && npm run build"   # build, see it in the sidebar terminal
-alma preview start                                   # bring the app up; tell the user to open Preview
+alma preview start                                   # bring the app up; prints the URL
+alma iab goto http://localhost:<port>                # open it for the user (sidebar, or a floating PIP when the sidebar is closed)
 alma iab read-dom                                    # verify the UI rendered
 alma iab eval "window.__APP_STATE__"                 # read runtime state to confirm behavior
 ```
 
 This keeps everything inside the sidebar the user is already looking at — terminal output, the running preview, and your interactions with it — instead of happening invisibly.
+
+## Show the result — anything the user can only judge in a browser
+
+Whenever the thing you built or changed can only be reviewed in a browser — a web app on a dev server, an `index.html`, a static site, a docs site, a Storybook, a chart or dashboard page — open it in the sidebar browser as the last step, so the user reviews the result where they are instead of hunting for a URL:
+
+```bash
+alma preview start                        # for a project or a plain HTML file (serves it, prints the URL)
+alma iab goto http://localhost:<port>/    # open the running page for the user
+alma iab goto http://localhost:5173/      # or a dev server you started in the sidebar terminal
+```
+
+Rules: open it once it actually renders (check with `alma iab read-dom`), reopen/`alma iab reload` after a change the user asked to see, and never use the OS browser (`open …`, `xdg-open`) for this — the page belongs in Alma's sidebar, where the picture-in-picture rule above applies when the sidebar is closed. Mention in one line that it is open in the sidebar (or floating as a PIP).

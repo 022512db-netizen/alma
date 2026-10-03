@@ -24,7 +24,9 @@ Three engines, in priority order:
 
 The in-app browser is the Electron `<webview>` in Alma's artifact Preview panel, driven directly via the Chrome DevTools Protocol. The user can watch (and take over) the same page. There is normally one Preview panel open; if more than one, pass `--workspace <id>` (get ids from `alma iab status`).
 
-You don't need the panel open first: `alma iab goto <url>` (or the `BrowserOpen` tool) opens the sidebar browser with a tab of your own and loads the page there. If the user already has their own page open in the sidebar, you get a separate tab beside it; never load over the page they are reading.
+You don't need the panel open first: `alma iab goto <url>` (or the `BrowserOpen` tool) opens the sidebar browser with a tab of your own and loads the page there. If the user already has their own page open in the sidebar, you get a separate tab beside it; never load over the page they are reading. When the sidebar is closed, the page floats over the chat as a small picture-in-picture (desktop and phone alike) and a tap on it expands the sidebar browser — so opening a page is never disruptive, and it is the right way to put something in front of the user.
+
+**Show your work.** When you build or change something the user can only judge in a browser — a web app on a dev server, an HTML page, a static or docs site, a Storybook, a chart — open the result with `alma iab goto <url>` as the last step (`alma preview start` from the artifact-sidebar skill serves a project or a plain HTML file and prints the URL). Do not hand the user a URL or tell them to open a tab, and never use the OS browser (`open …`) for it.
 
 ### Core workflow: Navigate → inspect → interact → re-check
 
@@ -187,7 +189,7 @@ Importing a profile's cookies is done from the Preview toolbar's key button (mac
 
 ### Picture-in-Picture — float the preview on top
 
-Pop the in-app browser into a small always-on-top window (visible across Spaces and over full-screen apps) so the user can watch you drive the page while working in another app — no switching back to Alma. Same idea as Codex's Computer Use "Picture in Picture".
+Pop the in-app browser into a small always-on-top window (visible across Spaces and over full-screen apps) so the user can watch you drive the page while working in another app — no switching back to Alma. Same idea as Codex's Computer Use "Picture in Picture". Alma shows this PIP on its own whenever you open a page while the sidebar is closed (the phone app does the same over the chat); the commands below are for forcing it on or off.
 
 ```bash
 alma iab pip show       # float an always-on-top mirror of the preview
@@ -366,6 +368,7 @@ alma browser forward <tabId>
 ## Decision Guide
 
 - Open a page, fill a form, click through a site, scrape, test an app? → In-App Browser (`alma iab`)
+- Built or changed a web app / HTML page / site the user should look at? → `alma iab goto <url>` so it is in front of them (sidebar, or a floating PIP when the sidebar is closed)
 - Need a page behind a login? → In-App Browser first (it may already be logged in; otherwise import cookies or log in in the sidebar) → Chrome Relay if that fails
 - Need several logged-in pages read without disturbing the view? → `alma iab fetch`
 - Need to read a tab the user already has open in Chrome, or the user says "use my Chrome"? → Chrome Relay

@@ -21,7 +21,7 @@ const attemptCompletionInputSchema = z.object({
         .string()
         .optional()
         .describe(
-            'A CLI command to execute to show a live demo of the result to the user. For example, use `open index.html` to display a created html website, or `open localhost:3000` to display a locally running development server. But DO NOT use commands like `echo` or `cat` that merely print text. This command should be valid for the current operating system. Ensure the command is properly formatted and does not contain any harmful instructions.'
+            "A CLI command to execute to show a live demo of the result to the user. For a web page or app, open it in Alma's sidebar browser: `alma iab goto http://localhost:3000` for a running dev server, or `alma preview start` to serve a created html website (then `alma iab goto` its URL); with the sidebar closed it floats as a picture-in-picture. Never use the OS browser (`open index.html`). DO NOT use commands like `echo` or `cat` that merely print text. This command should be valid for the current operating system. Ensure the command is properly formatted and does not contain any harmful instructions."
         ),
 });
 
