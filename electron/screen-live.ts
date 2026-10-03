@@ -54,12 +54,20 @@ const FALLBACK_ICE_SERVERS: RtcIceServer[] = [{ urls: 'stun:stun.cloudflare.com:
 const JPEG_INTERVAL_MS = 125;
 const JPEG_MAX_WIDTH = 1280;
 const JPEG_QUALITY = 0.55;
+// Once WebRTC carries the picture the socket no longer sees these JPEGs
+// (the bridge paints them onto its canvas and H.264 does the wire), so
+// they can be the display's own size: the second lossy step then costs
+// little sharpness.
+const JPEG_RTC_MAX_WIDTH = 1920;
+const JPEG_RTC_QUALITY = 0.8;
 // The agent's AX traversals share the helper; right after one of its actions
 // the capture steps aside (see pipFrameSources for the same rule).
 const YIELD_TO_ACTION_MS = 400;
 const MAX_BUFFERED_BYTES = 1_500_000;
-// Chromium's own display capture is scaled to fit this box before encoding.
-const VIDEO_MAX_EDGE = 1920;
+// Chromium's own display capture is scaled to fit this box before encoding:
+// the display's pixel size (a 2x screen included) up to this edge.
+const VIDEO_MAX_EDGE = 2560;
+const VIDEO_MAX_BITRATE = 12_000_000;
 const ERROR_THROTTLE_MS = 2_000;
 /** Log the phone's input instead of posting it (testing against a live desktop). */
 const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
@@ -74,14 +82,15 @@ function displayInfo(displayId?: number) {
 }
 
 /** The desktopCapturer source for a display — only when the app already holds Screen Recording (asking prompts on the user's screen). */
-async function displaySource(displayId: number): Promise<RtcDisplaySource | undefined> {
+async function displaySource(display: ReturnType<typeof displayInfo>): Promise<RtcDisplaySource | undefined> {
     if (process.platform !== 'darwin') return undefined;
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
     try {
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
-        const match = sources.find(s => s.display_id === String(displayId)) ?? sources[0];
+        const match = sources.find(s => s.display_id === String(display.id)) ?? sources[0];
         if (!match) return undefined;
-        return { kind: 'display', id: match.id, maxWidth: VIDEO_MAX_EDGE, maxHeight: VIDEO_MAX_EDGE };
+        const edge = Math.min(VIDEO_MAX_EDGE, Math.round(Math.max(display.width, display.height) * (display.scale || 1)));
+        return { kind: 'display', id: match.id, maxWidth: edge, maxHeight: edge };
     } catch (e) {
         console.warn('[screen-live] desktop sources unavailable:', e instanceof Error ? e.message : e);
         return undefined;
@@ -196,7 +205,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         pumpBusy = true;
         const startedAt = Date.now();
         try {
-            const r = await computerUseManager.shotDisplay({ out: tmpPath, max_width: JPEG_MAX_WIDTH, quality: JPEG_QUALITY, display_id: options.displayId });
+            const r = await computerUseManager.shotDisplay({
+                out: tmpPath,
+                max_width: rtcConnected ? JPEG_RTC_MAX_WIDTH : JPEG_MAX_WIDTH,
+                quality: rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY,
+                display_id: options.displayId,
+            });
             const buf = await fs.readFile(r.path);
             captureFailures = 0;
             onFrame({ data: buf.toString('base64'), width: r.width, height: r.height });
@@ -354,7 +368,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             send({ type: 'error', message: 'No TURN server available for a relay-only connection' });
             return;
         }
-        const source = await displaySource(display.id);
+        const source = await displaySource(display);
         if (closed || generation !== rtcGeneration) return;
         try {
             const session = await iabRtcBridge.createSession({
@@ -363,6 +377,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 width: latestFrame?.width,
                 height: latestFrame?.height,
                 source,
+                maxBitrate: VIDEO_MAX_BITRATE,
                 handlers: {
                     onOffer: sdp => {
                         if (rtc !== session) return;

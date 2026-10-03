@@ -3841,6 +3841,16 @@ export class APIServer {
     }
 
     private setupRoutes() {
+        // The hidden WebRTC bridge window's page (loopback, per-run token; see iab-rtc-bridge.ts).
+        this.app.get('/iab-rtc-bridge', (req, res) => {
+            const html = iabRtcBridge.page(typeof req.query.token === 'string' ? req.query.token : '');
+            if (!html) {
+                res.status(403).end();
+                return;
+            }
+            res.type('html').send(html);
+        });
+
         // Provider configuration routes
         this.app.get('/api/providers', this.getProviders.bind(this));
         this.app.post('/api/providers', this.createProvider.bind(this));

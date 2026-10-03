@@ -14,7 +14,7 @@
  * shortly after the last session ends.
  *
  * Bridge wire (JSON text frames over the loopback socket):
- *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?}
+ *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, maxBitrate?}
  *                    source {kind:'display', id, maxWidth?, maxHeight?} captures that desktop
  *                    source as the video track directly (no canvas); frames are then ignored
  *                    {t:'frame', id, data, width, height}
@@ -70,7 +70,12 @@ const IDLE_TEARDOWN_MS = 45_000;
 const BRIDGE_OPEN_TIMEOUT_MS = 15_000;
 
 function bridgeHtml(wsUrl: string): string {
-    // Plain script, no bundler: this page is a data: URL loaded by the hidden window.
+    // Plain script, no bundler. The hidden window loads this page from the
+    // API server on loopback, not from a data: URL: only a secure context
+    // (and 127.0.0.1 is one) has navigator.mediaDevices, which the display
+    // capture needs. From a data: URL every Screen session silently fell
+    // back to the helper's JPEG frames (1280 px, quality 0.55) re-encoded
+    // to H.264 - the blurry remote control.
     return `<!doctype html><meta charset="utf-8"><title>Alma browser stream</title><script>
 (() => {
   const sessions = new Map();
@@ -128,7 +133,7 @@ function bridgeHtml(wsUrl: string): string {
     const transceiver = pc.addTransceiver(track, {
       direction: 'sendonly',
       streams: [stream],
-      sendEncodings: [{ maxBitrate: 8_000_000, maxFramerate: 30 }],
+      sendEncodings: [{ maxBitrate: m.maxBitrate || 8_000_000, maxFramerate: 30 }],
     });
     try {
       const caps = RTCRtpSender.getCapabilities('video').codecs;
@@ -243,6 +248,12 @@ class IabRtcBridgeHost {
         this.port = port;
     }
 
+    /** The bridge page for the hidden window (served by the API server on loopback); null unless the per-run token matches. */
+    page(token: string): string | null {
+        if (!token || token !== this.token || !this.available) return null;
+        return bridgeHtml(`ws://127.0.0.1:${this.port}/ws/iab-rtc-bridge?token=${this.token}`);
+    }
+
     get available(): boolean {
         return this.port > 0;
     }
@@ -280,6 +291,8 @@ class IabRtcBridgeHost {
         height?: number;
         /** Capture a desktop source in the bridge instead of painting frames. */
         source?: RtcDisplaySource;
+        /** Encoder ceiling in bit/s (8 Mbit/s when omitted). */
+        maxBitrate?: number;
         handlers: RtcSessionHandlers;
     }): Promise<RtcSession> {
         if (!this.available) throw new Error('WebRTC bridge is not available');
@@ -290,7 +303,7 @@ class IabRtcBridgeHost {
             clearTimeout(this.idleTimer);
             this.idleTimer = null;
         }
-        this.post({ t: 'create', id, iceServers: opts.iceServers, relayOnly: !!opts.relayOnly, width: opts.width, height: opts.height, source: opts.source });
+        this.post({ t: 'create', id, iceServers: opts.iceServers, relayOnly: !!opts.relayOnly, width: opts.width, height: opts.height, source: opts.source, maxBitrate: opts.maxBitrate });
         return {
             id,
             sendFrame: (frame: IabFrame) => {
@@ -447,8 +460,8 @@ class IabRtcBridgeHost {
             console.warn('[iab-rtc] bridge renderer gone:', details.reason);
             this.teardown();
         });
-        const wsUrl = `ws://127.0.0.1:${this.port}/ws/iab-rtc-bridge?token=${this.token}`;
-        void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(bridgeHtml(wsUrl))}`).catch(e => {
+        // Loopback HTTP, not a data: URL - see bridgeHtml.
+        void win.loadURL(`http://127.0.0.1:${this.port}/iab-rtc-bridge?token=${this.token}`).catch(e => {
             console.warn('[iab-rtc] bridge load failed:', e);
             this.failAll('bridge page failed to load');
         });
