@@ -162,7 +162,13 @@ final class WorkspaceModel {
     }
 
     func loadFiles() async {
-        guard let api = app.api, let id = workspaceId else { filesLoaded = true; return }
+        guard let id = workspaceId else { filesLoaded = true; return }
+        // No link to the Mac yet: say so, rather than show the project as empty.
+        guard let api = app.api else {
+            if files.isEmpty { filesError = "Not connected to your Mac." }
+            filesLoaded = true
+            return
+        }
         do {
             files = try await api.workspaceFiles(id: id, showHidden: showHidden)
             filesError = nil

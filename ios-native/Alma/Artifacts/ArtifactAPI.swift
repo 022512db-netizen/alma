@@ -18,7 +18,12 @@ extension AlmaAPI {
 
     func workspaceFiles(id: String, showHidden: Bool) async throws -> [FileNode] {
         let r = try check(await backend.get("/api/workspaces/\(id)/files?showHiddenFiles=\(showHidden)"))
-        return FileNode.sorted((r.json?["files"]?.array ?? []).compactMap(FileNode.init))
+        // A body that is not {files: [...]} is a failure, not an empty project:
+        // reading it as [] showed "Empty folder" for a tree that never arrived.
+        guard let list = r.json?["files"]?.array else {
+            throw APIError(status: r.status, message: "Bad file list payload (\(r.body.count) bytes)")
+        }
+        return FileNode.sorted(list.compactMap(FileNode.init))
     }
 
     func fileContent(workspaceId: String, path: String, maxBytes: Int = 400_000) async throws -> FileContent {
