@@ -26,8 +26,18 @@ struct ScreenFullView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if live.bound, showsKeys { ScreenKeyboardBar(live: live) }
+            if live.bound, showsKeys {
+                ScreenKeyboardBar(live: live)
+            } else if live.bound, live.dictation.state != .idle {
+                // Keys hidden (landscape): the words float over the picture.
+                DictationPill(dictation: live.dictation, onSend: { live.type($0) }, prominent: true)
+                    .floatingChrome(Capsule())
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.bottom, 8)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
+        .animation(Motion.snappy, value: live.dictation.state != .idle)
         .statusBarHidden(landscape)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -38,6 +48,12 @@ struct ScreenFullView: View {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(1200))
                     OrientationLock.request(.landscapeRight)
+                }
+            }
+            if DevFlags.dictationSample {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(2500))
+                    live.dictation.startSample()
                 }
             }
             #endif
@@ -97,6 +113,9 @@ struct ScreenFullView: View {
             .floatingChrome(Capsule(), interactive: false)
 
             Spacer(minLength: 0)
+
+            ScreenMicButton(live: live, prominent: true)
+                .floatingChrome(Circle())
 
             Button {
                 Haptics.selection()

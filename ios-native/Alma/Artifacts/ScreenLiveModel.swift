@@ -32,6 +32,8 @@ final class ScreenLiveModel {
     /// The socket is open.
     private(set) var connected = false
     private(set) var lastError: String?
+    /// Voice input, shared by the Screen tab and the full-screen page.
+    let dictation = Dictation()
 
     private(set) var videoTrack: RTCVideoTrack?
     private(set) var rtcState = "idle"
@@ -114,6 +116,7 @@ final class ScreenLiveModel {
         connected = false
         bound = false
         frame = nil
+        dictation.cancel()
     }
 
     #if DEBUG

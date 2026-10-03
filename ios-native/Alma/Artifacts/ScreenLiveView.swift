@@ -30,7 +30,17 @@ struct ScreenLiveView: View {
         .fullScreenCover(isPresented: $fullScreen) {
             ScreenFullView(live: live) { fullScreen = false }
         }
-        .onAppear { live.retain() }
+        .onAppear {
+            live.retain()
+            #if DEBUG
+            if DevFlags.dictationSample, !DevFlags.screenFull {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(2500))
+                    live.dictation.startSample()
+                }
+            }
+            #endif
+        }
         .onDisappear { live.release() }
     }
 
@@ -174,36 +184,54 @@ struct ScreenKeyboardBar: View {
                 .padding(.bottom, 2)
             }
 
-            HStack(spacing: 8) {
-                Button {
-                    Haptics.selection()
-                    live.key("Backspace")
-                } label: { Image(systemName: "delete.left") }
-                    .buttonStyle(.screenGlyph)
+            // While dictating, the words take the row the field had.
+            ZStack {
+                HStack(spacing: 8) {
+                    Button {
+                        Haptics.selection()
+                        live.key("Backspace")
+                    } label: { Image(systemName: "delete.left") }
+                        .buttonStyle(.screenGlyph)
 
-                TextField("Type on the Mac", text: $typed)
-                    .font(.subheadline)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.send)
-                    .focused($typingFocused)
-                    .onSubmit { sendTyped() }
-                    .padding(.horizontal, 12)
-                    .frame(height: 36)
-                    .background(Theme.Surface.composer, in: Capsule())
+                    TextField("Type on the Mac", text: $typed)
+                        .font(.subheadline)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.send)
+                        .focused($typingFocused)
+                        .onSubmit { sendTyped() }
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(Theme.Surface.composer, in: Capsule())
 
-                Button {
-                    Haptics.selection()
-                    if typed.isEmpty { live.key("Enter") } else { sendTyped() }
-                } label: { Image(systemName: typed.isEmpty ? "return" : "arrow.up.circle.fill") }
-                    .buttonStyle(.screenGlyph)
+                    ScreenMicButton(live: live)
+
+                    Button {
+                        Haptics.selection()
+                        if typed.isEmpty { live.key("Enter") } else { sendTyped() }
+                    } label: { Image(systemName: typed.isEmpty ? "return" : "arrow.up.circle.fill") }
+                        .buttonStyle(.screenGlyph)
+                }
+                .opacity(dictating ? 0 : 1)
+                .allowsHitTesting(!dictating)
+
+                if dictating {
+                    DictationPill(dictation: live.dictation) { live.type($0) }
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
             }
+            .animation(Motion.snappy, value: dictating)
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.vertical, 8)
         }
         .background(Theme.Surface.background)
         .overlay(alignment: .top) { Divider().overlay(Theme.Surface.separator) }
+        .onChange(of: live.dictation.isActive) { _, active in
+            if active { typingFocused = false }
+        }
     }
+
+    private var dictating: Bool { live.dictation.state != .idle }
 
     private func sendTyped() {
         let text = typed
@@ -278,6 +306,33 @@ struct ScreenStage: View {
 }
 
 // MARK: - Button style
+
+/// The microphone: tap to start dictating. Lit while listening.
+struct ScreenMicButton: View {
+    let live: ScreenLiveModel
+    /// On the full-screen page's dark chrome.
+    var prominent = false
+
+    var body: some View {
+        Button {
+            Haptics.impact(.light)
+            #if DEBUG
+            if DevFlags.dictationSample { live.dictation.startSample(); return }
+            #endif
+            Task { await live.dictation.start() }
+        } label: {
+            Image(systemName: live.dictation.isActive ? "mic.fill" : "mic")
+                .font(prominent ? .footnote.weight(.semibold) : .body.weight(.medium))
+                .foregroundStyle(live.dictation.isActive ? Theme.accent : (prominent ? Theme.Text.primary : Theme.Text.primary))
+                .frame(width: prominent ? 30 : 36, height: prominent ? 30 : 36)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .opacity(live.bound ? 1 : 0.4)
+        .disabled(!live.bound || live.dictation.isActive)
+        .accessibilityLabel("Dictate")
+    }
+}
 
 private struct ScreenGlyphStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
