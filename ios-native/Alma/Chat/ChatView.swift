@@ -28,6 +28,8 @@ struct ChatView: View {
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
     /// The floating Mac-screen thumbnail was closed for this turn.
     @State private var screenPIPDismissed = false
+    /// The Mac's screen filling the phone (the page that may turn with it).
+    @State private var showScreenFull = false
     @State private var lightbox = Lightbox()
     /// After a send, the newest exchange is held at the top of the
     /// reading area (ChatGPT-style) instead of sitting at the bottom: the
@@ -476,8 +478,7 @@ struct ChatView: View {
         .overlay {
             if showsScreenPIP {
                 ScreenPIP(live: model.workspace.screen) {
-                    workspaceTab = .screen
-                    showWorkspace = true
+                    showScreenFull = true
                 } onClose: {
                     withAnimation(Motion.snappy) { screenPIPDismissed = true }
                 }
@@ -499,6 +500,9 @@ struct ChatView: View {
         .environment(lightbox)
         .environment(model)
         .environment(model.workspace)
+        .fullScreenCover(isPresented: $showScreenFull) {
+            ScreenFullView(live: model.workspace.screen) { showScreenFull = false }
+        }
         .fullScreenCover(item: $lightbox.item) { item in
             ImageLightboxView(item: item) { lightbox.item = nil }
                 .presentationBackground(.clear)
@@ -602,6 +606,7 @@ struct ChatView: View {
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" { showModelPicker = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "workspace" { showWorkspace = true }
+            if DevFlags.screenFull { showScreenFull = true }
             #endif
         }
     }

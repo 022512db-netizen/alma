@@ -20,6 +20,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    /// Portrait everywhere but the full-screen Mac screen (see OrientationLock);
+    /// the iPad keeps every orientation as before.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        UIDevice.current.userInterfaceIdiom == .pad ? .all : OrientationLock.mask
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         Log.app.info("push token received (\(hex.prefix(8))…)")

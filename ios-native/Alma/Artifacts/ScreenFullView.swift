@@ -1,0 +1,144 @@
+// The Mac's screen filling the phone: the one page that turns with it. A
+// desktop is wider than it is tall, so the phone on its side shows it at
+// about twice the size the portrait tab can. Black all round, the picture
+// in the middle, a thin bar on top (close, status, keyboard toggle) and
+// the keyboard bar below when wanted: on by default upright, off on the
+// side, where it would take a third of the height.
+
+import SwiftUI
+
+struct ScreenFullView: View {
+    let live: ScreenLiveModel
+    let onClose: () -> Void
+
+    @Environment(\.verticalSizeClass) private var vertical
+    @State private var zoom = PageZoom()
+    /// nil = the default for the orientation (see `showsKeys`).
+    @State private var keysShown: Bool?
+
+    private var landscape: Bool { vertical == .compact }
+    private var showsKeys: Bool { keysShown ?? !landscape }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            content
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if live.bound, showsKeys { ScreenKeyboardBar(live: live) }
+        }
+        .statusBarHidden(landscape)
+        .preferredColorScheme(.dark)
+        .onAppear {
+            live.retain()
+            OrientationLock.allow(.allButUpsideDown)
+            #if DEBUG
+            if DevFlags.screenLandscape {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(1200))
+                    OrientationLock.request(.landscapeRight)
+                }
+            }
+            #endif
+        }
+        .onDisappear {
+            live.release()
+            OrientationLock.allow(.portrait)
+        }
+    }
+
+    // MARK: - Top bar
+
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                Haptics.selection()
+                onClose()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.Text.primary)
+            .floatingChrome(Circle())
+            .accessibilityLabel("Close")
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
+                    .frame(width: 6, height: 6)
+                Text(statusText)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                if zoom.scale > 1 {
+                    Button {
+                        Haptics.selection()
+                        withAnimation(Motion.snappy) { zoom = PageZoom() }
+                    } label: { Text("1×").font(.footnote.weight(.medium)) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.Text.primary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .floatingChrome(Capsule(), interactive: false)
+
+            Spacer(minLength: 0)
+
+            Button {
+                Haptics.selection()
+                withAnimation(Motion.snappy) { keysShown = !showsKeys }
+            } label: {
+                Image(systemName: showsKeys ? "keyboard.chevron.compact.down" : "keyboard")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.Text.primary)
+            .floatingChrome(Circle())
+            .disabled(!live.bound)
+            .accessibilityLabel(showsKeys ? "Hide keys" : "Show keys")
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.vertical, 6)
+    }
+
+    private var statusText: String {
+        if !live.connected { return live.lastError ?? "Connecting…" }
+        guard live.bound else { return live.lastError ?? "No display" }
+        let size = live.displaySize
+        let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
+        return live.rtcActive ? "\(dims) · Live" : dims
+    }
+
+    // MARK: - Picture
+
+    @ViewBuilder private var content: some View {
+        if !live.connected, let err = live.lastError, live.frame == nil {
+            ContentUnavailableView {
+                Label("Couldn't reach the Mac", systemImage: "wifi.exclamationmark")
+            } description: { Text(err) } actions: {
+                Button("Try Again") { live.reconnect() }
+            }
+        } else if live.connected, !live.bound, let err = live.lastError {
+            ContentUnavailableView {
+                Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
+            } description: { Text(err) }
+        } else if live.hasPicture {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                ScreenStage(live: live, zoom: $zoom)
+                Spacer(minLength: 0)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}

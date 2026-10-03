@@ -11,9 +11,9 @@ import WebRTC
 struct ScreenLiveView: View {
     let live: ScreenLiveModel
 
-    @State private var typed = ""
-    @FocusState private var typingFocused: Bool
     @State private var zoom = PageZoom()
+    /// The same screen filling the phone, free to turn with it.
+    @State private var fullScreen = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,7 +25,10 @@ struct ScreenLiveView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if live.bound { keyboardBar }
+            if live.bound { ScreenKeyboardBar(live: live) }
+        }
+        .fullScreenCover(isPresented: $fullScreen) {
+            ScreenFullView(live: live) { fullScreen = false }
         }
         .onAppear { live.retain() }
         .onDisappear { live.release() }
@@ -52,6 +55,20 @@ struct ScreenLiveView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Text.primary)
+            }
+            if live.hasPicture {
+                Button {
+                    Haptics.selection()
+                    fullScreen = true
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.Text.primary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Full screen")
             }
         }
         .padding(.horizontal, Theme.Spacing.gutter)
@@ -102,8 +119,18 @@ struct ScreenLiveView: View {
         guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
         zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
     }
+}
 
-    // MARK: - Keyboard bar
+// MARK: - Keyboard bar
+
+/// A row of keys the software keyboard lacks, then a field to type into
+/// whatever has focus on the Mac. Shared by the Screen tab and the
+/// full-screen page.
+struct ScreenKeyboardBar: View {
+    let live: ScreenLiveModel
+
+    @State private var typed = ""
+    @FocusState private var typingFocused: Bool
 
     private static let keys: [(label: String, symbol: String?, key: String)] = [
         ("esc", nil, "Escape"),
@@ -120,7 +147,7 @@ struct ScreenLiveView: View {
         ("⌘ W", nil, "cmd+w"),
     ]
 
-    private var keyboardBar: some View {
+    var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -224,6 +251,11 @@ struct ScreenStage: View {
                                 }
                             }
                         }
+                    }
+                    // The room changed shape (the phone turned): a zoom
+                    // measured in the old one no longer lines up.
+                    .onChange(of: geo.size) { _, _ in
+                        if zoom.scale != 1 { zoom = PageZoom() }
                     }
                 }
             }

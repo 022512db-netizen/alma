@@ -54,8 +54,15 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
           UIColorName: LaunchBackground
+        # The phone is portrait-only in practice: the app delegate answers
+        # portrait for every page but the full-screen Mac screen
+        # (OrientationLock). Landscape has to be listed here all the same,
+        # since a view controller's own answer defaults to this list and
+        # the delegate can only narrow it.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # App Store validation demands the full iPad set even for an
         # iPhone-only bundle (error 90474).
         UISupportedInterfaceOrientations~ipad:
