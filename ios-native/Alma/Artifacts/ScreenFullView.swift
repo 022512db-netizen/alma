@@ -44,18 +44,25 @@ struct ScreenFullView: View {
         }
         .onDisappear {
             live.release()
+            // Fallback for a dismissal that did not come through close().
             OrientationLock.allow(.portrait)
         }
+    }
+
+    /// Narrow the orientation before the cover goes, not after: the chat
+    /// beneath turns upright during the dismissal rather than sitting on its
+    /// side for the length of the animation and then turning.
+    private func close() {
+        Haptics.selection()
+        OrientationLock.allow(.portrait)
+        onClose()
     }
 
     // MARK: - Top bar
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            Button {
-                Haptics.selection()
-                onClose()
-            } label: {
+            Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.footnote.weight(.semibold))
                     .frame(width: 30, height: 30)
