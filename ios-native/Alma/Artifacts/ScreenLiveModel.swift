@@ -40,6 +40,8 @@ final class ScreenLiveModel {
 
     private(set) var videoTrack: RTCVideoTrack?
     private(set) var rtcState = "idle"
+    /// The Mac encoder's own numbers, every couple of seconds while video streams.
+    private(set) var link: ScreenLinkStats?
     var videoReady = false
     var rtcActive: Bool { rtcState == "connected" && videoTrack != nil && videoReady }
     /// Something to draw: a JPEG or the live track.
@@ -57,6 +59,17 @@ final class ScreenLiveModel {
     @ObservationIgnored private var lastFrameAt: Date?
 
     init(app: AppModel) { self.app = app }
+
+    /// The status line's word on the picture: the display's size, and once
+    /// video streams the rate it arrives at; `detail` spells out codec,
+    /// frame rate, quantizer and whether the link went through a relay.
+    func pictureStatus(detail: Bool) -> String {
+        let size = displaySize
+        let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
+        guard rtcActive else { return dims }
+        guard let link else { return "\(dims) · Live" }
+        return detail ? link.detail : "\(dims) · \(link.brief)"
+    }
 
     // MARK: - Lifetime
 
@@ -176,6 +189,9 @@ final class ScreenLiveModel {
         case "rtc":
             let state = json["state"]?.string ?? ""
             if state == "failed" || state == "closed" || state == "unavailable" { stopRTC(state: state) }
+        case "rtc_stats":
+            guard rtc != nil else { return }
+            link = ScreenLinkStats(json)
         case "error":
             lastError = json["message"]?.string
         case "clipboard":
@@ -244,6 +260,7 @@ final class ScreenLiveModel {
         rtc = nil
         videoTrack = nil
         videoReady = false
+        link = nil
         rtcState = had ? state : "idle"
         if had { sendOnSocket(["type": "rtc_stop"]) }
     }
@@ -338,5 +355,73 @@ final class ScreenLiveModel {
         guard let text = UIPasteboard.general.string, !text.isEmpty else { return false }
         send(["type": "clipboard", "text": .string(text), "paste": .bool(true)])
         return true
+    }
+}
+
+/// What the Mac's encoder reported for the video link (see `rtc_stats` in
+/// screen-live.ts). The numbers explain a soft picture: a low rate with
+/// `limit == "bandwidth"` is the network, a high quantizer is the encoder
+/// starved of bits, `relay` in the path means TURN carried it.
+struct ScreenLinkStats: Equatable {
+    var width = 0
+    var height = 0
+    var fps = 0
+    var kbps = 0
+    var targetKbps = 0
+    var qp = 0
+    var rttMs = 0
+    var codec = ""
+    var profile = ""
+    var encoder = ""
+    var path = ""
+    var limit = ""
+
+    init(_ json: JSONValue) {
+        width = json["width"]?.int ?? 0
+        height = json["height"]?.int ?? 0
+        fps = json["fps"]?.int ?? 0
+        kbps = json["kbps"]?.int ?? 0
+        targetKbps = json["targetKbps"]?.int ?? 0
+        qp = json["qp"]?.int ?? 0
+        rttMs = json["rttMs"]?.int ?? 0
+        codec = json["codec"]?.string ?? ""
+        profile = json["profile"]?.string ?? ""
+        encoder = json["encoder"]?.string ?? ""
+        path = json["path"]?.string ?? ""
+        limit = json["limit"]?.string ?? ""
+    }
+
+    /// "4.2 Mbit/s" (what is actually arriving right now).
+    var brief: String {
+        kbps >= 1000 ? String(format: "%.1f Mbit/s", Double(kbps) / 1000) : "\(kbps) kbit/s"
+    }
+
+    private var codecName: String {
+        let name = codec.isEmpty ? "video" : codec
+        guard name.lowercased() == "h264", profile.count == 6 else { return name }
+        switch profile.prefix(2) {
+        case "64": return "H.264 High"
+        case "4d": return "H.264 Main"
+        default: return "H.264 Baseline"
+        }
+    }
+
+    private var pathName: String {
+        if path.contains("relay") { return "relay" }
+        if path.contains("srflx") || path.contains("prflx") { return "direct" }
+        return path.isEmpty || path.contains("?") ? "" : "local"
+    }
+
+    /// "H.264 High · 1920×1080 · 24 fps · 4.2 Mbit/s · QP 24 · direct"
+    var detail: String {
+        var parts = [codecName]
+        if width > 0 { parts.append("\(width)×\(height)") }
+        parts.append("\(fps) fps")
+        parts.append(brief)
+        if qp > 0 { parts.append("QP \(qp)") }
+        if !pathName.isEmpty { parts.append(pathName) }
+        if rttMs > 0 { parts.append("\(rttMs) ms") }
+        if limit == "bandwidth" || limit == "cpu" { parts.append("\(limit)-limited") }
+        return parts.joined(separator: " · ")
     }
 }

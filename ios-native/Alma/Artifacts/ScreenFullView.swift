@@ -15,6 +15,8 @@ struct ScreenFullView: View {
     @State private var zoom = PageZoom()
     /// nil = the default for the orientation (see `showsKeys`).
     @State private var keysShown: Bool?
+    /// Tap the status pill: codec, frame rate and path instead of just the rate.
+    @State private var linkDetail = false
 
     private var landscape: Bool { vertical == .compact }
     private var showsKeys: Bool { keysShown ?? !landscape }
@@ -107,6 +109,13 @@ struct ScreenFullView: View {
                     .lineLimit(1)
                     .contentTransition(.opacity)
                     .animation(Motion.snappy, value: live.clipboardNotice)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard live.link != nil else { return }
+                        Haptics.selection()
+                        withAnimation(Motion.snappy) { linkDetail.toggle() }
+                    }
+                    .accessibilityAddTraits(live.link != nil ? .isButton : [])
                 if zoom.scale > 1 {
                     Button {
                         Haptics.selection()
@@ -148,9 +157,7 @@ struct ScreenFullView: View {
         if !live.connected { return live.lastError ?? "Connecting…" }
         guard live.bound else { return live.lastError ?? "No display" }
         if live.clipboardNotice { return "Copied from the Mac" }
-        let size = live.displaySize
-        let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
-        return live.rtcActive ? "\(dims) · Live" : dims
+        return live.pictureStatus(detail: linkDetail)
     }
 
     // MARK: - Picture

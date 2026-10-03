@@ -22,6 +22,7 @@
  *                  {type:'viewport', width, height}   // pixel size of the JPEG frames
  *                  {type:'error', message}
  *                  {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate} | {type:'rtc', state}
+ *                  {type:'rtc_stats', width, height, fps, kbps, targetKbps, qp, rttMs, codec, profile, encoder, path, limit}
  *   phone -> mac : {type:'pointer', action:'move'|'down'|'up'|'click'|'double'|'right'|'middle', x, y, button?}
  *                  {type:'scroll', x, y, dx, dy}       // dx/dy in Mac points, natural direction
  *                  {type:'text', text} | {type:'key', key}
@@ -68,6 +69,12 @@ const MAX_BUFFERED_BYTES = 1_500_000;
 // the display's pixel size (a 2x screen included) up to this edge.
 const VIDEO_MAX_EDGE = 2560;
 const VIDEO_MAX_BITRATE = 12_000_000;
+// Where the bandwidth estimate starts and bottoms out. WebRTC's default
+// start (~300 kbit/s) was tuned for a webcam; a 1080p desktop needs a few
+// Mbit/s for text to be legible, and a desktop that holds still never
+// gives the estimator the traffic it needs to climb on its own.
+const VIDEO_START_BITRATE = 4_000_000;
+const VIDEO_MIN_BITRATE = 1_000_000;
 const ERROR_THROTTLE_MS = 2_000;
 /** Log the phone's input instead of posting it (testing against a live desktop). */
 const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
@@ -378,6 +385,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 height: latestFrame?.height,
                 source,
                 maxBitrate: VIDEO_MAX_BITRATE,
+                startBitrate: VIDEO_START_BITRATE,
+                minBitrate: VIDEO_MIN_BITRATE,
                 handlers: {
                     onOffer: sdp => {
                         if (rtc !== session) return;
@@ -391,6 +400,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         if (rtc !== session) return;
                         rtcNative = kind === 'display';
                         console.log(`[screen-live] video source: ${kind}`);
+                    },
+                    onStats: stats => {
+                        if (rtc !== session || !rtcConnected) return;
+                        send({ type: 'rtc_stats', ...stats });
                     },
                     onState: state => {
                         if (rtc !== session) return;

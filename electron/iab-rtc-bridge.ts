@@ -14,7 +14,7 @@
  * shortly after the last session ends.
  *
  * Bridge wire (JSON text frames over the loopback socket):
- *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, maxBitrate?}
+ *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, maxBitrate?, startBitrate?, minBitrate?}
  *                    source {kind:'display', id, maxWidth?, maxHeight?} captures that desktop
  *                    source as the video track directly (no canvas); frames are then ignored
  *                    {t:'frame', id, data, width, height}
@@ -45,6 +45,32 @@ export interface RtcSessionHandlers {
     onInput(msg: string): void;
     /** Which picture source the track ended up on (a display capture may fall back to the canvas). */
     onSource?(kind: 'display' | 'canvas', width?: number, height?: number): void;
+    /** Encoder and link numbers every couple of seconds while the picture streams. */
+    onStats?(stats: RtcLiveStats): void;
+}
+
+/** What the sender's encoder and ICE pair are doing right now (getStats, every ~2 s). */
+export interface RtcLiveStats {
+    width: number;
+    height: number;
+    fps: number;
+    /** Bits actually sent over the last interval. */
+    kbps: number;
+    /** The bandwidth estimate the encoder is asked to fill. */
+    targetKbps: number;
+    /** Mean quantizer over the interval (H.264: ~20 crisp, 30+ soft, 40+ mush); 0 when unknown. */
+    qp: number;
+    rttMs: number;
+    codec: string;
+    /** H.264 profile-level-id as negotiated (e.g. 640c1f), or ''. */
+    profile: string;
+    encoder: string;
+    /** local->remote ICE candidate types, e.g. host->host or relay->relay. */
+    path: string;
+    /** qualityLimitationReason: none, bandwidth, cpu or other. */
+    limit: string;
+    /** Encoder restarts forced so a sharper key frame replaces the first, starved one. */
+    refreshes: number;
 }
 
 /** A desktop source the bridge captures itself (id from desktopCapturer.getSources). */
@@ -87,7 +113,7 @@ function bridgeHtml(wsUrl: string): string {
     try { codecs = RTCRtpSender.getCapabilities('video').codecs.map(c => c.mimeType); } catch {}
     send({ t: 'ready', codecs: [...new Set(codecs)] });
   };
-  ws.onclose = () => { for (const s of sessions.values()) { try { s.pc.close(); } catch {} } sessions.clear(); };
+  ws.onclose = () => { for (const s of sessions.values()) { if (s.statsTimer) clearInterval(s.statsTimer); try { s.pc.close(); } catch {} } sessions.clear(); };
 
   async function create(m) {
     let canvas = null, ctx = null, stream = null, track = null, sourceKind = 'canvas';
@@ -125,7 +151,7 @@ function bridgeHtml(wsUrl: string): string {
       iceTransportPolicy: m.relayOnly ? 'relay' : 'all',
       bundlePolicy: 'max-bundle',
     });
-    const s = { pc, canvas, ctx, track, drawing: false, pending: null, remoteSet: false, ice: [], dc: null, startedAt: performance.now() };
+    const s = { pc, canvas, ctx, track, drawing: false, pending: null, remoteSet: false, ice: [], dc: null, startedAt: performance.now(), sender: null, bitrate: null, statsTimer: null, last: null, keyBitrate: 0, keyAt: 0, refreshes: 0, nudge: false };
     sessions.set(m.id, s);
     const dc = pc.createDataChannel('input', { ordered: true });
     dc.onmessage = (e) => send({ t: 'input', id: m.id, msg: String(e.data) });
@@ -136,8 +162,11 @@ function bridgeHtml(wsUrl: string): string {
       sendEncodings: [{ maxBitrate: m.maxBitrate || 8_000_000, maxFramerate: 30 }],
     });
     try {
+      // H.264 first, and within it High profile (CABAC + 8x8 transform) before
+      // Main before Baseline: the same bits keep more text legible. The phone
+      // decodes Constrained High in hardware.
       const caps = RTCRtpSender.getCapabilities('video').codecs;
-      const h264 = caps.filter(c => /h264/i.test(c.mimeType));
+      const h264 = caps.filter(c => /h264/i.test(c.mimeType)).sort((a, b) => h264Rank(a) - h264Rank(b));
       const rest = caps.filter(c => !/h264/i.test(c.mimeType));
       if (h264.length) transceiver.setCodecPreferences([...h264, ...rest]);
     } catch (e) { log(m.id, 'codec preference: ' + e); }
@@ -146,35 +175,164 @@ function bridgeHtml(wsUrl: string): string {
       p.degradationPreference = 'maintain-resolution';
       await transceiver.sender.setParameters(p);
     } catch {}
+    s.sender = transceiver.sender;
+    s.bitrate = { start: m.startBitrate || 0, min: m.minBitrate || 0, max: m.maxBitrate || 0 };
     pc.onicecandidate = (e) => { if (e.candidate) send({ t: 'ice', id: m.id, candidate: e.candidate.toJSON() }); };
-    pc.onconnectionstatechange = () => send({ t: 'state', id: m.id, state: pc.connectionState });
+    pc.onconnectionstatechange = () => {
+      send({ t: 'state', id: m.id, state: pc.connectionState });
+      if (pc.connectionState === 'connected' && !s.statsTimer) {
+        s.statsTimer = setInterval(() => { liveStats(s, m.id).catch(() => {}); }, STATS_INTERVAL_MS);
+      }
+    };
     pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') send({ t: 'state', id: m.id, state: 'failed' }); };
     try {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      send({ t: 'offer', id: m.id, sdp: pc.localDescription.sdp });
+      send({ t: 'offer', id: m.id, sdp: swapH264Profile(pc.localDescription.sdp, H264_HIGH, H264_CONSTRAINED_HIGH) });
     } catch (e) { log(m.id, 'offer: ' + e); send({ t: 'state', id: m.id, state: 'failed' }); }
   }
 
-  // One line per session so a support log shows what the link actually did:
-  // wall time, bytes on the wire, frames, codec and whether it went via TURN.
-  async function reportStats(s, id) {
-    if (s.pc.connectionState === 'new') return;
+  // Chromium offers H.264 High as profile-level-id 64001f, but the phone's
+  // hardware decoder factory only advertises Constrained High (640c1f), and
+  // libwebrtc treats the two as different profiles -- so without help the
+  // answer falls all the way back to Baseline, which costs real sharpness
+  // per bit (no CABAC / 8x8 transforms) on a text-heavy desktop.  The
+  // bitstream is what matters, and a High stream decodes fine on the phone:
+  // advertise 640c1f to the phone, and translate its answer back to 64001f
+  // so Chromium keeps the codec it actually offered.
+  const H264_HIGH = '64001f';
+  const H264_CONSTRAINED_HIGH = '640c1f';
+  function swapH264Profile(sdp, from, to) {
+    return sdp.replace(new RegExp('(a=fmtp:[0-9]+ [^\\r\\n]*profile-level-id=)' + from, 'g'), '$1' + to);
+  }
+
+  const STATS_INTERVAL_MS = 2000;
+  // A sharper key frame is worth forcing once the estimate has grown this
+  // much past what the last one was encoded at ...
+  const REFRESH_GROWTH = 1.8;
+  // ... but not more often than this, and only a few times per session.
+  const REFRESH_MIN_GAP_MS = 2500;
+  const REFRESH_MAX = 5;
+
+  function h264Rank(c) {
+    const f = String(c.sdpFmtpLine || '').toLowerCase();
+    const r = /profile-level-id=([0-9a-f]{6})/.exec(f);
+    const profile = r ? r[1].slice(0, 2) : '42';
+    const p = profile === '64' ? 0 : profile === '4d' ? 1 : 2;
+    return p * 2 + (/packetization-mode=1/.test(f) ? 0 : 1);
+  }
+
+  // Chromium's bandwidth estimator starts every connection near 300 kbit/s
+  // and takes 5-15 s to climb; a desktop that then holds still keeps the
+  // key frame encoded at that starved rate. x-google-start-bitrate on the
+  // negotiated send codecs (the remote answer is what the sender reads)
+  // starts the estimate where a screen needs it, and the floor keeps a
+  // lossy link from grinding the picture down to mush.
+  function mungeBitrate(sdp, b) {
+    if (!b || !(b.start || b.min || b.max)) return sdp;
+    const params = [];
+    if (b.start) params.push('x-google-start-bitrate=' + Math.round(b.start / 1000));
+    if (b.min) params.push('x-google-min-bitrate=' + Math.round(b.min / 1000));
+    if (b.max) params.push('x-google-max-bitrate=' + Math.round(b.max / 1000));
+    const extra = params.join(';');
+    const lines = sdp.split('\\r\\n');
+    const video = new Set();
+    const hasFmtp = new Set();
+    for (const l of lines) {
+      const r = /^a=rtpmap:(\\d+) (H264|H265|VP9|VP8|AV1)\\//i.exec(l);
+      if (r) video.add(r[1]);
+      const f = /^a=fmtp:(\\d+) /.exec(l);
+      if (f) hasFmtp.add(f[1]);
+    }
+    const out = [];
+    for (const l of lines) {
+      const f = /^a=fmtp:(\\d+) (.*)$/.exec(l);
+      if (f && video.has(f[1])) { out.push('a=fmtp:' + f[1] + ' ' + f[2] + ';' + extra); continue; }
+      out.push(l);
+      const r = /^a=rtpmap:(\\d+) /.exec(l);
+      if (r && video.has(r[1]) && !hasFmtp.has(r[1])) out.push('a=fmtp:' + r[1] + ' ' + extra);
+    }
+    return out.join('\\r\\n');
+  }
+
+  async function collect(s) {
     const stats = await s.pc.getStats();
     let out = null, pair = null;
     stats.forEach(r => {
       if (r.type === 'outbound-rtp' && r.kind === 'video') out = r;
       if (r.type === 'candidate-pair' && r.state === 'succeeded' && (!pair || r.nominated)) pair = r;
     });
-    if (!out) return;
-    const secs = Math.max(0.001, (performance.now() - s.startedAt) / 1000);
+    if (!out) return null;
     const codec = out.codecId ? stats.get(out.codecId) : null;
     const local = pair && pair.localCandidateId ? stats.get(pair.localCandidateId) : null;
     const remote = pair && pair.remoteCandidateId ? stats.get(pair.remoteCandidateId) : null;
+    const fmtp = codec && codec.sdpFmtpLine ? String(codec.sdpFmtpLine) : '';
+    const prof = /profile-level-id=([0-9a-fA-F]{6})/.exec(fmtp);
+    return { out, pair, codec, local, remote, profile: prof ? prof[1].toLowerCase() : '' };
+  }
+
+  // Every couple of seconds while connected: what the encoder is doing, so
+  // the phone can show it and a support log can say why a picture was soft.
+  async function liveStats(s, id) {
+    const c = await collect(s);
+    if (!c) return;
+    const now = performance.now();
+    const prev = s.last || { at: s.startedAt, bytes: 0, frames: 0, qp: 0 };
+    const dt = Math.max(0.001, (now - prev.at) / 1000);
+    const bytes = c.out.bytesSent || 0, frames = c.out.framesEncoded || 0, qpSum = c.out.qpSum || 0;
+    const dFrames = frames - prev.frames;
+    const live = {
+      width: c.out.frameWidth || 0, height: c.out.frameHeight || 0,
+      fps: Math.round(dFrames / dt),
+      kbps: Math.round((bytes - prev.bytes) * 8 / dt / 1000),
+      targetKbps: Math.round((c.out.targetBitrate || 0) / 1000),
+      qp: dFrames > 0 ? Math.round((qpSum - prev.qp) / dFrames) : 0,
+      rttMs: c.pair && typeof c.pair.currentRoundTripTime === 'number' ? Math.round(c.pair.currentRoundTripTime * 1000) : 0,
+      codec: c.codec ? String(c.codec.mimeType).replace(/^video\\//, '') : '',
+      profile: c.profile,
+      encoder: String(c.out.encoderImplementation || ''),
+      path: (c.local ? c.local.candidateType : '?') + '->' + (c.remote ? c.remote.candidateType : '?'),
+      limit: String(c.out.qualityLimitationReason || ''),
+      refreshes: s.refreshes || 0,
+    };
+    s.last = { at: now, bytes, frames, qp: qpSum };
+    send({ t: 'stats', id, live });
+    maybeRefresh(s, id, c.out.targetBitrate || 0, now);
+  }
+
+  // The estimate has climbed well past the rate the current key frame was
+  // encoded at: restart the encoder (a changed max bitrate reconfigures it)
+  // so the next frame is a key frame at the new rate. Without this a desktop
+  // that holds still keeps showing the starved first key frame.
+  async function maybeRefresh(s, id, target, now) {
+    if (!s.sender || !target) return;
+    if (!s.keyBitrate) { s.keyBitrate = target; s.keyAt = now; return; }
+    if ((s.refreshes || 0) >= REFRESH_MAX) return;
+    if (target < s.keyBitrate * REFRESH_GROWTH || now - s.keyAt < REFRESH_MIN_GAP_MS) return;
+    try {
+      const p = s.sender.getParameters();
+      if (!p.encodings || !p.encodings.length) return;
+      const cap = s.bitrate.max || 8_000_000;
+      s.nudge = !s.nudge;
+      p.encodings[0].maxBitrate = cap - (s.nudge ? 1000 : 0);
+      await s.sender.setParameters(p);
+      s.keyBitrate = target; s.keyAt = now; s.refreshes = (s.refreshes || 0) + 1;
+    } catch (e) { log(id, 'refresh: ' + e); }
+  }
+
+  // One line per session so a support log shows what the link actually did:
+  // wall time, bytes on the wire, frames, codec and whether it went via TURN.
+  async function reportStats(s, id) {
+    if (s.pc.connectionState === 'new') return;
+    const c = await collect(s);
+    if (!c) return;
+    const out = c.out;
+    const secs = Math.max(0.001, (performance.now() - s.startedAt) / 1000);
     send({ t: 'stats', id, message: secs.toFixed(1) + 's, ' + Math.round((out.bytesSent || 0) / 1024) + ' KB sent (' +
       ((out.bytesSent || 0) * 8 / secs / 1e6).toFixed(2) + ' Mbit/s), ' + (out.framesEncoded || 0) + ' frames encoded, ' +
       (out.framesSent || 0) + ' sent, ' + (out.frameWidth || 0) + 'x' + (out.frameHeight || 0) + ', ' +
-      (codec ? codec.mimeType : 'codec ?') + ', path ' + (local ? local.candidateType : '?') + '->' + (remote ? remote.candidateType : '?') });
+      (c.codec ? c.codec.mimeType : 'codec ?') + (c.profile ? ' ' + c.profile : '') + ', ' + (out.encoderImplementation || 'encoder ?') +
+      ', ' + (s.refreshes || 0) + ' refreshes, path ' + (c.local ? c.local.candidateType : '?') + '->' + (c.remote ? c.remote.candidateType : '?') });
   }
 
   async function draw(s, m) {
@@ -207,7 +365,10 @@ function bridgeHtml(wsUrl: string): string {
         case 'frame': if (s) draw(s, m); break;
         case 'answer':
           if (!s) return;
-          await s.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+          await s.pc.setRemoteDescription({
+            type: 'answer',
+            sdp: mungeBitrate(swapH264Profile(m.sdp, H264_CONSTRAINED_HIGH, H264_HIGH), s.bitrate),
+          });
           s.remoteSet = true;
           for (const c of s.ice.splice(0)) { try { await s.pc.addIceCandidate(c); } catch (e) { log(m.id, 'ice: ' + e); } }
           break;
@@ -219,6 +380,7 @@ function bridgeHtml(wsUrl: string): string {
         case 'close':
           if (!s) return;
           sessions.delete(m.id);
+          if (s.statsTimer) { clearInterval(s.statsTimer); s.statsTimer = null; }
           try { await reportStats(s, m.id); } catch {}
           try { s.track.stop(); } catch {}
           try { for (const t of s.pc.getSenders()) { if (t.track) t.track.stop(); } } catch {}
@@ -293,6 +455,10 @@ class IabRtcBridgeHost {
         source?: RtcDisplaySource;
         /** Encoder ceiling in bit/s (8 Mbit/s when omitted). */
         maxBitrate?: number;
+        /** Where the bandwidth estimate starts, bit/s (Chromium's default is ~300 kbit/s). */
+        startBitrate?: number;
+        /** Floor for the estimate, bit/s. */
+        minBitrate?: number;
         handlers: RtcSessionHandlers;
     }): Promise<RtcSession> {
         if (!this.available) throw new Error('WebRTC bridge is not available');
@@ -303,7 +469,18 @@ class IabRtcBridgeHost {
             clearTimeout(this.idleTimer);
             this.idleTimer = null;
         }
-        this.post({ t: 'create', id, iceServers: opts.iceServers, relayOnly: !!opts.relayOnly, width: opts.width, height: opts.height, source: opts.source, maxBitrate: opts.maxBitrate });
+        this.post({
+            t: 'create',
+            id,
+            iceServers: opts.iceServers,
+            relayOnly: !!opts.relayOnly,
+            width: opts.width,
+            height: opts.height,
+            source: opts.source,
+            maxBitrate: opts.maxBitrate,
+            startBitrate: opts.startBitrate,
+            minBitrate: opts.minBitrate,
+        });
         return {
             id,
             sendFrame: (frame: IabFrame) => {
@@ -364,6 +541,17 @@ class IabRtcBridgeHost {
             return;
         }
         if (m.t === 'stats') {
+            if (m.live && typeof m.live === 'object') {
+                const s = typeof m.id === 'string' ? this.sessions.get(m.id) : undefined;
+                if (s && !s.closed) {
+                    try {
+                        s.handlers.onStats?.(m.live as RtcLiveStats);
+                    } catch (e) {
+                        console.warn('[iab-rtc] stats handler failed:', e);
+                    }
+                }
+                return;
+            }
             console.log(`[iab-rtc] session ${String(m.id)}: ${String(m.message)}`);
             return;
         }

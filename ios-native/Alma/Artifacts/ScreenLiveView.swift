@@ -14,6 +14,8 @@ struct ScreenLiveView: View {
     @State private var zoom = PageZoom()
     /// The same screen filling the phone, free to turn with it.
     @State private var fullScreen = false
+    /// Tap the status line: codec, frame rate and path instead of just the rate.
+    @State private var linkDetail = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,6 +65,13 @@ struct ScreenLiveView: View {
                 .lineLimit(1)
                 .contentTransition(.opacity)
                 .animation(Motion.snappy, value: live.clipboardNotice)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard live.link != nil else { return }
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { linkDetail.toggle() }
+                }
+                .accessibilityAddTraits(live.link != nil ? .isButton : [])
             Spacer(minLength: 0)
             if zoom.scale > 1 {
                 Button {
@@ -98,9 +107,7 @@ struct ScreenLiveView: View {
         if !live.connected { return live.lastError ?? "Connecting…" }
         guard live.bound else { return live.lastError ?? "No display" }
         if live.clipboardNotice { return "Copied from the Mac" }
-        let size = live.displaySize
-        let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : "Display"
-        return live.rtcActive ? "\(dims) · Live" : dims
+        return live.pictureStatus(detail: linkDetail)
     }
 
     // MARK: - Picture
