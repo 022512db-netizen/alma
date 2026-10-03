@@ -1344,6 +1344,9 @@ const truncateFieldForStorage = (value: any): any => {
     return value;
 };
 
+// Tool part states convertToModelMessages pairs with a tool-result.
+const TERMINAL_TOOL_PART_STATES = new Set(['output-available', 'output-error', 'output-denied']);
+
 const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
     // Track used toolCallIds across all messages to detect duplicates
     const usedToolCallIds = new Set<string>();
@@ -1445,6 +1448,28 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
                                 ...modifiedPart,
                                 state: 'output-error',
                                 errorText: 'Tool execution was interrupted',
+                            };
+                        }
+
+                        // Any other state that never carried a result (ACP permission flows leave
+                        // 'approval-requested' / 'approval-responded' / 'permission-denied', which
+                        // convertToModelMessages emits as a bare tool-call) makes the next request
+                        // fail with "Tool result is missing for tool call …". Close it out here.
+                        // AI SDK native approvals (part.approval set) and provider-executed calls
+                        // are resolved by the SDK itself and pass through.
+                        if (!TERMINAL_TOOL_PART_STATES.has(state) && modifiedPart.providerExecuted !== true && modifiedPart.approval?.approved == null) {
+                            if (state === 'approval-responded' && modifiedPart.output !== undefined && modifiedPart.output !== null) {
+                                return { ...modifiedPart, state: 'output-available' };
+                            }
+                            return {
+                                ...modifiedPart,
+                                state: 'output-error',
+                                errorText:
+                                    typeof modifiedPart.errorText === 'string' && modifiedPart.errorText
+                                        ? modifiedPart.errorText
+                                        : state === 'permission-denied'
+                                          ? 'Permission denied'
+                                          : 'Tool execution was interrupted',
                             };
                         }
 
