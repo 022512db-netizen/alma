@@ -13,19 +13,25 @@ final class Lightbox {
         let id = UUID()
         let image: UIImage
         let url: String
+        /// Open straight into Annotate & Edit (screenshot runs).
+        var startAnnotating = false
     }
     var item: Item?
 
-    func show(_ image: UIImage, url: String) {
+    func show(_ image: UIImage, url: String, annotating: Bool = false) {
         Haptics.selection()
-        item = Item(image: image, url: url)
+        item = Item(image: image, url: url, startAnnotating: annotating)
     }
 }
 
 struct ImageLightboxView: View {
     let item: Lightbox.Item
     let dismiss: () -> Void
+    /// Annotate & Edit: mark the image up and send it to the AI to change.
+    /// Offered only where a chat can receive the result.
+    var onEdit: (@MainActor (ImageAnnotation.Result) async throws -> Void)? = nil
 
+    @State private var annotating = false
     @State private var chromeHidden = false
     @State private var dragOffset: CGSize = .zero
     @State private var zoomed = false
@@ -43,19 +49,28 @@ struct ImageLightboxView: View {
                 .ignoresSafeArea()
                 .onTapGesture { withAnimation(Motion.snappy) { chromeHidden.toggle() } }
 
-            ZoomableImage(image: item.image, zoomed: $zoomed, dragOffset: $dragOffset) {
-                dismiss()
-            }
-            .scaleEffect(1 - pullProgress * 0.18)
-            .offset(dragOffset)
-            .ignoresSafeArea()
+            if annotating, let onEdit {
+                ImageAnnotateView(image: item.image, onCancel: {
+                    withAnimation(Motion.snappy) { annotating = false }
+                }, onApply: onEdit)
+                .transition(.opacity)
+                .zIndex(1)
+            } else {
+                ZoomableImage(image: item.image, zoomed: $zoomed, dragOffset: $dragOffset) {
+                    dismiss()
+                }
+                .scaleEffect(1 - pullProgress * 0.18)
+                .offset(dragOffset)
+                .ignoresSafeArea()
 
-            chrome
-                .opacity(chromeHidden || zoomed || pullProgress > 0.05 ? 0 : 1)
-                .animation(Motion.snappy, value: chromeHidden)
-                .animation(Motion.snappy, value: zoomed)
+                chrome
+                    .opacity(chromeHidden || zoomed || pullProgress > 0.05 ? 0 : 1)
+                    .animation(Motion.snappy, value: chromeHidden)
+                    .animation(Motion.snappy, value: zoomed)
+            }
         }
         .statusBarHidden(chromeHidden)
+        .onAppear { if item.startAnnotating, onEdit != nil { annotating = true } }
         .alert("Couldn't save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(saveError ?? "") }
@@ -66,6 +81,13 @@ struct ImageLightboxView: View {
             HStack {
                 circleButton("xmark") { dismiss() }
                 Spacer()
+                if onEdit != nil {
+                    circleButton("pencil.and.outline") {
+                        Haptics.selection()
+                        withAnimation(Motion.snappy) { annotating = true }
+                    }
+                    .accessibilityLabel("Annotate and edit")
+                }
                 ShareLink(item: Image(uiImage: item.image), preview: SharePreview("Image", image: Image(uiImage: item.image))) {
                     chromeGlyph("square.and.arrow.up")
                 }

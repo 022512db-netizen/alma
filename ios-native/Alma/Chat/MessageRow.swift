@@ -376,7 +376,7 @@ private struct PickedElementsCard: View {
     }
 }
 
-private extension Color {
+extension Color {
     /// `#rrggbb` (or `#rgb`); nil for anything else.
     init?(hex: String) {
         var h = hex.trimmingCharacters(in: .whitespaces)

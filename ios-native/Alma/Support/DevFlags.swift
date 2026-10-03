@@ -45,6 +45,10 @@ enum DevFlags {
     nonisolated(unsafe) static let screenFull = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FULL"] == "1"
     /// Turn the full-screen Mac screen on its side ("landscape") once it is up.
     nonisolated(unsafe) static let screenLandscape = ProcessInfo.processInfo.environment["ALMA_DEV_ORIENTATION"] == "landscape"
+    /// Open the thread's first image in the lightbox, already annotating.
+    nonisolated(unsafe) static let annotate = ProcessInfo.processInfo.environment["ALMA_DEV_ANNOTATE"] == "1"
+    /// Seed the annotator with a few labelled marks and a note.
+    nonisolated(unsafe) static let annotateSample = ProcessInfo.processInfo.environment["ALMA_DEV_ANNOTATE_SAMPLE"] == "1"
     #else
     static let expandAll = false
     static let openFirstTool = false
@@ -62,6 +66,8 @@ enum DevFlags {
     static let screenPIP = false
     static let screenFull = false
     static let screenLandscape = false
+    static let annotate = false
+    static let annotateSample = false
     #endif
 }
 

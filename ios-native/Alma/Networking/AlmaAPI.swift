@@ -162,6 +162,20 @@ final class AlmaAPI: Sendable {
         return r.json?["activePath"]?.array?.compactMap(\.string) ?? []
     }
 
+    struct UploadedImage: Sendable {
+        /// Gallery-cache URL on the Mac, usable as a message file part.
+        let url: String
+        /// Where the Mac wrote it, for an edit instruction's source path.
+        let filePath: String?
+    }
+
+    /// Put image bytes into the Mac's gallery cache (idempotent by hash).
+    func uploadImage(_ data: Data, mediaType: String) async throws -> UploadedImage {
+        let r = try check(await backend.request("POST", "/api/attachments/image", headers: ["content-type": mediaType], body: data))
+        guard let j = r.json, let url = j["url"]?.string else { throw APIError(status: r.status, message: "Bad upload reply") }
+        return UploadedImage(url: url, filePath: j["filePath"]?.string)
+    }
+
     /// Fetch bytes for an image URL the server handed us. Host-local gallery
     /// URLs are rewritten onto this backend so they resolve through the tunnel.
     func imageData(url: String) async throws -> Data {

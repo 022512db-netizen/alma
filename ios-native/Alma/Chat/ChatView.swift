@@ -504,7 +504,7 @@ struct ChatView: View {
             ScreenFullView(live: model.workspace.screen) { showScreenFull = false }
         }
         .fullScreenCover(item: $lightbox.item) { item in
-            ImageLightboxView(item: item) { lightbox.item = nil }
+            ImageLightboxView(item: item, dismiss: { lightbox.item = nil }, onEdit: applyImageEdit)
                 .presentationBackground(.clear)
         }
         .navigationTitle(ChatThread.displayTitle(model.title))
@@ -607,9 +607,36 @@ struct ChatView: View {
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" { showModelPicker = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "workspace" { showWorkspace = true }
             if DevFlags.screenFull { showScreenFull = true }
+            if DevFlags.annotate { await devOpenAnnotator() }
             #endif
         }
     }
+
+    /// Annotate & Edit from the lightbox: the marked-up image goes into
+    /// the Mac's gallery cache and a message asks the AI to edit it there,
+    /// the same message the desktop sends, so both apps show the card.
+    private func applyImageEdit(_ result: ImageAnnotation.Result) async throws {
+        guard let api = app.api else { throw APIError(status: 0, message: "Not connected to the Mac.") }
+        let uploaded = try await api.uploadImage(result.png, mediaType: "image/png")
+        let text = ImageEditInstruction.build(marks: result.marks, note: result.note, sourcePath: uploaded.filePath)
+        Haptics.notify(.success)
+        lightbox.item = nil
+        await model.send(text: text, files: [(mediaType: "image/png", dataURL: uploaded.url, filename: "annotated-edit.png")])
+    }
+
+    #if DEBUG
+    /// Wait for the thread's first image, then open it already annotating.
+    private func devOpenAnnotator() async {
+        for _ in 0..<40 {
+            if let url = model.messages.lazy.flatMap(\.parts).first(where: { $0.kind == .file && ($0.mediaType ?? "").hasPrefix("image/") })?.url,
+               let image = await ImageCache.shared.image(for: url, api: app.api) {
+                lightbox.show(image, url: url, annotating: true)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+    #endif
 }
 
 /// Whether the system keyboard is on screen, fed by its show/hide notifications.
