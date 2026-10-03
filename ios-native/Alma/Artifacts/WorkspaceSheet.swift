@@ -14,6 +14,10 @@ struct WorkspaceSheet: View {
     /// lands on Screen (a value read in onAppear can be the stale one the
     /// sheet was built with).
     @Binding var tab: Tab
+    /// Annotate & Edit for an image opened from Files: the chat uploads
+    /// the marked-up copy and sends the edit as a message. The sheet has no
+    /// chat of its own, so the owner supplies this (or no pencil shows).
+    var onImageEdit: (@MainActor (ImageAnnotation.Result) async throws -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var path = NavigationPath()
     @State private var lightbox = Lightbox()
@@ -80,7 +84,7 @@ struct WorkspaceSheet: View {
         .tint(Theme.accent)
         .environment(lightbox)
         .fullScreenCover(item: $lightbox.item) { item in
-            ImageLightboxView(item: item) { lightbox.item = nil }
+            ImageLightboxView(item: item, dismiss: { lightbox.item = nil }, onEdit: onImageEdit)
                 .presentationBackground(.clear)
         }
         .presentationDetents([.large])

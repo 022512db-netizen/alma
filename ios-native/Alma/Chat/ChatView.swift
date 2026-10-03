@@ -579,7 +579,7 @@ struct ChatView: View {
         .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model) }
         .renameThreadAlert($rename)
         .sheet(isPresented: $showWorkspace, onDismiss: { workspaceTab = DevFlags.workspaceTab }) {
-            WorkspaceSheet(ws: model.workspace, tab: $workspaceTab)
+            WorkspaceSheet(ws: model.workspace, tab: $workspaceTab, onImageEdit: applyWorkspaceImageEdit)
         }
         .task(id: workspaceId) {
             model.workspace.bind(workspaceId: workspaceId)
@@ -636,11 +636,23 @@ struct ChatView: View {
     /// the Mac's gallery cache and a message asks the AI to edit it there,
     /// the same message the desktop sends, so both apps show the card.
     private func applyImageEdit(_ result: ImageAnnotation.Result) async throws {
+        try await sendImageEdit(result) { lightbox.item = nil }
+    }
+
+    /// Same edit from an image opened in the workspace sheet (a file the
+    /// agent wrote, say): the sheet closes so the message is seen going out.
+    private func applyWorkspaceImageEdit(_ result: ImageAnnotation.Result) async throws {
+        try await sendImageEdit(result) { showWorkspace = false }
+    }
+
+    /// Upload the marked-up PNG and send the edit instruction as a message,
+    /// closing whatever presented the annotator once the upload is in.
+    private func sendImageEdit(_ result: ImageAnnotation.Result, close: @MainActor () -> Void) async throws {
         guard let api = app.api else { throw APIError(status: 0, message: "Not connected to the Mac.") }
         let uploaded = try await api.uploadImage(result.png, mediaType: "image/png")
         let text = ImageEditInstruction.build(marks: result.marks, note: result.note, sourcePath: uploaded.filePath)
         Haptics.notify(.success)
-        lightbox.item = nil
+        close()
         await model.send(text: text, files: [(mediaType: "image/png", dataURL: uploaded.url, filename: "annotated-edit.png")])
     }
 
