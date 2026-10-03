@@ -92,9 +92,14 @@ final class Dictation {
 
     // MARK: Setup
 
-    private static func authorize() async -> Bool {
+    /// Nonisolated on purpose: the TCC reply arrives on a background
+    /// queue, and a closure created inside a main-actor method would be
+    /// inferred main-actor and trip the executor check (crashed in 1.47).
+    nonisolated private static func authorize() async -> Bool {
         let speech: Bool = await withCheckedContinuation { c in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in
+                c.resume(returning: status == .authorized)
+            }
         }
         guard speech else { return false }
         return await AVAudioApplication.requestRecordPermission()
