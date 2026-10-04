@@ -1,7 +1,7 @@
 // The Mac's screen filling the phone: the one page that turns with it. A
 // desktop is wider than it is tall, so the phone on its side shows it at
 // about twice the size the portrait tab can. Black all round, the picture
-// in the middle, a thin bar on top (close, status, keyboard toggle) and
+// in the middle, a thin bar on top (close, status, rotate, mic, keyboard toggle) and
 // the keyboard bar below when wanted: on by default upright, off on the
 // side, where it would take a third of the height.
 
@@ -73,6 +73,21 @@ struct ScreenFullView: View {
         }
     }
 
+    /// The rotate button, for a phone with its rotation lock on (it never
+    /// turns by itself then). Sideways pins landscape until it is pressed
+    /// again; upright hands the choice back to the phone, so one held on its
+    /// side with the lock off simply turns back.
+    private func turn() {
+        Haptics.selection()
+        if OrientationLock.isSideways {
+            OrientationLock.allow(.allButUpsideDown)
+            OrientationLock.request(.portrait)
+        } else {
+            OrientationLock.allow(.landscape)
+            OrientationLock.request(.landscapeRight)
+        }
+    }
+
     /// Narrow the orientation before the cover goes, not after: the chat
     /// beneath turns upright during the dismissal rather than sitting on its
     /// side for the length of the animation and then turning.
@@ -130,6 +145,17 @@ struct ScreenFullView: View {
             .floatingChrome(Capsule(), interactive: false)
 
             Spacer(minLength: 0)
+
+            Button(action: turn) {
+                Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.Text.primary)
+            .floatingChrome(Circle())
+            .accessibilityLabel(landscape ? "Turn upright" : "Turn sideways")
 
             ScreenMicButton(live: live, prominent: true)
                 .floatingChrome(Circle())

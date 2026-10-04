@@ -35,8 +35,17 @@ enum OrientationLock {
         }
     }
 
-    #if DEBUG
-    /// Turn the interface now (screenshot runs on a simulator nobody rotates).
+    /// What the window shows right now, read from the scene rather than a
+    /// size class a view may still hold from before the turn.
+    static var isSideways: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.effectiveGeometry.interfaceOrientation }
+            .first?.isLandscape ?? false
+    }
+
+    /// Turn the interface now, whatever the phone's rotation lock says: the
+    /// rotate button on the Mac screen, and screenshot runs on a simulator
+    /// nobody rotates.
     static func request(_ m: UIInterfaceOrientationMask) {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             noteChange(in: scene)
@@ -45,5 +54,4 @@ enum OrientationLock {
             }
         }
     }
-    #endif
 }
