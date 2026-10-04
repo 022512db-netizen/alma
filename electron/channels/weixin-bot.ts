@@ -706,31 +706,7 @@ export class WeixinBot {
             const reply = await this.onMessage(userId, text, latestContextToken, mediaAttachments.length > 0 ? mediaAttachments : undefined);
 
             stopTyping();
-
-            // Send text reply
-            if (reply.text) {
-                await this.sendTextMessage(userId, reply.text);
-            }
-
-            // Send voice as audio file
-            if (reply.voiceBuffer) {
-                try {
-                    await this.sendVoiceMessage(userId, reply.voiceBuffer);
-                } catch (err) {
-                    debugLog('[WeixinBot] sendVoiceMessage failed:', err instanceof Error ? err.message : err);
-                }
-            }
-
-            // Send media files (images/videos/files via CDN upload)
-            if (reply.mediaFiles) {
-                for (const filePath of reply.mediaFiles) {
-                    try {
-                        await this.sendMediaMessage(userId, filePath);
-                    } catch (err) {
-                        debugLog('[WeixinBot] sendMediaMessage failed:', filePath, err instanceof Error ? err.message : err);
-                    }
-                }
-            }
+            await this.sendReply(userId, reply);
         } catch (err: any) {
             stopTyping();
             const errMsg = err instanceof Error ? err.stack || err.message : String(err);
@@ -772,6 +748,36 @@ export class WeixinBot {
     }
 
     // ── Sending ──
+
+    /**
+     * Deliver a reply: text, then voice, then media. Public so the bridge can
+     * deliver a reply that finished after the handler stopped waiting for it.
+     */
+    async sendReply(userId: string, reply: WeixinReply): Promise<void> {
+        if (reply.text) {
+            await this.sendTextMessage(userId, reply.text);
+        }
+
+        // Send voice as audio file
+        if (reply.voiceBuffer) {
+            try {
+                await this.sendVoiceMessage(userId, reply.voiceBuffer);
+            } catch (err) {
+                debugLog('[WeixinBot] sendVoiceMessage failed:', err instanceof Error ? err.message : err);
+            }
+        }
+
+        // Send media files (images/videos/files via CDN upload)
+        if (reply.mediaFiles) {
+            for (const filePath of reply.mediaFiles) {
+                try {
+                    await this.sendMediaMessage(userId, filePath);
+                } catch (err) {
+                    debugLog('[WeixinBot] sendMediaMessage failed:', filePath, err instanceof Error ? err.message : err);
+                }
+            }
+        }
+    }
 
     async sendTextMessage(toUserID: string, text: string): Promise<void> {
         if (!this.credentials) return;

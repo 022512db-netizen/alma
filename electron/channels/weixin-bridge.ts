@@ -66,7 +66,16 @@ interface PendingGeneration {
     isVoiceInput: boolean; // whether the original message was a voice message
     resolve: (reply: WeixinReply) => void;
     reject: (err: Error) => void;
-    timeout: ReturnType<typeof setTimeout>;
+    /** Idle watchdog; any delta for the thread counts as activity. */
+    watchdog: ReturnType<typeof setInterval>;
+    startedAt: number;
+    lastActivity: number;
+    /**
+     * The WeChat handler stopped waiting (idle too long) and already told the
+     * user the answer will follow; completion is then delivered directly
+     * instead of through `resolve`, which nobody is listening to anymore.
+     */
+    detached: boolean;
 }
 
 export class WeixinBridge {
@@ -81,7 +90,14 @@ export class WeixinBridge {
     private static readonly MAX_RECONNECT_DELAY_MS = 30_000;
     private static readonly BASE_RECONNECT_DELAY_MS = 1_000;
     private static readonly PING_INTERVAL_MS = 30_000;
-    private static readonly GENERATION_TIMEOUT_MS = 5 * 60 * 1000;
+    // A turn is only "stuck" when the stream goes quiet, not when it runs
+    // long: a fixed 5-minute deadline used to drop the final reply of any
+    // tool-heavy turn (the answer arrived after nobody was waiting for it).
+    private static readonly IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+    private static readonly IDLE_TIMEOUT_TOOL_MS = 15 * 60 * 1000;
+    /** How long a detached turn may still deliver before it is forgotten. */
+    private static readonly DETACHED_MAX_MS = 2 * 60 * 60 * 1000;
+    private static readonly WATCHDOG_TICK_MS = 15_000;
 
     constructor(settings: WeixinSettings, port: number) {
         this.settings = settings;
@@ -115,7 +131,7 @@ export class WeixinBridge {
         this.ws = null;
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
         for (const [, gen] of this.pendingGenerations) {
-            clearTimeout(gen.timeout);
+            clearInterval(gen.watchdog);
             gen.reject(new Error('Bridge stopped'));
         }
         this.pendingGenerations.clear();
@@ -312,12 +328,8 @@ export class WeixinBridge {
         isVoiceInput = false
     ): Promise<WeixinReply> {
         return new Promise<WeixinReply>((resolve, reject) => {
-            const timeout = setTimeout(() => {
-                this.pendingGenerations.delete(threadId);
-                reject(new Error('Generation timed out'));
-            }, WeixinBridge.GENERATION_TIMEOUT_MS);
-
-            this.pendingGenerations.set(threadId, {
+            const now = Date.now();
+            const gen: PendingGeneration = {
                 threadId,
                 conversationId,
                 accumulatedText: '',
@@ -326,8 +338,14 @@ export class WeixinBridge {
                 isVoiceInput,
                 resolve,
                 reject,
-                timeout,
-            });
+                watchdog: setInterval(() => this.checkIdle(gen), WeixinBridge.WATCHDOG_TICK_MS),
+                startedAt: now,
+                lastActivity: now,
+                detached: false,
+            };
+            const previous = this.pendingGenerations.get(threadId);
+            if (previous) clearInterval(previous.watchdog);
+            this.pendingGenerations.set(threadId, gen);
 
             // Build message parts — media uses FileUIPart format (type: 'file')
             const parts: Array<Record<string, unknown>> = [];
@@ -393,11 +411,52 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         }
     }
 
+    /**
+     * Quiet for too long: stop holding the WeChat handler (its typing loop and
+     * the user's wait), say the answer will follow, and keep listening so the
+     * reply is still delivered when the turn completes.
+     */
+    private checkIdle(gen: PendingGeneration): void {
+        if (this.pendingGenerations.get(gen.threadId) !== gen) {
+            clearInterval(gen.watchdog);
+            return;
+        }
+        const now = Date.now();
+        if (gen.detached) {
+            if (now - gen.startedAt > WeixinBridge.DETACHED_MAX_MS) {
+                clearInterval(gen.watchdog);
+                this.pendingGenerations.delete(gen.threadId);
+                debugLog('[WeixinBridge] Detached generation expired:', gen.threadId);
+            }
+            return;
+        }
+        const limit = gen.hadToolCalls ? WeixinBridge.IDLE_TIMEOUT_TOOL_MS : WeixinBridge.IDLE_TIMEOUT_MS;
+        if (now - gen.lastActivity < limit) return;
+        gen.detached = true;
+        debugLog('[WeixinBridge] Generation idle, detaching; reply will be sent on completion:', gen.threadId);
+        gen.resolve({ text: '⏳ 还在处理中，完成后会把结果发给你。' });
+    }
+
+    /** Hand a finished reply to whoever is still waiting for it. */
+    private async deliver(gen: PendingGeneration, reply: WeixinReply): Promise<void> {
+        if (!gen.detached) {
+            gen.resolve(reply);
+            return;
+        }
+        try {
+            await this.bot?.sendReply(gen.conversationId, reply);
+        } catch (err) {
+            // Nothing upstream to report to; the turn itself is in the thread.
+            debugLog('[WeixinBridge] Late delivery failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
     private handleMessageDelta(data: { threadId: string; deltas: Array<Record<string, unknown>> }): void {
         const gen = this.pendingGenerations.get(data.threadId);
         if (!gen) return;
+        gen.lastActivity = Date.now();
         for (const delta of data.deltas) {
-            if (delta.type === 'text_append' && delta.partType === 'text') {
+            if (delta.type === 'text_append' && (delta.partType === 'text' || delta.partType === 'output_text')) {
                 gen.accumulatedText += delta.text;
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
@@ -409,6 +468,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
             if (
                 delta.type === 'part_add' &&
                 ((delta.part as any)?.type === 'tool-invocation' ||
+                    (delta.part as any)?.type === 'dynamic-tool' ||
                     ((delta.part as any)?.type?.startsWith?.('tool-') && !(delta.part as any)?.type?.includes?.('result')))
             ) {
                 if (!gen.hadToolCalls) {
@@ -425,10 +485,10 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         }
     }
 
-    private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
         const gen = this.pendingGenerations.get(data.threadId);
         if (!gen) return;
-        clearTimeout(gen.timeout);
+        clearInterval(gen.watchdog);
         this.pendingGenerations.delete(data.threadId);
 
         let finalText = gen.accumulatedText.trim();
@@ -437,22 +497,27 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         // Read the assistant's full message from DB to extract text and media files
         try {
             const messages = databaseService.getMessagesByThreadId(data.threadId);
-            const lastAssistant = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
+            // The turn's own message when the server names it: a "last assistant"
+            // guess can land on an older turn while this one is still writing.
+            const lastAssistant =
+                (data.assistantMessageId && messages.find((m: any) => m.id === data.assistantMessageId)) ||
+                [...messages].reverse().find((m: any) => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
             if (lastAssistant) {
                 const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                 const parts = msg.parts || [];
 
-                // Recover text if streaming didn't capture it
-                if (!finalText) {
-                    finalText = parts
-                        .filter((p: any) => p.type === 'text')
-                        .map((p: any) => p.text)
-                        .join('\n')
-                        .trim();
-                }
+                // The stored message is the whole answer; the stream may have
+                // missed parts (late deltas, other part types), so it is only
+                // the fallback.
+                const storedText = parts
+                    .filter((p: any) => (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string')
+                    .map((p: any) => p.text)
+                    .join('\n')
+                    .trim();
+                if (storedText) finalText = storedText;
 
                 // Extract media file paths from all parts (file parts, tool outputs, text)
                 debugLog(
@@ -559,7 +624,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         }
 
         debugLog('[WeixinBridge] Generation completed:', data.threadId, 'text:', finalText.length, 'files:', nonVoiceFiles.length, 'voice:', !!voiceBuffer);
-        gen.resolve({
+        await this.deliver(gen, {
             text: voiceBuffer ? undefined : finalText || undefined,
             mediaFiles: nonVoiceFiles.length > 0 ? nonVoiceFiles : undefined,
             voiceBuffer,
@@ -569,10 +634,10 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
     private handleGenerationError(data: { threadId: string; error?: string }): void {
         const gen = this.pendingGenerations.get(data.threadId);
         if (!gen) return;
-        clearTimeout(gen.timeout);
+        clearInterval(gen.watchdog);
         this.pendingGenerations.delete(data.threadId);
         debugLog('[WeixinBridge] Generation error:', data.threadId, data.error);
-        gen.resolve({ text: `⚠️ Generation error:\n${data.error || 'Unknown error'}` });
+        void this.deliver(gen, { text: `⚠️ Generation error:\n${data.error || 'Unknown error'}` });
     }
 
     // ── TTS ──
