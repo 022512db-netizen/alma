@@ -95,7 +95,7 @@ import { indexMessageTimeClues, readTimeClues } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
 import { naturalDateRange as clueDateRange } from '../src/lib/references/dateRange';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
-import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
+import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { createHostedProviderToolMiddleware } from './tools/hostedProviderTools';
 import { ptcSessionManager } from './tools/ptcSession';
@@ -20667,12 +20667,38 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // Save UIMessages for prepareStep compaction persistence (before model conversion)
                 const uiMessagesForCompaction = messagesWithMemory;
 
+                // Resolve the turn model's capabilities BEFORE converting history:
+                // a replayed Read/screenshot result decides in toModelOutput whether it
+                // may inline its image (modelCanSeeImages), so the vision flag has to
+                // be in the tool-hooks context during conversion, not only once the
+                // stream starts — otherwise every earlier turn's image degraded to
+                // "no vision capability" on a vision model.
+                const runtimeStoredCaps = enabledModel?.capabilities;
+                const runtimeHasStoredCaps = runtimeStoredCaps && Object.keys(runtimeStoredCaps).length > 0;
+                // Plugin providers have no DB row (provider/enabledModel are null), so they go
+                // through the canonical resolver: plugin catalog + the user's settings-stored
+                // overrides. Leaving them undefined made visionInput unknown, and the vision
+                // gate refused Read/screenshots on every plugin model (Codex, Claude sub, …).
+                const mergedModelCapabilities = isPluginProvider
+                    ? await resolveModelCapabilities(providerId, modelId)
+                    : provider
+                      ? await getModelCapabilitiesWithOverrides(modelId, effectiveProviderType || provider.type, {
+                            userCapabilities: enabledModel?.capabilityOverrides,
+                            forApiResponse: false,
+                            autoCapabilities: runtimeHasStoredCaps ? runtimeStoredCaps : undefined,
+                        })
+                      : enabledModel
+                        ? { ...(enabledModel.capabilities ?? {}), ...(enabledModel.capabilityOverrides ?? {}) }
+                        : undefined;
+
                 // Normalize tool part states then convert messages to ensure image support
                 const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
                 // A corrupted image payload anywhere in the replayed history wedges
                 // the thread on EVERY later turn — see modelMessageSanitizer.ts.
                 let modelMessages = withSanitizedModelMessages(
-                    await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+                    await runWithVisionInput(mergedModelCapabilities?.vision, () =>
+                        convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+                    )
                 );
                 modelMessages = await this.processFilePartsToText(modelMessages, {
                     pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
@@ -21533,23 +21559,6 @@ Never:
                 // Claude 3.5+ requires explicit max_tokens for outputs > 4096 tokens
                 // Use getModelCapabilitiesWithOverrides to merge auto-detected and user overrides
                 // For plugin providers, use undefined (plugin handles this internally)
-                const runtimeStoredCaps = enabledModel?.capabilities;
-                const runtimeHasStoredCaps = runtimeStoredCaps && Object.keys(runtimeStoredCaps).length > 0;
-                // Plugin providers have no DB row (provider/enabledModel are null), so they go
-                // through the canonical resolver: plugin catalog + the user's settings-stored
-                // overrides. Leaving them undefined made visionInput unknown, and the vision
-                // gate refused Read/screenshots on every plugin model (Codex, Claude sub, …).
-                const mergedModelCapabilities = isPluginProvider
-                    ? await resolveModelCapabilities(providerId, modelId)
-                    : provider
-                      ? await getModelCapabilitiesWithOverrides(modelId, effectiveProviderType || provider.type, {
-                            userCapabilities: enabledModel?.capabilityOverrides,
-                            forApiResponse: false,
-                            autoCapabilities: runtimeHasStoredCaps ? runtimeStoredCaps : undefined,
-                        })
-                      : enabledModel
-                        ? { ...(enabledModel.capabilities ?? {}), ...(enabledModel.capabilityOverrides ?? {}) }
-                        : undefined;
                 // Only explicitly set maxOutputTokens for providers that require it
                 // (Anthropic needs explicit max_tokens, others can manage it themselves)
                 // For other providers, setting maxOutputTokens can cause "exceeds model's maximum" errors

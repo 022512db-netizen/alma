@@ -120,6 +120,30 @@ export function modelCanSeeImages(): boolean {
     return toolHooksContext.getContext()?.visionInput === true;
 }
 
+/**
+ * Why an image was withheld, as the model will read it. "Unknown" is not
+ * "unsupported": a degrade with no capability in context means the caller
+ * forgot to provide one (e.g. history converted outside the turn's context),
+ * and saying "no vision capability" there misleads the agent and the user.
+ */
+export function imageNotLoadedNotice(): string {
+    return toolHooksContext.getContext()?.visionInput === false
+        ? '[image not loaded: the current model has no vision capability]'
+        : '[image not loaded: the current model is not confirmed to support image input]';
+}
+
+/**
+ * Run `fn` with the turn model's image capability in the tool-hooks context,
+ * keeping whatever else is already there. History conversion must go through
+ * this: replayed tool results gate their images in `toModelOutput` via
+ * modelCanSeeImages(), so converting before the turn's context exists dropped
+ * every earlier image even on a vision model.
+ */
+export function runWithVisionInput<T>(visionInput: boolean | undefined, fn: () => T): T {
+    const ctx = toolHooksContext.getContext();
+    return toolHooksContext.runWithContext({ threadId: '', messageId: '', ...ctx, visionInput }, fn);
+}
+
 /** 倒后镜: chain key for the current execution context (subagent line vs turn line). */
 function rearviewKey(ctx: ToolExecutionContext): string {
     if (ctx.sessionId?.startsWith('subagent:')) return `agent:${ctx.sessionId.slice('subagent:'.length)}`;

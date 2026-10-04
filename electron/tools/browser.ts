@@ -1,6 +1,6 @@
 import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
-import { modelCanSeeImages } from './toolHooks';
+import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { browserManager } from './browserManager';
 
 // ---- BrowserOpen ----
@@ -93,7 +93,7 @@ export const browserScreenshotTool = tool({
             if (!modelCanSeeImages()) {
                 return {
                     type: 'text' as const,
-                    value: `Browser screenshot (${result.width}x${result.height}) - ${result.title} (${result.url})\n[image not loaded: the current model has no vision capability]`,
+                    value: `Browser screenshot (${result.width}x${result.height}) - ${result.title} (${result.url})\n${imageNotLoadedNotice()}`,
                 };
             }
             return {

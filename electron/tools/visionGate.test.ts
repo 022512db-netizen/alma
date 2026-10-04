@@ -1,5 +1,6 @@
+import { convertToModelMessages, type UIMessage } from 'ai';
 import { describe, it, expect } from 'vitest';
-import { toolHooksContext, modelCanSeeImages } from './toolHooks';
+import { toolHooksContext, modelCanSeeImages, runWithVisionInput } from './toolHooks';
 import { readTool } from './read';
 import { screenshotTool } from './screenshot';
 import { browserScreenshotTool } from './browser';
@@ -109,5 +110,68 @@ describe('screenshot tools', () => {
     it('both still deliver images to a vision model', () => {
         expect(withVision(true, () => toModelOutput(screenshotTool, shot)).type).toBe('content');
         expect(withVision(true, () => toModelOutput(browserScreenshotTool, browserShot)).type).toBe('content');
+    });
+});
+
+describe('replayed history (cross-turn)', () => {
+    // Reported on Discord: a vision model Read an image on turn 1; on turn 2 the
+    // same tool result reached the model as "[image not loaded: ... no vision
+    // capability]". History was converted before the turn's tool-hooks context
+    // existed, so toModelOutput saw no capability at all.
+    const history: UIMessage[] = [
+        { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'look at x.png' }] },
+        {
+            id: 'a1',
+            role: 'assistant',
+            parts: [
+                {
+                    type: 'tool-Read',
+                    toolCallId: 'c1',
+                    state: 'output-available',
+                    input: { file_path: '/app/x.png' },
+                    output: IMAGE_OUTPUT,
+                } as never,
+            ],
+        },
+        { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'what color is it?' }] },
+    ];
+    const toolResult = (messages: Awaited<ReturnType<typeof convertToModelMessages>>) => {
+        const msg = messages.find(m => m.role === 'tool');
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (msg?.content as any[]).find(p => p.type === 'tool-result')?.output;
+    };
+    const convert = () => convertToModelMessages(history, { tools: { Read: readTool } });
+
+    it('a vision model still sees the turn-1 image on turn 2', async () => {
+        const output = await runWithVisionInput(true, convert).then(toolResult);
+        expect(output.type).toBe('content');
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        expect((output.value as any[]).some(p => p.type === 'file' && p.data?.data === IMAGE_OUTPUT.image_base64)).toBe(true);
+    });
+
+    it('overrides a stale capability already in context (model switched)', async () => {
+        const output = await withVision(false, () => runWithVisionInput(true, convert)).then(toolResult);
+        expect(output.type).toBe('content');
+    });
+
+    it('a text-only model still gets text, and is told why', async () => {
+        const output = await runWithVisionInput(false, convert).then(toolResult);
+        expect(output.type).toBe('text');
+        expect(output.value).toContain('has no vision capability');
+        expect(output.value).not.toContain(IMAGE_OUTPUT.image_base64);
+    });
+
+    it('missing context degrades but does not claim the model lacks vision', async () => {
+        const output = await convert().then(toolResult);
+        expect(output.type).toBe('text');
+        expect(output.value).toContain('not confirmed to support image input');
+        expect(output.value).not.toContain('no vision capability');
+    });
+
+    it('keeps the rest of the context for code that reads it', () => {
+        const ctx = toolHooksContext.runWithContext({ threadId: 't9', messageId: 'm9', source: 'x' }, () =>
+            runWithVisionInput(true, () => toolHooksContext.getContext())
+        );
+        expect(ctx).toMatchObject({ threadId: 't9', messageId: 'm9', source: 'x', visionInput: true });
     });
 });

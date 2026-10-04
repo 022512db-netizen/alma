@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './utils';
 import { wfsReadFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { computeLineHash } from './hashline';
-import { modelCanSeeImages } from './toolHooks';
+import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage } from './readTextPage';
 
 const execFileAsync = promisify(execFile);
@@ -68,7 +68,7 @@ export const readTool = tool({
         const imageMime = IMAGE_EXTENSIONS[ext];
         if (imageMime) {
             if (!modelCanSeeImages()) {
-                return { content: `[image not loaded: the current model has no vision capability]` };
+                return { content: imageNotLoadedNotice() };
             }
             // Remote workspace: pull the bytes down first, then run the local
             // resize/re-encode pipeline (sips) against a temp copy.
@@ -125,7 +125,7 @@ export const readTool = tool({
             if (!modelCanSeeImages()) {
                 return {
                     type: 'text' as const,
-                    value: `${output.content ?? ''}\n[image not loaded: the current model has no vision capability]`.trim(),
+                    value: `${output.content ?? ''}\n${imageNotLoadedNotice()}`.trim(),
                 };
             }
             return {
