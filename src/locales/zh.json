@@ -173,6 +173,7 @@
         "backgroundAgentsRunning": "后台 {{count}} 个 agent 运行中 · 完成后自动继续",
         "title": "聊天",
         "newChat": "新建聊天",
+        "newChatDragHint": "新对话 — 拖到对话区边缘可分屏新建",
         "editMode": "编辑",
         "splitPane": {
             "close": "关闭分屏",

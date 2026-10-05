@@ -5,7 +5,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { threadDragProps } from '@/lib/references/dragDrop';
+import { newThreadDragProps, threadDragProps } from '@/lib/references/dragDrop';
 import { ThreadSplitPartnerLine } from '@/components/ThreadSplitPartnerLine';
 import {
     CheckSquare,
@@ -1580,7 +1580,8 @@ export function ProjectSidebar({
                                     e.stopPropagation();
                                     handleNewThreadInWorkspace(workspace?.id ?? null);
                                 }}
-                                title={t('chat.newChat')}
+                                {...newThreadDragProps(workspace?.id ?? null)}
+                                title={t('chat.newChatDragHint')}
                             >
                                 <Plus size={12} />
                             </Button>

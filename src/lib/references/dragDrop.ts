@@ -120,3 +120,54 @@ export function referenceDragProps(token: ComposerReferenceToken): { draggable: 
 export function threadDragProps(threadId: string, title: string): ReturnType<typeof referenceDragProps> {
     return referenceDragProps({ uri: formatReferenceUri('thread', threadId), kind: 'thread', label: title });
 }
+
+/**
+ * A conversation that does not exist yet: the project header's "+" dragged
+ * out instead of clicked. It only ever lands on a pane's edge, where the new
+ * conversation opens as a split on that side; it is not a reference, so the
+ * composer never turns it into an `@` mention. The project rides in the type
+ * list (hex, like the reference URI) so the pane can tell during dragover.
+ */
+export const NEW_THREAD_DRAG_MIME = 'application/x-alma-new-thread';
+const NEW_THREAD_DRAG_PROJECT_PREFIX = `${NEW_THREAD_DRAG_MIME}-project-`;
+
+export function newThreadDragProps(workspaceId: string | null): {
+    draggable: true;
+    onDragStart: (e: { dataTransfer: DataTransfer; stopPropagation: () => void }) => void;
+    onDragEnd: (e: { stopPropagation: () => void }) => void;
+} {
+    return {
+        draggable: true,
+        onDragStart: e => {
+            // The header around the button is draggable too (project reordering).
+            e.stopPropagation();
+            e.dataTransfer.effectAllowed = 'copy';
+            e.dataTransfer.setData(NEW_THREAD_DRAG_MIME, JSON.stringify({ workspaceId }));
+            e.dataTransfer.setData(`${NEW_THREAD_DRAG_PROJECT_PREFIX}${toHex(workspaceId ?? '')}`, '1');
+        },
+        onDragEnd: e => e.stopPropagation(),
+    };
+}
+
+export function isNewThreadDrag(dataTransfer: DataTransfer | null | undefined): boolean {
+    return !!dataTransfer && Array.from(dataTransfer.types).includes(NEW_THREAD_DRAG_MIME);
+}
+
+/** The project the new conversation belongs to (null = none); undefined when this is not a new-thread drop. */
+export function readNewThreadDragData(dataTransfer: DataTransfer | null | undefined): { workspaceId: string | null } | undefined {
+    if (!dataTransfer) return undefined;
+    const raw = dataTransfer.getData(NEW_THREAD_DRAG_MIME);
+    if (!raw) return undefined;
+    try {
+        const parsed = JSON.parse(raw) as { workspaceId?: unknown };
+        return { workspaceId: typeof parsed.workspaceId === 'string' && parsed.workspaceId ? parsed.workspaceId : null };
+    } catch {
+        // Not our payload after all.
+        return undefined;
+    }
+}
+
+/** A drag that only a conversation pane's edges take: a thread row, a chip, or a new conversation. */
+export function isPaneDrag(dataTransfer: DataTransfer | null | undefined): boolean {
+    return isReferenceDrag(dataTransfer) || isNewThreadDrag(dataTransfer);
+}

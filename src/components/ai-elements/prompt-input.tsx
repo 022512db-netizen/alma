@@ -38,7 +38,7 @@ import * as Sentry from '@sentry/electron/renderer';
 import { apiClient } from '@/services';
 import type { ComposerReferenceToken } from '@/lib/references/core';
 import { referenceTokenAtCaret, segmentComposerOverlay } from '@/lib/references/composer';
-import { isReferenceDrag } from '@/lib/references/dragDrop';
+import { isPaneDrag } from '@/lib/references/dragDrop';
 import { ReferenceKindIcon } from '@/components/references/referenceKindIcon';
 import { resolvePromptCaretPosition, shouldSnapPromptCaret } from './prompt-caret';
 import { getLocalFilePath } from '@/lib/localFilePath';
@@ -174,12 +174,13 @@ export const PromptInput = ({ className, onFileDrop, accept: _accept = '*/*', ma
         [maxSizeInMB, onFileDrop]
     );
 
-    // A dragged reference (a sidebar thread row) is the conversation pane's
-    // drop, not this zone's: it bubbles up untouched so the pane can accept it
-    // anywhere, composer included.
+    // A dragged reference (a sidebar thread row) or new conversation (a
+    // project's "+") is the conversation pane's drop, not this zone's: it
+    // bubbles up untouched so the pane can accept it anywhere, composer
+    // included.
     const handleDragEnter = useCallback(
         (e: React.DragEvent) => {
-            if (isReferenceDrag(e.dataTransfer)) return;
+            if (isPaneDrag(e.dataTransfer)) return;
             e.preventDefault();
             e.stopPropagation();
             dragCounterRef.current++;
@@ -191,7 +192,7 @@ export const PromptInput = ({ className, onFileDrop, accept: _accept = '*/*', ma
     );
 
     const handleDragLeave = useCallback((e: React.DragEvent) => {
-        if (isReferenceDrag(e.dataTransfer)) return;
+        if (isPaneDrag(e.dataTransfer)) return;
         e.preventDefault();
         e.stopPropagation();
         dragCounterRef.current--;
@@ -201,14 +202,14 @@ export const PromptInput = ({ className, onFileDrop, accept: _accept = '*/*', ma
     }, []);
 
     const handleDragOver = useCallback((e: React.DragEvent) => {
-        if (isReferenceDrag(e.dataTransfer)) return;
+        if (isPaneDrag(e.dataTransfer)) return;
         e.preventDefault();
         e.stopPropagation();
     }, []);
 
     const handleDrop = useCallback(
         async (e: React.DragEvent) => {
-            if (isReferenceDrag(e.dataTransfer)) return;
+            if (isPaneDrag(e.dataTransfer)) return;
             e.preventDefault();
             e.stopPropagation();
             setIsDragging(false);

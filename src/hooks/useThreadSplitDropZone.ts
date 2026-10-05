@@ -1,11 +1,13 @@
 import { useCallback, useRef, useState, type DragEvent } from 'react';
 import { parseReferenceUri } from '@/lib/references/core';
-import { isReferenceDrag, readReferenceDragData, referenceDragKind, referenceDragUri } from '@/lib/references/dragDrop';
+import { isNewThreadDrag, isPaneDrag, readNewThreadDragData, readReferenceDragData, referenceDragKind, referenceDragUri } from '@/lib/references/dragDrop';
 import { CHAT_SPLIT_SIDES, splitZoneAt, type ChatSplitSide } from '@/lib/chatSplit';
 
 export interface ThreadSplitDropZoneOptions {
     /** A thread was dropped on one of the pane's edges. */
     onDropThread: (threadId: string, side: ChatSplitSide) => void;
+    /** A project's "+" was dropped on one of the pane's edges: start a conversation there. */
+    onDropNewThread?: (workspaceId: string | null, side: ChatSplitSide) => void;
     /**
      * Whether this thread may open on `side` right now; a side it may not
      * (no room for another pane that way) offers nothing, and when none may,
@@ -23,7 +25,7 @@ export interface ThreadSplitDropZoneOptions {
  * here. `zone` is the side the pointer is asking for right now, for the
  * half-pane highlight.
  */
-export function useThreadSplitDropZone({ onDropThread, canOpen }: ThreadSplitDropZoneOptions): {
+export function useThreadSplitDropZone({ onDropThread, onDropNewThread, canOpen }: ThreadSplitDropZoneOptions): {
     /** A reference is being dragged over the pane. */
     active: boolean;
     /** The split the pointer's position asks for, null in the neutral middle or for non-thread drags. */
@@ -47,7 +49,7 @@ export function useThreadSplitDropZone({ onDropThread, canOpen }: ThreadSplitDro
     };
 
     const onDragEnter = useCallback((e: DragEvent) => {
-        if (!isReferenceDrag(e.dataTransfer)) return;
+        if (!isPaneDrag(e.dataTransfer)) return;
         e.preventDefault();
         depthRef.current += 1;
         setActive(true);
@@ -55,11 +57,13 @@ export function useThreadSplitDropZone({ onDropThread, canOpen }: ThreadSplitDro
 
     const onDragOver = useCallback(
         (e: DragEvent) => {
-            if (!isReferenceDrag(e.dataTransfer)) return;
+            if (!isPaneDrag(e.dataTransfer)) return;
             e.preventDefault();
             let next: ChatSplitSide | null = null;
-            if (referenceDragKind(e.dataTransfer) === 'thread') {
-                const dragged = draggedThreadId(e.dataTransfer);
+            const newThread = isNewThreadDrag(e.dataTransfer);
+            if ((newThread && onDropNewThread) || referenceDragKind(e.dataTransfer) === 'thread') {
+                // A conversation that does not exist yet is never already in the group.
+                const dragged = newThread ? '' : draggedThreadId(e.dataTransfer);
                 const allowed = canOpen ? CHAT_SPLIT_SIDES.filter(side => canOpen(dragged, side)) : CHAT_SPLIT_SIDES;
                 const rect = e.currentTarget.getBoundingClientRect();
                 next = splitZoneAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, allowed);
@@ -67,11 +71,11 @@ export function useThreadSplitDropZone({ onDropThread, canOpen }: ThreadSplitDro
             updateZone(next);
             e.dataTransfer.dropEffect = next ? 'copy' : 'none';
         },
-        [canOpen]
+        [canOpen, onDropNewThread]
     );
 
     const onDragLeave = useCallback((e: DragEvent) => {
-        if (!isReferenceDrag(e.dataTransfer)) return;
+        if (!isPaneDrag(e.dataTransfer)) return;
         depthRef.current = Math.max(0, depthRef.current - 1);
         if (depthRef.current === 0) {
             setActive(false);
@@ -81,20 +85,25 @@ export function useThreadSplitDropZone({ onDropThread, canOpen }: ThreadSplitDro
 
     const onDrop = useCallback(
         (e: DragEvent) => {
-            if (!isReferenceDrag(e.dataTransfer)) return;
+            if (!isPaneDrag(e.dataTransfer)) return;
             e.preventDefault();
             depthRef.current = 0;
             setActive(false);
             const side = zoneRef.current;
             updateZone(null);
             if (!side) return;
+            const newThread = readNewThreadDragData(e.dataTransfer);
+            if (newThread) {
+                onDropNewThread?.(newThread.workspaceId, side);
+                return;
+            }
             const token = readReferenceDragData(e.dataTransfer);
             if (!token || token.kind !== 'thread') return;
             const parsed = parseReferenceUri(token.uri);
             if (!parsed || parsed.kind !== 'thread' || !parsed.id) return;
             onDropThread(parsed.id, side);
         },
-        [onDropThread]
+        [onDropThread, onDropNewThread]
     );
 
     return { active, zone, dropZoneProps: { onDragEnter, onDragOver, onDragLeave, onDrop } };

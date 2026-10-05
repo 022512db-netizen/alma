@@ -1319,6 +1319,28 @@ export function Chat({
         },
         [threadPane, threadId]
     );
+    // A project's "+" dragged onto an edge starts a conversation in that
+    // project right there, as a split beside this one. It joins the thread
+    // lists before the split does, so the host never sees an unknown member.
+    const openNewThreadBeside = useCallback(
+        async (workspaceId: string | null, side: ChatSplitSide) => {
+            if (!threadPane || !threadId) return;
+            try {
+                const thread = await chatThreadManager.createThread(undefined, undefined, undefined, workspaceId ?? undefined);
+                const addThread = (current: ChatThread[] | undefined) =>
+                    current ? [thread, ...current.filter(existing => existing.id !== thread.id)] : current;
+                await Promise.all([
+                    globalMutate('threads', addThread, { revalidate: false }),
+                    globalMutate('threads?showExternal=true', addThread, { revalidate: false }),
+                ]);
+                threadPane.dropThread(threadId, thread.id, side);
+            } catch (error) {
+                // Nothing was split; the pane stays as it was.
+                console.error('Failed to start a conversation in a split:', error);
+            }
+        },
+        [threadPane, threadId, globalMutate]
+    );
     const canOpenBeside = useCallback(
         (droppedThreadId: string, side: ChatSplitSide) => !threadPane || threadPane.canSplit(side, droppedThreadId),
         [threadPane]
@@ -1329,6 +1351,7 @@ export function Chat({
         dropZoneProps: paneDropZoneProps,
     } = useThreadSplitDropZone({
         onDropThread: openThreadBeside,
+        onDropNewThread: openNewThreadBeside,
         canOpen: canOpenBeside,
     });
     const { active: composerDropActive, dropZoneProps: composerDropZoneProps } = useReferenceDropZone({ nested: true });

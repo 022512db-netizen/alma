@@ -173,6 +173,7 @@
         "backgroundAgentsRunning": "バックグラウンドで {{count}} 個のエージェントが実行中 · 完了後に自動で続行",
         "title": "チャット",
         "newChat": "新しいチャット",
+        "newChatDragHint": "新しいチャット — 会話の端へドラッグすると分割表示で開きます",
         "editMode": "編集",
         "splitPane": {
             "close": "分割を閉じる",
