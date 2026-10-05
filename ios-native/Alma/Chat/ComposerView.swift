@@ -18,6 +18,7 @@ struct ComposerView: View {
     @State private var showCamera = false
     @State private var showFiles = false
     @State private var attachError: String?
+    @State private var dropTargeted = false
     @FocusState private var focused: Bool
 
     // `/` and `@` (see ComposerPickers.swift)
@@ -96,6 +97,10 @@ struct ComposerView: View {
                     Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
                         .disabled(!hasVision)
                     Button { showFiles = true } label: { Label("Choose File", systemImage: "folder") }
+                    if UIPasteboard.general.hasImages {
+                        Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
+                            .disabled(!hasVision)
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
@@ -114,6 +119,14 @@ struct ComposerView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
+                    .overlay {
+                        // A dragged photo or file is about to land here.
+                        RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous)
+                            .strokeBorder(Theme.accent, lineWidth: 1.5)
+                            .opacity(dropTargeted ? 1 : 0)
+                            .allowsHitTesting(false)
+                    }
+                    .animation(Motion.snappy, value: dropTargeted)
 
                 Button(action: primaryAction) {
                     Image(systemName: showsStop ? "stop.fill" : "arrow.up")
@@ -144,6 +157,7 @@ struct ComposerView: View {
         }
         .onAppear { if text.isEmpty, model.editing == nil { restoreDraft() } }
         .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
+        .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: pickerItems) { _, items in
             Task {
@@ -185,6 +199,7 @@ struct ComposerView: View {
         .task {
             #if DEBUG
             for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }
+            if attachments.isEmpty, !DevFlags.dropFiles.isEmpty { _ = accept(DevFlags.dropFiles.compactMap { url in NSItemProvider(contentsOf: url).map { $0.suggestedName = url.deletingPathExtension().lastPathComponent; return $0 } }) }
             #endif
         }
     }
@@ -213,18 +228,74 @@ struct ComposerView: View {
             attachError = "\(url.lastPathComponent) couldn't be read."
             return
         }
+        add(data: data, filename: url.lastPathComponent)
+    }
+
+    private func add(data: Data, filename: String) {
         guard data.count <= Self.maxFileBytes else {
-            attachError = "\(url.lastPathComponent) is larger than 20 MB."
+            attachError = "\(filename) is larger than 20 MB."
             return
         }
-        let type = UTType(filenameExtension: url.pathExtension)
+        let type = UTType(filenameExtension: (filename as NSString).pathExtension)
         let mime = type?.preferredMIMEType ?? (type?.conforms(to: .text) == true ? "text/plain" : "application/octet-stream")
         if mime.hasPrefix("image/"), AttachmentImage.isDecodable(data) {
             Task { await addImage { AttachmentImage.jpeg(from: data) } }
             return
         }
         Haptics.selection()
-        attachments.append(ComposerAttachment(kind: .file(bytes: data.count), dataURL: "data:\(mime);base64," + data.base64EncodedString(), mediaType: mime, filename: url.lastPathComponent))
+        attachments.append(ComposerAttachment(kind: .file(bytes: data.count), dataURL: "data:\(mime);base64," + data.base64EncodedString(), mediaType: mime, filename: filename))
+    }
+
+    /// The edit menu offers no Paste for an image alone, so the + menu does.
+    private func pasteImages() {
+        for image in UIPasteboard.general.images ?? [] {
+            Task { await addImage { AttachmentImage.jpeg(from: image) } }
+        }
+    }
+
+    /// Photos dragged in from Photos/Safari/Files (or another app in split
+    /// view) attach like picked ones. Images are read as images first so a
+    /// Photos drag never arrives as an opaque file.
+    private func accept(_ providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers.prefix(8) {
+            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                guard hasVision else {
+                    attachError = "This model can't read images."
+                    continue
+                }
+                accepted = true
+                _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    Task { @MainActor in
+                        guard let data else {
+                            attachError = "The photo couldn't be read."
+                            return
+                        }
+                        await addImage { AttachmentImage.jpeg(from: data) }
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.item.identifier) {
+                accepted = true
+                let name = provider.suggestedName
+                // The file only exists inside the callback, so it is read there.
+                _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.item.identifier) { url, _ in
+                    let data = url.flatMap { try? Data(contentsOf: $0) }
+                    // The temporary copy is often named generically ("text.txt"); the
+                    // sender's name is the one the user recognises.
+                    let ext = url?.pathExtension ?? ""
+                    let filename = name.map { ext.isEmpty || !($0 as NSString).pathExtension.isEmpty ? $0 : "\($0).\(ext)" }
+                        ?? url?.lastPathComponent ?? "file"
+                    Task { @MainActor in
+                        guard let data else {
+                            attachError = "\(filename) couldn't be read."
+                            return
+                        }
+                        add(data: data, filename: filename)
+                    }
+                }
+            }
+        }
+        return accepted
     }
 
     private func remove(_ a: ComposerAttachment) {

@@ -12,6 +12,9 @@ enum DevFlags {
     /// Files to drop into the composer on launch (colon-separated paths).
     nonisolated(unsafe) static let attachFiles: [URL] = (ProcessInfo.processInfo.environment["ALMA_DEV_ATTACH"] ?? "")
         .split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+    /// Files to hand the composer as a drag-and-drop on launch (colon-separated paths).
+    nonisolated(unsafe) static let dropFiles: [URL] = (ProcessInfo.processInfo.environment["ALMA_DEV_DROP"] ?? "")
+        .split(separator: ":").map { URL(fileURLWithPath: String($0)) }
     /// Reserve this much bottom safe area under the composer, standing in
     /// for the software keyboard the headless simulator never shows.
     nonisolated(unsafe) static let keyboardInset = Double(ProcessInfo.processInfo.environment["ALMA_DEV_KEYBOARD_INSET"] ?? "") ?? 0
@@ -60,6 +63,7 @@ enum DevFlags {
     static let openFirstTool = false
     static let workspaceTab: WorkspaceSheet.Tab = .files
     static let attachFiles: [URL] = []
+    static let dropFiles: [URL] = []
     static let keyboardInset = 0.0
     static let holdExtra = 0.0
     static let fakeKeyboard = 0.0
