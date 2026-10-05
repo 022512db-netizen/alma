@@ -12,6 +12,7 @@ import os from 'os';
 import path from 'path';
 import { databaseService } from '../database-sqlite';
 import { WebSocket } from 'ws';
+import { isHeartbeatOkText } from './heartbeatReply';
 
 export interface GroupPatrolConfig {
     enabled: boolean; // default true (when heartbeat is enabled)
@@ -298,9 +299,7 @@ export class HeartbeatService {
             const textParts = (parsed.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
             const responseText = textParts.join('\n').trim();
 
-            // Robust HEARTBEAT_OK detection: check if response starts or ends with it (case-insensitive, ignore whitespace)
-            const trimmedResponse = responseText.trim().replace(/\s+/g, ' ');
-            if (/^HEARTBEAT_OK/i.test(trimmedResponse) || /HEARTBEAT_OK\s*$/i.test(trimmedResponse)) {
+            if (isHeartbeatOkText(responseText)) {
                 console.log('[Heartbeat] OK - nothing needs attention');
                 return;
             }

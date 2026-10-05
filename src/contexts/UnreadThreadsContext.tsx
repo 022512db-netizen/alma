@@ -81,7 +81,7 @@ export function UnreadThreadsProvider({ children }: { children: ReactNode }) {
         const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type === 'generation_completed') {
                 const data = message.data as GenerationCompletedData;
-                if (!data?.threadId) return;
+                if (!data?.threadId || data.quiet) return;
                 const isViewing = data.threadId === activeThreadIdRef.current && typeof document !== 'undefined' && document.hasFocus();
                 if (!isViewing) {
                     markUnread(data.threadId);

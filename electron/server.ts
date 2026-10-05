@@ -310,6 +310,7 @@ import { getLarkCliManager, type FeishuBrand } from './channels/lark-cli-manager
 import { WeixinBridge } from './channels/weixin-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
+import { isQuietHeartbeatCompletion } from './services/heartbeatReply';
 import { CronService } from './services/cronService';
 import { deliverTelegramCronResult, deliveryChunks } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
@@ -23441,11 +23442,16 @@ Never:
 
                     // A captured provider error is finalized below; don't
                     // publish a success first and suppress cron's real retry.
+                    // A heartbeat round that ended in HEARTBEAT_OK has nothing to
+                    // say: no toast, no phone push, no unread dot.
+                    const quietCompletion =
+                        Boolean(messageStorageId) && isQuietHeartbeatCompletion(opts?.source, databaseService.getMessageById(messageStorageId)?.message);
                     if (!capturedStreamError && !abortController.signal.aborted)
                         this.broadcastThreadSync('generation_completed', {
                             threadId,
                             assistantMessageId: messageStorageId,
                             source: opts?.source,
+                            quiet: quietCompletion || undefined,
                             cronRunId: opts?.userMessageMetadata?.cronRunId,
                             cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
                             model: modelId,
@@ -23473,7 +23479,7 @@ Never:
                     setImmediate(() => {
                         // Notify if the original conversation is not being viewed,
                         // including when another Alma conversation is focused.
-                        if (notifyMessageId) {
+                        if (notifyMessageId && !quietCompletion) {
                             try {
                                 fireBackgroundReplyNotification(threadId, notifyMessageId, notifyOverview);
                             } catch (err) {

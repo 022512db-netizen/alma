@@ -21,6 +21,8 @@ export interface GenerationCompletedData {
     threadId: string;
     assistantMessageId?: string;
     source?: string;
+    /** Nothing to tell the user (heartbeat all-clear): don't mark the thread unread. */
+    quiet?: boolean;
     cronRunId?: string;
     cronAttemptId?: string;
     model: string;
