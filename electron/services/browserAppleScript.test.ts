@@ -3,9 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { AppleScriptTimeoutError, getBrowserAppleScript, runAppleScript } from './browserAppleScript';
+import { AppleScriptHelper, AppleScriptTimeoutError, BROWSER_TAB_SWIFT_SOURCE, getBrowserAppleScript, helperEnv, runAppleScript } from './browserAppleScript';
 
 const BROWSERS = [
     'com.google.Chrome',
@@ -60,5 +60,70 @@ describe.runIf(process.platform === 'darwin')('runAppleScript', () => {
 
     it('reports a timeout as its own error so the caller can stop polling', async () => {
         await expect(runAppleScript('delay 5', 300)).rejects.toBeInstanceOf(AppleScriptTimeoutError);
+    });
+});
+
+describe('helperEnv', () => {
+    it("drops Alma's bundle id so LaunchServices does not register helpers as Alma", () => {
+        process.env.__CFBundleIdentifier = 'com.yetone.alma';
+        try {
+            expect(helperEnv().__CFBundleIdentifier).toBeUndefined();
+            expect(helperEnv().PATH).toBe(process.env.PATH);
+        } finally {
+            delete process.env.__CFBundleIdentifier;
+        }
+    });
+});
+
+const hasSwiftc = process.platform === 'darwin' && fs.existsSync('/usr/bin/swiftc');
+
+describe.runIf(hasSwiftc)('AppleScriptHelper', () => {
+    let dir = '';
+    let binary = '';
+    const helpers: AppleScriptHelper[] = [];
+    const helper = () => {
+        const h = new AppleScriptHelper(binary);
+        helpers.push(h);
+        return h;
+    };
+
+    beforeAll(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-tab-'));
+        const src = path.join(dir, 'helper.swift');
+        binary = path.join(dir, 'helper');
+        fs.writeFileSync(src, BROWSER_TAB_SWIFT_SOURCE);
+        execFileSync('/usr/bin/swiftc', ['-O', '-o', binary, src, '-framework', 'Cocoa'], { stdio: 'pipe', timeout: 180_000 });
+    }, 200_000);
+
+    afterAll(() => {
+        for (const h of helpers) h.stop();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('runs many scripts in one process', async () => {
+        const h = helper();
+        await expect(h.run('return "ok" & tab & "title"', 10_000)).resolves.toBe('ok\ttitle');
+        await expect(h.run('return 1 + 2', 10_000)).resolves.toBe('3');
+        await expect(h.run('return ""', 10_000)).resolves.toBe('');
+    });
+
+    it('reports AppleScript errors with their number, like osascript', async () => {
+        const h = helper();
+        await expect(h.run('error "nope" number -1743', 10_000)).rejects.toThrow(/nope \(-1743\)/);
+        // Still usable afterwards.
+        await expect(h.run('return "again"', 10_000)).resolves.toBe('again');
+    });
+
+    it('times out with its own error and recovers with a fresh process', async () => {
+        const h = helper();
+        await expect(h.run('delay 5', 500)).rejects.toBeInstanceOf(AppleScriptTimeoutError);
+        await expect(h.run('return "fresh"', 10_000)).resolves.toBe('fresh');
+    });
+
+    it('refuses a second script while one is running', async () => {
+        const h = helper();
+        const first = h.run('delay 0.5\nreturn "first"', 10_000);
+        await expect(h.run('return "second"', 10_000)).rejects.toThrow(/busy/);
+        await expect(first).resolves.toBe('first');
     });
 });

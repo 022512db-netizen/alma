@@ -33,7 +33,14 @@ import { randomUUID } from 'crypto';
 
 import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
 import { screenCaptureWouldPrompt } from './activityRecorderPolicy';
-import { AppleScriptTimeoutError, BROWSER_POLL_TIMEOUT_MS, getBrowserAppleScript, runAppleScript } from './browserAppleScript';
+import {
+    AppleScriptHelper,
+    AppleScriptTimeoutError,
+    BROWSER_POLL_TIMEOUT_MS,
+    BROWSER_TAB_SWIFT_SOURCE,
+    getBrowserAppleScript,
+    runAppleScript,
+} from './browserAppleScript';
 import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
 import { generateDailySummary } from './activitySummary';
 import { redactPII } from './piiRedactor';
@@ -389,6 +396,8 @@ export class ActivityRecorderService {
     /** Browsers that timed out, refused Automation or kept failing: not polled again until restart. */
     private browserPollDisabled = new Set<string>();
     private browserPollFailures = new Map<string, number>();
+    /** Runs the browser AppleScript; 'osascript' when the helper could not be built. */
+    private browserScriptRunner: AppleScriptHelper | 'osascript' | null = null;
     private inputMonitorProcess: ChildProcess | null = null;
     private inputBuffer = '';
 
@@ -585,6 +594,7 @@ export class ActivityRecorderService {
         // `window_title` events into the current session so the analyzer has
         // structured context (URLs, tab titles) instead of hoping OCR caught them.
         if (process.platform === 'darwin' && this.config.browserPollIntervalMs > 0) {
+            this.prepareBrowserScriptRunner();
             this.browserPollTimer = setInterval(() => {
                 this.pollBrowserVisit().catch(err => console.error('[ActivityRecorder] browser poll error:', err));
             }, this.config.browserPollIntervalMs);
@@ -1133,6 +1143,19 @@ export class ActivityRecorderService {
 
     // ── Swift binary compilation ─────────────────────────────────────
 
+    private prepareBrowserScriptRunner(): void {
+        if (this.browserScriptRunner) return;
+        fs.mkdirSync(this.cacheDir, { recursive: true });
+        this.compileSwift('alma-browser-tab', BROWSER_TAB_SWIFT_SOURCE)
+            .then(binary => {
+                if (this.isRunning && !this.browserScriptRunner) this.browserScriptRunner = new AppleScriptHelper(binary);
+            })
+            .catch(err => {
+                console.warn('[ActivityRecorder] browser tab helper unavailable, using osascript:', err);
+                if (this.isRunning && !this.browserScriptRunner) this.browserScriptRunner = 'osascript';
+            });
+    }
+
     private async ensureSwiftBinaries(): Promise<void> {
         fs.mkdirSync(this.cacheDir, { recursive: true });
         if (!this.ocrBinaryPath || !fs.existsSync(this.ocrBinaryPath)) {
@@ -1449,6 +1472,8 @@ export class ActivityRecorderService {
             clearInterval(this.browserPollTimer);
             this.browserPollTimer = null;
         }
+        if (this.browserScriptRunner instanceof AppleScriptHelper) this.browserScriptRunner.stop();
+        this.browserScriptRunner = null;
         this.lastBrowserVisit = null;
     }
 
@@ -1469,10 +1494,13 @@ export class ActivityRecorderService {
         if (this.browserPollInFlight || this.browserPollDisabled.has(bundleId)) return;
         const script = getBrowserAppleScript(bundleId);
         if (!script) return;
+        // Still compiling the helper: wait rather than fall back to osascript.
+        const runner = this.browserScriptRunner;
+        if (!runner) return;
 
         this.browserPollInFlight = true;
         try {
-            const output = await runAppleScript(script, BROWSER_POLL_TIMEOUT_MS);
+            const output = runner === 'osascript' ? await runAppleScript(script, BROWSER_POLL_TIMEOUT_MS) : await runner.run(script, BROWSER_POLL_TIMEOUT_MS);
             this.browserPollFailures.delete(bundleId);
             if (!output) return;
             // Our scripts emit "<url>\t<title>"; treat missing tab/window as empty.

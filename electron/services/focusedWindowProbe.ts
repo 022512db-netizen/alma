@@ -29,6 +29,7 @@ import * as path from 'path';
 import { systemPreferences } from 'electron';
 import { pickParser, type AXTree } from './focusedWindowParsers';
 import { initFocusedWindowDaemon, getFocusedWindowDaemon } from './focusedWindowDaemon';
+import { helperEnv } from './browserAppleScript';
 
 // ── Embedded Swift source ────────────────────────────────────
 //
@@ -443,7 +444,7 @@ function spawnWithTimeout(
     timeoutMs: number
 ): Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean }> {
     return new Promise(resolve => {
-        const child = spawn(cmd, args);
+        const child = spawn(cmd, args, { env: helperEnv() });
         let stdout = '';
         let stderr = '';
         let timedOut = false;

@@ -28,6 +28,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import { helperEnv } from './browserAppleScript';
+
 const LOCATOR_SWIFT_SOURCE = `
 import AppKit
 import CoreGraphics
@@ -189,7 +191,7 @@ function ensureJxaScript(): string | null {
 
 function spawnWithTimeout(cmd: string, args: string[], timeoutMs: number): Promise<{ code: number; stdout: string; timedOut: boolean }> {
     return new Promise(resolve => {
-        const child = spawn(cmd, args);
+        const child = spawn(cmd, args, { env: helperEnv() });
         let stdout = '';
         let timedOut = false;
         const t = setTimeout(() => {
