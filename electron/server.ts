@@ -311,6 +311,7 @@ import { WeixinBridge } from './channels/weixin-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { isQuietHeartbeatCompletion } from './services/heartbeatReply';
+import { isTextLikeAttachment, isTextMediaType, looksLikeText, materializeAttachment, savedAttachmentNote } from './services/attachmentFiles';
 import { CronService } from './services/cronService';
 import { deliverTelegramCronResult, deliveryChunks } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
@@ -3113,6 +3114,8 @@ export class APIServer {
     private activityEmbedder: ActivityEmbedder | null = null;
     private activitySuggestionsCache: { suggestions: string[]; expiresAt: number; modelKey: string } | null = null;
     private galleryCacheDir: string;
+    /** Byte-only attachments the model can't take inline, saved under their real names (see attachmentFiles.ts). */
+    private attachmentsDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
         string,
@@ -3167,6 +3170,7 @@ export class APIServer {
         this.app = express();
         const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
         this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
+        this.attachmentsDir = path.join(userDataPath, 'attachments');
         this.whisperModelsDir = path.join(userDataPath, 'whisper_models');
         this.mobilePresence = new MobileClientPresence(path.join(userDataPath, 'mobile-clients.json'));
         // A terminal that ended (shell exit or kill) leaves every view of the
@@ -3695,12 +3699,13 @@ export class APIServer {
      * binary file parts.
      */
     private isPersistableInlineFilePart(p: unknown): p is { type: 'file'; url: string; mediaType: string } {
-        const fp = p as { type?: string; url?: string; mediaType?: string } | null;
+        const fp = p as { type?: string; url?: string; mediaType?: string; filename?: string } | null;
         if (fp?.type !== 'file' || typeof fp.mediaType !== 'string' || typeof fp.url !== 'string' || !fp.url.startsWith('data:')) {
             return false;
         }
         const mt = fp.mediaType.toLowerCase();
-        if (mt === 'application/json' || mt.startsWith('text/') || /\+json$/.test(mt)) return false;
+        // Must agree with processFilePartsToText's text branch (same helper).
+        if (isTextLikeAttachment(mt, fp.filename)) return false;
         if (mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return false;
         return true;
     }
@@ -10906,7 +10911,6 @@ export class APIServer {
             }
         };
 
-        const isTextLike = (mt?: string) => !!mt && (mt === 'application/json' || mt.startsWith('text/') || /\+json$/.test(mt));
         const isDocx = (mt?: string) => mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
         // AI SDK 7 changed a ModelMessage file part's `data` from a plain
@@ -10971,10 +10975,43 @@ export class APIServer {
                 // this instead of filePart.data directly.
                 const dataStr = normalizeFilePartData(filePart.data, filePart.mediaType);
 
-                // Handle text-like files
-                if (isTextLike(filePart.mediaType) && dataStr?.startsWith('data:')) {
+                // A file the model can't take inline is saved under its real
+                // name and handed over as a path — what the desktop composer
+                // does for local files — instead of an "omitted" placeholder.
+                // Byte-only clients (iOS, relay, chat bridges) had no path.
+                const saveForTools = async (mediaType: string, data: string | undefined): Promise<TextPart | undefined> => {
+                    if (!data) return undefined;
+                    try {
+                        let bytes: Buffer | undefined;
+                        if (data.startsWith('data:')) {
+                            bytes = decodeDataUrl(data)?.data;
+                        } else {
+                            const cacheName = data.includes('/api/gallery/cache/') ? data.split('/api/gallery/cache/')[1]?.split(/[?#]/)[0] : undefined;
+                            const cachePath = cacheName ? path.join(this.galleryCacheDir, decodeURIComponent(cacheName)) : undefined;
+                            if (cachePath && fs.existsSync(cachePath)) {
+                                bytes = await fs.promises.readFile(cachePath);
+                            } else {
+                                const inlined = await this.inlineLocalFileUrl(data, mediaType);
+                                bytes = inlined ? decodeDataUrl(inlined)?.data : undefined;
+                            }
+                        }
+                        if (!bytes?.length) return undefined;
+                        const savedPath = await materializeAttachment(this.attachmentsDir, bytes, filename, mediaType);
+                        console.log(`[processFilePartsToText] Saved ${mediaType} attachment for tools: ${savedPath}`);
+                        return { type: 'text', text: savedAttachmentNote(filename, mediaType, bytes.length, savedPath) } as TextPart;
+                    } catch (e) {
+                        // Disk trouble: fall back to the "omitted" placeholder.
+                        console.error('[processFilePartsToText] Failed to save attachment for tools:', e);
+                        return undefined;
+                    }
+                };
+
+                // Handle text-like files (by type, or by a code/text extension
+                // when the client guessed the MIME wrong — then the bytes must
+                // actually look like text).
+                if (isTextLikeAttachment(filePart.mediaType, filename) && dataStr?.startsWith('data:')) {
                     const decoded = decodeDataUrl(dataStr);
-                    if (decoded) {
+                    if (decoded && (isTextMediaType(filePart.mediaType) || looksLikeText(decoded.data))) {
                         const text = decoded.data.toString('utf-8');
                         const prefix = filename ? `[File: ${filename}]\n` : '';
                         newContent.push({ type: 'text', text: prefix + text } as TextPart);
@@ -11016,6 +11053,11 @@ export class APIServer {
                 // already-poisoned threads on their next message.
                 const isPdfPart = filePart.mediaType === 'application/pdf' || (dataStr?.startsWith('data:application/pdf') ?? false);
                 if (isPdfPart && opts?.pdfCapable === false) {
+                    const saved = await saveForTools(filePart.mediaType || 'application/pdf', dataStr);
+                    if (saved) {
+                        newContent.push(saved);
+                        continue;
+                    }
                     newContent.push({
                         type: 'text',
                         text: `[PDF attachment${filename ? ` "${filename}"` : ''} omitted — the current model cannot read PDF files. Tell the user to switch to a PDF-capable model (e.g. Claude or Gemini), or extract the PDF's text with a tool instead.]`,
@@ -11039,11 +11081,12 @@ export class APIServer {
                 // 20 MB video must not be read and base64-inlined just to be
                 // dropped) and AFTER it (an undeclared type is only known once
                 // the bytes have been sniffed).
-                const unsupportedPlaceholder = (mediaType: string | undefined, data: string | undefined): TextPart | undefined => {
+                const unsupportedPlaceholder = (mediaType: string | undefined, data: string | undefined, probeOnly = false): TextPart | undefined => {
                     const declaredType = mediaType || (data?.startsWith('data:') ? data.slice(5, Math.max(5, data.indexOf(';'))) : '');
                     const isImagePart = declaredType.startsWith('image/') || (data?.startsWith('data:image/') ?? false);
                     const isPdf = declaredType === 'application/pdf' || (data?.startsWith('data:application/pdf') ?? false);
                     if (isImagePart || isPdf) return undefined;
+                    if (probeOnly) return { type: 'text', text: '' } as TextPart;
                     const approxBytes = data?.startsWith('data:') && data.includes(';base64,') ? Math.floor((data.length - data.indexOf(',') - 1) * 0.75) : 0;
                     const sizeNote =
                         approxBytes > 0
@@ -11057,12 +11100,9 @@ export class APIServer {
                         text: `[Attachment${filename ? ` "${filename}"` : ''} (${declaredType || 'unknown type'}${sizeNote}) omitted — the current model cannot take this kind of file as input. If it matters, ask the user for a link, a screenshot, or a transcript instead.]`,
                     } as TextPart;
                 };
-                if (filePart.mediaType) {
-                    const placeholder = unsupportedPlaceholder(filePart.mediaType, dataStr);
-                    if (placeholder) {
-                        newContent.push(placeholder);
-                        continue;
-                    }
+                if (filePart.mediaType && unsupportedPlaceholder(filePart.mediaType, dataStr, true)) {
+                    newContent.push((await saveForTools(filePart.mediaType, dataStr)) ?? unsupportedPlaceholder(filePart.mediaType, dataStr)!);
+                    continue;
                 }
 
                 // Inline local gallery-cache files as base64 data URLs.
@@ -11098,7 +11138,9 @@ export class APIServer {
                         // one agree (Anthropic rejects a header/type mismatch).
                         const semi = inlined.indexOf(';');
                         const inlinedType = inlined.startsWith('data:') && semi > 5 ? inlined.slice(5, semi) : filePart.mediaType;
-                        const placeholder = unsupportedPlaceholder(inlinedType, inlined);
+                        const placeholder = unsupportedPlaceholder(inlinedType, inlined, true)
+                            ? ((await saveForTools(inlinedType, inlined)) ?? unsupportedPlaceholder(inlinedType, inlined))
+                            : undefined;
                         newContent.push(placeholder ?? ({ ...filePart, mediaType: inlinedType, data: inlined } as FilePart));
                         continue;
                     }
@@ -11130,7 +11172,11 @@ export class APIServer {
                 // Keep original part for images and provider-supported PDFs.
                 // (Shapes we could not stringify — provider references — are
                 // left alone; only an undeclared type on real bytes is judged here.)
-                const trailingPlaceholder = dataStr ? unsupportedPlaceholder(filePart.mediaType, dataStr) : undefined;
+                const trailingPlaceholder =
+                    dataStr && unsupportedPlaceholder(filePart.mediaType, dataStr, true)
+                        ? ((await saveForTools(filePart.mediaType || 'application/octet-stream', dataStr)) ??
+                          unsupportedPlaceholder(filePart.mediaType, dataStr))
+                        : undefined;
                 newContent.push(trailingPlaceholder ?? part);
             }
 
