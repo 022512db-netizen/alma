@@ -133,7 +133,7 @@ const NEW_THREAD_DRAG_PROJECT_PREFIX = `${NEW_THREAD_DRAG_MIME}-project-`;
 
 export function newThreadDragProps(workspaceId: string | null): {
     draggable: true;
-    onDragStart: (e: { dataTransfer: DataTransfer; stopPropagation: () => void }) => void;
+    onDragStart: (e: { dataTransfer: DataTransfer; currentTarget: EventTarget; stopPropagation: () => void }) => void;
     onDragEnd: (e: { stopPropagation: () => void }) => void;
 } {
     return {
@@ -141,12 +141,40 @@ export function newThreadDragProps(workspaceId: string | null): {
         onDragStart: e => {
             // The header around the button is draggable too (project reordering).
             e.stopPropagation();
+            setProjectDragImage(e.dataTransfer, e.currentTarget);
             e.dataTransfer.effectAllowed = 'copy';
             e.dataTransfer.setData(NEW_THREAD_DRAG_MIME, JSON.stringify({ workspaceId }));
             e.dataTransfer.setData(`${NEW_THREAD_DRAG_PROJECT_PREFIX}${toHex(workspaceId ?? '')}`, '1');
         },
         onDragEnd: e => e.stopPropagation(),
     };
+}
+
+/**
+ * The browser's default ghost for the "+" is the "+" itself, which says
+ * nothing about where the new conversation will live. Drag a chip with the
+ * project's own glyph and name instead (the header marks both), so the pointer
+ * carries the project it is about to open a conversation in.
+ */
+function setProjectDragImage(dataTransfer: DataTransfer, source: EventTarget): void {
+    if (!(source instanceof Element) || typeof dataTransfer.setDragImage !== 'function') return;
+    const header = source.closest('[data-project-header]');
+    const glyph = header?.querySelector('[data-project-glyph]');
+    const name = header?.querySelector('[data-project-name]')?.textContent?.trim();
+    if (!glyph || !name) return;
+    const chip = document.createElement('div');
+    chip.className =
+        'fixed left-0 -top-[200px] z-[9999] flex max-w-[220px] items-center gap-1.5 rounded-lg border border-border/60 bg-background py-1 pr-2.5 pl-1.5 text-[12px] font-medium text-foreground/85 shadow-sm';
+    const icon = glyph.cloneNode(true) as Element;
+    icon.removeAttribute('data-project-glyph');
+    const label = document.createElement('span');
+    label.className = 'truncate';
+    label.textContent = name;
+    chip.append(icon, label);
+    document.body.appendChild(chip);
+    dataTransfer.setDragImage(chip, 12, chip.offsetHeight / 2);
+    // The browser snapshots the image synchronously; the node is not needed after this task.
+    setTimeout(() => chip.remove(), 0);
 }
 
 export function isNewThreadDrag(dataTransfer: DataTransfer | null | undefined): boolean {

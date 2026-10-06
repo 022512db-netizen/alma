@@ -1492,6 +1492,7 @@ export function ProjectSidebar({
                     sticky && 'bg-background dark:bg-sidebar shadow-[0_1px_3px_rgba(0,0,0,0.08)]',
                     isDraggingGroup && 'opacity-40'
                 )}
+                data-project-header=""
                 draggable={!sticky}
                 onDragStart={sticky ? undefined : e => handleProjectDragStart(e, workspaceId)}
                 onDragOver={sticky ? undefined : e => handleProjectDragOver(e, workspaceId)}
@@ -1511,9 +1512,16 @@ export function ProjectSidebar({
                         <Folder98 open={!isGroupCollapsed} />
                     ) : workspaceGlyph.image ? (
                         // An app icon carries its own shape, so it goes without the tile.
-                        <img src={workspaceGlyph.image} alt="" draggable={false} className="h-[18px] w-[18px] flex-shrink-0 object-contain" />
+                        <img
+                            data-project-glyph=""
+                            src={workspaceGlyph.image}
+                            alt=""
+                            draggable={false}
+                            className="h-[18px] w-[18px] flex-shrink-0 object-contain"
+                        />
                     ) : (
                         <div
+                            data-project-glyph=""
                             className={cn(
                                 'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0',
                                 workspaceGlyph.isEmoji ? 'text-[11px] leading-none' : 'text-[9px] font-semibold',
@@ -1526,7 +1534,11 @@ export function ProjectSidebar({
                             {workspaceGlyph.isEmoji ? <span>{workspaceGlyph.text}</span> : <span data-capture-redact="blank">{workspaceGlyph.text}</span>}
                         </div>
                     )}
-                    <span data-capture-redact="" className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">
+                    <span
+                        data-capture-redact=""
+                        data-project-name=""
+                        className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]"
+                    >
                         {workspaceName}
                     </span>
                     {workspace?.remoteHostId && <Server size={10} className="flex-shrink-0 text-muted-foreground/60" />}
