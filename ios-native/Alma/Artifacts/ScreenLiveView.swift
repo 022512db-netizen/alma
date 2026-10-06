@@ -296,8 +296,14 @@ struct ScreenStage: View {
                             live.scroll(at: at, by: by)
                         }
                     }
+                    // The touch view covers the box, not the magnified page:
+                    // its origin is the box's, so finger and picture agree.
+                    .frame(width: viewport.width, height: viewport.height)
                 }
-                .frame(width: viewport.width, height: viewport.height)
+                // Top-leading, never the default centre: the ZStack is as big
+                // as the magnified page, and centring it in the box would hide
+                // half the overflow above the top with no way to drag it down.
+                .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                 .clipped()
                 .background(Color.black)
                 .frame(width: room.size.width, height: room.size.height)
