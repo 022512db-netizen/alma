@@ -5,6 +5,7 @@ import {
     useImperativeHandle,
     useCallback,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useState,
     ReactNode,
@@ -459,6 +460,31 @@ export const VirtualizedMessageList = memo(
             // Any upward gesture disengages pinning entirely; reaching the
             // bottom again (scroll-to-bottom button or manual) re-engages it.
             const pinDisengagedRef = useRef(false);
+            // The gate is per thread: a thread always opens at the bottom, so it
+            // must open pinned. Left over from the previous thread (the user had
+            // scrolled up there), it silently stopped the new thread from
+            // following its own streaming output.
+            // Also re-pin once when a thread mounted on the single-message path
+            // (which skips the initial bottom scroll, see initialTopMostItemIndex)
+            // then receives its history in one batch: a cold switch into a running
+            // turn can show the live message before the history fetch lands, and
+            // Virtuoso would otherwise keep the top-of-list position — the thread
+            // opened scrolled to the top.
+            const entryRef = useRef<{ key?: string; length: number; singleMount: boolean }>({ length: 0, singleMount: false });
+            useLayoutEffect(() => {
+                const entry = entryRef.current;
+                const length = messages.length;
+                if (entry.key !== scrollKey || entry.length === 0) {
+                    if (entry.key !== scrollKey) pinDisengagedRef.current = false;
+                    entryRef.current = { key: scrollKey, length, singleMount: length === 1 };
+                    return;
+                }
+                if (entry.singleMount && length >= entry.length + 2 && !pinDisengagedRef.current) {
+                    entry.singleMount = false;
+                    virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+                }
+                entry.length = length;
+            }, [scrollKey, messages.length]);
             // Expanding an activity segment is a reading gesture: treat it like an
             // upward wheel tick and disengage pinning, or the content observer
             // snaps the view to the bottom the moment the rail grows.
