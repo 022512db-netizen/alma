@@ -195,6 +195,11 @@ enum FileKind {
 
     static func isImage(_ name: String) -> Bool { imageExtensions.contains((name as NSString).pathExtension.lowercased()) }
     static func isMarkdown(_ name: String) -> Bool { of(name: name, isDirectory: false) == .markdown }
+
+    /// Binary documents the phone renders natively (PDFKit / QuickLook).
+    static let documentExtensions: Set<String> = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers", "rtf"]
+    static func isDocument(_ name: String) -> Bool { documentExtensions.contains((name as NSString).pathExtension.lowercased()) }
+    static func isPDF(_ name: String) -> Bool { (name as NSString).pathExtension.lowercased() == "pdf" }
 }
 
 extension ChatThread {

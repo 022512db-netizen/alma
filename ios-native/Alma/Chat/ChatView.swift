@@ -670,6 +670,10 @@ struct ChatView: View {
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "models" { showModelPicker = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "workspace" { showWorkspace = true }
+            if let file = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_FILE"], !file.isEmpty {
+                try? await Task.sleep(for: .seconds(2))
+                model.workspace.openRequest = .file(file)
+            }
             if DevFlags.screenFull { showScreenFull = true }
             if DevFlags.annotate { await devOpenAnnotator() }
             #endif

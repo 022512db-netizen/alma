@@ -1,10 +1,13 @@
 // One file from the workspace. Text gets line numbers and highlighting,
 // Markdown renders like a message (source one tap away), images open into
-// the same lightbox as chat images. Reloads itself when the Mac reports
-// the file changed.
+// the same lightbox as chat images, documents (PDF, Office, iWork) render
+// natively from their bytes. Reloads itself when the Mac reports the file
+// changed.
 
+import PDFKit
 import SwiftUI
 import UIKit
+import WebKit
 
 struct FilePreviewView: View {
     let ws: WorkspaceModel
@@ -12,6 +15,11 @@ struct FilePreviewView: View {
 
     @State private var content: FileContent?
     @State private var image: UIImage?
+    /// A PDF or Office/iWork file, copied to a temp file under its own name.
+    /// These were read through the text endpoint and showed as mojibake.
+    @State private var document: URL?
+    /// Bumped per load so a rewritten document re-renders at the same temp URL.
+    @State private var documentRevision = 0
     @State private var error: String?
     @State private var loading = true
     @State private var showSource = false
@@ -24,10 +32,11 @@ struct FilePreviewView: View {
     private var name: String { (path as NSString).lastPathComponent }
     private var isImage: Bool { FileKind.isImage(name) }
     private var isMarkdown: Bool { FileKind.isMarkdown(name) }
+    private var isDocument: Bool { FileKind.isDocument(name) }
 
     var body: some View {
         Group {
-            if loading, content == nil, image == nil {
+            if loading, content == nil, image == nil, document == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let error {
                 ContentUnavailableView {
@@ -37,6 +46,16 @@ struct FilePreviewView: View {
                 }
             } else if let image {
                 imageBody(image)
+            } else if let document {
+                if FileKind.isPDF(name) {
+                    PDFDocumentView(url: document)
+                        .id(documentRevision)
+                        .ignoresSafeArea(edges: .bottom)
+                } else {
+                    OfficeDocumentView(url: document)
+                        .id(documentRevision)
+                        .ignoresSafeArea(edges: .bottom)
+                }
             } else if let content {
                 if content.tooLarge {
                     ContentUnavailableView("Too large to preview", systemImage: "doc.zipper",
@@ -68,7 +87,7 @@ struct FilePreviewView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if let shareURL, content?.tooLarge == false {
+                if let shareURL, content?.tooLarge == false || document != nil {
                     ShareLink(item: shareURL) {
                         Image(systemName: "square.and.arrow.up")
                     }
@@ -125,6 +144,16 @@ struct FilePreviewView: View {
         }
     }
 
+    /// The bytes under the file's own name: PDFKit and WebKit pick the
+    /// renderer from the extension, and the share sheet reuses the copy.
+    private static func documentCopy(_ data: Data, name: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("documents", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
     private func load(quiet: Bool = false) async {
         guard let api = ws.api, let wid = ws.workspaceId else {
             error = "No workspace."; loading = false; return
@@ -135,6 +164,12 @@ struct FilePreviewView: View {
                 let data = try await api.fileBytes(workspaceId: wid, path: path)
                 guard let img = UIImage(data: data) else { throw APIError(status: 0, message: "Not a readable image.") }
                 image = img
+            } else if isDocument {
+                let data = try await api.fileBytes(workspaceId: wid, path: path)
+                let url = try Self.documentCopy(data, name: name)
+                document = url
+                documentRevision += 1
+                shareURL = url
             } else {
                 let c = try await api.fileContent(workspaceId: wid, path: path)
                 content = c
@@ -259,5 +294,44 @@ struct SourceView: View {
         }
         if lineStart < chars.endIndex || rows.isEmpty { emit(attr[lineStart..<chars.endIndex]) }
         return (rows, widest)
+    }
+}
+
+/// A PDF from the workspace, paged continuously and zoomable.
+private struct PDFDocumentView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.backgroundColor = .secondarySystemBackground
+        view.document = PDFDocument(url: url)
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+        // The caller swaps identity (`.id`) when the Mac rewrites the file.
+    }
+}
+
+/// Office and iWork documents through WebKit, which renders them natively.
+/// An embedded `QLPreviewController` traps (Swift fatal error) wherever the
+/// QuickLook UI extension is missing, so it is not used here.
+private struct OfficeDocumentView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        view.isOpaque = false
+        view.backgroundColor = .secondarySystemBackground
+        view.scrollView.backgroundColor = .secondarySystemBackground
+        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        // The caller swaps identity (`.id`) when the Mac rewrites the file.
     }
 }
