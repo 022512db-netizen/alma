@@ -30,6 +30,18 @@ const MAX_TOTAL_BYTES = 100 * 1024 * 1024; // 100MB
 // Opt-out hatch for headless / constrained environments.
 const ENABLED = process.env.ALMA_TOOL_OVERFLOW !== '0';
 
+/**
+ * The local archive file a compaction marker points at, or null. Archives live on
+ * this machine even when the thread's workspace is remote, so Read must open them
+ * here: sent to the remote host the path is always "File does not exist."
+ */
+export function localOverflowArchivePath(targetPath: string): string | null {
+    const expanded = targetPath.startsWith('~/') ? path.join(os.homedir(), targetPath.slice(2)) : targetPath;
+    if (!path.isAbsolute(expanded)) return null;
+    const resolved = path.resolve(expanded);
+    return path.dirname(resolved) === OVERFLOW_DIR ? resolved : null;
+}
+
 export interface SpillResult {
     path: string;
     bytes: number;

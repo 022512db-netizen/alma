@@ -1121,6 +1121,14 @@ struct ToolDetailSheet: View {
     private var outputText: String {
         if let s = part.output.string { return s }
         if part.output.isNull { return "" }
+        // A tool that returns a document (WebFetch's `markdown`) reads as that
+        // document. Pretty JSON put it on one escaped line tens of thousands of
+        // characters wide, which drew nothing (Discord report: an empty Output).
+        if let o = part.output.object {
+            for key in ["markdown", "content", "text", "output", "result"] {
+                if let v = o[key]?.string, !v.isEmpty { return v }
+            }
+        }
         return part.output.prettyText
     }
 
@@ -1233,17 +1241,44 @@ struct ToolDetailSheet: View {
         .foregroundStyle(.secondary)
     }
 
+    private struct CodeRow: Identifiable {
+        let id: Int
+        let text: String
+    }
+
+    /// One row per line, long lines continued on further rows. A single `Text`
+    /// holding a long output grew past what Core Animation will draw and the
+    /// box came up empty (same failure as `SourceView`).
+    private static func codeRows(_ text: String) -> [CodeRow] {
+        let wrap = 160
+        let body = text.count > 40_000 ? String(text.prefix(40_000)) + "\n…" : text
+        var rows: [CodeRow] = []
+        for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
+            var rest = Substring(line)
+            repeat {
+                let piece = rest.prefix(wrap)
+                rows.append(CodeRow(id: rows.count, text: piece.isEmpty ? " " : String(piece)))
+                rest = rest.dropFirst(piece.count)
+            } while !rest.isEmpty
+        }
+        return rows
+    }
+
     @ViewBuilder
     private func codeSection(_ title: String, _ text: String, tint: Color? = nil) -> some View {
         if !text.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(text.count > 40_000 ? String(text.prefix(40_000)) + "\n…" : text)
-                        .font(.code)
-                        .foregroundStyle(tint ?? .primary)
-                        .textSelection(.enabled)
-                        .padding(12)
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Self.codeRows(text)) { row in
+                            Text(row.text).fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    .font(.code)
+                    .foregroundStyle(tint ?? .primary)
+                    .textSelection(.enabled)
+                    .padding(12)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))

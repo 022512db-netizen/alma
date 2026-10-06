@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './utils';
 import { wfsReadFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { computeLineHash } from './hashline';
+import { localOverflowArchivePath } from './overflowStore';
 import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage } from './readTextPage';
 
@@ -59,8 +60,19 @@ export const readTool = tool({
     inputSchema: zodSchema(readInputSchema),
     outputSchema: zodSchema(readOutputSchema),
     execute: async ({ file_path, offset = 1, limit }) => {
-        const resolved = resolveWorkspacePath(file_path);
-        await assertFileExists(resolved);
+        // An overflow archive is always on this machine, whatever the workspace host.
+        const archive = localOverflowArchivePath(file_path);
+        const resolved = archive ?? resolveWorkspacePath(file_path);
+        if (!archive) {
+            await assertFileExists(resolved);
+        } else if (
+            !(await fs.stat(archive).then(
+                s => s.isFile(),
+                () => false
+            ))
+        ) {
+            throw new Error('File does not exist.');
+        }
 
         // Route by extension first — cheap and avoids loading a 10MB JPEG
         // as UTF-8 before discovering it's binary.
@@ -86,7 +98,7 @@ export const readTool = tool({
             return await readImageForModel(resolved, imageMime);
         }
 
-        const buffer = await wfsReadFile(resolved);
+        const buffer = archive ? await fs.readFile(archive) : await wfsReadFile(resolved);
         return readTextPage(
             buffer.toString('utf8'),
             offset,
