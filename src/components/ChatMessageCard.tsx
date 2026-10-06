@@ -96,6 +96,8 @@ import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
+import { remarkUserFilePaths } from '@/lib/remarkUserFilePaths';
+import { openFileReferenceLive } from '@/lib/fileReference';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 // Streamdown only loads KaTeX's stylesheet once it renders math itself, so a
@@ -1611,7 +1613,10 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
     // LaTeX source. Honors the same singleDollarTextMath setting as <Response>.
     const singleDollarTextMath = settings?.chat?.singleDollarTextMath ?? false;
     const userRemarkPlugins = useMemo(
-        () => [[remarkGfm, GFM_OPTIONS], remarkBreaks, [remarkMath, { singleDollarTextMath }]] as ComponentProps<typeof ReactMarkdown>['remarkPlugins'],
+        () =>
+            [[remarkGfm, GFM_OPTIONS], remarkBreaks, [remarkMath, { singleDollarTextMath }], remarkUserFilePaths] as ComponentProps<
+                typeof ReactMarkdown
+            >['remarkPlugins'],
         [singleDollarTextMath]
     );
     const userRehypePlugins = useMemo(() => [rehypeKatex] as ComponentProps<typeof ReactMarkdown>['rehypePlugins'], []);
@@ -1621,24 +1626,48 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
     const openHttpLink = useOpenHttpLink();
     const userLinkComponents = useMemo(
         () => ({
-            a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
-                <a
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    // The bubble's own text color: the light theme fills the
-                    // bubble with --primary, so text-primary vanished into it.
-                    className="text-current underline decoration-current/50 underline-offset-2 transition-colors hover:decoration-current"
-                    onClick={e => {
-                        if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+            a: ({ href, children, 'data-file-path': filePath }: { href?: string; children?: React.ReactNode; 'data-file-path'?: string }) =>
+                filePath ? (
+                    // An absolute path the user typed (remarkUserFilePaths): opens in the
+                    // sidebar preview, outside the project included — same as the
+                    // assistant's inline-code path pills.
+                    <a
+                        role="button"
+                        tabIndex={0}
+                        title={i18n.t('chat.endResource.reviewInSidebar')}
+                        className="cursor-pointer break-all text-current underline decoration-current/50 underline-offset-2 transition-colors hover:decoration-current"
+                        onClick={e => {
                             e.preventDefault();
-                            openHttpLink(href, e);
-                        }
-                    }}
-                >
-                    {children}
-                </a>
-            ),
+                            void openFileReferenceLive(filePath).then(outcome => {
+                                if (outcome === 'not-found') toast.error(i18n.t('chat.fileReference.notFound', { name: filePath }));
+                            });
+                        }}
+                        onKeyDown={e => {
+                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                            e.preventDefault();
+                            void openFileReferenceLive(filePath);
+                        }}
+                    >
+                        {children}
+                    </a>
+                ) : (
+                    <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        // The bubble's own text color: the light theme fills the
+                        // bubble with --primary, so text-primary vanished into it.
+                        className="text-current underline decoration-current/50 underline-offset-2 transition-colors hover:decoration-current"
+                        onClick={e => {
+                            if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+                                e.preventDefault();
+                                openHttpLink(href, e);
+                            }
+                        }}
+                    >
+                        {children}
+                    </a>
+                ),
         }),
         [openHttpLink]
     );
