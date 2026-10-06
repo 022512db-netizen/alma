@@ -19,6 +19,7 @@ import {
     MenuItemConstructorOptions,
     nativeTheme,
     powerMonitor,
+    safeStorage,
 } from 'electron';
 import { planWidenBounds, sameRect } from './window-auto-widen';
 import fs from 'fs';
@@ -49,6 +50,7 @@ import {
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
 import { bundleHasCustomIcon, getOwnBundlePath, setBundleIcon } from './services/bundleIcon';
 import { openRemoteHandoffWindow } from './remoteHandoffWindow';
+import { RemoteHostStore } from './remoteHandoffHosts';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry, captureDiagnosticWarning, captureError, captureWarning } from './observability';
@@ -2102,9 +2104,40 @@ ipcMain.handle('app-quit-and-install', () => {
 });
 
 // Settings window management IPC handlers
-ipcMain.handle('remote-handoff-open', (_event, pairingLink: string) =>
-    openRemoteHandoffWindow(pairingLink, path.join(__dirname, '../renderer'), process.env.ELECTRON_RENDERER_URL)
-);
+const openHandoff = (pairingLink: string) => openRemoteHandoffWindow(pairingLink, path.join(__dirname, '../renderer'), process.env.ELECTRON_RENDERER_URL);
+let remoteHostStore: RemoteHostStore | null = null;
+const getRemoteHostStore = () => {
+    if (remoteHostStore) return remoteHostStore;
+    const file = path.join(app.getPath('userData'), 'remote-handoff-hosts.json');
+    remoteHostStore = new RemoteHostStore(
+        {
+            read: () => {
+                try {
+                    return fs.readFileSync(file, 'utf8');
+                } catch {
+                    // No file yet: nothing remembered.
+                    return null;
+                }
+            },
+            write: text => fs.writeFileSync(file, text, { mode: 0o600 }),
+        },
+        {
+            available: () => safeStorage.isEncryptionAvailable(),
+            seal: text => safeStorage.encryptString(text).toString('base64'),
+            unseal: sealed => safeStorage.decryptString(Buffer.from(sealed, 'base64')),
+        }
+    );
+    return remoteHostStore;
+};
+ipcMain.handle('remote-handoff-open', async (_event, pairingLink: string, options?: { remember?: boolean; label?: string }) => {
+    await openHandoff(pairingLink);
+    // Remember only after the window opened, so a broken link is never saved.
+    if (options?.remember) getRemoteHostStore().remember(pairingLink, options.label);
+});
+ipcMain.handle('remote-handoff-can-remember', () => getRemoteHostStore().canRemember());
+ipcMain.handle('remote-handoff-saved-list', () => getRemoteHostStore().list());
+ipcMain.handle('remote-handoff-saved-open', (_event, id: string) => openHandoff(getRemoteHostStore().open(id)));
+ipcMain.handle('remote-handoff-saved-forget', (_event, id: string) => getRemoteHostStore().forget(id));
 
 setSettingsOpener(openSettingsWindow);
 

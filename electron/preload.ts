@@ -235,7 +235,11 @@ contextBridge.exposeInMainWorld('almaDeepLink', {
     },
 });
 contextBridge.exposeInMainWorld('almaRemoteHandoff', {
-    open: (pairingLink: string) => ipcRenderer.invoke('remote-handoff-open', pairingLink),
+    open: (pairingLink: string, options?: { remember?: boolean; label?: string }) => ipcRenderer.invoke('remote-handoff-open', pairingLink, options),
+    canRemember: () => ipcRenderer.invoke('remote-handoff-can-remember'),
+    listSaved: () => ipcRenderer.invoke('remote-handoff-saved-list'),
+    openSaved: (id: string) => ipcRenderer.invoke('remote-handoff-saved-open', id),
+    forget: (id: string) => ipcRenderer.invoke('remote-handoff-saved-forget', id),
 });
 
 // Expose prompt app runner window API

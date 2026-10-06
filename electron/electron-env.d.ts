@@ -63,7 +63,13 @@ interface Window {
         getInitialTab: () => Promise<string | null>;
         onTabChange: (callback: (tab: string) => void) => () => void;
     };
-    almaRemoteHandoff: { open: (pairingLink: string) => Promise<void> };
+    almaRemoteHandoff: {
+        open: (pairingLink: string, options?: { remember?: boolean; label?: string }) => Promise<void>;
+        canRemember: () => Promise<boolean>;
+        listSaved: () => Promise<import('./remoteHandoffHosts').SavedRemoteHost[]>;
+        openSaved: (id: string) => Promise<void>;
+        forget: (id: string) => Promise<void>;
+    };
     almaDeepLink: {
         pending: () => Promise<string | null>;
         onOpen: (callback: (url: string) => void) => () => void;

@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { parseRemoteHandoffPairing } from '@/lib/remoteHandoff';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { AppSettings, APIServerInfo } from '@/types';
-import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink } from 'lucide-react';
+import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink, Monitor, X } from 'lucide-react';
 import { useI18n } from '@/hooks';
 
 // The official relay + the community web app that mints access tokens for it.
@@ -152,6 +153,13 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
     const [error, setError] = useState<string | null>(null);
     const [handoffLink, setHandoffLink] = useState('');
     const [handoffBusy, setHandoffBusy] = useState(false);
+    const [rememberHost, setRememberHost] = useState(false);
+    const [hostLabel, setHostLabel] = useState('');
+    const [openingHostId, setOpeningHostId] = useState<string | null>(null);
+    const { data: savedHosts, mutate: refreshSavedHosts } = useSWR(window.almaRemoteHandoff ? 'remote-handoff-saved-hosts' : null, () =>
+        window.almaRemoteHandoff.listSaved()
+    );
+    const { data: canRememberHost } = useSWR(window.almaRemoteHandoff ? 'remote-handoff-can-remember' : null, () => window.almaRemoteHandoff.canRemember());
 
     useEffect(() => {
         window.apiServer?.getInfo().then((info: APIServerInfo) => {
@@ -323,6 +331,52 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                         <div className="space-y-3 rounded-md border border-border p-3">
                             <div className="text-sm font-medium">{t('remoteHandoff.title')}</div>
                             <p className="text-xs text-muted-foreground">{t('remoteHandoff.description')}</p>
+                            {savedHosts && savedHosts.length > 0 && (
+                                <div className="divide-y divide-border overflow-hidden rounded-md border border-border">
+                                    {savedHosts.map(host => (
+                                        <div key={host.id} className="flex items-center gap-3 py-2 pr-2 pl-3">
+                                            <Monitor size={15} className="shrink-0 text-muted-foreground" />
+                                            <div className="min-w-0 flex-1">
+                                                <div className="truncate text-left text-sm">{host.label}</div>
+                                                <div className="truncate text-left text-xs text-muted-foreground">{host.relayHost}</div>
+                                            </div>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={openingHostId !== null}
+                                                onClick={async () => {
+                                                    setOpeningHostId(host.id);
+                                                    setError(null);
+                                                    try {
+                                                        await window.almaRemoteHandoff.openSaved(host.id);
+                                                    } catch (err) {
+                                                        setError(err instanceof Error ? err.message : String(err));
+                                                    } finally {
+                                                        setOpeningHostId(null);
+                                                        void refreshSavedHosts();
+                                                    }
+                                                }}
+                                            >
+                                                {openingHostId === host.id ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : null}
+                                                {t('remoteHandoff.open')}
+                                            </Button>
+                                            <Button
+                                                size="icon-xs"
+                                                variant="ghost"
+                                                className="text-muted-foreground"
+                                                aria-label={t('remoteHandoff.forget')}
+                                                title={t('remoteHandoff.forget')}
+                                                onClick={async () => {
+                                                    await window.almaRemoteHandoff.forget(host.id);
+                                                    void refreshSavedHosts();
+                                                }}
+                                            >
+                                                <X size={14} />
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             <Input
                                 type="password"
                                 autoComplete="off"
@@ -331,6 +385,23 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                                 placeholder={t('remoteHandoff.placeholder')}
                                 aria-label={t('remoteHandoff.placeholder')}
                             />
+                            {canRememberHost && (
+                                <div className="space-y-2">
+                                    <label className="flex w-fit items-center gap-2">
+                                        <Checkbox checked={rememberHost} onCheckedChange={checked => setRememberHost(checked === true)} />
+                                        <span className="text-left text-sm">{t('remoteHandoff.remember')}</span>
+                                    </label>
+                                    {rememberHost && (
+                                        <Input
+                                            value={hostLabel}
+                                            maxLength={60}
+                                            onChange={event => setHostLabel(event.target.value)}
+                                            placeholder={t('remoteHandoff.labelPlaceholder')}
+                                            aria-label={t('remoteHandoff.labelPlaceholder')}
+                                        />
+                                    )}
+                                </div>
+                            )}
                             <Button
                                 size="sm"
                                 disabled={handoffBusy || !parseRemoteHandoffPairing(handoffLink)}
@@ -338,8 +409,11 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                                     setHandoffBusy(true);
                                     setError(null);
                                     try {
-                                        await window.almaRemoteHandoff.open(handoffLink);
+                                        await window.almaRemoteHandoff.open(handoffLink, { remember: rememberHost, label: hostLabel });
                                         setHandoffLink('');
+                                        setHostLabel('');
+                                        setRememberHost(false);
+                                        if (rememberHost) void refreshSavedHosts();
                                     } catch (err) {
                                         setError(err instanceof Error ? err.message : String(err));
                                     } finally {

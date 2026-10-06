@@ -35,7 +35,11 @@
         "description": "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. A separate window uses that host's projects, conversations, models, skills and MCP. Uploads go to the host; downloads go to this PC. The host must stay online.",
         "placeholder": "Paste your own host's encrypted Alma pairing link",
         "connect": "Open project handoff",
-        "security": "The pairing link is an access key; never share it. This isolated session is temporary. Closing it clears local cache/pairing information without stopping host tasks. Local native-app actions are unavailable."
+        "security": "The pairing link is a key to your host; never share it. The window uses a temporary isolated session: closing it clears this computer's cache, without stopping work on the host. A remembered host keeps only its pairing link, encrypted by the system keychain; remove it with ×. Local-machine actions are unavailable.",
+        "open": "Open",
+        "forget": "Forget this host",
+        "remember": "Remember this host on this computer",
+        "labelPlaceholder": "Name (optional), e.g. Office Mac"
     },
     "dateReference": {
         "invalid": "Invalid date reference",
