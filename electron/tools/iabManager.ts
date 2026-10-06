@@ -586,7 +586,7 @@ export class IabManager {
             if (!this.hasLiveTarget(workspaceId)) return;
             const ws = workspaceId ?? this.soleWorkspaceId();
             if (isBrowserPanelVisible(ws)) return;
-            showPreviewPip(ws, thread);
+            showPreviewPip(ws, thread, { auto: true });
         } catch {
             // best effort — the PIP is a nicety, never block navigation
         }

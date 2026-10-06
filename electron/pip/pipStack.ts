@@ -79,6 +79,39 @@ let fittedAspectFor: string | null = null;
 /** Items whose session ended: kept one render pass so the completion effect can play. */
 const completing = new Set<string>();
 
+/**
+ * Presentations the USER closed (× on the panel or on a stacked item), keyed
+ * by item + owning thread. An agent's next action must not pop the panel right
+ * back up — every navigation/click re-upserts its presentation, so without this
+ * closing the PIP lasted until the next tool call. Only automatic upserts are
+ * suppressed; asking for the PIP by hand clears the record. A dismissal lapses
+ * once that presentation has gone quiet for DISMISS_LAPSE_MS, so a later,
+ * separate browsing session is watchable again.
+ */
+const dismissed = new Map<string, number>();
+const DISMISS_LAPSE_MS = 10 * 60_000;
+/** Set while WE close the window, so the 'closed' handler can tell it apart from the user's ×. */
+let closingProgrammatically = false;
+const dismissKey = (item: { id: string; threadId?: string }): string => `${item.id}\u0000${item.threadId ?? ''}`;
+
+function noteUserDismissed(item: PipItem | undefined): void {
+    if (item) dismissed.set(dismissKey(item), Date.now());
+}
+
+/** True (and the quiet window refreshed) when an automatic upsert must stay hidden. */
+function isDismissed(args: { id: string; threadId?: string }): boolean {
+    const key = dismissKey(args);
+    const last = dismissed.get(key);
+    if (last === undefined) return false;
+    const now = Date.now();
+    if (now - last > DISMISS_LAPSE_MS) {
+        dismissed.delete(key);
+        return false;
+    }
+    dismissed.set(key, now);
+    return true;
+}
+
 // ---------------------------------------------------------------- placement
 
 /** The main Alma window (largest visible window that isn't the PIP itself). */
@@ -288,7 +321,9 @@ function ensureWindow(): BrowserWindow {
             }
         } else if (url.startsWith(CLOSE_ITEM_SENTINEL)) {
             e.preventDefault();
-            invalidatePresentation(decodeURIComponent(url.slice(CLOSE_ITEM_SENTINEL.length)));
+            const id = decodeURIComponent(url.slice(CLOSE_ITEM_SENTINEL.length));
+            noteUserDismissed(items.get(id));
+            invalidatePresentation(id);
         }
     });
     win.on('moved', saveBounds);
@@ -296,6 +331,8 @@ function ensureWindow(): BrowserWindow {
     win.on('closed', () => {
         detachFromMainWindow();
         win = null;
+        if (!closingProgrammatically) items.forEach(noteUserDismissed);
+        closingProgrammatically = false;
         // A user-closed PIP drops the stack: re-showing starts from whatever is
         // live then (matching Codex, where closing hides the thread's items).
         items.clear();
@@ -360,6 +397,11 @@ export interface UpsertPresentationArgs {
     displayId?: number;
     targetBundle?: string;
     targetPid?: number;
+    /**
+     * Raised by the agent's own activity rather than asked for by the user.
+     * Automatic upserts respect a user's close; manual ones override it.
+     */
+    auto?: boolean;
 }
 
 /**
@@ -367,7 +409,13 @@ export interface UpsertPresentationArgs {
  * Codex's `upsertBrowserPresentationWithID:` / `publishPresentationWithID:` —
  * the caller (a tool, a session start) owns the lifecycle, not the window.
  */
-export function upsertPresentation(args: UpsertPresentationArgs): void {
+export function upsertPresentation({ auto, ...args }: UpsertPresentationArgs): void {
+    if (auto) {
+        if (!items.has(args.id) && isDismissed(args)) return;
+    } else {
+        // Asked for by hand: this presentation is wanted again, whichever thread closed it.
+        for (const key of [...dismissed.keys()]) if (key.startsWith(`${args.id}\u0000`)) dismissed.delete(key);
+    }
     const now = Date.now();
     const existing = items.get(args.id);
     if (existing) {
@@ -434,7 +482,10 @@ export function invalidateThreadPresentations(threadId: string): void {
 
 export function hidePipStack(): void {
     detachFromMainWindow();
-    if (win && !win.isDestroyed()) win.close();
+    if (win && !win.isDestroyed()) {
+        closingProgrammatically = true;
+        win.close();
+    }
     win = null;
     items.clear();
     completing.clear();

@@ -79,6 +79,7 @@ export function noteComputerUseActivity(opts: { threadId?: string; label?: strin
     }
     try {
         upsertPresentation({
+            auto: true,
             id: COMPUTER_PIP_ITEM_ID,
             kind: 'computer',
             label: opts.label || appLabel(lastTarget?.bundle) || 'Screen',

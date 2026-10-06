@@ -18,8 +18,9 @@ const browserItemId = (workspace: string | undefined): string => `browser:${work
  * `thread` is the thread the agent browses for: its title tells mirrors apart,
  * and expanding the PIP opens that thread.
  */
-export function showPreviewPip(workspace?: string, thread?: { id: string; title?: string }): void {
+export function showPreviewPip(workspace?: string, thread?: { id: string; title?: string }, opts: { auto?: boolean } = {}): void {
     upsertPresentation({
+        auto: opts.auto,
         id: browserItemId(workspace),
         kind: 'browser',
         label: thread?.title?.trim() || 'Browser',
