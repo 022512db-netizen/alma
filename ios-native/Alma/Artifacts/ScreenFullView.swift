@@ -200,11 +200,11 @@ struct ScreenFullView: View {
                 Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
             } description: { Text(err) }
         } else if live.hasPicture {
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                ScreenStage(live: live, zoom: $zoom)
-                Spacer(minLength: 0)
-            }
+            ScreenStage(live: live, zoom: $zoom)
+                .onAppear {
+                    guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
+                    zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
+                }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }

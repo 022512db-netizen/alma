@@ -62,7 +62,7 @@ struct RTCVideoSurface: UIViewRepresentable {
 // MARK: - Touch surface
 
 /// How far the streamed page is magnified on the phone, and where its
-/// top-left corner sits inside the box that shows it (box points, never
+/// top-left corner sits inside the box that shows it (points, never
 /// positive: the page always covers the box). Scale 1 with a zero offset
 /// is the page as the Mac shows it.
 struct PageZoom: Equatable {
@@ -91,6 +91,10 @@ struct PageTouchSurface: UIViewRepresentable {
     let size: CGSize
     let pageSize: CGSize
     @Binding var zoom: PageZoom
+    /// The box the zoomed page shows through, when it is allowed to grow
+    /// past the 1× box (the Mac screen fills the room as it is zoomed);
+    /// nil keeps it the size of the page at 1×.
+    var viewport: CGSize? = nil
     /// Report a held finger as `.longPress` (off for the browser, whose
     /// pages have no right-click to speak of).
     var longPress = false
@@ -125,6 +129,7 @@ struct PageTouchSurface: UIViewRepresentable {
     func updateUIView(_ v: UIView, context: Context) {
         let c = context.coordinator
         c.size = size
+        c.viewport = viewport ?? size
         c.pageSize = pageSize
         c.zoom = _zoom
         c.onEvent = onEvent
@@ -132,6 +137,7 @@ struct PageTouchSurface: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var size: CGSize = .zero
+        var viewport: CGSize = .zero
         var pageSize: CGSize = .zero
         var zoom: Binding<PageZoom> = .constant(PageZoom())
         var onEvent: (Event) -> Void = { _ in }
@@ -155,14 +161,16 @@ struct PageTouchSurface: UIViewRepresentable {
         /// The page pixel under a box point, through the zoom.
         private func pagePoint(_ p: CGPoint) -> CGPoint {
             let z = zoom.wrappedValue
-            let x = (min(max(p.x, 0), size.width) - z.offset.width) / z.scale
-            let y = (min(max(p.y, 0), size.height) - z.offset.height) / z.scale
+            let x = (min(max(p.x, 0), viewport.width) - z.offset.width) / z.scale
+            let y = (min(max(p.y, 0), viewport.height) - z.offset.height) / z.scale
             return CGPoint(x: min(max(x, 0), size.width) * pageScale, y: min(max(y, 0), size.height) * pageScale)
         }
 
+        /// The page always covers the viewport: its corner never comes
+        /// inside the box, and its far edge never leaves it.
         private func clamp(_ offset: CGSize, scale: CGFloat) -> CGSize {
-            CGSize(width: min(0, max(size.width * (1 - scale), offset.width)),
-                   height: min(0, max(size.height * (1 - scale), offset.height)))
+            CGSize(width: min(0, max(viewport.width - size.width * scale, offset.width)),
+                   height: min(0, max(viewport.height - size.height * scale, offset.height)))
         }
 
         /// Slide the zoomed view by `d`; whatever it cannot take (the view

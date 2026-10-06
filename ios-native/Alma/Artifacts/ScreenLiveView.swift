@@ -124,13 +124,7 @@ struct ScreenLiveView: View {
                 Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
             } description: { Text(err) }
         } else if live.hasPicture {
-            // A desktop is wider than it is tall: sit it in the middle of
-            // the room rather than leaving the bottom half empty.
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                stage
-                Spacer(minLength: 0)
-            }
+            stage
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -268,45 +262,70 @@ struct ScreenStage: View {
     @Binding var zoom: PageZoom
     var interactive = true
 
-    var body: some View {
+    private var aspect: CGFloat {
         let size = live.displaySize
-        let aspect = size.width > 0 && size.height > 0
+        return size.width > 0 && size.height > 0
             ? size.width / size.height
             : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9)
-        Color.clear
-            .aspectRatio(aspect, contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .overlay {
-                GeometryReader { geo in
-                    ZStack(alignment: .topLeading) {
-                        layers
-                            .frame(width: geo.size.width * zoom.scale, height: geo.size.height * zoom.scale)
-                            .offset(x: zoom.offset.width, y: zoom.offset.height)
-                        if interactive {
-                            PageTouchSurface(size: geo.size, pageSize: live.displaySize, zoom: $zoom, longPress: true) { event in
-                                switch event {
-                                case .tap(let p):
-                                    Haptics.impact(.light)
-                                    live.click(at: p)
-                                case .longPress(let p):
-                                    Haptics.impact(.medium)
-                                    live.rightClick(at: p)
-                                case .scroll(let at, let by):
-                                    live.scroll(at: at, by: by)
-                                }
-                            }
+    }
+
+    var body: some View {
+        if interactive {
+            // The stage owns the whole room. At 1× the picture sits in the
+            // middle of it, letterboxed to the Mac's shape; as it is zoomed
+            // the box it shows through grows with it, up to the room, so a
+            // phone held upright stops looking at a strip of a magnified
+            // desktop and sees as much of it as the screen can hold.
+            GeometryReader { room in
+                let fit = Self.fit(aspect, in: room.size)
+                let viewport = CGSize(width: min(room.size.width, fit.width * zoom.scale),
+                                      height: min(room.size.height, fit.height * zoom.scale))
+                ZStack(alignment: .topLeading) {
+                    layers
+                        .frame(width: fit.width * zoom.scale, height: fit.height * zoom.scale)
+                        .offset(x: zoom.offset.width, y: zoom.offset.height)
+                    PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, longPress: true) { event in
+                        switch event {
+                        case .tap(let p):
+                            Haptics.impact(.light)
+                            live.click(at: p)
+                        case .longPress(let p):
+                            Haptics.impact(.medium)
+                            live.rightClick(at: p)
+                        case .scroll(let at, let by):
+                            live.scroll(at: at, by: by)
                         }
                     }
-                    // The room changed shape (the phone turned): a zoom
-                    // measured in the old one no longer lines up.
-                    .onChange(of: geo.size) { _, _ in
-                        if zoom.scale != 1 { zoom = PageZoom() }
-                    }
+                }
+                .frame(width: viewport.width, height: viewport.height)
+                .clipped()
+                .background(Color.black)
+                .frame(width: room.size.width, height: room.size.height)
+                // The room changed shape (the phone turned): a zoom
+                // measured in the old one no longer lines up.
+                .onChange(of: room.size) { _, _ in
+                    if zoom.scale != 1 { zoom = PageZoom() }
                 }
             }
-            .clipped()
-            .background(Color.black)
             .transaction { $0.animation = nil }
+        } else {
+            Color.clear
+                .aspectRatio(aspect, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay { layers }
+                .clipped()
+                .background(Color.black)
+                .transaction { $0.animation = nil }
+        }
+    }
+
+    /// The picture at 1×: as wide as the room allows, or as tall.
+    static func fit(_ aspect: CGFloat, in room: CGSize) -> CGSize {
+        guard room.width > 0, room.height > 0 else { return .zero }
+        if room.width / room.height > aspect {
+            return CGSize(width: room.height * aspect, height: room.height)
+        }
+        return CGSize(width: room.width, height: room.width / aspect)
     }
 
     @ViewBuilder private var layers: some View {
