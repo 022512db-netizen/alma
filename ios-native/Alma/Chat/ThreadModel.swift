@@ -216,8 +216,10 @@ final class ThreadModel {
                 accumulators[m.id]?.reconcile(snapshot: m, authoritative: true)
             }
             Log.chat.info("fetch \(self.threadId) ok: snapshot=\(snapshot.count) merged=\(merged.count) wasLoaded=\(self.loaded) title=\(t.title) \(Date().timeIntervalSince(requestedAt).secs)")
+            let firstLoad = !loaded
             loaded = true
             loadError = nil
+            if firstLoad { restoreOutbox(snapshot: snapshot) }
             await settleUnacked(snapshot: snapshot)
         } catch {
             Log.chat.error("fetch \(self.threadId) failed: \(error.localizedDescription)")
@@ -266,6 +268,8 @@ final class ThreadModel {
             return
         }
         Log.chat.info("send: thread ready after \(Date().timeIntervalSince(t0).secs)")
+        // From here the text is kept on disk until the Mac acknowledges it.
+        if let optimisticId { SendOutbox.put(threadId, id: optimisticId, text: text) }
         guard let socket = app.socket else {
             Log.chat.error("send: no thread socket")
             fail(RelayError.notConnected.localizedDescription)
@@ -311,6 +315,7 @@ final class ThreadModel {
     var hasPendingWork: Bool { isGenerating || !unacked.isEmpty || pendingSend != nil }
 
     private func acknowledge(_ optimisticId: String) {
+        SendOutbox.remove(threadId, id: optimisticId)
         guard unacked.removeValue(forKey: optimisticId) != nil else { return }
         ackWatches.removeValue(forKey: optimisticId)?.cancel()
         Log.chat.info("send acknowledged \(optimisticId)")
@@ -325,6 +330,26 @@ final class ThreadModel {
             guard !Task.isCancelled, let self, self.unacked[optimisticId] != nil else { return }
             Log.chat.error("send \(optimisticId) unacknowledged after 15s; verifying")
             await self.fetch()
+        }
+    }
+
+    /// A message sent before the app was closed (or killed while the link
+    /// was down) that the Mac never got comes back as an unsent bubble with
+    /// Retry. It is not sent again by itself: hours later the reader may no
+    /// longer want it, and the latest one is what Retry resends.
+    private func restoreOutbox(snapshot: [ChatMessage]) {
+        let landed = Set(snapshot.compactMap(\.metadata.optimisticId))
+        for e in SendOutbox.entries(threadId) {
+            if landed.contains(e.id) {
+                SendOutbox.remove(threadId, id: e.id)
+                continue
+            }
+            guard unacked[e.id] == nil, pendingSend?.optimisticId != e.id,
+                  !messages.contains(where: { $0.id == e.id }) else { continue }
+            Log.chat.error("send \(e.id) restored from the outbox: never reached the Mac")
+            ledger.merge(ChatMessage(optimisticId: e.id, threadId: threadId, text: e.text, files: []), into: &messages)
+            pendingSend = PendingSend(optimisticId: e.id, text: e.text, files: [], attempt: Self.maxAutoResends)
+            lastError = "Your message didn't reach your Mac."
         }
     }
 
@@ -351,6 +376,7 @@ final class ThreadModel {
             }
             Log.chat.error("send \(id) never reached the Mac; resending")
             messages.removeAll { $0.id == id }
+            SendOutbox.remove(threadId, id: id)
             await send(text: p.text, files: p.files, attempt: p.attempt + 1)
         }
     }
@@ -378,6 +404,7 @@ final class ThreadModel {
         if let p = pendingSend {
             pendingSend = nil
             messages.removeAll { $0.id == p.optimisticId }
+            SendOutbox.remove(threadId, id: p.optimisticId)
             await send(text: p.text, files: p.files)
             return
         }
