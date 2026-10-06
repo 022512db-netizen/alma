@@ -17,7 +17,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { createHash } from 'node:crypto';
 
-const OVERFLOW_DIR = path.join(os.homedir(), '.config', 'alma', 'tool-overflow');
+export const OVERFLOW_DIR = path.join(os.homedir(), '.config', 'alma', 'tool-overflow');
 
 // Don't bother spilling unless the full content is meaningfully larger than what
 // survives compaction — tiny fields aren't worth a file + a path the model must read.

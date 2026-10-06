@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, expandActiveToolCompanions } from './activeToolSet';
+import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, expandActiveToolCompanions, mentionsOverflowArchive } from './activeToolSet';
 
 // Simulates a large catalog (resolveAllAvailableTools) — the thing that must NEVER
 // reach the wire wholesale (PM-011).
@@ -86,5 +86,29 @@ describe('buildInitialActiveTools (PM-011 regression)', () => {
         // tools by activeTools ∩ catalog, so emitting a non-existent key is harmless —
         // but run_script (PTC) must NOT be added when absent from the catalog.
         expect(active).not.toContain('run_script');
+    });
+});
+
+describe('mentionsOverflowArchive', () => {
+    const dir = '/home/user/.config/alma/tool-overflow';
+    it('spots an archive pointer in a tool result, so Read gets activated', () => {
+        const marker = `...[alma compacted 9000 chars — Full output saved to ${dir}/Bash-stdout-fa563fd97c30.log. Read this existing archive with offset/limit]...`;
+        const messages = [
+            { role: 'user', content: 'run it' },
+            { role: 'tool', content: [{ type: 'tool-result', toolName: 'Bash', output: { type: 'json', value: { stdout: marker } } }] },
+        ];
+        expect(mentionsOverflowArchive(messages, dir)).toBe(true);
+    });
+    it('matches a Windows directory inside JSON output', () => {
+        const winDir = 'C:\\Users\\a\\.config\\alma\\tool-overflow';
+        const messages = [{ role: 'tool', content: [{ type: 'tool-result', output: { type: 'json', value: { stdout: `saved to ${winDir}\\x.log` } } }] }];
+        expect(mentionsOverflowArchive(messages, winDir)).toBe(true);
+    });
+    it('ignores the path in user text and contexts without a pointer', () => {
+        const messages = [
+            { role: 'user', content: `look at ${dir}` },
+            { role: 'tool', content: [{ type: 'tool-result', output: { type: 'text', value: 'ok' } }] },
+        ];
+        expect(mentionsOverflowArchive(messages, dir)).toBe(false);
     });
 });

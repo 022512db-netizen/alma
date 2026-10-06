@@ -64,3 +64,24 @@ export function buildInitialActiveTools(effectiveToolKeys: readonly string[], av
     }
     return expandActiveToolCompanions(set, availableToolKeys);
 }
+
+/**
+ * Whether the model can see a pointer to an overflow archive in its context. Alma's own
+ * compaction marker tells it to open that archive with Read, so Read must then be
+ * callable even when this turn's selection left it out — otherwise the call fails with
+ * NoSuchToolError (Discord report: "Model tried to call unavailable tool 'Read'").
+ */
+export function mentionsOverflowArchive(messages: readonly { role: string; content: unknown }[], overflowDir: string): boolean {
+    // Tool outputs are often JSON, where a Windows path appears with escaped backslashes.
+    const escapedDir = JSON.stringify(overflowDir).slice(1, -1);
+    for (const message of messages) {
+        if (message.role !== 'tool' || !Array.isArray(message.content)) continue;
+        for (const part of message.content as { output?: unknown }[]) {
+            const output = part?.output;
+            if (output === undefined) continue;
+            const text = typeof output === 'string' ? output : JSON.stringify(output);
+            if (text.includes(overflowDir) || text.includes(escapedDir)) return true;
+        }
+    }
+    return false;
+}

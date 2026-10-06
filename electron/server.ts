@@ -247,7 +247,7 @@ import { resolveNativeContextManagement } from './native-context-management';
 import { buildEffectiveMessages } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
 import { messagesToFoldInOnRetry, sliceBeforeRetriedMessage } from './retryResume';
-import { spillOverflow } from './tools/overflowStore';
+import { OVERFLOW_DIR, spillOverflow } from './tools/overflowStore';
 import {
     applyDecision,
     buildEvaluatorPrompt,
@@ -336,7 +336,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { beginDiagnosticOperation, classifyApiOperation } from './services/responsivenessDiagnostics';
-import { buildInitialActiveTools, expandActiveToolCompanions } from './tools/activeToolSet';
+import { buildInitialActiveTools, expandActiveToolCompanions, mentionsOverflowArchive } from './tools/activeToolSet';
 import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
@@ -21788,9 +21788,20 @@ Never:
                         const result: { messages?: ModelMessage[]; activeTools?: string[] } =
                             sanitizedStepMessages === messages ? {} : { messages: sanitizedStepMessages };
 
+                        // An overflow archive pointer in context tells the model to Read it.
+                        if (
+                            initialActiveTools &&
+                            selectedTools?.Read &&
+                            !initialActiveTools.includes('Read') &&
+                            !dynamicallyActivatedTools.has('Read') &&
+                            mentionsOverflowArchive(messages, OVERFLOW_DIR)
+                        ) {
+                            dynamicallyActivatedTools.add('Read');
+                        }
+
                         // === TOOL SEARCH DYNAMIC ACTIVATION ===
                         // Check if the last step called ToolSearch and discovered new tools
-                        if (stepNumber > 0 && initialActiveTools && selectedTools) {
+                        if (initialActiveTools && selectedTools) {
                             const lastStep = steps[steps.length - 1];
                             if (lastStep?.toolCalls) {
                                 for (const toolCall of lastStep.toolCalls) {
