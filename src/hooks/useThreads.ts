@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useSWR, { type KeyedMutator } from 'swr';
+import { persistentRetry } from '@/lib/swr-config';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { BroadcastMessage, ChatMessage } from '@/services';
 
@@ -35,7 +36,7 @@ export function useThreads(showExternal = false): UseThreadsReturn {
     const [titleGeneratedMap, setTitleGeneratedMap] = useState<Map<string, string>>(new Map());
 
     const swrKey = showExternal ? 'threads?showExternal=true' : 'threads';
-    const { data: threads = [], isLoading, error, mutate } = useSWR(swrKey, fetchThreads);
+    const { data: threads = [], isLoading, error, mutate } = useSWR(swrKey, fetchThreads, persistentRetry);
 
     // Track locally deleted threads to avoid unnecessary re-fetches during deletion animation
     const locallyDeletingThreadsRef = useRef<Set<string>>(new Set());

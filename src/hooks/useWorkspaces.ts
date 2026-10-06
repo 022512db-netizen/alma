@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import useSWR from 'swr';
+import { persistentRetry } from '@/lib/swr-config';
 import { workspaceApiClient, Workspace } from '@/services/workspaceApiClient';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
@@ -24,6 +25,7 @@ export function useWorkspaces(options?: { includeWorktrees?: boolean; includeArc
         {
             revalidateOnFocus: false,
             dedupingInterval: 5000,
+            ...persistentRetry,
         }
     );
 

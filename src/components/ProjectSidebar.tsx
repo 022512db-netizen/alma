@@ -30,6 +30,7 @@ import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
+import { useDoubleClickRenameGuard, useRenameOutsidePress } from '@/hooks/useInlineRename';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
@@ -642,6 +643,9 @@ export function ProjectSidebar({
         setEditingThreadId(null);
         setEditingTitle('');
     }, []);
+
+    useRenameOutsidePress(!!editingThreadId, renameInputRef, () => void handleRenameSubmit());
+    const { noteClick: noteRenameClick, allowsRename: allowsDoubleClickRename } = useDoubleClickRenameGuard();
 
     // Handle favorite toggle
     const handleFavoriteToggle = useCallback(
@@ -2144,11 +2148,16 @@ export function ProjectSidebar({
                                                                             )}
                                                                             onClick={() => {
                                                                                 if (editingThreadId !== thread.id) {
+                                                                                    noteRenameClick(thread.id, isActive);
                                                                                     navigate(`/chat/${thread.id}`);
                                                                                 }
                                                                             }}
                                                                             onDoubleClick={() => {
-                                                                                if (!collapsed && editingThreadId !== thread.id) {
+                                                                                if (
+                                                                                    !collapsed &&
+                                                                                    editingThreadId !== thread.id &&
+                                                                                    allowsDoubleClickRename(thread.id)
+                                                                                ) {
                                                                                     handleRenameClick(thread);
                                                                                 }
                                                                             }}

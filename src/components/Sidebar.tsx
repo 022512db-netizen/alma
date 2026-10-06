@@ -12,6 +12,7 @@ import { copyThreadId } from '@/lib/copyThreadId';
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, usePendingUserQuestionsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
+import { isRealRenameBlur, useDoubleClickRenameGuard, useRenameOutsidePress } from '@/hooks/useInlineRename';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
@@ -457,6 +458,9 @@ export function Sidebar({
         setEditingTitle('');
     }, []);
 
+    useRenameOutsidePress(!!editingThreadId, renameInputRef, () => void handleRenameSubmit());
+    const { noteClick: noteRenameClick, allowsRename: allowsDoubleClickRename } = useDoubleClickRenameGuard();
+
     // Handle delete confirmation
     const handleDeleteConfirm = useCallback(() => {
         if (deleteConfirmThread) {
@@ -857,11 +861,12 @@ export function Sidebar({
                                                                 onClick={() => {
                                                                     // Don't navigate if we're editing this thread
                                                                     if (editingThreadId !== thread.id) {
+                                                                        noteRenameClick(thread.id, isActive);
                                                                         navigate(`/chat/${thread.id}`);
                                                                     }
                                                                 }}
                                                                 onDoubleClick={() => {
-                                                                    if (!collapsed && editingThreadId !== thread.id) {
+                                                                    if (!collapsed && editingThreadId !== thread.id && allowsDoubleClickRename(thread.id)) {
                                                                         handleRenameClick(thread);
                                                                     }
                                                                 }}
@@ -908,16 +913,17 @@ export function Sidebar({
                                                                                             handleRenameCancel();
                                                                                         }
                                                                                     }}
-                                                                                    onBlur={() => {
+                                                                                    onBlur={e => {
+                                                                                        const blurred = e.currentTarget;
                                                                                         // Delay blur handling to avoid race conditions with virtualizer re-renders
                                                                                         setTimeout(() => {
                                                                                             // If we're no longer editing, nothing to do
                                                                                             if (!editingThreadIdRef.current) return;
                                                                                             // If input regained focus (e.g. after virtualizer re-render), skip
                                                                                             if (document.activeElement === renameInputRef.current) return;
-                                                                                            // If input ref still exists but lost focus due to re-render, re-focus it
-                                                                                            if (renameInputRef.current && isRenameFocusedRef.current) {
-                                                                                                renameInputRef.current.focus();
+                                                                                            // A re-render remounted the row: move focus to the new input.
+                                                                                            if (!isRealRenameBlur(blurred, renameInputRef)) {
+                                                                                                renameInputRef.current?.focus();
                                                                                                 return;
                                                                                             }
                                                                                             // Only submit if focus was truly established and then lost

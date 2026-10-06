@@ -29,6 +29,7 @@ import {
 import { WorkingIndicator } from '@/components/WorkingIndicator';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, useSettings, useThreads } from '@/hooks';
+import { isRealRenameBlur, useDoubleClickRenameGuard, useRenameOutsidePress } from '@/hooks/useInlineRename';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
@@ -206,10 +207,14 @@ const ThreadItem = React.memo(function ThreadItem({
         }
     }, [isEditing]);
 
+    useRenameOutsidePress(isEditing, renameInputRef, onRenameSubmit);
+    const { noteClick: noteRenameClick, allowsRename: allowsDoubleClickRename } = useDoubleClickRenameGuard();
+
     const handleClick = (e: React.MouseEvent) => {
         if (isSelectionMode) {
             onSelectionToggle(e);
         } else {
+            noteRenameClick(thread.id, isActive);
             onSelect();
         }
     };
@@ -237,7 +242,7 @@ const ThreadItem = React.memo(function ThreadItem({
                         )}
                         onClick={handleClick}
                         onDoubleClick={() => {
-                            if (!isSelectionMode && !isEditing) {
+                            if (!isSelectionMode && !isEditing && allowsDoubleClickRename(thread.id)) {
                                 onRenameClick();
                             }
                         }}
@@ -281,12 +286,14 @@ const ThreadItem = React.memo(function ThreadItem({
                                             onRenameCancel();
                                         }
                                     }}
-                                    onBlur={() => {
+                                    onBlur={e => {
+                                        const blurred = e.currentTarget;
                                         setTimeout(() => {
                                             if (!isEditing) return;
                                             if (document.activeElement === renameInputRef.current) return;
-                                            if (renameInputRef.current && isRenameFocusedRef.current) {
-                                                renameInputRef.current.focus();
+                                            // A re-render remounted the input: move focus to the new one.
+                                            if (!isRealRenameBlur(blurred, renameInputRef)) {
+                                                renameInputRef.current?.focus();
                                                 return;
                                             }
                                             if (isRenameFocusedRef.current) {
