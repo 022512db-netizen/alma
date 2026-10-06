@@ -200,6 +200,11 @@ struct ComposerView: View {
             #if DEBUG
             for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }
             if attachments.isEmpty, !DevFlags.dropFiles.isEmpty { _ = accept(DevFlags.dropFiles.compactMap { url in NSItemProvider(contentsOf: url).map { $0.suggestedName = url.deletingPathExtension().lastPathComponent; return $0 } }) }
+            if !DevFlags.autoSendText.isEmpty {
+                try? await Task.sleep(for: .seconds(3))
+                text = DevFlags.autoSendText
+                primaryAction()
+            }
             #endif
         }
     }

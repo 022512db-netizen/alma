@@ -227,7 +227,9 @@ final class ThreadModel {
 
     // MARK: Sending
 
-    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)]) async {
+    /// `attempt` counts automatic resends of the same message (see
+    /// `settleUnacked`); a send by the reader starts at zero.
+    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0) async {
         let t0 = Date()
         let replacing = editing?.id
         editing = nil
@@ -253,7 +255,7 @@ final class ThreadModel {
         // Whatever fails below, the bubble stays and Retry resends it: a
         // message the reader typed is never silently thrown away.
         func fail(_ reason: String) {
-            pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files) }
+            pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt) }
             // A failed steer leaves the running reply running.
             if !steer { isGenerating = false }
             lastError = reason
@@ -279,7 +281,7 @@ final class ThreadModel {
             // the Mac echoes it back (message_added with our optimistic id)
             // or a resync proves it landed; otherwise it is sent again.
             if let optimisticId {
-                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: files)
+                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: files, attempt: attempt)
                 watchAck(optimisticId)
             }
         } catch {
@@ -294,7 +296,12 @@ final class ThreadModel {
         let optimisticId: String
         let text: String
         let files: [(mediaType: String, dataURL: String, filename: String)]
+        var attempt = 0
     }
+    /// Automatic resends per message before the bubble waits for Retry.
+    /// Unbounded, a send that kills the tunnel (a photo on a slow uplink)
+    /// resent itself forever while the app showed "reconnecting".
+    private static let maxAutoResends = 2
     private var pendingSend: PendingSend?
     /// Sends whose frame was written but not yet echoed by the Mac.
     private var unacked: [String: PendingSend] = [:]
@@ -333,11 +340,18 @@ final class ThreadModel {
                 acknowledge(id)
                 continue
             }
-            Log.chat.error("send \(id) never reached the Mac; resending")
             unacked[id] = nil
             ackWatches.removeValue(forKey: id)?.cancel()
+            guard p.attempt < Self.maxAutoResends else {
+                Log.chat.error("send \(id) never reached the Mac after \(p.attempt) resends; waiting for Retry")
+                pendingSend = p
+                isGenerating = false
+                lastError = "Your message didn't reach your Mac."
+                continue
+            }
+            Log.chat.error("send \(id) never reached the Mac; resending")
             messages.removeAll { $0.id == id }
-            await send(text: p.text, files: p.files)
+            await send(text: p.text, files: p.files, attempt: p.attempt + 1)
         }
     }
 

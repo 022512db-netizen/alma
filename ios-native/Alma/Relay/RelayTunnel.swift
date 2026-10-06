@@ -53,6 +53,10 @@ actor RelayTunnel {
     private var receiveLoop: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
     private var epoch = 0
+    /// When the last big frame was handed to the socket.
+    private var lastBulkSend: ContinuousClock.Instant?
+    /// Last time a frame arrived from the relay.
+    private var lastProgress = ContinuousClock.now
     /// Nothing on the relay side ever pings the phone (the Cloudflare
     /// worker hibernates), so the phone proves the leg itself: a
     /// protocol-level ping to the edge whenever the tunnel has been quiet.
@@ -61,6 +65,14 @@ actor RelayTunnel {
     /// it hangs.
     static let heartbeatInterval: Duration = .seconds(20)
     static let pongTimeout: Duration = .seconds(10)
+    /// A big frame still draining out (a photo on a slow uplink) queues the
+    /// ping behind it, so a missed pong then means "busy", not "dead". The
+    /// tunnel used to be torn down mid-upload, the app resent the photo and
+    /// the same thing happened again: "reconnecting" forever (Discord
+    /// report). `send` returns once the frame is buffered, not written, so
+    /// the grace runs from the send; past it, a silent path is dead after all.
+    static let sendGrace: Duration = .seconds(120)
+    static let bulkFrameBytes = 64 * 1024
     /// How long a request may wait for the Mac's response head, or a
     /// socket for its open acknowledgement, over a live tunnel. Past this
     /// the caller gets an error it can retry instead of a spinner forever.
@@ -200,6 +212,7 @@ actor RelayTunnel {
                 do {
                     let message = try await task.receive()
                     guard await self.epoch == myEpoch else { return }
+                    await self.noteProgress()
                     await self.handle(message)
                 } catch {
                     guard await self.epoch == myEpoch else { return }
@@ -360,8 +373,13 @@ actor RelayTunnel {
                 try? await Task.sleep(for: Self.heartbeatInterval)
                 guard !Task.isCancelled, let self else { return }
                 guard await self.epoch == myEpoch else { return }
+                let pinged = ContinuousClock.now
                 let alive = await Self.ping(task, timeout: Self.pongTimeout)
                 guard !Task.isCancelled, await self.epoch == myEpoch else { return }
+                if !alive, await self.isBusy(since: pinged) {
+                    Log.relay.info("heartbeat pong late while a send is in flight; keeping the tunnel")
+                    continue
+                }
                 if !alive {
                     await self.fail("Relay tunnel unresponsive")
                     return
@@ -377,13 +395,27 @@ actor RelayTunnel {
     func checkAlive() async {
         guard case .ready = state, let task else { return }
         let myEpoch = epoch
+        let pinged = ContinuousClock.now
         let alive = await Self.ping(task, timeout: .seconds(5))
         guard epoch == myEpoch else { return }
-        if alive {
+        if alive || isBusy(since: pinged) {
             Log.relay.info("tunnel alive after resume")
         } else {
             fail("Relay tunnel unresponsive after resume")
         }
+    }
+
+    private func noteProgress() {
+        lastProgress = .now
+    }
+
+    /// The ping went unanswered, but the path is demonstrably working:
+    /// a frame arrived since it was sent, or a big frame may still be
+    /// draining ahead of it (within `sendGrace`).
+    private func isBusy(since pinged: ContinuousClock.Instant) -> Bool {
+        if lastProgress >= pinged { return true }
+        guard let lastBulkSend else { return false }
+        return ContinuousClock.now - lastBulkSend < Self.sendGrace
     }
 
     /// True when the edge answers the ping in time. The completion handler
@@ -462,6 +494,7 @@ actor RelayTunnel {
         guard case .ready = state, var stream = sendStream, let task else { throw RelayError.notConnected }
         let sealed = try stream.seal(plaintext)
         sendStream = stream
+        if sealed.count >= Self.bulkFrameBytes { lastBulkSend = .now }
         try await task.send(.data(sealed))
     }
 
