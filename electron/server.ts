@@ -18478,8 +18478,11 @@ ${memoryList}`;
         // reads a stale false and renders a sendable composer mid-turn. Every exit path
         // resets it: stopGeneration(), the completion/error/retry-exhausted paths, and the
         // executeWithRetry finally safety net.
-        databaseService.updateThread(threadId, { isGenerating: true });
-        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model });
+        // The model is persisted in the same write: a switch-back during that window
+        // re-reads the thread and must not resurrect the previous model in the picker
+        // (the next send would then silently use it). Ephemeral switches (image gen) excepted.
+        databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
+        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}) });
 
         // Capture the original error from onError callback since readUIMessageStream
         // may throw a simplified error that loses important details like responseBody
@@ -20792,7 +20795,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 // Set thread as generating and update the model (skip model persist for ephemeral switches like image gen)
                 databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
-                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model });
+                this.broadcastThreadSync('thread_generating', {
+                    id: threadId,
+                    isGenerating: true,
+                    model,
+                    ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}),
+                });
 
                 // Compute insertion options for the assistant message (parent/slot/depth)
                 let insertOptions: {

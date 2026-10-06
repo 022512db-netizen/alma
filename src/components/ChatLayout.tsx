@@ -1070,6 +1070,18 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 return;
             }
 
+            // A turn start carries the model it runs on (a regen on a newly picked
+            // model). Keep the live thread's model in step — metadata only, the
+            // message array is untouched — so the snapshot written back to the
+            // cache on switch-away doesn't revert the picker to the old model.
+            if (message.type === 'thread_generating') {
+                const genData = message.data as { id?: string; isGenerating?: boolean; model?: string; ephemeralModel?: boolean };
+                if (genData.id !== threadId || !genData.isGenerating || genData.ephemeralModel || !genData.model) return;
+                const model = genData.model;
+                setCurrentThread(prev => (prev && prev.id === genData.id && prev.model !== model ? { ...prev, model } : prev));
+                return;
+            }
+
             // Handle thread_updated: just refetch without slotId preservation (structural changes)
             if (message.type === 'thread_updated') {
                 const threadData = message.data as ChatThread & { metadata?: { activePath?: string[] } };

@@ -13,7 +13,7 @@ import type { BroadcastMessage } from '@/types';
  * during a running turn's pre-stream window (composer wrongly sendable). Route
  * components can't own this — completions must patch the cache even when no chat
  * route is mounted (user on the home screen), which is exactly when the stale
- * flag used to survive. Only the isGenerating flag is touched; cached messages
+ * flag used to survive. Only isGenerating (and the model a turn starts on) is touched; cached messages
  * and accumulated deltas are preserved.
  */
 export function ThreadGenerationCacheSync() {
@@ -22,14 +22,20 @@ export function ThreadGenerationCacheSync() {
     useEffect(() => {
         const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type === 'thread_generating') {
-                const threadData = message.data as { id: string; isGenerating: boolean };
+                const threadData = message.data as { id: string; isGenerating: boolean; model?: string; ephemeralModel?: boolean };
                 if (!threadData?.id) return;
+                // A turn start carries the model the server just persisted for the thread
+                // (a regen on a newly picked model): a cached snapshot still holding the
+                // old one would hand it back to the picker on switch-back.
+                // An ephemeral model (image gen) is used for one turn and never persisted.
+                const model = threadData.isGenerating && !threadData.ephemeralModel ? threadData.model : undefined;
                 void mutate(
                     `thread-${threadData.id}`,
                     (current: ChatThreadWithMessages | undefined) => {
                         if (!current) return current;
-                        if (current.isGenerating === threadData.isGenerating) return current;
-                        return { ...current, isGenerating: threadData.isGenerating };
+                        const modelChanged = !!model && current.model !== model;
+                        if (current.isGenerating === threadData.isGenerating && !modelChanged) return current;
+                        return { ...current, isGenerating: threadData.isGenerating, ...(modelChanged ? { model } : {}) };
                     },
                     { revalidate: false }
                 );
