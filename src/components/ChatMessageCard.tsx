@@ -91,13 +91,36 @@ import type { AgentOpTraceResult } from '@/services/chatApiClient';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import {
+    memo,
+    useCallback,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ComponentProps,
+    type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { remarkUserFilePaths } from '@/lib/remarkUserFilePaths';
 import { openFileReferenceLive } from '@/lib/fileReference';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { toast } from 'sonner';
+
+/** Open a gallery-cached attachment in the sidebar preview; falls back to the system opener. */
+async function openAttachmentInSidebar(url: string) {
+    const abs = await workspaceApiClient.resolveAttachmentPath(url);
+    if (abs && (await openFileReferenceLive(abs)) === 'opened') return;
+    // No workspace sidebar here, or the cache file is gone — hand the URL to the system instead.
+    window.systemFile?.openExternal?.(url).catch(() => {
+        // Nothing more to try; the card simply stays put.
+    });
+}
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 // Streamdown only loads KaTeX's stylesheet once it renders math itself, so a
@@ -2616,8 +2639,30 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             // For other files, show file card with download option
                                             const fileName = (part as FileUIPart).filename || 'Unknown file';
 
+                                            // A cached attachment (a dropped PDF) resolves to a file on disk, so the card
+                                            // opens it in the sidebar preview — no need to ask about it first.
+                                            const previewable = part.url.includes('/api/gallery/cache/');
                                             return (
-                                                <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm">
+                                                <div
+                                                    key={`${message.id}-${i}`}
+                                                    {...(previewable
+                                                        ? {
+                                                              role: 'button',
+                                                              tabIndex: 0,
+                                                              title: i18n.t('chat.endResource.reviewInSidebar'),
+                                                              onClick: () => void openAttachmentInSidebar(part.url),
+                                                              onKeyDown: (e: ReactKeyboardEvent) => {
+                                                                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                                                                  e.preventDefault();
+                                                                  void openAttachmentInSidebar(part.url);
+                                                              },
+                                                          }
+                                                        : {})}
+                                                    className={cn(
+                                                        'mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm',
+                                                        previewable && 'cursor-pointer transition-colors hover:bg-muted/60'
+                                                    )}
+                                                >
                                                     <div className="flex items-center gap-3">
                                                         <div className="p-2 bg-background/50 rounded">
                                                             <FileIcon className="w-5 h-5" />
@@ -2630,7 +2675,8 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                                 size="sm"
                                                                 variant="ghost"
                                                                 className="p-1 h-auto"
-                                                                onClick={() => {
+                                                                onClick={e => {
+                                                                    e.stopPropagation();
                                                                     const link = document.createElement('a');
                                                                     link.href = part.url;
                                                                     link.download = fileName;
