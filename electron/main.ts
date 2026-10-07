@@ -67,6 +67,7 @@ import { applyProxyToSession, TOOL_BROWSER_PARTITION } from './network';
 import { clearBrowserEnvironment, onBrowserGuestCreated } from './browser-environments';
 import { pluginHooks } from './plugins/hooks';
 import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
+import { posixCliWrapperContent } from './cli-wrapper';
 import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow, setSettingsOpener } from './main-window-ref';
 import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
@@ -5569,7 +5570,7 @@ function getCliWrapperConfig(): { wrapperPath: string; wrapperContent: string; b
     fs.mkdirSync(binDir, { recursive: true });
     return {
         wrapperPath: path.join(binDir, 'alma'),
-        wrapperContent: `#!/bin/bash\nexec "${bunPath}" "${cliSource}" "$@"\n`,
+        wrapperContent: posixCliWrapperContent(bunPath, cliSource, process.env.APPIMAGE),
         bunPath,
         cliSource,
     };
