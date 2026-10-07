@@ -29,7 +29,7 @@
  *                  {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  */
 
-import { clipboard, desktopCapturer, screen, systemPreferences } from 'electron';
+import { clipboard, desktopCapturer, powerSaveBlocker, screen, systemPreferences } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -125,6 +125,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
     const display = displayInfo(options.displayId);
     const helper = computerUseManager.isAvailable();
+    // The phone is the only one using the computer, so the OS sees it as idle and would
+    // blank or sleep it mid-session (Discord report). Hold it awake while the phone watches.
+    const sleepBlocker = powerSaveBlocker.start('prevent-display-sleep');
 
     const send = (msg: Record<string, unknown>) => {
         if (closed || ws.readyState !== ws.OPEN) return;
@@ -481,6 +484,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             clearInterval(clipTimer);
             clipTimer = null;
         }
+        if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
         void fs.unlink(tmpPath).catch(() => undefined);
     });
