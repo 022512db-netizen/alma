@@ -18,7 +18,8 @@
  *    `skipTransformProcessType` so Alma's activation policy is never
  *    touched (the old `app.dock.show()` counter-toggle left ghost Dock
  *    tiles behind). Used when:
- *      - non-darwin (the addon target is `none` on Windows/Linux)
+ *      - Windows (the addon target is `none` there; Linux hands
+ *        notifications to the system daemon, see notifications-linux.ts)
  *      - the addon failed to load (binary missing / ABI mismatch)
  *      - `ALMA_NATIVE_NOTIFICATIONS=0` explicitly set as an escape hatch
  *
@@ -32,6 +33,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AlmaNotification, AlmaNotificationChannels } from '../src/types/notification';
 import { NativeNotificationsMac, isNativeNotificationsAvailable } from './notifications-native-mac';
+import { LinuxSystemNotifications, shouldUseLinuxSystemNotifications } from './notifications-linux';
 
 /**
  * Feature flag for the native NSWindow + WKWebView notifications path.
@@ -104,6 +106,8 @@ class NotificationsManager {
      * `shouldUseNativePath()` returns true AND the addon loaded successfully.
      */
     private nativeImpl: NativeNotificationsMac | null = null;
+    /** Linux: the desktop's own notification daemon (freedesktop D-Bus). */
+    private linuxImpl: LinuxSystemNotifications | null = null;
     /**
      * Latest theme snapshot pushed by any Alma window. Cached so a
      * just-spawned panel can sync immediately on `did-finish-load` instead
@@ -125,6 +129,10 @@ class NotificationsManager {
                 console.warn('[notifications] native init failed, falling back to BrowserWindow', err);
                 this.nativeImpl = null;
             }
+        }
+        if (shouldUseLinuxSystemNotifications() && LinuxSystemNotifications.isAvailable()) {
+            this.linuxImpl = new LinuxSystemNotifications();
+            console.log('[notifications] using the system notification daemon (Linux)');
         }
         this.registerIpc();
         this.registerDevShortcut();
@@ -212,6 +220,9 @@ class NotificationsManager {
         if (this.nativeImpl) {
             return this.nativeImpl.notify(input);
         }
+        if (this.linuxImpl) {
+            return this.linuxImpl.notify(input);
+        }
         const id = input.id ?? randomUUID();
         const resolved: ResolvedNotification = {
             id,
@@ -236,6 +247,10 @@ class NotificationsManager {
     clearAll(): void {
         if (this.nativeImpl) {
             this.nativeImpl.clearAll();
+            return;
+        }
+        if (this.linuxImpl) {
+            this.linuxImpl.clearAll();
             return;
         }
         const dismissed = [this.active, ...this.queue].filter((n): n is ResolvedNotification => Boolean(n));
