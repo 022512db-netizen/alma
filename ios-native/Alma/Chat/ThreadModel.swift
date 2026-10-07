@@ -268,6 +268,15 @@ final class ThreadModel {
             return
         }
         Log.chat.info("send: thread ready after \(Date().timeIntervalSince(t0).secs)")
+        // Photos go up over HTTP first; the message then only names them.
+        let sent: [(mediaType: String, dataURL: String, filename: String)]
+        do {
+            sent = try await uploadInlineImages(files)
+        } catch {
+            Log.chat.error("send: image upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
+            fail("Couldn't send the photo to your Mac: \(error.localizedDescription)")
+            return
+        }
         // From here the text is kept on disk until the Mac acknowledges it.
         if let optimisticId { SendOutbox.put(threadId, id: optimisticId, text: text) }
         guard let socket = app.socket else {
@@ -278,14 +287,14 @@ final class ThreadModel {
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? app.reasoningEffort : nil
         do {
-            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: files, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer))
+            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until
             // the Mac echoes it back (message_added with our optimistic id)
             // or a resync proves it landed; otherwise it is sent again.
             if let optimisticId {
-                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: files, attempt: attempt)
+                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: sent, attempt: attempt)
                 watchAck(optimisticId)
             }
         } catch {
@@ -302,6 +311,32 @@ final class ThreadModel {
         let files: [(mediaType: String, dataURL: String, filename: String)]
         var attempt = 0
     }
+    /// A photo inlined as a data URL rode inside the generate frame: a
+    /// multi-megabyte frame "sent" once buffered, so the 15s ack check fired
+    /// while it was still draining up a slow link, found no row and resent
+    /// the photo, until the cap gave up with "didn't reach your Mac" (Discord
+    /// report: every photo failed, text fine). Uploading first gives a real
+    /// receipt (the Mac's reply) and leaves a frame that is a few hundred
+    /// bytes; a resend reuses the uploaded URL. A Mac too old for the
+    /// endpoint (404) still gets the inline photo.
+    private func uploadInlineImages(_ files: [(mediaType: String, dataURL: String, filename: String)]) async throws -> [(mediaType: String, dataURL: String, filename: String)] {
+        guard files.contains(where: { $0.dataURL.hasPrefix("data:image/") }) else { return files }
+        guard let api = app.api else { throw RelayError.notConnected }
+        var out = files
+        for (i, f) in files.enumerated() where f.dataURL.hasPrefix("data:image/") {
+            let data = try await api.imageData(url: f.dataURL)
+            let t0 = Date()
+            do {
+                let uploaded = try await api.uploadImage(data, mediaType: f.mediaType)
+                out[i].dataURL = uploaded.url
+                Log.chat.info("send: uploaded \(f.filename) \(data.count)B in \(Date().timeIntervalSince(t0).secs)")
+            } catch let e as APIError where e.status == 404 {
+                Log.chat.error("send: Mac has no upload endpoint; sending \(f.filename) inline")
+            }
+        }
+        return out
+    }
+
     /// Automatic resends per message before the bubble waits for Retry.
     /// Unbounded, a send that kills the tunnel (a photo on a slow uplink)
     /// resent itself forever while the app showed "reconnecting".

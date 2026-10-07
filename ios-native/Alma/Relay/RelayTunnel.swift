@@ -77,6 +77,13 @@ actor RelayTunnel {
     /// socket for its open acknowledgement, over a live tunnel. Past this
     /// the caller gets an error it can retry instead of a spinner forever.
     static let headTimeout: Duration = .seconds(45)
+    /// The head clock starts when the request is queued, so an upload also
+    /// gets the time its body needs to drain at a poor uplink's pace;
+    /// otherwise a photo on cellular "timed out" while still going up.
+    static func headTimeout(bodyBytes: Int) -> Duration {
+        headTimeout + .seconds(bodyBytes / slowUplinkBytesPerSecond)
+    }
+    static let slowUplinkBytesPerSecond = 16 * 1024
     /// Waits between attempts to open the tunnel (see `connect`).
     static let dialRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(3)]
 
@@ -527,7 +534,7 @@ actor RelayTunnel {
                 do { try await self?.sendEncoded(encoded) } catch { await self?.failCall(id, error) }
             }
             Task { [weak self] in
-                try? await Task.sleep(for: Self.headTimeout)
+                try? await Task.sleep(for: Self.headTimeout(bodyBytes: encoded.count))
                 await self?.timeOutHead(id)
             }
         }
