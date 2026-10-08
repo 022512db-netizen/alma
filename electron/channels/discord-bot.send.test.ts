@@ -17,11 +17,11 @@ function botWithChannel(send: ReturnType<typeof vi.fn>) {
 describe('DiscordBot.sendMessageParts', () => {
     it('sends a 2500-char message as two messages instead of truncating it', async () => {
         let n = 0;
-        const send = vi.fn(async () => ({ id: `m${++n}` }));
+        const send = vi.fn(async (_payload: { content: string; reply?: unknown }) => ({ id: `m${++n}` }));
         const text = 'a'.repeat(2500);
         const ids = await botWithChannel(send).sendMessageParts('c1', text, 'r1');
         expect(ids).toEqual(['m1', 'm2']);
-        const sent = send.mock.calls.map(call => call[0] as { content: string; reply?: unknown });
+        const sent = send.mock.calls.map(call => call[0]);
         const contents = sent.map(o => o.content);
         expect(contents.join('')).toBe(text);
         expect(contents.every(c => c.length <= 2000)).toBe(true);

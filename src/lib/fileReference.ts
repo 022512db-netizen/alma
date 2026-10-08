@@ -94,7 +94,7 @@ export function resolveFileReference(raw: string, fileTree: FileTreeNode[], work
         } else {
             // Only path-shaped strings get this far, and an unreadable one surfaces
             // as a preview error — which still tells the reader more than a dead click.
-            return looksLikeFilePath(candidate) ? { relPath: candidate, line, external: true } : null;
+            return looksLikeAbsoluteFilePath(candidate) ? { relPath: candidate, line, external: true } : null;
         }
     }
     if (!candidate) return null;
@@ -146,6 +146,20 @@ export function looksLikeFilePath(raw: string): boolean {
     if (!stripped || stripped.length > 256) return false;
     if (CODEISH_CHARS.test(stripped)) return false;
     const base = stripped.split(/[\\/]/).pop() ?? '';
+    return /\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(base);
+}
+
+// Characters no file name can carry on Windows, plus the backtick of a code span.
+const NON_FILENAME_CHARS = /[<>"|?*`]/;
+
+// An absolute path is already unmistakably a path, so real file names are allowed
+// their spaces, brackets and commas here — `looksLikeFilePath` rejects those to keep
+// prose out of inline code. Holding a dropped `…/Apple Human Interface Guidelines
+// 1987.pdf` to that rule sent it to the system viewer while a space-free PDF next
+// to it opened in the sidebar (Discord DM: Been).
+function looksLikeAbsoluteFilePath(path: string): boolean {
+    if (path.length > 512 || NON_FILENAME_CHARS.test(path)) return false;
+    const base = path.split('/').pop()?.trim() ?? '';
     return /\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(base);
 }
 

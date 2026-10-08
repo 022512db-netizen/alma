@@ -54,6 +54,17 @@ describe('resolveFileReference', () => {
         expect(resolveFileReference('const x = 1', tree, WS)).toBeNull();
     });
 
+    it('opens an external file whose name has spaces or brackets', () => {
+        const win = 'C:\\Users\\user\\Documents\\书籍\\Apple Human Interface Guidelines 1987.pdf';
+        expect(resolveFileReference(win, tree, WS)).toEqual({
+            relPath: 'C:/Users/user/Documents/书籍/Apple Human Interface Guidelines 1987.pdf',
+            line: undefined,
+            external: true,
+        });
+        expect(resolveFileReference('/Users/user/Desktop/Q3 report (final), v2.pdf', tree, WS)?.external).toBe(true);
+        expect(resolveFileReference('/Users/user/Desktop/a|b.pdf', tree, WS)).toBeNull();
+    });
+
     it('still resolves relative and unique-suffix references', () => {
         expect(resolveFileReference('notes.md', tree, WS)?.relPath).toBe('notes.md');
         expect(resolveFileReference('report.md', tree, WS)?.relPath).toBe('outputs/report.md');
