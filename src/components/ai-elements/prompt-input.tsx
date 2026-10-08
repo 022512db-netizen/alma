@@ -42,6 +42,8 @@ import { isPaneDrag } from '@/lib/references/dragDrop';
 import { ReferenceKindIcon } from '@/components/references/referenceKindIcon';
 import { resolvePromptCaretPosition, shouldSnapPromptCaret } from './prompt-caret';
 import { getLocalFilePath } from '@/lib/localFilePath';
+import { openFileReferenceLive } from '@/lib/fileReference';
+import { exceedsAttachmentLimit } from './attachment-size';
 import { useFavoriteModels } from '@/hooks/useFavoriteModels';
 import { pickFavoriteModels } from '@/lib/modelUtils';
 
@@ -117,9 +119,8 @@ export const PromptInput = ({ className, onFileDrop, accept: _accept = '*/*', ma
 
     const processFile = useCallback(
         async (file: File) => {
-            // Check file size
-            const maxSizeInBytes = maxSizeInMB * 1024 * 1024;
-            if (file.size > maxSizeInBytes) {
+            const filePath = getLocalFilePath(file);
+            if (exceedsAttachmentLimit(file, filePath, maxSizeInMB)) {
                 alert(`File size exceeds ${maxSizeInMB}MB limit`);
                 return;
             }
@@ -127,7 +128,6 @@ export const PromptInput = ({ className, onFileDrop, accept: _accept = '*/*', ma
             try {
                 let dataUrl: string | undefined;
                 const mediaType = file.type || 'application/octet-stream';
-                const filePath = getLocalFilePath(file);
 
                 if (file.type.startsWith('image/')) {
                     // Compress + upload to gallery_cache; we receive back an HTTP URL
@@ -1836,8 +1836,40 @@ const AttachmentItem = ({ attachment, index, onRemove }: { attachment: Attachmen
     const appIconUrl = appshotInfo?.iconDataUrl ?? null;
     const appLabel = appshotInfo?.appName ?? null;
 
+    // A path-backed document (a dropped PDF) opens in the sidebar preview, same as
+    // the card it becomes once sent — no need to send it first to look at it.
+    const previewPath = !isImage && attachment.filePath ? attachment.filePath : null;
+    const openPreview = () => {
+        if (!previewPath) return;
+        void openFileReferenceLive(previewPath).then(outcome => {
+            if (outcome === 'opened') return;
+            // No workspace sidebar here (or the file moved) — let the system viewer try.
+            window.systemFile?.openInPreview?.(previewPath).catch(() => {
+                // Nothing more to try; the chip simply stays put.
+            });
+        });
+    };
+
     return (
-        <div className="group/attachment relative flex items-center gap-2 rounded-xl bg-muted/60 border border-border/50 pl-2 pr-8 py-1.5 max-w-[200px]">
+        <div
+            {...(previewPath
+                ? {
+                      role: 'button',
+                      tabIndex: 0,
+                      title: i18n.t('chat.endResource.reviewInSidebar'),
+                      onClick: openPreview,
+                      onKeyDown: (e: React.KeyboardEvent) => {
+                          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                          e.preventDefault();
+                          openPreview();
+                      },
+                  }
+                : {})}
+            className={cn(
+                'group/attachment relative flex items-center gap-2 rounded-xl bg-muted/60 border border-border/50 pl-2 pr-8 py-1.5 max-w-[200px]',
+                previewPath && 'cursor-pointer transition-colors hover:bg-muted'
+            )}
+        >
             <div className="relative flex-shrink-0">
                 {thumbnailUrl ? (
                     <img src={thumbnailUrl} alt={attachment.file.name} className="size-10 rounded-lg object-cover" />
@@ -1863,7 +1895,10 @@ const AttachmentItem = ({ attachment, index, onRemove }: { attachment: Attachmen
             </div>
             <button
                 type="button"
-                onClick={() => onRemove(index)}
+                onClick={e => {
+                    e.stopPropagation();
+                    onRemove(index);
+                }}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors"
             >
                 <XIcon className="size-4" />
@@ -1973,9 +2008,8 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
     };
 
     const processFile = async (file: File) => {
-        // Check file size
-        const maxSizeInBytes = maxSizeInMB * 1024 * 1024;
-        if (file.size > maxSizeInBytes) {
+        const filePath = getLocalFilePath(file);
+        if (exceedsAttachmentLimit(file, filePath, maxSizeInMB)) {
             alert(`File "${file.name}" exceeds ${maxSizeInMB}MB limit`);
             return;
         }
@@ -1983,7 +2017,6 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
         try {
             let dataUrl: string | undefined;
             const mediaType = getFileMediaType(file);
-            const filePath = getLocalFilePath(file);
 
             if (file.type.startsWith('image/')) {
                 // Compress + upload; the returned URL points at gallery_cache, so
