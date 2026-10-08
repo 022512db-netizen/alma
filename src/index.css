@@ -1865,35 +1865,6 @@
     }
 }
 
-/* Live deck: a newly dealt card slides onto the pile — opaque the whole way, so the
-   card it covers never shows through; a short rise, no bounce. */
-.activity-deck-deal {
-    animation: activity-deck-deal 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@keyframes activity-deck-deal {
-    from {
-        transform: translateY(8px);
-    }
-    to {
-        transform: none;
-    }
-}
-
-/* Thin, quiet scrollbar inside a card; a top fade once the card scrolls. */
-.activity-deck-scroller {
-    scrollbar-width: thin;
-}
-.activity-deck-faded {
-    mask-image: linear-gradient(to bottom, transparent, #000 28px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .activity-deck-deal {
-        animation: none;
-    }
-}
-
 /* Activity header hover: one shared color for the row background and the
    avatar separation rings, so the rings stay invisible while hovered. */
 :root {

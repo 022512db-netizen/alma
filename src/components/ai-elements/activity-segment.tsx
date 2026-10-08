@@ -10,15 +10,13 @@
  *  - Phases are chronological occurrences, never deduped by type: an
  *    explore → edit → explore run is three phases, and the avatar stack
  *    IS the execution order.
- *  - Loud while live: the run is a deck of cards — the live phase on top,
- *    the phases before it peeking out underneath — and no chevron; you
- *    never click to see what it's doing right now. The deck never shrinks
- *    while the turn runs: the thread is bottom-anchored, so swapping a long
- *    thought for a one-line tool row yanked the whole thread to the previous
- *    message (or, held at its old height, showed a blank screen). The
- *    deck's footprint is the tallest card dealt (capped low); each card is
- *    cut to its own content, and one with more than the cap scrolls inside
- *    itself.
+ *  - Loud while live: the rail is open on the whole run so far, in
+ *    execution order, with the live phase at its end and no chevron —
+ *    you never click to see what it's doing right now. It only ever
+ *    grows while the turn runs: the thread is bottom-anchored, so a rail
+ *    that swapped a long thought for a one-line tool row yanked the whole
+ *    thread to the previous message (or, held at its old height, showed a
+ *    blank screen). Nothing above the live edge shrinks mid-turn.
  *  - Quiet in history: when the turn ends the whole segment folds into one
  *    32px row ("N tools used"), and the reply becomes the dominant thing.
  *    That fold is the turn's single settle, and it happens under a reply
@@ -467,146 +465,6 @@ export interface ActivitySegmentProps {
 const segmentSelectionState = new Map<string, number | null>();
 const segmentOpenRowsState = new Map<string, Set<string>>();
 const segmentTimelineState = new Map<string, boolean>();
-// The live deck's card height (high-water) survives virtualized remounts too.
-const segmentDeckHeight = new Map<string, number>();
-
-/** Space reserved above the deck for the edges of the cards dealt before. */
-const DECK_PEEK = 12;
-const DECK_DEPTH = 3;
-
-/**
- * The live run as a deck of cards: the phase running now is the card on top,
- * the phases before it are the cards underneath, showing only their edges.
- *
- * Why the deck doesn't jump: the thread is bottom-anchored, and phases have
- * wildly different heights (a long thought, then one Bash row). Snapping the
- * deck down under a reader pinned to the bottom jittered — it blanked the
- * screen or threw the reader back a message. So while the turn streams, the
- * deck keeps a FOOTPRINT, the tallest card dealt (capped low): a card swap
- * lands inside it, then it eases down to the new card a moment later. The
- * cards themselves are cut to their own content — a one-line card after a
- * long thought is a one-line card, never a tall empty box (users read that
- * box as a rendering bug). A card with more than the cap scrolls inside
- * itself, pinned to its newest line. Once the run is no longer live the
- * footprint is the card, so the reply never starts below a gap.
- */
-function LiveDeck({
-    segmentKey,
-    phases,
-    renderCard,
-    uncapped,
-    live,
-}: {
-    segmentKey: string;
-    phases: ActivityPhase[];
-    renderCard: (phase: ActivityPhase, index: number) => ReactNode;
-
-    /** A pending approval is in the top card — never hide its buttons behind a scroll. */
-    uncapped: boolean;
-
-    /** Streaming right now: the footprint holds its high-water so nothing below the deck moves. */
-    live: boolean;
-}) {
-    const top = phases.length - 1;
-    // The front card's own height, and the footprint's high-water.
-    const [cardHeight, setCardHeight] = useState(0);
-    const [footprint, setFootprintRaw] = useState(() => segmentDeckHeight.get(segmentKey) ?? 0);
-    const footprintRef = useRef(footprint);
-    const contentRef = useRef<HTMLDivElement | null>(null);
-    const scrollerRef = useRef<HTMLDivElement | null>(null);
-    // Follow the newest line unless the reader scrolled up inside the card.
-    const stickRef = useRef(true);
-    const [scrolled, setScrolled] = useState(false);
-
-    useLayoutEffect(() => {
-        const content = contentRef.current;
-        const scroller = scrollerRef.current;
-        if (!content || !scroller) return;
-        const measure = () => {
-            const cap = uncapped ? Infinity : Math.min(220, Math.max(150, Math.round(window.innerHeight * 0.28)));
-            // Card chrome: py-2.5 + 1px borders.
-            const card = Math.min(cap, Math.ceil(content.offsetHeight) + 22);
-            setCardHeight(card);
-            if (card > footprintRef.current) {
-                footprintRef.current = card;
-                segmentDeckHeight.set(segmentKey, card);
-                setFootprintRaw(card);
-            }
-            if (stickRef.current) scroller.scrollTop = scroller.scrollHeight;
-        };
-        measure();
-        const ro = new ResizeObserver(measure);
-        ro.observe(content);
-        return () => ro.disconnect();
-    }, [segmentKey, top, uncapped]);
-
-    // The footprint is a shock absorber, not a reservation: a card swap lands
-    // inside it without moving the thread, then it eases down to the card so
-    // whatever renders below (an inline image, the next segment) never sits
-    // under a gap for the rest of the turn.
-    useEffect(() => {
-        if (!live || cardHeight >= footprint) return;
-        const timer = setTimeout(() => {
-            footprintRef.current = cardHeight;
-            segmentDeckHeight.set(segmentKey, cardHeight);
-            setFootprintRaw(cardHeight);
-        }, 1200);
-        return () => clearTimeout(timer);
-    }, [live, cardHeight, footprint, segmentKey]);
-
-    // A newly dealt card starts at its top line... and then follows its tail.
-    useLayoutEffect(() => {
-        stickRef.current = true;
-        setScrolled(false);
-    }, [top]);
-
-    const cards: ReactNode[] = [];
-    for (let depth = Math.min(DECK_DEPTH - 1, top); depth >= 0; depth--) {
-        const i = top - depth;
-        const front = depth === 0;
-        cards.push(
-            <div
-                key={`${segmentKey}-card-${i}`}
-                className={cn(
-                    'absolute rounded-lg border duration-300 ease-out',
-                    front
-                        ? 'activity-deck-deal border-border/80 bg-background transition-[top,left,right,border-color,background-color]'
-                        : cn(
-                              'transition-[top,left,right,border-color,background-color]',
-                              depth === 1 ? 'border-foreground/15 bg-muted/70' : 'border-foreground/10 bg-muted/40'
-                          )
-                )}
-                style={{ top: DECK_PEEK - depth * 6, left: depth * 12, right: depth * 12, height: cardHeight, zIndex: DECK_DEPTH - depth }}
-                aria-hidden={!front}
-            >
-                {front ? (
-                    <div
-                        ref={scrollerRef}
-                        className={cn('activity-deck-scroller h-full overflow-y-auto px-3 py-2.5', scrolled && 'activity-deck-faded')}
-                        onScroll={e => {
-                            const el = e.currentTarget;
-                            stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-                            setScrolled(el.scrollTop > 2);
-                        }}
-                    >
-                        <div ref={contentRef} className="space-y-1.5">
-                            {renderCard(phases[i], i)}
-                        </div>
-                    </div>
-                ) : null}
-            </div>
-        );
-    }
-    return (
-        <div
-            className="relative mt-1.5 mb-1 transition-[height] duration-300 ease-out"
-            style={{ height: (live ? Math.max(footprint, cardHeight) : cardHeight) + DECK_PEEK }}
-            data-activity-deck
-        >
-            {cards}
-        </div>
-    );
-}
 
 export const ActivitySegment = memo(function ActivitySegment({
     segmentKey,
@@ -652,7 +510,6 @@ export const ActivitySegment = memo(function ActivitySegment({
     const wasHeldRef = useRef(held);
     useEffect(() => {
         if (wasHeldRef.current && !held && !holdDismissed) setSelectedPhase(null);
-        if (!held) segmentDeckHeight.delete(segmentKey);
         wasHeldRef.current = held;
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [held]);
@@ -1119,17 +976,7 @@ export const ActivitySegment = memo(function ActivitySegment({
                 order, one flat uniform rhythm, no per-phase captions (the steps
                 speak for themselves; only thinking text keeps its label). */}
             <CollapseRegion open={railOpen}>
-                {held ? (
-                    <LiveDeck
-                        segmentKey={segmentKey}
-                        phases={phases}
-                        renderCard={renderPhaseBody}
-                        live={isLive}
-                        uncapped={phases[lastPhaseIndex].items.some(
-                            ({ part }) => isToolish(part) && (forcedOpenToolCallIds?.has((part as ToolUIPart | DynamicToolUIPart).toolCallId) ?? false)
-                        )}
-                    />
-                ) : timelineOpen ? (
+                {timelineOpen ? (
                     <div className="ml-3 space-y-2 border-l border-border/70 pl-4 pt-2 pb-1">
                         {phases.map((phase, i) => {
                             // A pure-thinking segment's header already reads "Thought for Ns";
