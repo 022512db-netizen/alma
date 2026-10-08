@@ -351,6 +351,13 @@ export const powerMonitor = {
     getSystemIdleState(_threshold: number): string { return 'active'; },
 };
 
+// A headless server has no display to keep awake; ids are never started.
+export const powerSaveBlocker = {
+    start(_type: string): number { return -1; },
+    stop(_id: number): void {},
+    isStarted(_id: number): boolean { return false; },
+};
+
 export const ipcRenderer = {
     on(_channel: string, _handler: Function) { return ipcRenderer; },
     once(_channel: string, _handler: Function) { return ipcRenderer; },
@@ -407,6 +414,7 @@ export default {
     Tray,
     screen,
     powerMonitor,
+    powerSaveBlocker,
     contextBridge,
     webUtils,
     nativeTheme,
