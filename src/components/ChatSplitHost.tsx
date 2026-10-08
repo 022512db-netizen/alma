@@ -213,6 +213,47 @@ function SplitPane({
     );
 }
 
+const neverSplit = () => false;
+
+/**
+ * One conversation on its own beside a surface that is not a chat — the Team
+ * page's private side pane. It runs the same split-pane conversation (own
+ * store, detached artifact contexts) but is in no split tree: nothing splits
+ * further off it, and closing it calls `onClose`. `actions` sits in the
+ * title row before the close control.
+ */
+export function StandaloneThreadPane({
+    threadId,
+    onClose,
+    actions,
+    headerClassName,
+    children,
+}: {
+    threadId: string;
+    onClose: () => void;
+    actions?: ReactNode;
+    /** Lets the host line the pane's header up with its own. */
+    headerClassName?: string;
+    /** A ChatLayout around <Chat />, stable across renders. */
+    children: ReactNode;
+}) {
+    const pane = useMemo<ThreadPaneContextValue>(
+        () => ({ threadId, secondary: true, tree: null, canSplit: neverSplit, dropThread: noop, closePane: onClose }),
+        [threadId, onClose]
+    );
+    return (
+        <ThreadPaneContext.Provider value={pane}>
+            <JotaiProvider>
+                <DetachedArtifactContexts>
+                    <SecondaryPaneFrame threadId={threadId} underRail={false} onClose={onClose} actions={actions} headerClassName={headerClassName}>
+                        {children}
+                    </SecondaryPaneFrame>
+                </DetachedArtifactContexts>
+            </JotaiProvider>
+        </ThreadPaneContext.Provider>
+    );
+}
+
 /**
  * One branch of the tree: its children in order with a divider between each
  * pair, a pane rendered through `renderLeaf` and a nested branch as another
@@ -384,7 +425,21 @@ function SplitBranchFrame({
 }
 
 /** A slim title row with the close control, above the split conversation. */
-function SecondaryPaneFrame({ threadId, underRail, onClose, children }: { threadId: string; underRail: boolean; onClose: () => void; children: ReactNode }) {
+function SecondaryPaneFrame({
+    threadId,
+    underRail,
+    onClose,
+    actions,
+    headerClassName,
+    children,
+}: {
+    threadId: string;
+    underRail: boolean;
+    onClose: () => void;
+    actions?: ReactNode;
+    headerClassName?: string;
+    children: ReactNode;
+}) {
     const { t } = useTranslation();
     const { threads } = useThreads(true);
     const title = threads.find(thread => thread.id === threadId)?.title ?? '';
@@ -392,8 +447,9 @@ function SecondaryPaneFrame({ threadId, underRail, onClose, children }: { thread
         <div className="flex h-full min-h-0 flex-col" data-chat-split-pane={threadId}>
             {/* A pane under the floating artifact rail (fixed, top-14, ~44px from the window edge)
                 steps its close control left of that strip instead of hiding beneath it. */}
-            <div className={cn('flex h-9 flex-none items-center gap-2 pl-3', underRail ? 'pr-12' : 'pr-2')}>
+            <div className={cn('flex h-9 flex-none items-center gap-2 pl-3', underRail ? 'pr-12' : 'pr-2', headerClassName)}>
                 <span className="min-w-0 flex-1 truncate text-left text-sm text-muted-foreground">{title}</span>
+                {actions}
                 <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label={t('chat.splitPane.close')} title={t('chat.splitPane.close')}>
                     <X className="size-3.5" />
                 </Button>

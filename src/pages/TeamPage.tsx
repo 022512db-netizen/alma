@@ -19,6 +19,10 @@ import { TeamMembersPanel } from '@/components/team/TeamMembersPanel';
 import { TeamMessages } from '@/components/team/TeamMessages';
 import { TeamSearchResults } from '@/components/team/TeamSearchResults';
 import { TeamComposer } from '@/components/team/TeamComposer';
+import { TeamPrivatePane } from '@/components/team/TeamPrivatePane';
+import { cn } from '@/lib/utils';
+import { useThreadSplitDropZone } from '@/hooks/useThreadSplitDropZone';
+import type { ChatSplitSide } from '@/lib/chatSplit';
 import { MAX_TEAM_IMAGES, newTeamAttachment, uploadTeamImage, type TeamAttachment } from '@/components/team/teamImages';
 
 /**
@@ -53,6 +57,31 @@ function readMembersOpen(): boolean {
     }
 }
 
+const PRIVATE_PANE_KEY = 'alma.team.privatePane';
+interface PrivatePaneState {
+    threadId: string;
+    width: number;
+}
+function readPrivatePane(): PrivatePaneState | null {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(PRIVATE_PANE_KEY) ?? 'null') as PrivatePaneState | null;
+        return parsed && typeof parsed.threadId === 'string' && typeof parsed.width === 'number' ? parsed : null;
+    } catch {
+        // Unreadable or private mode: start without the pane.
+        return null;
+    }
+}
+function writePrivatePane(state: PrivatePaneState | null): void {
+    try {
+        if (state) localStorage.setItem(PRIVATE_PANE_KEY, JSON.stringify(state));
+        else localStorage.removeItem(PRIVATE_PANE_KEY);
+    } catch {
+        /* private mode: the pane just is not remembered */
+    }
+}
+const PRIVATE_PANE_DEFAULT_WIDTH = 520;
+const onlyRightSide = (_threadId: string, side: ChatSplitSide) => side === 'right';
+
 export function TeamPage() {
     const { data: status, mutate: mutateStatus } = useSWR<TeamStatus>('team-status', () => teamApiClient.getStatus(), {
         revalidateOnFocus: false,
@@ -79,7 +108,50 @@ export function TeamPage() {
         revalidateOnFocus: false,
         dedupingInterval: 2000,
     });
-    const [membersOpen, setMembersOpen] = useState(readMembersOpen);
+    const [membersOpen, setMembersOpen] = useState(() => readMembersOpen() && !readPrivatePane());
+
+    // A conversation of the user's own, dropped from the sidebar onto the
+    // right edge: private until the organizer shares it with the team.
+    const [privatePane, setPrivatePaneState] = useState<PrivatePaneState | null>(readPrivatePane);
+    const setPrivatePane = useCallback((next: PrivatePaneState | null) => {
+        setPrivatePaneState(next);
+        writePrivatePane(next);
+    }, []);
+    // The pane takes the members panel's place while it is open (both do not
+    // fit beside a usable channel), and gives it back when it closes.
+    const membersHiddenForPane = useRef<boolean | null>(null);
+    if (membersHiddenForPane.current === null) membersHiddenForPane.current = readMembersOpen() && !!readPrivatePane();
+    const openPrivatePane = useCallback(
+        (next: PrivatePaneState) => {
+            setPrivatePane(next);
+            setMembersOpen(open => {
+                if (open) membersHiddenForPane.current = true;
+                return false;
+            });
+        },
+        [setPrivatePane]
+    );
+    const closePrivatePane = useCallback(() => {
+        setPrivatePane(null);
+        if (membersHiddenForPane.current) {
+            membersHiddenForPane.current = false;
+            setMembersOpen(true);
+        }
+    }, [setPrivatePane]);
+    const resizePrivatePane = useCallback((width: number) => setPrivatePaneState(prev => (prev ? { ...prev, width } : prev)), []);
+    // Persist the width once, not on every pointer move.
+    useEffect(() => {
+        const timer = setTimeout(() => writePrivatePane(privatePane), 300);
+        return () => clearTimeout(timer);
+    }, [privatePane]);
+    const {
+        active: paneDropActive,
+        zone: paneDropZone,
+        dropZoneProps: paneDropZoneProps,
+    } = useThreadSplitDropZone({
+        onDropThread: threadId => openPrivatePane({ threadId, width: privatePane?.width ?? PRIVATE_PANE_DEFAULT_WIDTH }),
+        canOpen: onlyRightSide,
+    });
     const avatars = useMemo(() => {
         const map: Record<string, string | null> = {};
         if (!members) return map;
@@ -88,6 +160,7 @@ export function TeamPage() {
         return map;
     }, [members]);
     const toggleMembers = () => {
+        membersHiddenForPane.current = false;
         setMembersOpen(o => {
             try {
                 localStorage.setItem(MEMBERS_OPEN_KEY, o ? '0' : '1');
@@ -472,7 +545,18 @@ export function TeamPage() {
                 }}
                 onChanged={() => void mutateChannels()}
             />
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className={cn('relative flex flex-1 flex-col', privatePane ? 'min-w-[360px]' : 'min-w-0')} {...paneDropZoneProps}>
+                {/* A sidebar thread dragged over the channel: its right half lights
+                    up as where the private pane opens, matching the chat split cue. */}
+                {paneDropActive && (
+                    <div
+                        aria-hidden
+                        className={cn(
+                            'pointer-events-none absolute z-30 rounded-md border border-primary transition-[left,background-color] duration-150',
+                            paneDropZone ? 'bottom-0 left-1/2 right-0 top-0 bg-primary/8' : 'inset-0 bg-transparent'
+                        )}
+                    />
+                )}
                 <TeamHeader
                     status={status}
                     channel={channel}
@@ -557,6 +641,23 @@ export function TeamPage() {
                     />
                 )}
             </div>
+            {privatePane && (
+                <TeamPrivatePane
+                    key={privatePane.threadId}
+                    threadId={privatePane.threadId}
+                    width={privatePane.width}
+                    onResize={resizePrivatePane}
+                    onClose={closePrivatePane}
+                    canShare={isOrganizer}
+                    onShared={sharedId => {
+                        closePrivatePane();
+                        void mutateChannels();
+                        setSelected(sharedId);
+                        setSearch(null);
+                        toast.success('Shared with the team');
+                    }}
+                />
+            )}
             {membersOpen && <TeamMembersPanel status={status} members={members} onClose={toggleMembers} />}
         </div>
     );
