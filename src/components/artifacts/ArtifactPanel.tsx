@@ -18,7 +18,7 @@ import { writeTextToClipboard } from '@/lib/clipboard';
 
 export function ArtifactPanel() {
     const { t } = useI18n();
-    const { isMac, isIOS, platform } = usePlatformContext();
+    const { isMac, isIOS, platform, windowControlsHidden } = usePlatformContext();
     const isWin98Theme = useIsWin98Theme();
     const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const {
@@ -190,7 +190,7 @@ export function ArtifactPanel() {
                 className="relative z-20 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-h-12 px-3 py-2 border-b border-border/50 shrink-0"
                 style={
                     {
-                        paddingRight: isFullscreen ? undefined : windowChromeRightPadding(platform, isWin98Theme),
+                        paddingRight: isFullscreen ? undefined : windowChromeRightPadding(platform, isWin98Theme, windowControlsHidden),
                         WebkitAppRegion: isFullscreen ? 'drag' : undefined,
                     } as React.CSSProperties
                 }

@@ -9,6 +9,8 @@ export interface PlatformContextValue {
     isLinux: boolean;
     isIOS: boolean;
     isLoading: boolean;
+    /** Windows/Linux min/max/close cluster is hidden (Linux tiling compositors). */
+    windowControlsHidden: boolean;
 }
 
 export const PlatformContext = createContext<PlatformContextValue | null>(null);

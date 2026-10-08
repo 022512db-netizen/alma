@@ -121,7 +121,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const isWin98Theme = useIsWin98Theme();
-    const { platform } = usePlatformContext();
+    const { platform, windowControlsHidden } = usePlatformContext();
     // Phone: the artifact dock is a desktop workspace surface (files / git /
     // terminal / browser). Its floating rail would sit over the message
     // column at thumb height; the phone opens artifacts inline instead.
@@ -1074,7 +1074,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     // fixed overlay at the window's top-right (Layout), and the
                                     // dock always touches that corner — keep the tab strip and
                                     // the × clear of it.
-                                    paddingRight: windowChromeRightPadding(platform, isWin98Theme),
+                                    paddingRight: windowChromeRightPadding(platform, isWin98Theme, windowControlsHidden),
                                     WebkitAppRegion: 'drag',
                                 } as React.CSSProperties
                             }

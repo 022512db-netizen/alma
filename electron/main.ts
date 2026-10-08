@@ -86,6 +86,7 @@ import type { AppshotHotkey } from './tools/computerUseManager';
 import { iabManager } from './tools/iabManager';
 import { listImportableProfiles, importProfile, type ImportProfileOptions } from './tools/chromeProfileImporter';
 import { registerHaptics } from './haptics';
+import { shouldHideWindowControls } from './linuxWindowChrome';
 import { enableTrafficLightOverlay, isMouseOverTrafficLights, setTrafficLightFrames, showTilingMenu, trafficLightFrames } from './macosWindowNative';
 
 // ESM compatibility shim for __dirname
@@ -1814,6 +1815,9 @@ ipcMain.handle('window-restore-auto-width', event => {
 ipcMain.handle('platform-get', () => {
     return process.platform;
 });
+
+// Tiling compositors: the renderer drops its min/max/close cluster.
+ipcMain.handle('window-controls-hidden', () => shouldHideWindowControls());
 
 // Trackpad haptic feedback (macOS Force Touch; silent no-op elsewhere)
 registerHaptics();

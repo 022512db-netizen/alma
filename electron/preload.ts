@@ -95,6 +95,7 @@ contextBridge.exposeInMainWorld('windowControls', {
 // Expose platform information API
 contextBridge.exposeInMainWorld('platform', {
     get: () => ipcRenderer.invoke('platform-get'),
+    windowControlsHidden: () => ipcRenderer.invoke('window-controls-hidden'),
 });
 
 // Expose API server information API

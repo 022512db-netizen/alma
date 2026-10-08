@@ -6,6 +6,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     // This is a better default since the flash is less noticeable on Windows/Linux
     const [platform, setPlatform] = useState<Platform>('darwin');
     const [isLoading, setIsLoading] = useState(true);
+    const [windowControlsHidden, setWindowControlsHidden] = useState(false);
 
     useEffect(() => {
         if (window.platform) {
@@ -13,6 +14,12 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
                 setPlatform(p as Platform);
                 setIsLoading(false);
             });
+            window.platform
+                .windowControlsHidden?.()
+                .then(hidden => setWindowControlsHidden(hidden === true))
+                .catch(() => {
+                    // Older main process without the handler: keep the controls.
+                });
         } else {
             setIsLoading(false);
         }
@@ -30,8 +37,9 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
             isLinux: platform === 'linux',
             isIOS: platform === 'ios',
             isLoading,
+            windowControlsHidden: windowControlsHidden && platform !== 'darwin',
         }),
-        [platform, isLoading]
+        [platform, isLoading, windowControlsHidden]
     );
 
     return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;

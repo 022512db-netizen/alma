@@ -53,6 +53,7 @@ interface Window {
     };
     platform: {
         get: () => Promise<string>;
+        windowControlsHidden?: () => Promise<boolean>;
     };
     apiServer: {
         getInfo: () => Promise<{ port: number | null; baseURL: string | null }>;

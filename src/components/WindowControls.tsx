@@ -21,7 +21,7 @@ type TrafficLightMode = 'unknown' | 'overlay' | 'dom';
 
 export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
     const { t } = useI18n();
-    const { isMac, isIOS } = usePlatformContext();
+    const { isMac, isIOS, windowControlsHidden } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
     const [isFullScreen, setIsFullScreen] = useState(false);
     const [isFocused, setIsFocused] = useState(true);
@@ -239,6 +239,12 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                 )}
             </div>
         );
+    }
+
+    // Tiling compositors manage windows by keyboard; the cluster only adds a
+    // misclick target next to the dock's ×.
+    if (windowControlsHidden) {
+        return null;
     }
 
     // Windows/Linux style controls
