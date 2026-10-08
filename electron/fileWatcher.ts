@@ -51,11 +51,23 @@ export function shouldIgnore(relativePath: string): boolean {
     return false;
 }
 
+// Pending per-path events above which a workspace switches to flood mode.
+const FLOOD_PENDING_CAP = 500;
+// Quiet period after the last event of a flood before the one coarse refresh.
+const FLOOD_QUIET_MS = 1000;
+// A flood that never goes quiet (a long build) still refreshes this often.
+const FLOOD_MAX_WAIT_MS = 5000;
+
 class WorkspaceFileWatcher {
     private watchers = new Map<string, FSWatcher>();
     private callbacks = new Map<string, Set<FileChangeCallback>>();
     private watcherFailed = new Map<string, boolean>();
     private debounceTimers = new Map<string, NodeJS.Timeout>();
+    // Per-workspace count of pending per-path timers, and the single coarse
+    // timer that replaces them while a workspace is flooding.
+    private pendingCounts = new Map<string, number>();
+    private floodTimers = new Map<string, NodeJS.Timeout>();
+    private floodStartedAt = new Map<string, number>();
 
     startWatching(workspaceId: string, workspacePath: string, callback: FileChangeCallback): void {
         // Add callback to the set for this workspace
@@ -89,17 +101,33 @@ class WorkspaceFileWatcher {
                     return;
                 }
 
+                markFileTreeDirty(workspacePath);
+
+                // A flood (a build, an unzip, an agent writing tens of thousands
+                // of files) must not become one timer, one stat, one log line and
+                // one WebSocket message per file, each followed by a full tree
+                // rebuild — that filled the main heap to the 4 GB ceiling and the
+                // app vanished. Past the cap, per-path events are dropped and one
+                // coarse "something changed" event fires once the burst is quiet.
+                if (this.floodTimers.has(workspaceId) || (this.pendingCounts.get(workspaceId) ?? 0) >= FLOOD_PENDING_CAP) {
+                    this.enterFlood(workspaceId);
+                    return;
+                }
+
                 // Debounce rapid changes to the same file
                 const debounceKey = `${workspaceId}:${relativePath}`;
                 const existingTimer = this.debounceTimers.get(debounceKey);
                 if (existingTimer) {
                     clearTimeout(existingTimer);
+                } else {
+                    this.pendingCounts.set(workspaceId, (this.pendingCounts.get(workspaceId) ?? 0) + 1);
                 }
 
                 this.debounceTimers.set(
                     debounceKey,
                     setTimeout(() => {
                         this.debounceTimers.delete(debounceKey);
+                        this.decrementPending(workspaceId);
                         this.handleFileChange(workspaceId, workspacePath, relativePath, eventType);
                     }, 100)
                 );
@@ -122,6 +150,45 @@ class WorkspaceFileWatcher {
             console.error(`[FileWatcher] Failed to start watcher for ${workspaceId}:`, error);
             this.watcherFailed.set(workspaceId, true);
         }
+    }
+
+    private decrementPending(workspaceId: string): void {
+        const left = (this.pendingCounts.get(workspaceId) ?? 1) - 1;
+        if (left > 0) this.pendingCounts.set(workspaceId, left);
+        else this.pendingCounts.delete(workspaceId);
+    }
+
+    private enterFlood(workspaceId: string): void {
+        const existing = this.floodTimers.get(workspaceId);
+        if (existing) {
+            // Past the max wait, let the pending refresh fire instead of pushing it back again.
+            if (Date.now() - (this.floodStartedAt.get(workspaceId) ?? 0) >= FLOOD_MAX_WAIT_MS) return;
+            clearTimeout(existing);
+        } else {
+            this.floodStartedAt.set(workspaceId, Date.now());
+            console.warn(`[FileWatcher] ${workspaceId}: change flood, one coarse refresh once it settles`);
+            this.clearPathTimers(workspaceId);
+        }
+        this.floodTimers.set(
+            workspaceId,
+            setTimeout(() => {
+                this.floodTimers.delete(workspaceId);
+                this.floodStartedAt.delete(workspaceId);
+                // Empty path: "the tree changed, re-read it" — no single file to report.
+                const event: FileChangeEvent = { type: 'change', path: '', timestamp: new Date().toISOString() };
+                this.callbacks.get(workspaceId)?.forEach(cb => cb(event));
+            }, FLOOD_QUIET_MS)
+        );
+    }
+
+    private clearPathTimers(workspaceId: string): void {
+        for (const [key, timer] of this.debounceTimers) {
+            if (key.startsWith(`${workspaceId}:`)) {
+                clearTimeout(timer);
+                this.debounceTimers.delete(key);
+            }
+        }
+        this.pendingCounts.delete(workspaceId);
     }
 
     private async handleFileChange(workspaceId: string, workspacePath: string, relativePath: string, eventType: string): Promise<void> {
@@ -174,12 +241,13 @@ class WorkspaceFileWatcher {
             this.watchers.delete(workspaceId);
         }
         // Clear any pending debounce timers for this workspace
-        for (const [key, timer] of this.debounceTimers) {
-            if (key.startsWith(`${workspaceId}:`)) {
-                clearTimeout(timer);
-                this.debounceTimers.delete(key);
-            }
+        this.clearPathTimers(workspaceId);
+        const flood = this.floodTimers.get(workspaceId);
+        if (flood) {
+            clearTimeout(flood);
+            this.floodTimers.delete(workspaceId);
         }
+        this.floodStartedAt.delete(workspaceId);
         this.watcherFailed.delete(workspaceId);
         this.callbacks.delete(workspaceId);
         console.log(`[FileWatcher] Stopped watching workspace ${workspaceId}`);
@@ -198,10 +266,57 @@ class WorkspaceFileWatcher {
 
 export interface BuildFileTreeOptions {
     showHiddenFiles?: boolean;
+    /** Most entries in the whole tree (default FILE_TREE_MAX_ENTRIES). */
+    maxEntries?: number;
+}
+
+// A tree is serialised whole and shipped to the renderer, and every watcher
+// burst rebuilds it. Uncapped, a workspace with ~56k generated files made each
+// rebuild a huge node/string graph in the main process. Past the cap the tree
+// is cut off: the sidebar is for browsing, not indexing.
+export const FILE_TREE_MAX_ENTRIES = 20_000;
+
+// Bumped by the watcher on every change under a workspace, so a shared build
+// that started before a change is not handed to a caller asking after it.
+const fileTreeGenerations = new Map<string, number>();
+
+export function markFileTreeDirty(workspacePath: string): void {
+    fileTreeGenerations.set(workspacePath, (fileTreeGenerations.get(workspacePath) ?? 0) + 1);
+}
+
+const sharedTreeBuilds = new Map<string, { generation: number; promise: Promise<FileTreeNode[]> }>();
+
+/**
+ * buildFileTree, but at most one build per (workspace, options) runs at a time.
+ * The WebSocket push and the renderer's HTTP refresh both rebuild after every
+ * burst; on a large workspace those overlapping full walks piled up in the
+ * main heap. A caller joins the running build when nothing changed since it
+ * started; otherwise one fresh build is queued behind it and shared.
+ */
+export function buildFileTreeShared(workspacePath: string, options: BuildFileTreeOptions = {}): Promise<FileTreeNode[]> {
+    const key = `${workspacePath}|${options.showHiddenFiles ? 1 : 0}|${options.maxEntries ?? ''}`;
+    const generation = fileTreeGenerations.get(workspacePath) ?? 0;
+    const running = sharedTreeBuilds.get(key);
+    if (running && running.generation === generation) return running.promise;
+
+    const start = () => buildFileTree(workspacePath, '', options);
+    const promise = running ? running.promise.then(start, start) : start();
+    const entry = { generation, promise };
+    sharedTreeBuilds.set(key, entry);
+    const settle = () => {
+        if (sharedTreeBuilds.get(key) === entry) sharedTreeBuilds.delete(key);
+    };
+    promise.then(settle, settle);
+    return promise;
 }
 
 // Build file tree for a workspace directory
-export async function buildFileTree(workspacePath: string, relativePath: string = '', options: BuildFileTreeOptions = {}): Promise<FileTreeNode[]> {
+export async function buildFileTree(
+    workspacePath: string,
+    relativePath: string = '',
+    options: BuildFileTreeOptions = {},
+    budget: { left: number; warned?: boolean } = { left: options.maxEntries ?? FILE_TREE_MAX_ENTRIES }
+): Promise<FileTreeNode[]> {
     const { showHiddenFiles = false } = options;
 
     // Remote workspace: the daemon walks the whole tree host-side in one round
@@ -219,6 +334,14 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
     const nodes: FileTreeNode[] = [];
 
     for (const entry of entries) {
+        if (budget.left <= 0) {
+            if (!budget.warned) {
+                budget.warned = true;
+                console.warn(`[FileTree] ${workspacePath}: over ${options.maxEntries ?? FILE_TREE_MAX_ENTRIES} entries, tree truncated`);
+            }
+            break;
+        }
+
         // Skip hidden files unless showHiddenFiles is enabled
         if (!showHiddenFiles && entry.name.startsWith('.')) {
             continue;
@@ -244,7 +367,8 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
         const entryFullPath = path.join(fullPath, entry.name);
 
         if (entry.isDirectory()) {
-            const children = await buildFileTree(workspacePath, entryRelativePath, options);
+            budget.left--;
+            const children = await buildFileTree(workspacePath, entryRelativePath, options, budget);
             nodes.push({
                 name: entry.name,
                 path: entryRelativePath,
@@ -252,6 +376,7 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
                 children,
             });
         } else if (entry.isFile()) {
+            budget.left--;
             try {
                 const stats = await fs.stat(entryFullPath);
                 nodes.push({

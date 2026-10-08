@@ -343,7 +343,7 @@ import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type Backgrou
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
-import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
+import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
 import { parseSidebarPinSlot } from '../src/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
@@ -15806,7 +15806,7 @@ export class APIServer {
                 // Helper to build and send file tree
                 const sendFileTree = async () => {
                     try {
-                        const files = await buildFileTree(workspace.path, '', { showHiddenFiles });
+                        const files = await buildFileTreeShared(workspace.path, { showHiddenFiles });
                         if (ws.readyState === WebSocket.OPEN) {
                             ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
                         }
@@ -28251,7 +28251,7 @@ Never:
             }
 
             console.log(`[getWorkspaceFiles] Building file tree for: ${workspace.path}`);
-            const fileTree = await buildFileTree(workspace.path, '', { showHiddenFiles });
+            const fileTree = await buildFileTreeShared(workspace.path, { showHiddenFiles });
             console.log(`[getWorkspaceFiles] File tree built with ${fileTree.length} items`);
             res.json({ files: fileTree, workspacePath: workspace.path });
         } catch (error) {

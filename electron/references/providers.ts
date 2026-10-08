@@ -13,7 +13,7 @@ import { skillsManager } from '../skills/skillsManager';
 import { getManagedAgentsSettings } from '../tools/managedAgents';
 import { memoryService } from '../memory-service';
 import { mcpClientManager } from '../mcp-client';
-import { buildFileTree } from '../fileWatcher';
+import { buildFileTreeShared } from '../fileWatcher';
 import type { FileTreeNode } from '../fileWatcher';
 import { wfsReadTextFile, wfsStat } from '../remote/workspaceFs';
 import { messageBlocks, renderMessage, renderTranscript } from './transcript';
@@ -414,7 +414,7 @@ async function flatWorkspaceFiles(ws: Workspace): Promise<FlatFile[]> {
     if (cached && Date.now() - cached.at < FILE_TREE_TTL_MS) return cached.files;
     let tree: FileTreeNode[] = [];
     try {
-        tree = await buildFileTree(ws.path, '', { showHiddenFiles: false });
+        tree = await buildFileTreeShared(ws.path, { showHiddenFiles: false });
     } catch {
         tree = [];
     }

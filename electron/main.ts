@@ -119,20 +119,13 @@ if (process.env.ELECTRON_RENDERER_URL) {
     }
 }
 
-// V8 caps the main process at ~4 GB no matter how much RAM the machine has, and
-// crossing it is a FATAL abort() that no JS handler can catch — the app simply
-// vanishes mid-work, which is what "进行中退出" looks like from the outside.
-// Measured on the shipped 0.0.946 binary: heap_size_limit was 4096 MB on a 32 GB
-// machine. Give the main process more room where the machine actually has it.
-// This raises the ceiling; it does not remove whatever is filling it.
-{
-    const totalGiB = os.totalmem() / 1024 ** 3;
-    const heapMiB = totalGiB >= 24 ? 8192 : totalGiB >= 12 ? 6144 : 0;
-    if (heapMiB > 0) {
-        app.commandLine.appendSwitch('js-flags', `--max-old-space-size=${heapMiB}`);
-        console.log(`[Startup] Main-process heap ceiling raised to ${heapMiB} MB (system RAM ${totalGiB.toFixed(0)} GB)`);
-    }
-}
+// The main process cannot be given more than 4 GB of V8 heap. Electron builds
+// V8 with pointer compression, whose 4 GB cage is a hard ceiling: measured on
+// Electron 38, --max-old-space-size=8192 leaves heap_size_limit at 4096 MB even
+// when passed on the launch command line (2048 does lower it, so the flag is
+// read). An earlier block here appended that switch at runtime and logged that
+// the ceiling had been raised; it never was. Crossing 4 GB is a fatal abort(),
+// so the only defence is keeping main from growing — see fileWatcher.ts.
 
 // Startup timing helper
 const startupTime = Date.now();
