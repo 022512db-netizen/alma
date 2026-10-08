@@ -281,6 +281,8 @@ export type PromptInputTextareaRef = HTMLTextAreaElement & {
 const DEFAULT_MIN_HEIGHT = 44;
 const DEFAULT_MAX_HEIGHT = 400;
 const DEFAULT_HEIGHT = 44;
+// How long the custom caret blinks after the last caret move before it rests solid.
+const CARET_REST_AFTER_MS = 8000;
 
 const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputTextareaProps>(
     (
@@ -318,6 +320,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const caretUpdateRafRef = useRef<number | null>(null);
         const caretTransitionRafRef = useRef<number | null>(null);
         const lastTrailAtRef = useRef<number>(0);
+        const caretRestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
         // For input prediction to reduce perceived lag
         const lastInputTimeRef = useRef<number>(0);
@@ -691,6 +694,18 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             } else {
                 caret.style.transform = `translate3d(${left}px, ${top}px, 0)`;
             }
+
+            // The blink is an endless opacity animation: every frame it runs, the
+            // window recomposites, and on the transparent macOS window that keeps
+            // WindowServer busy for as long as the composer is focused. Blink while
+            // the user is active, then rest as a solid caret until the next keystroke,
+            // click or focus moves it here again.
+            caret.classList.remove('resting');
+            if (caretRestTimerRef.current !== null) clearTimeout(caretRestTimerRef.current);
+            caretRestTimerRef.current = setTimeout(() => {
+                caretRestTimerRef.current = null;
+                caret.classList.add('resting');
+            }, CARET_REST_AFTER_MS);
         }, [createTrailElement, getCaretMirror, useSystemCaret]);
 
         // Throttled caret update - cancels pending update to ensure we get latest position
@@ -713,6 +728,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 if (caretTransitionRafRef.current !== null) {
                     cancelAnimationFrame(caretTransitionRafRef.current);
                 }
+                if (caretRestTimerRef.current !== null) clearTimeout(caretRestTimerRef.current);
                 caretMirrorRef.current?.remove();
                 caretMirrorRef.current = null;
             };

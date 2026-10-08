@@ -197,6 +197,13 @@
     display: none;
 }
 
+/* Unfocused or resting carets must not run the endless blink: each animated
+   frame recomposites the whole (transparent) window in WindowServer. */
+.prompt-custom-caret.invisible,
+.prompt-custom-caret.resting {
+    animation: none;
+}
+
 /* Caret trail effect - gradient tail that follows the caret */
 .prompt-caret-trail {
     position: absolute;
