@@ -58,6 +58,13 @@ export interface RollbackResult {
     error?: string;
 }
 
+export class SnapshotTooLargeError extends Error {
+    constructor(workspaceRoot: string) {
+        super(`Workspace ${workspaceRoot} has more than ${SnapshotService.MAX_SNAPSHOT_FILES} files; snapshots are off for it`);
+        this.name = 'SnapshotTooLargeError';
+    }
+}
+
 // ============================================================================
 // Snapshot Service
 // ============================================================================
@@ -82,6 +89,17 @@ export class SnapshotService {
     private static readonly MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB - skip larger files
     private static readonly HASH_CONCURRENCY = 4; // Number of parallel hash operations
     private static readonly SCAN_CONCURRENCY = 4; // Number of parallel directory scans
+    // A workspace with more files than this is not snapshotted. The scan holds
+    // every path several times over (file list, index, copy, mtime cache, JSON
+    // text), so a 700k-file workspace cost ~1 GB of main heap per user message
+    // and two overlapping turns pushed it past V8's 4 GB cage (Discord: xhxgr).
+    // Mutable only so tests can lower it.
+    static MAX_SNAPSHOT_FILES = 100_000;
+    // After a too-large scan, don't walk the workspace again for this long.
+    private static readonly TOO_LARGE_RETRY_MS = 10 * 60 * 1000;
+    private tooLargeAt = 0;
+    // Concurrent turns in one workspace share a scan instead of running several.
+    private inFlight: Promise<Snapshot> | null = null;
 
     // Default ignore patterns
     private ignorePatterns: RegExp[] = [
@@ -203,6 +221,20 @@ export class SnapshotService {
      * Create a snapshot of the current workspace state
      */
     async createSnapshot(message: string): Promise<Snapshot> {
+        if (this.inFlight) return this.inFlight;
+        const run = this.createSnapshotOnce(message);
+        this.inFlight = run;
+        try {
+            return await run;
+        } finally {
+            this.inFlight = null;
+        }
+    }
+
+    private async createSnapshotOnce(message: string): Promise<Snapshot> {
+        if (this.tooLargeAt && Date.now() - this.tooLargeAt < SnapshotService.TOO_LARGE_RETRY_MS) {
+            throw new SnapshotTooLargeError(this.workspaceRoot);
+        }
         await this.initialize();
 
         const timestamp = new Date().toISOString();
@@ -210,6 +242,11 @@ export class SnapshotService {
 
         // Get current file index by scanning workspace
         const newIndex = await this.scanWorkspace();
+        if (!newIndex) {
+            this.tooLargeAt = Date.now();
+            throw new SnapshotTooLargeError(this.workspaceRoot);
+        }
+        this.tooLargeAt = 0;
 
         // Calculate diff from previous index
         const diff = this.calculateDiff(this.currentIndex || {}, newIndex);
@@ -309,7 +346,7 @@ export class SnapshotService {
                 await fs.mkdir(backupPath, { recursive: true });
 
                 // Copy current files to backup
-                const currentFiles = await this.scanWorkspace();
+                const currentFiles = await this.scanWorkspaceOrThrow();
                 for (const filePath of Object.keys(currentFiles)) {
                     const absolutePath = this.resolveToAbsolute(filePath);
                     const backupFilePath = path.join(backupPath, filePath);
@@ -337,7 +374,7 @@ export class SnapshotService {
             }
 
             // Delete files that don't exist in snapshot
-            const currentIndex = await this.scanWorkspace();
+            const currentIndex = await this.scanWorkspaceOrThrow();
             for (const filePath of Object.keys(currentIndex)) {
                 if (!(filePath in snapshot.index)) {
                     const absolutePath = this.resolveToAbsolute(filePath);
@@ -464,7 +501,7 @@ export class SnapshotService {
             const snapshot = await this.loadSnapshot(toSnapshotId);
             toIndex = snapshot?.index || {};
         } else {
-            toIndex = await this.scanWorkspace();
+            toIndex = await this.scanWorkspaceOrThrow();
         }
 
         return this.calculateDiff(fromIndex, toIndex);
@@ -569,7 +606,7 @@ export class SnapshotService {
      * Scan workspace and build file index
      * Uses incremental scanning with parallel processing for performance
      */
-    private async scanWorkspace(): Promise<FileIndex> {
+    private async scanWorkspace(): Promise<FileIndex | null> {
         const index: FileIndex = {};
         const previousIndex = this.currentIndex || {};
         let scannedCount = 0;
@@ -579,7 +616,10 @@ export class SnapshotService {
         // Collect all files first, then process in parallel batches
         const filesToProcess: Array<{ fullPath: string; relativePath: string; stat: { mtimeMs: number; size: number } }> = [];
 
+        let fileCount = 0;
+        let tooLarge = false;
         const collectFiles = async (dir: string): Promise<void> => {
+            if (tooLarge) return;
             let entries;
             try {
                 entries = await fs.readdir(dir, { withFileTypes: true });
@@ -603,6 +643,12 @@ export class SnapshotService {
                 } else if (entry.isFile()) {
                     files.push({ fullPath, relativePath });
                 }
+            }
+
+            fileCount += files.length;
+            if (fileCount > SnapshotService.MAX_SNAPSHOT_FILES) {
+                tooLarge = true;
+                return;
             }
 
             // Stat files in parallel
@@ -634,6 +680,10 @@ export class SnapshotService {
         const startTime = Date.now();
         await collectFiles(this.workspaceRoot);
         const collectDuration = Date.now() - startTime;
+        if (tooLarge) {
+            console.warn(`[Snapshot] ${this.workspaceRoot}: over ${SnapshotService.MAX_SNAPSHOT_FILES} files, snapshot skipped (${collectDuration}ms)`);
+            return null;
+        }
 
         // Process files in parallel batches
         const hashStartTime = Date.now();
@@ -678,6 +728,14 @@ export class SnapshotService {
                 `[hashed: ${scannedCount}, reused: ${skippedCount}, skipped-large: ${skippedLargeCount}]`
         );
 
+        return index;
+    }
+
+    // Rollback and diff must never read a skipped scan as an empty workspace:
+    // rollback deletes every file missing from the snapshot.
+    private async scanWorkspaceOrThrow(): Promise<FileIndex> {
+        const index = await this.scanWorkspace();
+        if (!index) throw new SnapshotTooLargeError(this.workspaceRoot);
         return index;
     }
 
@@ -735,12 +793,12 @@ export class SnapshotService {
     // ========================================================================
 
     private async saveCurrentIndex(): Promise<void> {
-        await fs.writeFile(this.currentIndexPath, JSON.stringify(this.currentIndex || {}, null, 2));
+        await fs.writeFile(this.currentIndexPath, JSON.stringify(this.currentIndex || {}));
     }
 
     private async saveSnapshot(snapshot: Snapshot): Promise<void> {
         const snapshotPath = path.join(this.snapshotsDir, `${snapshot.id}.json`);
-        await fs.writeFile(snapshotPath, JSON.stringify(snapshot, null, 2));
+        await fs.writeFile(snapshotPath, JSON.stringify(snapshot));
     }
 
     private async loadSnapshot(snapshotId: string): Promise<Snapshot | null> {

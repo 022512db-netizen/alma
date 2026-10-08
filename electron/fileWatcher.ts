@@ -348,7 +348,18 @@ export async function buildFileTree(
         }
 
         // Always skip common build directories
-        if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'build' || entry.name === '.next' || entry.name === '.cache') {
+        // `.alma-snapshots` is Alma's own object store (hundreds of thousands of
+        // files in a busy workspace) and `.git` is git's: neither is the user's
+        // tree, even with hidden files shown.
+        if (
+            entry.name === 'node_modules' ||
+            entry.name === 'dist' ||
+            entry.name === 'build' ||
+            entry.name === '.next' ||
+            entry.name === '.cache' ||
+            entry.name === '.alma-snapshots' ||
+            entry.name === '.git'
+        ) {
             continue;
         }
 
