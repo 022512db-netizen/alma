@@ -89,6 +89,32 @@ const normalizeLlmTimer = (value: unknown, fallback: number): number => {
     return clamp(n, 10_000, MAX_LLM_TIMER_MS);
 };
 
+/** Range of the general request timeout (`network.timeout`) — the wait for response headers. */
+export const REQUEST_TIMEOUT_MIN_MS = 5_000;
+export const REQUEST_TIMEOUT_MAX_MS = 120_000;
+
+// A missing or non-numeric value falls back to the default (clamp alone would
+// turn NaN into the 5s minimum).
+const normalizeRequestTimeout = (value: unknown): number => {
+    const n = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(n) || n <= 0) return defaultNetworkSettings.timeout;
+    return clamp(n, REQUEST_TIMEOUT_MIN_MS, REQUEST_TIMEOUT_MAX_MS);
+};
+
+/**
+ * Store the timeouts as they will actually be applied, so reading settings
+ * back shows the effective value instead of a number that was silently
+ * clamped at use time (a saved 300000 used to read back as 300000 while
+ * requests gave up at 120s). Mutates and returns `network`.
+ */
+export function normalizeStoredNetworkTimeouts<T extends Record<string, unknown>>(network: T): T {
+    const target = network as Record<string, unknown>;
+    if ('timeout' in target) target.timeout = normalizeRequestTimeout(target.timeout);
+    if ('llmTimeout' in target) target.llmTimeout = normalizeLlmTimer(target.llmTimeout, defaultNetworkSettings.llmTimeout);
+    if ('streamIdleTimeout' in target) target.streamIdleTimeout = normalizeLlmTimer(target.streamIdleTimeout, defaultNetworkSettings.streamIdleTimeout);
+    return network;
+}
+
 const defaultNetworkSettings: NetworkSettings = {
     proxy: {
         enabled: false,
@@ -184,7 +210,7 @@ function normalizeNetworkSettings(raw: unknown): NetworkSettings {
 
     return {
         proxy: normalizeProxySettings((source as Record<string, unknown>).proxy),
-        timeout: clamp(typeof source.timeout === 'number' ? source.timeout : Number(source.timeout), 5_000, 120_000) || defaultNetworkSettings.timeout,
+        timeout: normalizeRequestTimeout(source.timeout),
         retryAttempts: clamp(typeof source.retryAttempts === 'number' ? source.retryAttempts : Number(source.retryAttempts), 0, 10) || 0,
         llmTimeout: normalizeLlmTimer(source.llmTimeout, defaultNetworkSettings.llmTimeout),
         streamIdleTimeout: normalizeLlmTimer(source.streamIdleTimeout, defaultNetworkSettings.streamIdleTimeout),
@@ -660,7 +686,7 @@ type InternalRequestInit = RequestInit & { dispatcher?: Dispatcher };
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-function createAbortController(signal: AbortSignal | null | undefined, timeoutMs: number) {
+function createAbortController(signal: AbortSignal | null | undefined, timeoutMs: number, timeoutSource: string) {
     const controller = new AbortController();
     let timedOut = false;
     let abortedExternally = false;
@@ -671,9 +697,7 @@ function createAbortController(signal: AbortSignal | null | undefined, timeoutMs
         timeoutMs > 0
             ? setTimeout(() => {
                   timedOut = true;
-                  controller.abort(
-                      new Error(`Request timeout: no response headers within ${Math.round(timeoutMs / 1000)}s (adjustable in Settings → Network)`)
-                  );
+                  controller.abort(new Error(`Request timeout: no response headers within ${Math.round(timeoutMs / 1000)}s (${timeoutSource})`));
               }, timeoutMs)
             : null;
 
@@ -764,6 +788,18 @@ function takeFetchHintHeaders(headers: Headers, init: FetchOverrides): FetchOver
     return overrides;
 }
 
+/**
+ * Which setting the header timer came from, for the timeout error: users
+ * raised the wrong knob (or one past its cap) because the old text only said
+ * "adjustable in Settings → Network".
+ */
+export function describeTimeoutSource(overrides: FetchOverrides): string {
+    if (typeof overrides.almaTimeoutMs === 'number') {
+        return `per-request timeout; AI generation uses network.llmTimeout — Settings → Network → AI Generation Timeouts, 10s–${MAX_LLM_TIMER_MS / 3_600_000}h, 0 = no limit`;
+    }
+    return `network.timeout — Settings → Network → Request Timeout, ${REQUEST_TIMEOUT_MIN_MS / 1000}–${REQUEST_TIMEOUT_MAX_MS / 1000}s`;
+}
+
 /** "POST api.example.com/v1/chat/completions" — host and path only, never the query string. */
 function describeRequest(input: RequestInfo | URL, method: string | undefined): string {
     try {
@@ -843,13 +879,14 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
                 ? 0
                 : clamp(timeoutOverride, 1_000, MAX_LLM_TIMER_MS)
             : clamp(settings.timeout, 1_000, 300_000);
+    const timeoutSource = describeTimeoutSource(overrides);
     const log = settings.requestLog ? describeRequest(input, init.method) : null;
 
     let attempt = 0;
     let lastError: unknown;
 
     while (attempt <= retries) {
-        const abortController = createAbortController(init.signal, timeoutMs);
+        const abortController = createAbortController(init.signal, timeoutMs, timeoutSource);
         const startedAt = Date.now();
         try {
             const response = await baseFetch(input, {

@@ -199,6 +199,7 @@ import {
     networkFetch,
     installGlobalProxyDispatcher,
     invalidateNetworkSettingsCache,
+    normalizeStoredNetworkTimeouts,
     testProxyConnection,
     normalizeProxySettings,
     wrapFetchWithProxy,
@@ -12015,6 +12016,11 @@ export class APIServer {
                     const result = await generateText({
                         model: aiModel,
                         messages: convertedMessages,
+                        // Same first-byte timeout as the streaming twin: without
+                        // it a slow model hit the general request timeout
+                        // (network.timeout, capped at 120s) instead of
+                        // network.llmTimeout.
+                        headers: llmRequestHints(),
                         // External clients may include system messages (see the
                         // streaming twin above).
                         allowSystemInMessages: true,
@@ -14875,6 +14881,12 @@ export class APIServer {
                 } catch (err) {
                     console.warn('[Settings] Failed to normalize agents settings, saving as-is:', err);
                 }
+            }
+
+            // Persist the timeouts that will actually apply, so GET reads back
+            // the effective value rather than an out-of-range one.
+            if (mergedSettings.network && typeof mergedSettings.network === 'object' && !Array.isArray(mergedSettings.network)) {
+                normalizeStoredNetworkTimeouts(mergedSettings.network as Record<string, unknown>);
             }
 
             // Save settings as JSON string

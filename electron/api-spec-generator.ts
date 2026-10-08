@@ -380,7 +380,7 @@ interface AppSettings {
       username?: string;
       password?: string;
     };
-    timeout: number;       // milliseconds
+    timeout: number;       // ms; general request (response-header) timeout, 5000–120000 — stored clamped (default 30000)
     retryAttempts: number;
     llmTimeout?: number;         // ms; first-byte timeout for LLM generation requests, 0 = none (default 300000)
     streamIdleTimeout?: number;  // ms; LLM stream idle timeout, 0 = automatic tiers (default 0)
