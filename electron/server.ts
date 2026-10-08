@@ -225,6 +225,7 @@ import {
     isCapabilitiesCacheReady,
     calculateCost,
     findUserCapabilities,
+    acpCatalogCapabilities,
     type ModelCapabilities,
 } from './model-capabilities';
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
@@ -9881,7 +9882,7 @@ export class APIServer {
                                     id: modelId,
                                     name: modelName,
                                     ...(modelDescription ? { description: modelDescription } : {}),
-                                    capabilities: { streaming: true, functionCalling: true },
+                                    capabilities: { ...acpCatalogCapabilities(modelId, modelDescription), streaming: true, functionCalling: true },
                                 };
                             });
 

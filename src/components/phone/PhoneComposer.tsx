@@ -154,7 +154,8 @@ export function PhoneComposer(props: ChatComposerProps) {
     // ---- models
     const options = useMemo(() => buildModelOptions(models), [models]);
     const selected = useMemo(() => options.find(o => o.value === selectedModel), [options, selectedModel]);
-    const supportsReasoning = selected?.capabilities?.reasoning === true;
+    // ACP agents choose the effort themselves and ignore ours (see ChatComposer).
+    const supportsReasoning = selected?.capabilities?.reasoning === true && selected.providerType !== 'acp';
     const efforts = useMemo<ReasoningEffort[]>(() => {
         const raw = (selected?.capabilities as { reasoningLevels?: unknown } | undefined)?.reasoningLevels;
         const list = Array.isArray(raw) ? (raw.filter(v => typeof v === 'string' && v in EFFORT_LABEL) as ReasoningEffort[]) : [];

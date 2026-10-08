@@ -529,17 +529,69 @@ const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partia
     },
 ];
 
+const ACP_EFFORT_SUFFIX = /\/(?:none|minimal|low|medium|high|xhigh|max|ultra)$/i;
+const CLAUDE_FAMILY_IN_DESCRIPTION = /^(opus|sonnet|haiku|fable)\s+(\d+(?:\.\d+)?)\b/i;
+
+function isAcpProviderType(providerType: string | undefined): boolean {
+    return providerType?.trim().toLowerCase() === 'acp';
+}
+
+/**
+ * The catalog id of the model behind an ACP agent's model entry. Agents list
+ * models under their own ids: Codex bakes the effort in (`gpt-5.2/high`),
+ * Claude Code tags long context (`opus[1m]`) or only names the family and puts
+ * the version in the description (`default` · "Opus 4.8 with 1M context").
+ */
+export function acpCatalogModelId(modelId: string, description?: string): string {
+    const id = modelId
+        .trim()
+        .replace(/\[1m\]$/i, '')
+        .replace(ACP_EFFORT_SUFFIX, '');
+    const family = description?.trim().match(CLAUDE_FAMILY_IN_DESCRIPTION);
+    if (family && !/^claude-/i.test(id)) return `claude-${family[1].toLowerCase()}-${family[2].replace('.', '-')}`;
+    return id;
+}
+
+/**
+ * What the catalog knows about the model behind an ACP entry. The agent reports
+ * nothing about vision, thinking or context, so without this every ACP model
+ * looked text-only with no context size. Only facts about the model are taken:
+ * the agent decides billing (no pricing) and how it is called (no imageOutput,
+ * which would send the chat down the image-generation path).
+ */
+export function acpCatalogCapabilities(modelId: string, description?: string): ModelCapabilities {
+    const catalog = capabilitiesCache?.data[acpCatalogModelId(modelId, description)];
+    if (!catalog) return {};
+    const facts: ModelCapabilities = {};
+    if (catalog.vision !== undefined) facts.vision = catalog.vision;
+    if (catalog.reasoning !== undefined) facts.reasoning = catalog.reasoning;
+    if (catalog.contextWindow) facts.contextWindow = catalog.contextWindow;
+    if (catalog.maxOutputTokens) facts.maxOutputTokens = catalog.maxOutputTokens;
+    return facts;
+}
+
+// Stored ACP capabilities predate the catalog lookup ({ streaming, functionCalling }
+// only), so the catalog fills what they lack and never overrides what they carry.
+function withAcpCatalogCapabilities(modelId: string, capabilities: ModelCapabilities): ModelCapabilities {
+    return { ...acpCatalogCapabilities(modelId), ...capabilities };
+}
+
 async function applyProviderCatalogCapabilities(
     providerType: string | undefined,
     modelId: string,
     capabilities: ModelCapabilities
 ): Promise<ModelCapabilities> {
+    if (isAcpProviderType(providerType)) {
+        await ensureCacheLoaded();
+        return withAcpCatalogCapabilities(modelId, capabilities);
+    }
     if (providerType?.trim().toLowerCase() !== 'aihubmix') return capabilities;
     const metadata = await getAihubmixModelMetadata(modelId);
     return metadata ? { ...capabilities, ...metadata.capabilities } : capabilities;
 }
 
 function applyCachedProviderCatalogCapabilities(providerType: string | undefined, modelId: string, capabilities: ModelCapabilities): ModelCapabilities {
+    if (isAcpProviderType(providerType)) return withAcpCatalogCapabilities(modelId, capabilities);
     if (providerType?.trim().toLowerCase() !== 'aihubmix') return capabilities;
     const metadata = getCachedAihubmixModelMetadata(modelId);
     return metadata ? { ...capabilities, ...metadata.capabilities } : capabilities;

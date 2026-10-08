@@ -608,7 +608,9 @@ function ChatComposerInner({
     }, [selectedModel, models]);
 
     const supportsTools = selectedModelMeta?.capabilities?.functionCalling === true || selectedModelMeta?.capabilities?.functionCallingViaXml === true;
-    const supportsReasoning = selectedModelMeta?.capabilities?.reasoning === true;
+    // ACP agents pick the effort themselves (Codex bakes it into the model id, e.g.
+    // `gpt-5.2/high`) and ignore ours, so a thinking model there gets no picker.
+    const supportsReasoning = selectedModelMeta?.capabilities?.reasoning === true && selectedModelMeta.providerType !== 'acp';
     // The aspect-ratio control only makes sense when an image-GENERATION model is selected.
     const supportsImageOutput = selectedModelMeta?.capabilities?.imageOutput === true;
 
