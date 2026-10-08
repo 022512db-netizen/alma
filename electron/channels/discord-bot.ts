@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import * as fs from 'fs';
 import { networkFetch, getProxyUndiciDispatcher } from '../network';
 import { BoundedSeenSet } from './inbound-dedupe';
+import { splitDiscordMessage } from './discord-chunks';
 import { getOpenAIApiKey } from './tts-utils';
 
 // discord.js is loaded lazily to allow ws-proxy-patch to run first.
@@ -677,8 +678,10 @@ export class DiscordBot {
         try {
             const channel = await this.client.channels.fetch(channelId);
             if (!channel || !('send' in channel)) return null;
-            const truncated = text.substring(0, 2000);
-            const sent = await (channel as TextChannel).send({ content: truncated, components } as any);
+            // Leading parts go out plain; the components ride on the last part.
+            const parts = splitDiscordMessage(text);
+            for (const part of parts.slice(0, -1)) await (channel as TextChannel).send(part);
+            const sent = await (channel as TextChannel).send({ content: parts[parts.length - 1], components } as any);
             return sent.id;
         } catch (err) {
             console.error('[DiscordBot] sendMessageWithComponents error:', err);
@@ -687,22 +690,32 @@ export class DiscordBot {
     }
 
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
+        return (await this.sendMessageParts(channelId, text, replyToMessageId))?.[0] ?? null;
+    }
+
+    /**
+     * Send text over Discord's 2000-char limit as several messages (never a
+     * silent truncation). Only the first part replies to `replyToMessageId`.
+     * Returns every part's id, or null when any part failed.
+     */
+    async sendMessageParts(channelId: string, text: string, replyToMessageId?: string): Promise<string[] | null> {
         try {
             const channel = await this.client.channels.fetch(channelId);
             if (!channel || !('send' in channel)) return null;
 
-            // Discord has 2000 char limit
-            const truncated = text.substring(0, 2000);
-            const options: Record<string, unknown> = { content: truncated };
-            if (replyToMessageId) {
-                options.reply = { messageReference: replyToMessageId };
+            const ids: string[] = [];
+            for (const part of splitDiscordMessage(text)) {
+                const options: Record<string, unknown> = { content: part };
+                if (replyToMessageId && ids.length === 0) {
+                    options.reply = { messageReference: replyToMessageId };
+                }
+                const sent = await (channel as TextChannel).send(options as any);
+                ids.push(sent.id);
             }
-
-            const sent = await (channel as TextChannel).send(options as any);
-            this.addToGroupHistory(channelId, 'Alma', text.substring(0, 200), true, undefined, this.botId || undefined, sent.id);
+            this.addToGroupHistory(channelId, 'Alma', text.substring(0, 200), true, undefined, this.botId || undefined, ids[0]);
             this.lastBotReplyTime.set(channelId, Date.now());
             this.saveState();
-            return sent.id;
+            return ids;
         } catch (err) {
             console.error('[DiscordBot] sendMessage error:', err);
             return null;
@@ -890,7 +903,12 @@ export class DiscordBot {
         try {
             const user = await this.client.users.fetch(userId);
             const dm = await user.createDM();
-            const sent = await dm.send(text.substring(0, 2000));
+            let sent: MessageType | undefined;
+            for (const part of splitDiscordMessage(text)) {
+                const message = await dm.send(part);
+                sent ??= message;
+            }
+            if (!sent) return null;
             // Record in group history so the DM thread has context
             this.addToGroupHistory(dm.id, 'Alma', text.substring(0, 500), true);
             return sent.id;

@@ -5246,15 +5246,18 @@ Environment:
             }
             const message = msgArgs.join(' ').replace(/\\n/g, '\n');
             if (!channelId || !message) {
-                console.error('Usage: alma discord send <channelId> "<message>" [--reply-to <messageId>]');
+                console.error('Usage: alma discord send <channelId> "<message>" [--reply-to <messageId>]  (over 2000 chars is split into several messages)');
                 process.exit(1);
             }
             try {
                 const result = await api('POST', `/api/discord/channels/${channelId}/send`, { message, replyTo });
                 if (result?.ok || result?.messageId) {
-                    console.log(`✅ Message sent to Discord channel ${channelId}`);
+                    // Over 2000 chars Discord gets several messages, never a truncated one
+                    const parts = result.parts > 1 ? ` as ${result.parts} messages (Discord's 2000-char limit)` : '';
+                    console.log(`✅ Message sent to Discord channel ${channelId}${parts}`);
                 } else {
                     console.error('Failed:', result?.error || result?.description || 'unknown error');
+                    process.exit(1);
                 }
             } catch (err) {
                 console.error('Error sending Discord message:', err.message || err);
@@ -5351,6 +5354,7 @@ Environment:
                     console.log(`✅ DM sent to Discord user ${userId}`);
                 } else {
                     console.error('Failed:', result?.error || result?.description || 'unknown error');
+                    process.exit(1);
                 }
             } catch (err) {
                 console.error('Error sending Discord DM:', err.message || err);

@@ -313,7 +313,7 @@ import { HeartbeatService } from './services/heartbeatService';
 import { isQuietHeartbeatCompletion } from './services/heartbeatReply';
 import { isTextLikeAttachment, isTextMediaType, looksLikeText, materializeAttachment, savedAttachmentNote } from './services/attachmentFiles';
 import { CronService } from './services/cronService';
-import { deliverTelegramCronResult, deliveryChunks } from './services/cronDelivery';
+import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
 import { agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
@@ -5396,12 +5396,13 @@ export class APIServer {
                 if (!channelId) return res.status(400).json({ error: 'Invalid channelId' });
                 if (!message) return res.status(400).json({ error: 'Message required' });
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
-                const messageId = await this.discordBridge.sendMessage(channelId, message, replyTo);
-                if (!messageId) {
+                // Over 2000 chars goes out as several messages; report every part.
+                const messageIds = await this.discordBridge.sendMessageParts(channelId, message, replyTo);
+                if (!messageIds?.length) {
                     res.status(500).json({ error: 'Failed to send message to channel' });
                     return;
                 }
-                res.json({ ok: true, messageId });
+                res.json({ ok: true, messageId: messageIds[0], messageIds, parts: messageIds.length });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
@@ -32157,12 +32158,10 @@ ${result.logs}
                     if (!this.discordBridge) {
                         throw new Error('Discord bot not active');
                     }
-                    // Discord has a 2000 char limit per message; split if needed
-                    for (const chunk of deliveryChunks(text, 2000)) {
-                        const messageId = await this.discordBridge.sendMessage(channelId, chunk);
-                        if (!messageId) {
-                            throw new Error(`sendMessage returned null for channel ${channelId}`);
-                        }
+                    // Over Discord's 2000-char limit the bot sends several messages
+                    const messageIds = await this.discordBridge.sendMessageParts(channelId, text);
+                    if (!messageIds?.length) {
+                        throw new Error(`sendMessage returned null for channel ${channelId}`);
                     }
                 } catch (err) {
                     console.error('[CronService] Discord delivery error:', err);

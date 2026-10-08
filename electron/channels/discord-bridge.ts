@@ -152,6 +152,10 @@ export class DiscordBridge {
     }
 
     private async sendMessageDedup(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
+        return (await this.sendMessagePartsDedup(channelId, text, replyToMessageId))?.[0] ?? null;
+    }
+
+    private async sendMessagePartsDedup(channelId: string, text: string, replyToMessageId?: string): Promise<string[] | null> {
         if (!this.bot) return null;
 
         // Normalize to reduce false negatives from trivial differences.
@@ -170,7 +174,7 @@ export class DiscordBridge {
 
         this.recentlySentMessages.set(key, Date.now());
         try {
-            const result = await this.bot.sendMessage(channelId, text, replyToMessageId);
+            const result = await this.bot.sendMessageParts(channelId, text, replyToMessageId);
             if (!result) {
                 debugLog('[DiscordBridge] sendMessageDedup: bot.sendMessage returned null/undefined', { channelId, replyToMessageId });
             }
@@ -183,6 +187,11 @@ export class DiscordBridge {
 
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
         return this.sendMessageDedup(channelId, text, replyToMessageId);
+    }
+
+    /** Like sendMessage, but returns the id of every part a long text was split into. */
+    async sendMessageParts(channelId: string, text: string, replyToMessageId?: string): Promise<string[] | null> {
+        return this.sendMessagePartsDedup(channelId, text, replyToMessageId);
     }
 
     getGroupChatStatus() {
@@ -574,7 +583,7 @@ export class DiscordBridge {
                         const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                         const recovered = textParts.join('\n').trim();
                         if (recovered) {
-                            await this.sendMessageDedup(channelId, recovered.substring(0, 2000));
+                            await this.sendMessageDedup(channelId, recovered);
                         }
                     }
                 } catch {
@@ -1420,7 +1429,7 @@ When someone talks to you, check their profile if you need context about them.${
                     debugLog(`[DiscordBridge] Fallback: extracted text length=${text.length}, first 100 chars: ${text.substring(0, 100)}`);
                     if (text) {
                         debugLog(`[DiscordBridge] Fallback: sending message to channel ${row.external_chat_id}`);
-                        const sendResult = await this.sendMessageDedup(row.external_chat_id, text.substring(0, 2000));
+                        const sendResult = await this.sendMessageDedup(row.external_chat_id, text);
                         debugLog(`[DiscordBridge] Fallback: sendMessageDedup returned: ${sendResult}`);
                     } else {
                         debugLog(`[DiscordBridge] Fallback: text is empty, skipping send`);
@@ -1658,14 +1667,12 @@ When someone talks to you, check their profile if you need context about them.${
             if (cleanedText) {
                 // Log bot reply
                 this.appendChatLog(gen.channelId, 'Alma', cleanedText.substring(0, 500), true, Date.now());
-                // Split at 2000 char boundaries
-                for (let i = 0; i < cleanedText.length; i += 2000) {
-                    const chunk = cleanedText.substring(i, i + 2000);
-                    const replyTo = i === 0 && gen.isGroupChat ? gen.userMessageId : undefined;
-                    debugLog(`[DiscordBridge] handleGenerationCompleted: sending chunk ${i / 2000 + 1}, length=${chunk.length}, replyTo=${replyTo}`);
-                    const sendResult = await this.sendMessageDedup(gen.channelId, chunk, replyTo);
-                    debugLog(`[DiscordBridge] handleGenerationCompleted: sendMessageDedup returned: ${sendResult}`);
-                }
+                // Long replies are split into several messages by the bot (never truncated)
+                const replyTo = gen.isGroupChat ? gen.userMessageId : undefined;
+                const sendResult = await this.sendMessagePartsDedup(gen.channelId, cleanedText, replyTo);
+                debugLog(
+                    `[DiscordBridge] handleGenerationCompleted: sent ${sendResult?.length ?? 0} part(s), length=${cleanedText.length}, replyTo=${replyTo}`
+                );
             } else {
                 debugLog(`[DiscordBridge] handleGenerationCompleted: cleanedText is empty after file path removal`);
             }
@@ -1778,7 +1785,7 @@ When someone talks to you, check their profile if you need context about them.${
             // Try to recover: first from accumulatedText, then from DB
             const fallbackText = gen.accumulatedText?.trim();
             if (fallbackText) {
-                await this.sendMessageDedup(gen.channelId, fallbackText.substring(0, 2000)).catch(() => {});
+                await this.sendMessageDedup(gen.channelId, fallbackText).catch(() => {});
             } else {
                 // Last resort: read from DB (accumulatedText may be incomplete)
                 try {
@@ -1795,7 +1802,7 @@ When someone talks to you, check their profile if you need context about them.${
                             .join('\n')
                             .trim();
                         if (text) {
-                            await this.sendMessageDedup(gen.channelId, text.substring(0, 2000)).catch(() => {});
+                            await this.sendMessageDedup(gen.channelId, text).catch(() => {});
                         }
                     }
                 } catch {
