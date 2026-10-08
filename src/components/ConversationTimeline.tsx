@@ -119,6 +119,10 @@ const MIN_MARKER_WIDTH = 10;
 const MAX_MARKER_WIDTH = 22;
 const MAX_TIMELINE_HEIGHT = 320; // Maximum track height in pixels
 const MIN_MARKER_SPACING = 7; // Minimum vertical spacing between markers
+// Densest the rail ever gets. Past this the track stops squeezing and becomes
+// a window over the markers that the wheel scrolls (Hileb: a long thread
+// turned the rail into a solid smear that was impossible to aim at).
+const DENSE_MARKER_SPACING = 4;
 const ZONE_MARGIN = 8; // Breathing room between the track and either edge of its band
 const MAX_CHIPS = 6; // File chips shown before collapsing into "+N"
 const CLOSE_DELAY = 140; // ms grace period so crossing the gap to the card doesn't close it
@@ -267,19 +271,36 @@ export function ConversationTimeline({
     // The track is the markers plus 8px of its own padding; the cap leaves
     // that and a margin at both ends inside the band.
     const trackCap = Math.max(0, Math.min(MAX_TIMELINE_HEIGHT, zoneRoom - 2 * ZONE_MARGIN - 8));
-    const { totalMarkersHeight, markerSpacing } = useMemo(() => {
+    // `totalMarkersHeight` is the visible track; `contentHeight` is the full
+    // marker column, taller than the track only once the rail scrolls.
+    const { totalMarkersHeight, contentHeight, markerSpacing } = useMemo(() => {
         if (turns.length <= 1) {
-            return { totalMarkersHeight: 0, markerSpacing: MIN_MARKER_SPACING };
+            return { totalMarkersHeight: 0, contentHeight: 0, markerSpacing: MIN_MARKER_SPACING };
         }
         const naturalHeight = (turns.length - 1) * MIN_MARKER_SPACING;
         if (naturalHeight <= trackCap) {
-            return { totalMarkersHeight: naturalHeight, markerSpacing: MIN_MARKER_SPACING };
+            return { totalMarkersHeight: naturalHeight, contentHeight: naturalHeight, markerSpacing: MIN_MARKER_SPACING };
         }
-        // Markers can't get closer than 1px, so a track squeezed below
-        // (turns - 1)px keeps that floor and simply gets taller than the cap.
-        const spacing = Math.max(trackCap / (turns.length - 1), 1);
-        return { totalMarkersHeight: spacing * (turns.length - 1), markerSpacing: spacing };
+        const spacing = trackCap / (turns.length - 1);
+        if (spacing >= DENSE_MARKER_SPACING) {
+            return { totalMarkersHeight: trackCap, contentHeight: trackCap, markerSpacing: spacing };
+        }
+        return { totalMarkersHeight: trackCap, contentHeight: (turns.length - 1) * DENSE_MARKER_SPACING, markerSpacing: DENSE_MARKER_SPACING };
     }, [turns.length, trackCap]);
+    const maxScroll = Math.max(0, contentHeight - totalMarkersHeight);
+
+    // Scroll position of the marker column (0 when everything fits). Mirrored
+    // in a ref so a wheel event can hit-test against the offset it just set.
+    const [scrollTop, setScrollTop] = useState(0);
+    const scrollTopRef = useRef(0);
+    const applyScroll = useCallback(
+        (next: number) => {
+            const clamped = Math.max(0, Math.min(maxScroll, next));
+            scrollTopRef.current = clamped;
+            setScrollTop(clamped);
+        },
+        [maxScroll]
+    );
 
     // Retargeting is dwell-based (v6). The v2–v5 stack of motion heuristics
     // (leftward-intent locks, dead zones, vertical budgets, spill grace) made
@@ -320,7 +341,7 @@ export function ConversationTimeline({
     // This avoids the overlapping per-marker hit targets that made hovering imprecise.
     const nearestIndexAt = useCallback(
         (clientY: number, top: number) => {
-            const rel = clientY - top - 4;
+            const rel = clientY - top - 4 + scrollTopRef.current;
             return Math.max(0, Math.min(turns.length - 1, Math.round(rel / markerSpacing)));
         },
         [turns.length, markerSpacing]
@@ -387,6 +408,38 @@ export function ConversationTimeline({
         [nearestIndexAt, isHovered, hoveredIndex, open, cancelPendingRetarget, hapticSequence, hapticsEnabled, hapticStyle, hapticStrength, turns.length]
     );
 
+    // Keep the scroll in range as turns arrive or the band shrinks, and keep
+    // the turn being read in view while the pointer is elsewhere.
+    useEffect(() => {
+        if (maxScroll === 0) {
+            if (scrollTopRef.current !== 0) applyScroll(0);
+            return;
+        }
+        if (isHovered) {
+            applyScroll(scrollTopRef.current);
+            return;
+        }
+        const y = currentIndex * markerSpacing;
+        const edge = markerSpacing * 3;
+        if (y < scrollTopRef.current + edge || y > scrollTopRef.current + totalMarkersHeight - edge) {
+            applyScroll(y - totalMarkersHeight / 2);
+        }
+    }, [maxScroll, isHovered, currentIndex, markerSpacing, totalMarkersHeight, applyScroll]);
+
+    const handleTrackWheel = useCallback(
+        (e: React.WheelEvent<HTMLDivElement>) => {
+            if (maxScroll === 0) return;
+            const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+            applyScroll(scrollTopRef.current + step * 0.5);
+            // Retarget to whatever marker now sits under the resting pointer.
+            const idx = nearestIndexAt(e.clientY, e.currentTarget.getBoundingClientRect().top);
+            cancelPendingRetarget();
+            setPointerIndex(idx);
+            setHoveredIndex(idx);
+        },
+        [maxScroll, applyScroll, nearestIndexAt, cancelPendingRetarget]
+    );
+
     const handleTrackClick = useCallback(
         (e: React.MouseEvent<HTMLDivElement>) => {
             const idx = nearestIndexAt(e.clientY, e.currentTarget.getBoundingClientRect().top);
@@ -447,7 +500,7 @@ export function ConversationTimeline({
     // its bottom edge to the track bottom so it can never cover the selection
     // bar that lives just below the track (see cardHeight above). The card is
     // translateY(-50%) centered, so bottom = top + height/2.
-    const rawActiveY = activeIndex * markerSpacing + 4;
+    const rawActiveY = Math.max(4, Math.min(trackHeight - 4, activeIndex * markerSpacing + 4 - scrollTop));
     // Before the first measurement (cardHeight 0), clamp with a conservative
     // estimate instead of letting the card dangle and then JUMP up a frame
     // later when the real height lands — that jump read as a laggy open.
@@ -470,40 +523,55 @@ export function ConversationTimeline({
                 onMouseEnter={handleTrackMove}
                 onMouseLeave={close}
                 onMouseMove={handleTrackMove}
+                onWheel={handleTrackWheel}
                 onClick={handleTrackClick}
             >
-                {turns.map((turn, index) => {
-                    const isActive = index === activeIndex;
-                    // The pointer highlight is instant (no dwell) so scanning the
-                    // rail feels live even while the card lags behind on purpose.
-                    const isUnderPointer = index === pointerIndex;
-                    const isCurrent = index === currentIndex;
-                    const y = index * markerSpacing + 4;
-                    const baseWidth = markerWidths[index] || MIN_MARKER_WIDTH;
-                    const width = isActive || isUnderPointer || isCurrent ? baseWidth : baseWidth * 0.55;
+                {/* Markers clip to the track; once it scrolls, the ends fade
+                    to say there is more above or below. */}
+                <div
+                    className="pointer-events-none absolute inset-0 overflow-hidden"
+                    style={
+                        maxScroll > 0
+                            ? {
+                                  maskImage: `linear-gradient(to bottom, ${scrollTop > 0 ? 'transparent' : 'black'} 0, black 16px, black calc(100% - 16px), ${scrollTop < maxScroll ? 'transparent' : 'black'} 100%)`,
+                              }
+                            : undefined
+                    }
+                >
+                    {turns.map((turn, index) => {
+                        const isActive = index === activeIndex;
+                        // The pointer highlight is instant (no dwell) so scanning the
+                        // rail feels live even while the card lags behind on purpose.
+                        const isUnderPointer = index === pointerIndex;
+                        const isCurrent = index === currentIndex;
+                        const y = index * markerSpacing + 4 - scrollTop;
+                        if (y < -4 || y > trackHeight + 4) return null;
+                        const baseWidth = markerWidths[index] || MIN_MARKER_WIDTH;
+                        const width = isActive || isUnderPointer || isCurrent ? baseWidth : baseWidth * 0.55;
 
-                    return (
-                        <div
-                            key={turn.id}
-                            className="pointer-events-none absolute inset-x-0 flex items-center justify-end"
-                            style={{ top: `${y}px`, transform: 'translateY(-50%)' }}
-                        >
+                        return (
                             <div
-                                className={cn(
-                                    'rounded-full transition-all duration-150 ease-out',
-                                    selectedIds.has(turn.id)
-                                        ? 'h-[2.5px] bg-primary'
-                                        : isActive || isUnderPointer
-                                          ? 'h-[2px] bg-foreground'
-                                          : isCurrent
-                                            ? 'h-[2px] bg-foreground/70'
-                                            : 'h-[1.5px] bg-muted-foreground/30'
-                                )}
-                                style={{ width: `${width}px` }}
-                            />
-                        </div>
-                    );
-                })}
+                                key={turn.id}
+                                className="pointer-events-none absolute inset-x-0 flex items-center justify-end"
+                                style={{ top: `${y}px`, transform: 'translateY(-50%)' }}
+                            >
+                                <div
+                                    className={cn(
+                                        'rounded-full transition-all duration-150 ease-out',
+                                        selectedIds.has(turn.id)
+                                            ? 'h-[2.5px] bg-primary'
+                                            : isActive || isUnderPointer
+                                              ? 'h-[2px] bg-foreground'
+                                              : isCurrent
+                                                ? 'h-[2px] bg-foreground/70'
+                                                : 'h-[1.5px] bg-muted-foreground/30'
+                                    )}
+                                    style={{ width: `${width}px` }}
+                                />
+                            </div>
+                        );
+                    })}
+                </div>
 
                 {/* Codex-style preview card — a single turn, anchored to the active marker. */}
                 {isHovered && (
