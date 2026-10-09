@@ -383,6 +383,7 @@ import {
     firstToolCallIdOfKeptTail,
     keptAssistantStepCount,
     compactableKeepTurns,
+    sendsNativeToolResultImages,
     type CompactionResult,
     type LiveTurnCompaction,
 } from './context-compactor';
@@ -20993,12 +20994,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 const providerOptions: Record<string, any> = {};
                 let usesNativeContextManagement = false;
                 // Client-managed compaction is the compatibility path for every
-                // provider without a verified native API. Price inline binary
-                // at its worst-case wire size here, independent of provider
-                // name: an adapter or gateway may serialize structured tool
-                // output as JSON text even when the underlying model supports
-                // images. Native-managed providers return before this estimate.
-                const useWireSafeBinaryCompactionEstimate = true;
+                // provider without a verified native API. Inline binary is priced
+                // at its worst-case wire size (one token per base64 char) unless
+                // the resolved AI SDK converter is known to send tool-result
+                // images as native image blocks (set once aiModel is resolved).
+                // Chat-completions converters JSON-stringify tool output, so the
+                // base64 really is text there.
+                let useWireSafeBinaryCompactionEstimate = true;
                 const nativeContextManagement = resolveNativeContextManagement({
                     providerType: effectiveProviderType,
                     modelId,
@@ -21615,6 +21617,7 @@ Never:
                     modelId,
                     threadId,
                 });
+                useWireSafeBinaryCompactionEstimate = !sendsNativeToolResultImages(aiModel);
 
                 // Stream the response with abort controller
                 const generationRequestedAt = performance.now();

@@ -362,6 +362,18 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
             if (wireSafeBinary) {
                 total += estimateTokensFromText(stringifyWithBinaryPlaceholders(payload ?? ''));
                 total += estimateInlineBinaryTokens(payload);
+            } else if (isContentToolOutput(payload)) {
+                // { type: 'content', value: [...] } is sent as real content parts
+                // by native converters: text as text, media as image blocks.
+                for (const item of payload.value) {
+                    if (item?.type === 'text') {
+                        total += estimateTokensFromText(item.text || '');
+                    } else if (String(item?.type ?? '').includes('image') || String(item?.mediaType ?? '').startsWith('image/')) {
+                        total += NATIVE_IMAGE_TOKEN_ESTIMATE;
+                    } else {
+                        total += estimateTokensFromText(stringifyWithBinaryPlaceholders(item ?? ''));
+                    }
+                }
             } else {
                 const text = typeof payload === 'string' ? payload : stringifyWithBinaryPlaceholders(payload ?? '');
                 total += estimateTokensFromText(text);
@@ -369,12 +381,55 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
             total += 8;
         } else if (partAny.type === 'image' || partAny.type === 'file') {
             const data = typeof partAny.image === 'string' ? partAny.image : typeof partAny.data === 'string' ? partAny.data : '';
-            total += (wireSafeBinary ? data.length : Math.ceil(data.length / 4)) || 100;
+            if (wireSafeBinary) {
+                total += data.length || 100;
+            } else if (partAny.type === 'image' || String(partAny.mediaType ?? '').startsWith('image/')) {
+                // Natively sent images are tokenized from the decoded pixels and
+                // providers downscale large ones, so the cost is bounded per image
+                // rather than proportional to the base64 length.
+                total += NATIVE_IMAGE_TOKEN_ESTIMATE;
+            } else {
+                total += Math.ceil(data.length / 4) || 100;
+            }
         } else {
             total += estimateTokensFromText(stringifyToolPayload(partAny));
         }
     }
     return total;
+}
+
+/**
+ * Upper-bound token cost of one natively sent image. Anthropic caps an image at
+ * ~1.6k tokens (1568px long edge), OpenAI high-detail tops out around 1.1k and
+ * Gemini charges a few hundred per tile.
+ */
+const NATIVE_IMAGE_TOKEN_ESTIMATE = 1_600;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function isContentToolOutput(payload: unknown): payload is { type: 'content'; value: any[] } {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const p = payload as any;
+    return !!p && typeof p === 'object' && p.type === 'content' && Array.isArray(p.value);
+}
+
+/**
+ * Whether the AI SDK converter behind this model sends tool-result media as
+ * native image/file blocks (OpenAI Responses, Anthropic, Google). The chat
+ * completions converters (`openai.chat`, `@ai-sdk/openai-compatible`)
+ * JSON-stringify tool output, so the base64 is billed as text there.
+ */
+export function sendsNativeToolResultImages(model: unknown): boolean {
+    if (!model || typeof model !== 'object') return false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const provider = (model as any).provider;
+    if (typeof provider !== 'string') return false;
+    return (
+        provider.endsWith('.responses') ||
+        provider.startsWith('anthropic') ||
+        provider.startsWith('google.') ||
+        provider.startsWith('vertex.') ||
+        provider.startsWith('amazon-bedrock')
+    );
 }
 
 function estimateInlineBinaryTokens(value: unknown, key = '', seen = new Set<object>()): number {

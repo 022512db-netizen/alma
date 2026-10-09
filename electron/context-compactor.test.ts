@@ -17,6 +17,7 @@ import {
     getKeepIndexByTurns,
     firstToolCallIdOfKeptTail,
     keptAssistantStepCount,
+    sendsNativeToolResultImages,
 } from './context-compactor';
 
 vi.mock('ai', async importOriginal => {
@@ -909,5 +910,48 @@ describe('keptAssistantStepCount', () => {
             ])
         ).toBe(2);
         expect(keptAssistantStepCount([{ role: 'user', content: 'x' }])).toBe(0);
+    });
+});
+
+describe('image tool results on native vs chat-completions wires', () => {
+    // A Read of a ~1MB screenshot: ~1.3M base64 chars.
+    const base64 = 'A'.repeat(1_300_000);
+    const readResult = asModelMessage({
+        role: 'tool',
+        content: [
+            {
+                type: 'tool-result',
+                toolCallId: 'call_1',
+                toolName: 'Read',
+                output: {
+                    type: 'content',
+                    value: [
+                        { type: 'text', text: 'Image: screenshot.png (1920x1080)' },
+                        { type: 'file', data: { type: 'data', data: base64 }, mediaType: 'image/jpeg' },
+                    ],
+                },
+            },
+        ],
+    });
+
+    it('prices a natively sent image at a bounded vision cost, not its base64 length', () => {
+        const tokens = estimateModelMessagesTokens([readResult], false);
+        expect(tokens).toBeGreaterThan(1_000);
+        expect(tokens).toBeLessThan(5_000);
+    });
+
+    it('still prices base64 as text on chat-completions wires that stringify tool output', () => {
+        expect(estimateModelMessagesTokens([readResult], true)).toBeGreaterThan(1_000_000);
+    });
+
+    it('detects converters that send tool-result images natively', () => {
+        expect(sendsNativeToolResultImages({ provider: 'openai.responses' })).toBe(true);
+        expect(sendsNativeToolResultImages({ provider: 'azure.responses' })).toBe(true);
+        expect(sendsNativeToolResultImages({ provider: 'anthropic.messages' })).toBe(true);
+        expect(sendsNativeToolResultImages({ provider: 'google.generative-ai' })).toBe(true);
+        expect(sendsNativeToolResultImages({ provider: 'openai.chat' })).toBe(false);
+        expect(sendsNativeToolResultImages({ provider: 'deepseek.chat' })).toBe(false);
+        expect(sendsNativeToolResultImages({ provider: 'custom-provider.chat' })).toBe(false);
+        expect(sendsNativeToolResultImages('openai:gpt-5')).toBe(false);
     });
 });
