@@ -265,7 +265,7 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     const ws = useArtifactWorkspaceContext();
     // Nullable on purpose: this button can render outside an ArtifactPanelProvider.
     const panel = useContext(ArtifactPanelContext);
-    const { isMac } = usePlatformContext();
+    const { isMac, windowControlsHidden } = usePlatformContext();
     const isWin98Theme = useIsWin98Theme();
 
     // Track window width reactively so the button can tell when the artifact sidebar has grown
@@ -374,7 +374,9 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     // panel (mermaid/code expand) has no header slot — just sit left of it
     // using its context width.
     const panelReserve = panelOpen ? (panel?.width ?? 0) + 12 : 0;
-    let rightPx = (isWin98Theme ? (isMac ? 66 : 116) : isMac ? 4 : 116) + panelReserve;
+    // A hidden Windows/Linux control cluster (tiling compositors) leaves the
+    // corner as bare as macOS's (Discord: Alex on Omarchy).
+    let rightPx = (isWin98Theme ? (isMac ? 66 : 116) : isMac || windowControlsHidden ? 4 : 116) + panelReserve;
     // Crew-pill collision: our button box sits at [rightPx+8, rightPx+36] from
     // the right edge. If it intersects the measured pill, park just left of
     // the pill with an 8px gap.
