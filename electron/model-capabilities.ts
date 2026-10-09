@@ -560,6 +560,8 @@ export function acpCatalogModelId(modelId: string, description?: string): string
  * which would send the chat down the image-generation path).
  */
 export function acpCatalogCapabilities(modelId: string, description?: string): ModelCapabilities {
+    // A malformed stored row must not take down every caller (GET /api/providers maps all models at once).
+    if (typeof modelId !== 'string') return {};
     const catalog = capabilitiesCache?.data[acpCatalogModelId(modelId, description)];
     if (!catalog) return {};
     const facts: ModelCapabilities = {};

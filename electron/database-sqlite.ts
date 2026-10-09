@@ -2303,12 +2303,21 @@ export class DatabaseService {
                     } catch {
                         enabledModels = [];
                     }
+                    // `models` holds plain ids since migrateProviderModelsToIds; only rows from
+                    // before it hold objects. Reading an id string as an object wrote an
+                    // id-less `{ isManual: true }` entry, which crashed GET /api/providers.
+                    enabledModels = (Array.isArray(enabledModels) ? enabledModels : [])
+                        .map(m => (typeof m === 'string' ? { id: m } : m))
+                        .filter(m => typeof m?.id === 'string' && m.id.length > 0);
 
                     // If available_models is already populated, only ensure enabled models are included
                     if (currentAvailableModels.length > 0) {
+                        // Drop the id-less entries that bug left behind.
+                        const validAvailableModels = currentAvailableModels.filter(m => typeof m?.id === 'string' && m.id.length > 0);
+                        let updated = validAvailableModels.length !== currentAvailableModels.length;
+                        currentAvailableModels = validAvailableModels;
                         // Ensure all enabled models are in available_models
                         const availableModelIds = new Set(currentAvailableModels.map(m => m.id));
-                        let updated = false;
 
                         for (const enabledModel of enabledModels) {
                             if (!availableModelIds.has(enabledModel.id)) {
