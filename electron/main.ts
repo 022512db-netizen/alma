@@ -1960,6 +1960,14 @@ app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (_e, webPreferences) => {
         webPreferences.preload = WEBVIEW_GUEST_PRELOAD;
     });
+    // A page's beforeunload handler silently cancels closing its window, and
+    // on macOS that cancels the whole app.quit() — so a site the agent browser
+    // had interacted with (forms, editors) kept Alma alive at Cmd+Q and
+    // blocked system restart/shutdown (Discord: Alex). Once a quit is
+    // underway, always let pages unload.
+    contents.on('will-prevent-unload', e => {
+        if (isIntentionalQuit) e.preventDefault();
+    });
     if (contents.getType() !== 'webview') return;
     // Browser environments each have their own session; keep the proxy on all of them.
     onBrowserGuestCreated(contents);

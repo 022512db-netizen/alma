@@ -115,6 +115,9 @@ class NotificationsManager {
      */
     private themeSnapshot: NotificationThemeSnapshot | null = null;
 
+    /** Set on before-quit; no panel may be (re)created while the app quits. */
+    private quitting = false;
+
     constructor(opts: { rendererDist: string; viteDevServerUrl: string | undefined; preloadPath: string }) {
         this.rendererDist = opts.rendererDist;
         this.viteDevServerUrl = opts.viteDevServerUrl;
@@ -136,6 +139,19 @@ class NotificationsManager {
         }
         this.registerIpc();
         this.registerDevShortcut();
+        // The fallback panel is `closable: false`, and on macOS a window that
+        // cannot be closed cancels app.quit() — so a toast that was up (or
+        // queued) at Cmd+Q / restart time kept Alma alive and blocked macOS
+        // shutdown (Discord: Alex). Tear it down before windows are closed.
+        app.on('before-quit', () => {
+            this.quitting = true;
+            this.cancelIdleDestroy();
+            if (this.panel && !this.panel.isDestroyed()) {
+                this.panel.destroy();
+            }
+            this.panel = null;
+            this.rendererReady = false;
+        });
     }
 
     /**
@@ -304,6 +320,7 @@ class NotificationsManager {
     }
 
     private async ensurePanel(): Promise<BrowserWindow | null> {
+        if (this.quitting) return null;
         if (this.panel && !this.panel.isDestroyed()) {
             this.repositionPanelOnCursorDisplay(this.panel);
             return this.panel;
@@ -433,6 +450,10 @@ class NotificationsManager {
             screen.off('display-metrics-changed', handleDisplayChange);
         });
 
+        if (this.quitting) {
+            panel.destroy();
+            return null;
+        }
         this.panel = panel;
         return panel;
     }
