@@ -1216,7 +1216,10 @@ const ToolCallBlock = memo(function ToolCallBlock({
                                         output={'output' in part ? part.output : undefined}
                                         errorText={'errorText' in part ? part.errorText : undefined}
                                         toolName={toolName}
-                                        suppressImages={!!inlineImages}
+                                        // The image is already on screen: below this card, or —
+                                        // with suppressInlineImages — below the activity segment.
+                                        // Expanding the card must not draw it a second time.
+                                        suppressImages={!!rawInlineImages}
                                         defaultCollapsed={(toolName === 'Edit' || toolName === 'Write') && !headless}
                                         streamingOutput={
                                             'streamingOutput' in part
