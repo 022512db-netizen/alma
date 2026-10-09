@@ -259,7 +259,19 @@ export function SelectionReferenceToolbar({ threadId }: { threadId: string | nul
                           ref={toolbarRef}
                           role="toolbar"
                           onMouseDown={e => e.preventDefault()}
-                          style={{ position: 'fixed', top, left, zIndex: 60, maxWidth: `calc(100vw - ${2 * EDGE_MARGIN}px)` }}
+                          // no-drag: a selection near the top of the chat puts the
+                          // toolbar over the title bar's drag region, which swallowed
+                          // every click on it (Discord: Margma).
+                          style={
+                              {
+                                  position: 'fixed',
+                                  top,
+                                  left,
+                                  zIndex: 60,
+                                  maxWidth: `calc(100vw - ${2 * EDGE_MARGIN}px)`,
+                                  WebkitAppRegion: 'no-drag',
+                              } as React.CSSProperties
+                          }
                           // A window narrower than the actions wraps them onto a second row whole.
                           className="flex w-max flex-wrap items-stretch [&>*]:whitespace-nowrap divide-x divide-border rounded-md border border-border bg-popover text-xs font-medium text-popover-foreground shadow-md"
                       >
