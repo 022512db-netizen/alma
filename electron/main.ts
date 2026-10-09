@@ -1590,9 +1590,18 @@ async function createWindow() {
     });
 
     // Save window state before closing
-    win.on('close', () => {
+    win.on('close', event => {
         if (win && !win.isDestroyed()) {
             saveWindowState(win);
+        }
+        // On tiling compositors the in-app × (which hides to the tray) is not
+        // rendered, so the compositor's close keybind is the only way to close
+        // the window. Treat it like the × instead of letting window-all-closed
+        // quit the app (Discord: Kano on Omarchy). Real quits set
+        // isIntentionalQuit in before-quit first.
+        if (!isIntentionalQuit && tray && process.platform === 'linux' && shouldHideWindowControls() && win && !win.isDestroyed()) {
+            event.preventDefault();
+            win.hide();
         }
     });
 
