@@ -2742,6 +2742,13 @@ interface ChatMessageProps {
     onRetryStart?: (messageId: string) => void;
     onRollbackRequest?: (messageId: string, mode: 'files-only' | 'files-and-messages') => Promise<void> | void;
     isDeleting?: boolean;
+    /**
+     * Whether this message belongs to the turn that is generating right now
+     * (the prompt being answered or the reply streaming). Only deleting such a
+     * message stops generation; deleting an older message must not interrupt
+     * the reply. Left undefined, deletion always stops generation.
+     */
+    isInLiveTurn?: boolean;
 }
 
 export const ChatMessageCard = memo(function ChatMessageCard({
@@ -2767,6 +2774,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     onRetryStart,
     onRollbackRequest,
     isDeleting = false,
+    isInLiveTurn,
 }: ChatMessageProps) {
     const renderStart = performance.now();
 
@@ -4124,7 +4132,9 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                         className="w-full text-left px-3 h-8 leading-8 text-destructive hover:bg-destructive/10 flex items-center gap-2"
                                         onClick={async () => {
                                             try {
-                                                await chatThreadManager.stopGeneration(threadId).catch(() => {});
+                                                if (isInLiveTurn ?? true) {
+                                                    await chatThreadManager.stopGeneration(threadId).catch(() => {});
+                                                }
                                                 await chatThreadManager.deleteMessage(message.id, threadId);
                                                 setMenuOpen(false);
                                             } catch (err) {

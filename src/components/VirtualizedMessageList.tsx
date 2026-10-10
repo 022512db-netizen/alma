@@ -774,6 +774,14 @@ export const VirtualizedMessageList = memo(
                 }
                 return messages.length - 1;
             }, [messages]);
+            // The running turn starts at the last user message; deleting anything
+            // before it must not stop the reply that is still generating.
+            const liveTurnStartIndex = useMemo(() => {
+                for (let i = messages.length - 1; i >= 0; i--) {
+                    if (messages[i].message.role === 'user') return i;
+                }
+                return 0;
+            }, [messages]);
             const itemContent = useCallback(
                 (index: number, message: ChatMessage) => {
                     const isLastMessage = index === liveTailIndex;
@@ -818,6 +826,7 @@ export const VirtualizedMessageList = memo(
                                 onViewExtractedSkill={onViewExtractedSkill}
                                 subagentMessages={subagentMessagesByOwner.get(message.id)}
                                 isDeleting={Boolean(deletingMessageIds?.has(message.id))}
+                                isInLiveTurn={isLoading && index >= liveTurnStartIndex}
                                 onEditRequest={onEditRequest}
                                 onBranchRequest={onBranchRequest}
                                 onRetryStart={onRetryStart}
@@ -828,6 +837,7 @@ export const VirtualizedMessageList = memo(
                 },
                 [
                     liveTailIndex,
+                    liveTurnStartIndex,
                     messages,
                     nextAssistantByUserId,
                     threadId,
