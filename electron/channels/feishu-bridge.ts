@@ -435,9 +435,9 @@ export class FeishuBridge {
                             }
                         }
                         if (recovered) {
-                            const sent = await this.bot?.sendMessage(channelId, recovered);
-                            if (!sent) {
-                                this.log('[FeishuBridge] Idle timeout: sendMessage failed, retrying without replyTo...');
+                            const outcome = await this.bot?.sendMessageWithOutcome(channelId, recovered);
+                            if (outcome?.delivery === 'failed') {
+                                this.log('[FeishuBridge] Idle timeout: sendMessage failed, retrying once...');
                                 await this.bot?.sendMessage(channelId, recovered).catch(() => {});
                             }
                         }
@@ -888,6 +888,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             }
         }
 
+        let textDeliveryAttempted = false;
         try {
             gen.completed = true;
             if (gen.generationTimer) clearInterval(gen.generationTimer);
@@ -954,12 +955,15 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 // Log bot reply
                 this.appendChatLog(gen.channelId, 'Alma', cleanedText.substring(0, 500), true, Date.now());
                 const replyTo = gen.isGroupChat ? gen.userMessageId : undefined;
-                let sent = await this.bot?.sendMessage(gen.channelId, cleanedText, replyTo);
-                if (!sent) {
+                textDeliveryAttempted = true;
+                const outcome = await this.bot?.sendMessageWithOutcome(gen.channelId, cleanedText, replyTo);
+                // Only a definite rejection may be retried: after a timeout the
+                // message may already be in the chat, and a resend duplicates it.
+                if (outcome?.delivery === 'failed' && replyTo) {
                     // Retry once without replyTo (replyTo target may be invalid)
                     this.log('[FeishuBridge] sendMessage failed, retrying without replyTo...');
-                    sent = await this.bot?.sendMessage(gen.channelId, cleanedText).catch(() => null);
-                    if (!sent) {
+                    const retry = await this.bot?.sendMessageWithOutcome(gen.channelId, cleanedText);
+                    if (retry?.delivery === 'failed') {
                         this.log('[FeishuBridge] sendMessage retry also failed for channel:', gen.channelId);
                     }
                 }
@@ -979,7 +983,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths));
         } catch (err) {
             this.log('[FeishuBridge] handleGenerationCompleted error:', err);
-            if (gen.accumulatedText?.trim()) {
+            if (!textDeliveryAttempted && gen.accumulatedText?.trim()) {
                 await this.bot?.sendMessage(gen.channelId, gen.accumulatedText).catch(() => {});
             }
         } finally {

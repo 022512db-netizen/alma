@@ -62,6 +62,15 @@ function fileLog(logName: string, msg: string, ...args: unknown[]) {
     console.log(msg, ...args);
 }
 
+/** Feishu answered and refused the request, so nothing was delivered. */
+export class LarkApiRejectedError extends Error {}
+
+/**
+ * `unknown` covers a lark-cli timeout or an unreadable response: the message
+ * may already be in the chat, so resending it would post a duplicate.
+ */
+export type FeishuSendOutcome = { messageId: string | null; delivery: 'sent' | 'failed' | 'unknown' };
+
 export class FeishuBot {
     private readonly brand: FeishuBrand;
     private readonly manager: LarkCliManager;
@@ -166,10 +175,10 @@ export class FeishuBot {
         const parsed = this.manager.parseJson(stdout) ?? this.manager.parseJson(stderr);
         if (parsed && parsed.ok === false) {
             const msg = parsed.error?.message || JSON.stringify(parsed.error || parsed).slice(0, 300);
-            throw new Error(`lark-cli ${label} failed: ${msg}`);
+            throw new LarkApiRejectedError(`lark-cli ${label} failed: ${msg}`);
         }
         if (parsed && typeof parsed.code === 'number' && parsed.code !== 0) {
-            throw new Error(`lark-cli ${label} API error ${parsed.code}: ${parsed.msg || ''}`);
+            throw new LarkApiRejectedError(`lark-cli ${label} API error ${parsed.code}: ${parsed.msg || ''}`);
         }
         if (code !== 0) {
             throw new Error(`lark-cli ${label} exited ${code}: ${(stderr || stdout).slice(0, 300)}`);
@@ -589,9 +598,14 @@ export class FeishuBot {
     }
 
     async sendMessage(chatId: string, text: string, replyToMessageId?: string): Promise<string | null> {
+        return (await this.sendMessageWithOutcome(chatId, text, replyToMessageId)).messageId;
+    }
+
+    async sendMessageWithOutcome(chatId: string, text: string, replyToMessageId?: string): Promise<FeishuSendOutcome> {
+        const chunks = this.splitTextForSend(text);
+        let sentMessageId: string | null = null;
+        let sentChunks = 0;
         try {
-            const chunks = this.splitTextForSend(text);
-            let sentMessageId: string | null = null;
             for (let i = 0; i < chunks.length; i++) {
                 let data: any;
                 // Only the first chunk is sent as a reply; the rest follow as plain messages
@@ -605,17 +619,23 @@ export class FeishuBot {
                         data: { receive_id: chatId, msg_type: 'text', content: JSON.stringify({ text: chunks[i] }) },
                     });
                 }
+                sentChunks++;
                 sentMessageId = data?.message_id || sentMessageId;
             }
+        } catch (err) {
+            this.log(`${this.logTag} sendMessage error:`, err instanceof Error ? err.message : err);
+            const failed = sentChunks === 0 && err instanceof LarkApiRejectedError;
+            return { messageId: sentMessageId, delivery: failed ? 'failed' : 'unknown' };
+        }
 
+        try {
             this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, undefined, sentMessageId || undefined);
             this.lastBotReplyTime.set(chatId, Date.now());
             this.saveState();
-            return sentMessageId;
         } catch (err) {
-            this.log(`${this.logTag} sendMessage error:`, err instanceof Error ? err.message : err);
-            return null;
+            this.log(`${this.logTag} sendMessage bookkeeping error:`, err instanceof Error ? err.message : err);
         }
+        return { messageId: sentMessageId, delivery: 'sent' };
     }
 
     async sendPhoto(chatId: string, filePath: string, caption?: string): Promise<string | null> {
