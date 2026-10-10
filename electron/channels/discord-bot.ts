@@ -65,6 +65,17 @@ interface GroupMessage {
     userId?: string;
 }
 
+/**
+ * Whether a bare "alma" in a guild message counts as addressing the bot.
+ * Mention-only mode means a real @mention, reply, DM or command — a substring
+ * match would bypass it. Other bots never trigger it either: two bots that
+ * both say "alma" otherwise answer each other forever.
+ */
+export function nameMentionTriggersReply(text: string, opts: { mentionOnly: boolean; fromBot: boolean }): boolean {
+    if (opts.mentionOnly || opts.fromBot) return false;
+    return text.toLowerCase().includes('alma');
+}
+
 export class DiscordBot {
     private client: Client;
     private seenMessages = new BoundedSeenSet();
@@ -376,7 +387,10 @@ export class DiscordBot {
         const isReplyToBot = msg.reference?.messageId
             ? (await msg.channel.messages.fetch(msg.reference.messageId).catch(() => null))?.author?.id === this.botId
             : false;
-        const isNameMentioned = routingText.toLowerCase().includes('alma');
+        const isNameMentioned = nameMentionTriggersReply(routingText, {
+            mentionOnly: this.ignoreNonMentionMessages || this.replyToMentions,
+            fromBot: msg.author.bot,
+        });
         const isCommand = text.startsWith('!') || text.startsWith('/');
 
         if (isDM || isMentioned || isReplyToBot || isNameMentioned || isCommand) {
