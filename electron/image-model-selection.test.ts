@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
+import { isImageOnlyModelName } from './image-model-name';
 import { getModelCapabilitiesForApiSync } from './model-capabilities';
 
 describe('isImageModelForPicker', () => {
@@ -11,6 +12,21 @@ describe('isImageModelForPicker', () => {
         expect(isImageModelForPicker('microsoft/mai-image-2.6')).toBe(true);
         expect(isImageModelForPicker('microsoft/mai-image-2.6-flash')).toBe(true);
         expect(getModelCapabilitiesForApiSync('microsoft/mai-image-2.6', 'openrouter').imageOutput).toBe(true);
+    });
+
+    // Discord (yuancjun): a custom provider whose namespace merely contained the
+    // letters "imagen" sent every chat message down the image-generation path.
+    it('treats imagen as a word, not a substring', () => {
+        for (const id of ['aaimagenaa/qwen3-235b', 'teamimagenai/glm-4.6']) {
+            expect(isImageModelForPicker(id)).toBe(false);
+            expect(getModelCapabilitiesForApiSync(id, 'custom').imageOutput).not.toBe(true);
+            expect(isImageOnlyModelName(id)).toBe(false);
+        }
+        for (const id of ['imagen-4.0-generate-001', 'google/imagen-4', 'imagen4-ultra']) {
+            expect(isImageModelForPicker(id)).toBe(true);
+            expect(getModelCapabilitiesForApiSync(id, 'custom').imageOutput).toBe(true);
+            expect(isImageOnlyModelName(id)).toBe(true);
+        }
     });
 
     it('does not include a normal chat model without image output', () => {

@@ -973,8 +973,10 @@ Environment:
                     process.exit(1);
                 }
                 // Block image-only models as default chat model
-                const imageOnlyPatterns = ['nano-banana', 'imagen', 'image-generation', 'dall-e', 'stable-diffusion'];
-                if (imageOnlyPatterns.some(p => modelId.toLowerCase().includes(p))) {
+                // `imagen` only as a word of its own: ids that merely contain the letters are text models.
+                const imageOnlyPatterns = ['nano-banana', 'image-generation', 'dall-e', 'stable-diffusion'];
+                const id = modelId.toLowerCase();
+                if (imageOnlyPatterns.some(p => id.includes(p)) || /(?<![a-z])imagen(?![a-z])/.test(id)) {
                     console.error(
                         `❌ "${modelId}" is an image generation model. Use the image-gen skill for image generation instead of changing the default chat model.`
                     );

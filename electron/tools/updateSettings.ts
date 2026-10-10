@@ -1,5 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
+import { isImageOnlyModelName } from '../image-model-name';
 
 const updateSettingsInputSchema = z.object({
     path: z.string().describe('Dot-separated path to the setting to update. Examples: "tts.auto", "chat.defaultModel", "telegram.defaultModel"'),
@@ -32,8 +33,7 @@ export const updateSettingsTool = tool({
     execute: async ({ path, value }) => {
         // Validate: reject image-only models as defaultModel
         if ((path === 'chat.defaultModel' || path === 'telegram.defaultModel') && typeof value === 'string') {
-            const imagePatterns = ['nano-banana', 'imagen', 'image-generation', 'dall-e', 'stable-diffusion'];
-            if (imagePatterns.some(p => value.toLowerCase().includes(p))) {
+            if (isImageOnlyModelName(value)) {
                 return {
                     success: false,
                     message: `Cannot set ${path} to an image generation model (${value}). Use the image-gen skill instead.`,

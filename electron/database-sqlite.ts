@@ -257,6 +257,7 @@ import {
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
 import { tokenizeForIndex, tokenizeForSearch } from './tokenizer';
+import { isImageModelForPicker } from './image-model-selection';
 import { buildAgentMissionSummary, type AgentCrewTimeline, type AgentMissionWithTimeline } from '../src/lib/agentCrew';
 
 const _require = createRequire(import.meta.url);
@@ -1987,6 +1988,9 @@ export class DatabaseService {
         // This clarifies that it stores user overrides, not full auto-detected capabilities
         this.migrateCapabilitiesToCapabilityOverrides();
 
+        // Migration: Drop imageOutput that a bare "imagen" substring put on text models
+        this.migrateUnboundedImagenImageOutput();
+
         // Migration: Add harness columns to agent_missions
         try {
             this.sqlite.exec('ALTER TABLE agent_missions ADD COLUMN harness_mode TEXT');
@@ -2642,6 +2646,56 @@ export class DatabaseService {
             console.log('Capabilities to capabilityOverrides migration completed');
         } catch (err) {
             console.error('Error during capabilities to capabilityOverrides migration:', err);
+        }
+    }
+
+    /**
+     * Migration: drop the `imageOutput: true` that the old name guess saved on
+     * models whose id merely contains the letters "imagen" (`teamimagenai/qwen3`).
+     * A fetch stores the guessed capabilities, so fixing the guess alone left
+     * those models routing every chat message to image generation. Only the
+     * auto-detected `capabilities` is touched; a user's own override stays.
+     */
+    private migrateUnboundedImagenImageOutput(): void {
+        if (!this.sqlite) return;
+
+        const MIGRATION_NAME = 'unbounded_imagen_image_output_v1';
+        if (this.hasMigrationRun(MIGRATION_NAME)) return;
+
+        try {
+            const allProviders = this.sqlite.prepare('SELECT id, available_models FROM providers').all() as Array<{
+                id: string;
+                available_models: string | null;
+            }>;
+            for (const provider of allProviders) {
+                let availableModels: StoredProviderModel[];
+                try {
+                    availableModels = JSON.parse(provider.available_models || '[]');
+                } catch {
+                    continue;
+                }
+                if (!Array.isArray(availableModels)) continue;
+
+                let needsUpdate = false;
+                for (const model of availableModels) {
+                    if (
+                        model?.capabilities?.imageOutput === true &&
+                        typeof model.id === 'string' &&
+                        /imagen/i.test(model.id) &&
+                        !isImageModelForPicker(model.id)
+                    ) {
+                        delete model.capabilities.imageOutput;
+                        needsUpdate = true;
+                    }
+                }
+                if (needsUpdate) {
+                    this.sqlite.prepare('UPDATE providers SET available_models = ? WHERE id = ?').run(JSON.stringify(availableModels), provider.id);
+                    console.log(`Migrated provider ${provider.id}: cleared imageOutput guessed from an "imagen" substring`);
+                }
+            }
+            this.markMigrationComplete(MIGRATION_NAME);
+        } catch (err) {
+            console.error('Error during unbounded imagen imageOutput migration:', err);
         }
     }
 

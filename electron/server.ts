@@ -231,6 +231,7 @@ import {
 } from './model-capabilities';
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
 import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
+import { IMAGEN_MODEL_NAME_RE, isImageOnlyModelName } from './image-model-name';
 import {
     composePluginModelCapabilities,
     resolveModelCapabilities,
@@ -14797,13 +14798,12 @@ export class APIServer {
             }
 
             // Validate defaultModel — reject image-only models
-            const imageModelPatterns = ['nano-banana', 'imagen', 'image-generation', 'dall-e', 'stable-diffusion'];
             const modelPaths = [
                 { key: 'chat.defaultModel', val: settingsData?.chat?.defaultModel },
                 { key: 'telegram.defaultModel', val: settingsData?.telegram?.defaultModel },
             ];
             for (const { key, val } of modelPaths) {
-                if (typeof val === 'string' && imageModelPatterns.some(p => val.toLowerCase().includes(p))) {
+                if (typeof val === 'string' && isImageOnlyModelName(val)) {
                     return res.status(400).json({
                         error: `Cannot set ${key} to an image generation model. Use the image-gen skill instead.`,
                     });
@@ -18778,8 +18778,7 @@ ${memoryList}`;
 
                 // Force disable all tools and skills for image generation models (e.g., nano-banana)
                 // These models generate images and should not have access to tools or skills
-                const imageGenModelPatterns = ['nano-banana', 'imagen', 'image-generation', 'dall-e', 'stable-diffusion'];
-                const forceNoTools = imageGenModelPatterns.some(p => modelId.toLowerCase().includes(p));
+                const forceNoTools = isImageOnlyModelName(modelId);
                 if (forceNoTools) {
                     console.log(`[Tools] Force-disabling all tools and skills for image generation model: ${modelId}`);
                 }
@@ -22489,7 +22488,7 @@ Never:
 
                     // Wrap message stream with inactivity timeout to detect hung streams
                     // Use longer timeout for image generation models (nano-banana etc.) since they have large gaps between chunks
-                    const isImageGenModel = modelId?.includes('nano-banana') || modelId?.includes('imagen');
+                    const isImageGenModel = !!modelId && (modelId.includes('nano-banana') || IMAGEN_MODEL_NAME_RE.test(modelId));
                     const threadForTimeout = databaseService.getThreadById(threadId);
                     const isCronJob = threadForTimeout ? isCronThread(threadForTimeout) : false;
                     // Cron jobs use tools heavily (web search, bash, etc.) — give 5 min timeout.

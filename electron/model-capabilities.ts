@@ -522,7 +522,7 @@ const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partia
         // a provider /models fetch stores them WITHOUT imageOutput — e.g. gpt-image-2). Force it on
         // authoritatively so image features (the aspect control, image routing) recognize them.
         pattern:
-            /(?:^(?:chatgpt-image|gpt-image))|mai-image|nano-banana|gemini-[\w.-]*image|grok.*imag(?:e|ine)|imagen|dall[-.\s]?e|stable[-\s]?diffusion|\bsdxl\b|\bflux\b/i,
+            /(?:^(?:chatgpt-image|gpt-image))|mai-image|nano-banana|gemini-[\w.-]*image|grok.*imag(?:e|ine)|(?<![a-z])imagen(?![a-z])|dall[-.\s]?e|stable[-\s]?diffusion|\bsdxl\b|\bflux\b/i,
         overrides: {
             imageOutput: true,
         },
