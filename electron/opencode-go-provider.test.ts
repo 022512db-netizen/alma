@@ -138,6 +138,8 @@ describe('resolveOpenCodeGoApiFormat', () => {
     it('falls back to the documented model families for old catalogs', () => {
         expect(resolveOpenCodeGoApiFormat('minimax-m3')).toBe('anthropic');
         expect(resolveOpenCodeGoApiFormat('qwen3.7-plus')).toBe('anthropic');
+        expect(resolveOpenCodeGoApiFormat('claude-haiku-5-5')).toBe('anthropic');
+        expect(resolveOpenCodeGoApiFormat('claude-haiku-5.5')).toBe('anthropic');
         expect(resolveOpenCodeGoApiFormat('kimi-k3')).toBe('openai-chat');
         expect(resolveOpenCodeGoApiFormat('deepseek-v4-pro')).toBe('openai-chat');
         // Responses-only families (models.dev: provider.npm "@ai-sdk/openai").
@@ -150,6 +152,12 @@ describe('resolveOpenCodeGoApiFormat', () => {
         expect(getOpenCodeGoModelApiFormat('custom-qwen', [{ id: 'custom-qwen', apiFormat: 'openai-chat' }])).toBe('openai-chat');
         expect(getOpenCodeGoModelApiFormat('custom-model', [{ id: 'custom-model', apiFormat: 'anthropic' }])).toBe('anthropic');
         expect(getOpenCodeGoModelApiFormat('custom-model', [{ id: 'custom-model', apiFormat: 'openai-responses' }])).toBe('openai-responses');
+    });
+
+    it('upgrades a stale persisted openai-chat guess for Claude to the Messages endpoint', () => {
+        // Discord su1feng: claude-haiku-5.5 stored as openai-chat failed the
+        // connection test with "Model does not support this protocol."
+        expect(getOpenCodeGoModelApiFormat('claude-haiku-5-5', [{ id: 'claude-haiku-5-5', apiFormat: 'openai-chat' }])).toBe('anthropic');
     });
 
     it('upgrades a stale persisted openai-chat guess for Responses-only families', () => {

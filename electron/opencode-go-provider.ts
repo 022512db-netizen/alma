@@ -29,7 +29,13 @@ export interface OpenCodeGoCatalogModel {
 
 type UnknownRecord = Record<string, unknown>;
 
-const ANTHROPIC_MODEL_FAMILIES = [/^minimax-/i, /^qwen/i];
+/**
+ * Claude models on OpenCode Go are Messages-only (models.dev: provider.npm
+ * "@ai-sdk/anthropic"); Chat Completions rejects them with "Model does not
+ * support this protocol."
+ */
+const CLAUDE_MODEL_FAMILY = /^claude-/i;
+const ANTHROPIC_MODEL_FAMILIES = [/^minimax-/i, /^qwen/i, CLAUDE_MODEL_FAMILY];
 /**
  * Families OpenCode Go serves only through the OpenAI Responses API
  * (`POST /responses`). Mirrors models.dev, where these opencode-go entries
@@ -171,6 +177,9 @@ export function getOpenCodeGoModelApiFormat(modelId: string, availableModels?: O
     // families. Let the current heuristic upgrade it instead of making users
     // re-fetch models; an explicit 'anthropic' or 'openai-responses' stays.
     if (stored === 'openai-chat' && resolved === 'openai-responses') return resolved;
+    // Same for Claude, which an older Alma stored as 'openai-chat' too. Only
+    // Claude: a stored 'openai-chat' on a custom Qwen/MiniMax id is honored.
+    if (stored === 'openai-chat' && CLAUDE_MODEL_FAMILY.test(modelId)) return 'anthropic';
     return stored === 'anthropic' || stored === 'openai-chat' || stored === 'openai-responses' ? stored : resolved;
 }
 
