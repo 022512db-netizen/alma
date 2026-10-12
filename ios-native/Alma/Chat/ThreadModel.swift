@@ -326,15 +326,38 @@ final class ThreadModel {
         for (i, f) in files.enumerated() where f.dataURL.hasPrefix("data:image/") {
             let data = try await api.imageData(url: f.dataURL)
             let t0 = Date()
-            do {
-                let uploaded = try await api.uploadImage(data, mediaType: f.mediaType)
-                out[i].dataURL = uploaded.url
-                Log.chat.info("send: uploaded \(f.filename) \(data.count)B in \(Date().timeIntervalSince(t0).secs)")
-            } catch let e as APIError where e.status == 404 {
-                Log.chat.error("send: Mac has no upload endpoint; sending \(f.filename) inline")
+            var attempt = 0
+            while true {
+                do {
+                    let uploaded = try await api.uploadImage(data, mediaType: f.mediaType)
+                    out[i].dataURL = uploaded.url
+                    Log.chat.info("send: uploaded \(f.filename) \(data.count)B in \(Date().timeIntervalSince(t0).secs)")
+                } catch let e as APIError where e.status == 404 {
+                    Log.chat.error("send: Mac has no upload endpoint; sending \(f.filename) inline")
+                } catch where attempt < Self.uploadRetryDelays.count && Self.isTunnelDrop(error) {
+                    // The tunnel often dies while the camera is up (the app
+                    // is backgrounded); the upload is idempotent by hash, so
+                    // ride a fresh tunnel instead of failing the send.
+                    Log.chat.error("send: upload of \(f.filename) hit a dropped tunnel (\(error.localizedDescription)); retrying")
+                    try await Task.sleep(for: Self.uploadRetryDelays[attempt])
+                    attempt += 1
+                    continue
+                }
+                break
             }
         }
         return out
+    }
+
+    private static let uploadRetryDelays: [Duration] = [.milliseconds(500), .seconds(2)]
+
+    private static func isTunnelDrop(_ error: Error) -> Bool {
+        if error is URLError { return true }
+        guard let e = error as? RelayError else { return false }
+        switch e {
+        case .notConnected, .timeout, .closed: return true
+        default: return false
+        }
     }
 
     /// Automatic resends per message before the bubble waits for Retry.
