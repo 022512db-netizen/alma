@@ -140,10 +140,12 @@ class SkillsManager {
      * Get every project-local directory skills are *read* from, in priority
      * order (later entries win). Besides Alma's own `.alma/skills`, a project
      * may ship skills in the cross-agent `.agents/skills` convention
-     * (skills.sh ecosystem, same as ~/.agents/skills).
+     * (skills.sh ecosystem, same as ~/.agents/skills) or Claude Code's
+     * `.claude/skills` (same as ~/.claude/skills, which is already read
+     * globally — the project copy was the one convention left unscanned).
      */
     getProjectSkillsReadPaths(workspacePath: string): string[] {
-        return [path.join(workspacePath, '.agents', 'skills'), this.getProjectSkillsPath(workspacePath)];
+        return [path.join(workspacePath, '.claude', 'skills'), path.join(workspacePath, '.agents', 'skills'), this.getProjectSkillsPath(workspacePath)];
     }
 
     /**
@@ -232,7 +234,11 @@ class SkillsManager {
      * directory — scripts referenced by the skill run remotely via Bash anyway.
      */
     private async scanRemoteProjectSkills(hostId: string, workspacePath: string): Promise<FileSystemSkill[]> {
-        const roots = [path.posix.join(workspacePath, '.agents', 'skills'), path.posix.join(workspacePath, '.alma', 'skills')];
+        const roots = [
+            path.posix.join(workspacePath, '.claude', 'skills'),
+            path.posix.join(workspacePath, '.agents', 'skills'),
+            path.posix.join(workspacePath, '.alma', 'skills'),
+        ];
         const byName = new Map<string, FileSystemSkill>();
         // Later roots win, matching getProjectSkillsReadPaths' priority order.
         for (const root of roots) {
@@ -447,8 +453,8 @@ class SkillsManager {
         const marketplaceSkills = await this.scanMarketplacePlugins();
         console.log(`[Skills] Found ${marketplaceSkills.length} marketplace skills`);
 
-        // Scan project skills if workspace provided — both <ws>/.agents/skills
-        // and <ws>/.alma/skills (remote workspaces scan them on the host through
+        // Scan project skills if workspace provided — <ws>/.claude/skills,
+        // <ws>/.agents/skills and <ws>/.alma/skills (remote workspaces scan them on the host through
         // the daemon)
         let projectSkills: FileSystemSkill[] = [];
         if (workspacePath) {
@@ -458,7 +464,7 @@ class SkillsManager {
                 projectSkills = await this.scanRemoteProjectSkills(remoteHostId, workspacePath);
             } else {
                 const byName = new Map<string, FileSystemSkill>();
-                // Later roots win: .alma/skills overrides a same-named .agents/skills
+                // Later roots win: .alma/skills overrides .agents/skills overrides .claude/skills
                 for (const projectPath of this.getProjectSkillsReadPaths(workspacePath)) {
                     for (const skill of await this.scanSkillsDirectory(projectPath, 'project')) {
                         byName.set(skill.name.toLowerCase(), skill);
