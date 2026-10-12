@@ -436,7 +436,7 @@ export function Chat({
 
     // The floating composer's own element: measured for the tuck distance,
     // and treated as "near the bottom" whenever the pointer is on it.
-    const inputContainerRef = useRef<HTMLDivElement>(null);
+    const inputContainerRef = useRef<HTMLDivElement | null>(null);
 
     // The click that opens the composer must not also be delivered to whatever
     // the composer puts under the cursor. Expanding replaces a 48px pill with a
@@ -1838,29 +1838,26 @@ export function Chat({
         }
     }, []);
 
-    useEffect(() => {
-        const inputContainer = inputContainerRef.current;
-        if (!inputContainer) return;
-
-        const height = inputContainer.getBoundingClientRect().height;
-        setInputHeight(height);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [inputContainerRef.current]);
-
-    // Monitor input container height
-    useEffect(() => {
-        const inputContainer = inputContainerRef.current;
-        if (!inputContainer) return;
-
-        const resizeObserver = new ResizeObserver(() => {
-            // Use getBoundingClientRect for accurate border-box height
-            const height = inputContainer.getBoundingClientRect().height;
-            setInputHeight(height);
-        });
-
-        resizeObserver.observe(inputContainer);
-        return () => resizeObserver.disconnect();
+    // Monitor input container height. Armed from a callback ref, not a mount
+    // effect: Chat renders a blank pane until the thread arrives, so a mount
+    // effect saw no composer and never observed it — inputHeight then froze at
+    // its first measurement, and anything that grew the composer later (the
+    // generation-error banner) slid under the timeline rail, whose band ends at
+    // the stale composer top (喜欢一个人: "报错弹窗的关闭「×」和聊天位置横线重叠了").
+    const inputObserverCleanupRef = useRef<(() => void) | null>(null);
+    const setInputContainer = useCallback((el: HTMLDivElement | null) => {
+        inputContainerRef.current = el;
+        inputObserverCleanupRef.current?.();
+        inputObserverCleanupRef.current = null;
+        if (!el) return;
+        // Use getBoundingClientRect for accurate border-box height
+        const update = () => setInputHeight(el.getBoundingClientRect().height);
+        update();
+        const resizeObserver = new ResizeObserver(update);
+        resizeObserver.observe(el);
+        inputObserverCleanupRef.current = () => resizeObserver.disconnect();
     }, []);
+    useEffect(() => () => inputObserverCleanupRef.current?.(), []);
 
     // Handle textarea height changes (from drag resize)
     const handleTextareaHeightChange = useCallback(() => {
@@ -3419,7 +3416,7 @@ export function Chat({
             {withFocusPortal(
                 artifactFocusMode,
                 <div
-                    ref={inputContainerRef}
+                    ref={setInputContainer}
                     onBlur={artifactFocusMode && !focusComposerCollapsed ? handleFocusComposerBlur : undefined}
                     className={cn(
                         'relative w-full transition-opacity ease-out pr-2.5',
