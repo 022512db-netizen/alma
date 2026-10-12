@@ -12,6 +12,8 @@ import type {
 } from '@ai-sdk/provider';
 import { wrapLanguageModel } from 'ai';
 
+import { dedupeToolCallIds, dedupeToolCallStream } from './tool-call-dedupe';
+
 function isV4ImageFile(value: unknown): value is LanguageModelV4FilePart {
     if (!value || typeof value !== 'object') return false;
     const part = value as { type?: unknown; mediaType?: unknown };
@@ -160,8 +162,12 @@ export function withUniversalMultimodalInput<T>(model: T): T {
                 specificationVersion: 'v3',
                 transformParams: async ({ params }: { params: LanguageModelV3CallOptions }) => ({
                     ...params,
-                    prompt: promoteToolResultImagesV3(params.prompt),
+                    prompt: promoteToolResultImagesV3(dedupeToolCallIds(params.prompt)),
                 }),
+                wrapStream: async ({ doStream }: { doStream: () => ReturnType<LanguageModelV3['doStream']> }) => {
+                    const result = await doStream();
+                    return { ...result, stream: dedupeToolCallStream(result.stream) };
+                },
             } as never,
         }) as unknown as T;
     }
@@ -170,7 +176,12 @@ export function withUniversalMultimodalInput<T>(model: T): T {
     return wrapLanguageModel({
         model: v4Model,
         middleware: {
-            transformParams: async ({ params }) => ({ ...params, prompt: promoteToolResultImagesV4(params.prompt) }) as LanguageModelV4CallOptions,
+            transformParams: async ({ params }) =>
+                ({ ...params, prompt: promoteToolResultImagesV4(dedupeToolCallIds(params.prompt)) }) as LanguageModelV4CallOptions,
+            wrapStream: async ({ doStream }) => {
+                const result = await doStream();
+                return { ...result, stream: dedupeToolCallStream(result.stream) };
+            },
         },
     }) as unknown as T;
 }

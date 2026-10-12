@@ -1443,7 +1443,7 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
                                 console.warn(
                                     `[normalizeMessagesForConversion] Duplicate toolCallId detected: ${toolPart.toolCallId}, using ${uniqueId} instead`
                                 );
-                                modifiedPart = { ...toolPart, toolCallId: uniqueId };
+                                modifiedPart = { ...modifiedPart, toolCallId: uniqueId };
                             }
                             usedToolCallIds.add(modifiedPart.toolCallId);
                         }
