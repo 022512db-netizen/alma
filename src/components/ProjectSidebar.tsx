@@ -41,7 +41,7 @@ import { CrystalDock } from '@/components/crystal/CrystalDock';
 import { SettingsWindowChip } from '@/components/SettingsWindowChip';
 import { ProjectCardDialog } from '@/components/projects/ProjectCardDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useSelfHealingVirtualizer } from '@/hooks/useSelfHealingVirtualizer';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { UI_DENSITY_DEFAULT } from '@/lib/ui-appearance-defaults';
 import { projectGlyph, workspaceDisplayName } from '@/lib/workspaceDisplay';
@@ -1305,7 +1305,7 @@ export function ProjectSidebar({
     );
 
     // Virtualizer for efficient rendering
-    const rowVirtualizer = useVirtualizer({
+    const rowVirtualizer = useSelfHealingVirtualizer({
         count: virtualItems.length,
         getScrollElement: () => listParentRef.current,
         estimateSize: index => {

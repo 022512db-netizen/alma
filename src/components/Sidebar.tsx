@@ -22,7 +22,7 @@ import { PluginUpdatesBadge } from '@/components/PluginUpdatesBadge';
 import { CrystalDock } from '@/components/crystal/CrystalDock';
 import { SettingsWindowChip } from '@/components/SettingsWindowChip';
 import type { AutoUpdateStatusPayload } from '@/types';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useSelfHealingVirtualizer } from '@/hooks/useSelfHealingVirtualizer';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
@@ -625,7 +625,7 @@ export function Sidebar({
     // Keep ref updated for selection handlers
     renderedThreadsRef.current = renderedThreads;
 
-    const rowVirtualizer = useVirtualizer({
+    const rowVirtualizer = useSelfHealingVirtualizer({
         count: renderedThreads.length,
         getScrollElement: () => listParentRef.current,
         estimateSize: () => 64,

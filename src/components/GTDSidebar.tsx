@@ -71,7 +71,7 @@ import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
 import { settingsSyncClient } from '@/lib/settingsSync';
 import type { ThreadLabel } from '@/types/threadLabel';
 import type { GTDStatus, ChatThreadMetadata } from '@/types/chat';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useSelfHealingVirtualizer } from '@/hooks/useSelfHealingVirtualizer';
 
 interface GTDSidebarProps {
     className?: string;
@@ -849,7 +849,7 @@ export function GTDSidebar({
     }, [categorizedThreads, favoritesOpen, statusSections, labelSections, expandedSections, labels, t]);
 
     // Virtualizer
-    const rowVirtualizer = useVirtualizer({
+    const rowVirtualizer = useSelfHealingVirtualizer({
         count: virtualItems.length,
         getScrollElement: () => scrollContainerRef.current,
         estimateSize: index => {
