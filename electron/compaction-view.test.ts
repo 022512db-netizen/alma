@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { UIMessage } from 'ai';
-import { buildEffectiveMessages } from './compaction-view';
+import { buildEffectiveMessages, formatSentAtLocal } from './compaction-view';
 
 function row(id: string, role: UIMessage['role'], text: string, metadata?: Record<string, unknown>) {
     return {
@@ -16,6 +16,27 @@ describe('buildEffectiveMessages', () => {
         const out = buildEffectiveMessages([source]);
         expect(out[0].metadata).toMatchObject({ sentAt: '2026-09-12T16:01:00.000Z' });
         expect((out[0].parts[0] as { text: string }).text).toContain('2026-09-12T16:01:00.000Z');
+        expect(out[0].parts[1]).toEqual(source.message.parts[0]);
+    });
+    it('shows sent-at as local wall-clock time so a morning message is not read as yesterday', () => {
+        const source = {
+            ...row('u1', 'user', '早上聊的事'),
+            createdAt: '2026-09-13T07:30:00+08:00',
+            metadata: { sentAtTimeZone: 'Asia/Shanghai' },
+        };
+        const text = (buildEffectiveMessages([source])[0].parts[0] as { text: string }).text;
+        expect(text).toContain('2026-09-13 07:30:00 Sun (Asia/Shanghai, UTC+08:00) sender local time');
+        expect(text).toContain('2026-09-12T23:30:00.000Z');
+    });
+    it('falls back to the host zone, and to bare UTC only when no zone resolves', () => {
+        expect(formatSentAtLocal('2026-09-12T23:30:00.000Z', null, 'Asia/Tokyo')).toBe(
+            '2026-09-13 08:30:00 Sun (Asia/Tokyo, UTC+09:00) host local time; sender timezone not recorded'
+        );
+        expect(formatSentAtLocal('2026-09-12T23:30:00.000Z', 'Not/AZone', 'UTC')).toContain('2026-09-12 23:30:00 Sat (UTC, UTC+00:00)');
+    });
+    it('keeps the original parts after the sent-at prefix', () => {
+        const source = { ...row('u1', 'user', '明天录入'), createdAt: '2026-09-13T00:01:00+08:00' };
+        const out = buildEffectiveMessages([source]);
         expect(out[0].parts[1]).toEqual(source.message.parts[0]);
         expect(source.message.parts).toHaveLength(1);
     });

@@ -112,6 +112,48 @@ function partialCompactionOffset(row: CompactionViewRow): number | null {
     return Math.floor(raw);
 }
 
+/**
+ * Render a sent-at instant as LOCAL wall-clock time with an explicit offset.
+ * A bare UTC ISO string made models compare "2026-09-12T23:30Z" against the
+ * local "today 2026-09-13" and call a message from this morning "yesterday"
+ * for every user east of UTC. Uses the sender's recorded zone, else the host
+ * zone (Alma runs on the user's machine), and says which one it is.
+ */
+export function formatSentAtLocal(iso: string, sourceZone: string | null, hostZone?: string): string {
+    const date = new Date(iso);
+    const tryFormat = (timeZone: string | undefined): string | null => {
+        try {
+            const parts = Object.fromEntries(
+                new Intl.DateTimeFormat('en-US', {
+                    timeZone,
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    weekday: 'short',
+                    hourCycle: 'h23',
+                    timeZoneName: 'longOffset',
+                })
+                    .formatToParts(date)
+                    .map(p => [p.type, p.value])
+            );
+            const offset = parts.timeZoneName === 'GMT' ? 'UTC+00:00' : String(parts.timeZoneName).replace('GMT', 'UTC');
+            const zone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+            return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} ${parts.weekday} (${zone}, ${offset})`;
+        } catch {
+            return null;
+        }
+    };
+    if (sourceZone) {
+        const local = tryFormat(sourceZone);
+        if (local) return `${local} sender local time`;
+    }
+    const local = tryFormat(hostZone);
+    return local ? `${local} host local time; sender timezone not recorded` : `${iso}; original local timezone unknown`;
+}
+
 function pushRow(messages: UIMessage[], row: CompactionViewRow, message: UIMessage): void {
     const sentAt = row.createdAt || row.timestamp;
     if (sentAt && Number.isFinite(Date.parse(sentAt))) {
@@ -127,7 +169,7 @@ function pushRow(messages: UIMessage[], row: CompactionViewRow, message: UIMessa
                     ? [
                           {
                               type: 'text',
-                              text: `[Message sent-at: ${iso}${timeZone ? `; original timezone: ${timeZone}` : '; original local timezone unknown'}; message time is not event/due/completion time.]`,
+                              text: `[Message sent-at: ${formatSentAtLocal(iso, timeZone)} (= ${iso}); message time is not event/due/completion time.]`,
                           },
                           ...(message.parts || []),
                       ]
