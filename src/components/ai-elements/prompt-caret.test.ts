@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { resolvePromptCaretPosition, shouldSnapPromptCaret } from './prompt-caret';
+import {
+    isPromptCaretNavigationKey,
+    PROMPT_CARET_MIRROR_TYPOGRAPHY,
+    promptLineCountChanged,
+    resolvePromptCaretPosition,
+    shouldSnapPromptCaret,
+} from './prompt-caret';
 
 describe('prompt caret positioning', () => {
     it('accounts for the textarea scroll offset on both axes', () => {
@@ -25,5 +31,25 @@ describe('prompt caret positioning', () => {
 
     it('snaps when a long textarea scrolls vertically', () => {
         expect(shouldSnapPromptCaret({ left: 32, top: 180 }, { left: 40, top: 179 })).toBe(true);
+    });
+
+    it('snaps same-line keyboard moves so a held arrow key never leaves the caret behind', () => {
+        expect(shouldSnapPromptCaret({ left: 24, top: 36 }, { left: 16, top: 36 }, true)).toBe(true);
+        for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace', 'Delete']) {
+            expect(isPromptCaretNavigationKey(key)).toBe(true);
+        }
+        expect(isPromptCaretNavigationKey('a')).toBe(false);
+    });
+
+    it('skips the optimistic nudge when a newline is removed, not only when one is added', () => {
+        expect(promptLineCountChanged('中文「第一行\n」', '中文「第一行」')).toBe(true);
+        expect(promptLineCountChanged('中文「第一行」', '中文「第一行\n」')).toBe(true);
+        expect(promptLineCountChanged('abc', 'abcd')).toBe(false);
+    });
+
+    it('mirrors the properties that decide CJK line breaking', () => {
+        expect(PROMPT_CARET_MIRROR_TYPOGRAPHY).toContain('line-break');
+        expect(PROMPT_CARET_MIRROR_TYPOGRAPHY).toContain('word-break');
+        expect(PROMPT_CARET_MIRROR_TYPOGRAPHY).toContain('unicode-bidi');
     });
 });

@@ -40,7 +40,13 @@ import type { ComposerReferenceToken } from '@/lib/references/core';
 import { referenceTokenAtCaret, segmentComposerOverlay } from '@/lib/references/composer';
 import { isPaneDrag } from '@/lib/references/dragDrop';
 import { ReferenceKindIcon } from '@/components/references/referenceKindIcon';
-import { resolvePromptCaretPosition, shouldSnapPromptCaret } from './prompt-caret';
+import {
+    isPromptCaretNavigationKey,
+    PROMPT_CARET_MIRROR_TYPOGRAPHY,
+    promptLineCountChanged,
+    resolvePromptCaretPosition,
+    shouldSnapPromptCaret,
+} from './prompt-caret';
 import { getLocalFilePath } from '@/lib/localFilePath';
 import { openFileReferenceLive } from '@/lib/fileReference';
 import { exceedsAttachmentLimit } from './attachment-size';
@@ -318,6 +324,8 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const [caretPlaced, setCaretPlaced] = useState(false);
         const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
         const caretUpdateRafRef = useRef<number | null>(null);
+        // Set by caret-moving keys so the next measurement snaps instead of gliding.
+        const keyboardCaretMoveRef = useRef(false);
         const caretTransitionRafRef = useRef<number | null>(null);
         const lastTrailAtRef = useRef<number>(0);
         const caretRestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -540,17 +548,11 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
 
             const style = window.getComputedStyle(textarea);
             const lineHeight = style.lineHeight === 'normal' ? `${parseFloat(style.fontSize) * 1.2}px` : style.lineHeight;
-            const signature = [
-                textarea.clientWidth,
-                style.fontFamily,
-                style.fontSize,
-                style.fontWeight,
-                lineHeight,
-                style.letterSpacing,
-                style.padding,
-                style.border,
-                style.boxSizing,
-            ].join('|');
+            // Copy the textarea's whole typography rather than a hand-picked subset:
+            // any difference (e.g. `line-break`, which governs CJK kinsoku) moves the
+            // mirror's wrap points and the painted caret lands on the wrong character.
+            const typography = PROMPT_CARET_MIRROR_TYPOGRAPHY.map(prop => `${prop}: ${style.getPropertyValue(prop)};`).join('\n');
+            const signature = [textarea.clientWidth, lineHeight, typography].join('|');
 
             if (mirror.dataset.signature !== signature) {
                 mirror.style.cssText = `
@@ -563,14 +565,8 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     word-wrap: break-word;
                     overflow-wrap: break-word;
                     width: ${textarea.clientWidth}px;
-                    font-family: ${style.fontFamily};
-                    font-size: ${style.fontSize};
-                    font-weight: ${style.fontWeight};
                     line-height: ${lineHeight};
-                    letter-spacing: ${style.letterSpacing};
-                    padding: ${style.padding};
-                    border: ${style.border};
-                    box-sizing: ${style.boxSizing};
+                    ${typography}
                 `;
                 mirror.dataset.signature = signature;
             }
@@ -671,7 +667,11 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // coordinate. Animating that change leaves the custom caret chasing the
             // text for 120ms, so it visibly floats above the real insertion point.
             // Snap all vertical movement; keep the glide only for horizontal typing.
-            const shouldSnap = shouldSnapPromptCaret(lastPos, { left, top });
+            // Keyboard moves snap too: under key repeat each 120ms glide is cut short
+            // by the next press, so the painted caret trails the real one.
+            const keyboardMove = keyboardCaretMoveRef.current;
+            keyboardCaretMoveRef.current = false;
+            const shouldSnap = shouldSnapPromptCaret(lastPos, { left, top }, keyboardMove);
 
             // Update last position
             lastCaretPositionRef.current = { left, top };
@@ -717,6 +717,15 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 caretUpdateRafRef.current = null;
                 updateCaretPosition();
             });
+        }, [updateCaretPosition]);
+
+        // Measure now instead of on the next frame (keyboard moves must not lag a frame).
+        const flushCaretUpdate = useCallback(() => {
+            if (caretUpdateRafRef.current !== null) {
+                cancelAnimationFrame(caretUpdateRafRef.current);
+                caretUpdateRafRef.current = null;
+            }
+            updateCaretPosition();
         }, [updateCaretPosition]);
 
         // Cleanup RAF on unmount
@@ -773,6 +782,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             }
 
             const keyString = eventToKeyString(e);
+            if (!useSystemCaret && isPromptCaretNavigationKey(e.key)) keyboardCaretMoveRef.current = true;
 
             // Check if this key matches the submit key binding
             if (keyString === submitKey) {
@@ -850,7 +860,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // This is necessary because onKeyDown fires before the selection changes
             const isArrowKey = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key);
             if (isArrowKey) {
-                if (!useSystemCaret) setTimeout(scheduleCaretUpdate, 0);
+                if (!useSystemCaret) setTimeout(flushCaretUpdate, 0);
                 return;
             }
 
@@ -1063,11 +1073,10 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                         // Fast typing threshold: < 120ms between inputs
                         const isFastTyping = timeSinceLastInput < 120 && timeSinceLastInput > 0;
 
-                        // Check if newline was added (don't predict for line changes)
+                        // Don't predict when a newline was added OR removed: a one-char-wide
+                        // horizontal guess would briefly paint the caret on the old line.
                         const lastValue = lastTextValueRef.current;
-                        const hasNewline =
-                            lengthDelta > 0 &&
-                            (currentValue.slice(lastValue.length).includes('\n') || currentValue.split('\n').length !== lastValue.split('\n').length);
+                        const hasNewline = promptLineCountChanged(lastValue, currentValue);
 
                         if (isFastTyping && lengthDelta !== 0 && lastCaretPositionRef.current && !hasNewline) {
                             // Predict caret movement based on text length change
