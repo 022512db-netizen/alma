@@ -31,7 +31,9 @@ const summaryModel = new MockLanguageModelV3({
 });
 
 describe('mid-turn auto-compaction integration', () => {
-    it('compacts a huge tool image before streamText makes the next provider request', async () => {
+    // Inline binary that stays in the tool result (images are promoted to native
+    // image parts and priced per image, so a non-image file is the overflow case).
+    it('compacts a huge inline tool file before streamText makes the next provider request', async () => {
         const hugeBase64 = 'A'.repeat(1_253_200);
         const providerPrompts: unknown[] = [];
         let call = 0;
@@ -81,7 +83,7 @@ describe('mid-turn auto-compaction integration', () => {
         const read = tool({
             description: 'Return a rendered slide sheet.',
             inputSchema: zodSchema(z.object({ file_path: z.string() })),
-            execute: async () => ({ content: 'Rendered slide sheet.', image_base64: hugeBase64, mime_type: 'image/png' }),
+            execute: async () => ({ content: 'Rendered slide sheet.', image_base64: hugeBase64, mime_type: 'application/pdf' }),
             toModelOutput: ({ output }) => ({
                 type: 'content' as const,
                 value: [

@@ -360,8 +360,13 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
         } else if (partAny.type === 'tool-result') {
             const payload = partAny.output ?? partAny.result;
             if (wireSafeBinary) {
-                total += estimateTokensFromText(stringifyWithBinaryPlaceholders(payload ?? ''));
-                total += estimateInlineBinaryTokens(payload);
+                // Images are moved out of the tool result into a real image part
+                // for every provider (multimodal-input.ts), so only the binary that
+                // stays behind (PDF, audio, unknown shapes) is billed as text.
+                const { rest, images } = splitPromotedToolResultImages(payload);
+                total += images * NATIVE_IMAGE_TOKEN_ESTIMATE;
+                total += estimateTokensFromText(stringifyWithBinaryPlaceholders(rest ?? ''));
+                total += estimateInlineBinaryTokens(rest);
             } else if (isContentToolOutput(payload)) {
                 // { type: 'content', value: [...] } is sent as real content parts
                 // by native converters: text as text, media as image blocks.
@@ -381,9 +386,10 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
             total += 8;
         } else if (partAny.type === 'image' || partAny.type === 'file') {
             const data = typeof partAny.image === 'string' ? partAny.image : typeof partAny.data === 'string' ? partAny.data : '';
-            if (wireSafeBinary) {
+            const isImage = partAny.type === 'image' || String(partAny.mediaType ?? '').startsWith('image/');
+            if (wireSafeBinary && !isImage) {
                 total += data.length || 100;
-            } else if (partAny.type === 'image' || String(partAny.mediaType ?? '').startsWith('image/')) {
+            } else if (isImage) {
                 // Natively sent images are tokenized from the decoded pixels and
                 // providers downscale large ones, so the cost is bounded per image
                 // rather than proportional to the base64 length.
@@ -405,6 +411,28 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
  */
 const NATIVE_IMAGE_TOKEN_ESTIMATE = 1_600;
 
+/**
+ * Tool-result images that `promoteToolResultImages*` (multimodal-input.ts) moves
+ * into an adjacent user image part before ANY provider converter runs — so even
+ * Chat Completions sends them as `image_url`, never as stringified base64.
+ */
+function isPromotedToolResultImage(item: unknown): boolean {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const i = item as any;
+    if (!i || typeof i !== 'object') return false;
+    if (i.type === 'image-data') return true;
+    if (i.type !== 'file' && i.type !== 'file-data' && i.type !== 'media') return false;
+    const mediaType = String(i.mediaType ?? '');
+    return mediaType === 'image' || mediaType.startsWith('image/');
+}
+
+function splitPromotedToolResultImages(payload: unknown): { rest: unknown; images: number } {
+    if (!isContentToolOutput(payload)) return { rest: payload, images: 0 };
+    const images = payload.value.filter(isPromotedToolResultImage).length;
+    if (images === 0) return { rest: payload, images };
+    return { rest: { ...payload, value: payload.value.filter(item => !isPromotedToolResultImage(item)) }, images };
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function isContentToolOutput(payload: unknown): payload is { type: 'content'; value: any[] } {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -416,7 +444,9 @@ function isContentToolOutput(payload: unknown): payload is { type: 'content'; va
  * Whether the AI SDK converter behind this model sends tool-result media as
  * native image/file blocks (OpenAI Responses, Anthropic, Google). The chat
  * completions converters (`openai.chat`, `@ai-sdk/openai-compatible`)
- * JSON-stringify tool output, so the base64 is billed as text there.
+ * JSON-stringify tool output, so non-image base64 (PDF, audio) is billed as
+ * text there. Images never are: multimodal-input.ts promotes them to image
+ * parts for every model, and the wire-safe estimate prices them accordingly.
  */
 export function sendsNativeToolResultImages(model: unknown): boolean {
     if (!model || typeof model !== 'object') return false;

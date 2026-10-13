@@ -420,7 +420,10 @@ describe('compactModelMessages', () => {
                 {
                     type: 'file',
                     data: { type: 'data', data: char.repeat(Math.ceil(rawBytes / 3) * 4) },
-                    mediaType: 'image/png',
+                    // Images are promoted to native image parts on every wire and
+                    // priced per image; binary that stays inline is the case that
+                    // can still overflow a request.
+                    mediaType: 'application/pdf',
                 },
             ],
         });
@@ -489,7 +492,7 @@ describe('compactModelMessages', () => {
                             type: 'content',
                             value: [
                                 { type: 'text', text: 'Rendered slide sheet.' },
-                                { type: 'file', data: { type: 'data', data: oversizedBase64 }, mediaType: 'image/png' },
+                                { type: 'file', data: { type: 'data', data: oversizedBase64 }, mediaType: 'application/pdf' },
                             ],
                         },
                     },
@@ -940,8 +943,17 @@ describe('image tool results on native vs chat-completions wires', () => {
         expect(tokens).toBeLessThan(5_000);
     });
 
-    it('still prices base64 as text on chat-completions wires that stringify tool output', () => {
-        expect(estimateModelMessagesTokens([readResult], true)).toBeGreaterThan(1_000_000);
+    it('prices images at the vision cost on chat-completions wires too, since they are promoted to image_url', () => {
+        // multimodal-input.ts moves tool-result images into a user image part before
+        // the chat converter stringifies tool output (Discord: Margma, glm via openai-compatible).
+        const tokens = estimateModelMessagesTokens([readResult], true);
+        expect(tokens).toBeGreaterThan(1_000);
+        expect(tokens).toBeLessThan(5_000);
+    });
+
+    it('still prices non-image binary as text on chat-completions wires that stringify tool output', () => {
+        const pdfResult = JSON.parse(JSON.stringify(readResult).replace('image/jpeg', 'application/pdf')) as ModelMessage;
+        expect(estimateModelMessagesTokens([pdfResult], true)).toBeGreaterThan(1_000_000);
     });
 
     it('detects converters that send tool-result images natively', () => {
