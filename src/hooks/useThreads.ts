@@ -24,6 +24,8 @@ export interface UseThreadsReturn {
     mutate: KeyedMutator<ChatThread[]>;
 }
 
+const EMPTY_THREADS: ChatThread[] = [];
+
 const fetchThreads = async (key: string): Promise<ChatThread[]> => {
     const showExternal = key.includes('showExternal=true');
     return chatThreadManager.getThreads(showExternal);
@@ -36,7 +38,10 @@ export function useThreads(showExternal = false): UseThreadsReturn {
     const [titleGeneratedMap, setTitleGeneratedMap] = useState<Map<string, string>>(new Map());
 
     const swrKey = showExternal ? 'threads?showExternal=true' : 'threads';
-    const { data: threads = [], isLoading, error, mutate } = useSWR(swrKey, fetchThreads, persistentRetry);
+    const { data: threadsData, isLoading, error, mutate } = useSWR(swrKey, fetchThreads, persistentRetry);
+    const threads = threadsData ?? EMPTY_THREADS;
+    const threadsLoadedRef = useRef(false);
+    threadsLoadedRef.current = threadsData !== undefined;
 
     // Track locally deleted threads to avoid unnecessary re-fetches during deletion animation
     const locallyDeletingThreadsRef = useRef<Set<string>>(new Set());
@@ -81,6 +86,18 @@ export function useThreads(showExternal = false): UseThreadsReturn {
     }, []);
 
     useEffect(() => {
+        // Patch the loaded list in place. Before the first fetch answers there is
+        // nothing to patch, and a mutate then would make SWR discard that
+        // in-flight fetch (it started before the mutation) while
+        // `revalidate: false` never refetches: the sidebar stayed empty until a
+        // reload. The server pushes generating_snapshot as soon as the thread
+        // socket connects, which on a slow start lands exactly in that window.
+        // The pending fetch already reflects these server-side changes.
+        const patchThreads = (patch: (threads: ChatThread[]) => ChatThread[]) => {
+            if (!threadsLoadedRef.current) return;
+            mutate((currentThreads: ChatThread[] | undefined) => (currentThreads ? patch(currentThreads) : currentThreads), { revalidate: false });
+        };
+
         const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
             // Skip mutate for locally deleted threads to avoid flicker during deletion animation
             if (message.type === 'thread_deleted') {
@@ -100,34 +117,24 @@ export function useThreads(showExternal = false): UseThreadsReturn {
             // Handle thread_updated with optimistic update to prevent sidebar flicker
             if (message.type === 'thread_updated') {
                 const data = message.data as ChatThread;
-                mutate(
-                    (currentThreads: ChatThread[] | undefined) => {
-                        if (!currentThreads) return currentThreads;
-                        const exists = currentThreads.some(t => t.id === data.id);
-                        if (exists) {
-                            return currentThreads.map(t => (t.id === data.id ? { ...t, ...data } : t));
-                        }
-                        // If thread doesn't exist locally, add it — unless the
-                        // list deliberately leaves it out (team channels).
-                        if (data.metadata?.teamChannel) return currentThreads;
-                        return [data, ...currentThreads];
-                    },
-                    { revalidate: false }
-                );
+                patchThreads(currentThreads => {
+                    const exists = currentThreads.some(t => t.id === data.id);
+                    if (exists) {
+                        return currentThreads.map(t => (t.id === data.id ? { ...t, ...data } : t));
+                    }
+                    // If thread doesn't exist locally, add it — unless the
+                    // list deliberately leaves it out (team channels).
+                    if (data.metadata?.teamChannel) return currentThreads;
+                    return [data, ...currentThreads];
+                });
             }
 
             // Handle thread_generating with optimistic update instead of full refetch
             // This prevents sidebar flicker when AI starts/stops generating
             if (message.type === 'thread_generating') {
                 const data = message.data as { id: string; isGenerating: boolean; model?: string };
-                mutate(
-                    (currentThreads: ChatThread[] | undefined) => {
-                        if (!currentThreads) return currentThreads;
-                        return currentThreads.map(t =>
-                            t.id === data.id ? { ...t, isGenerating: data.isGenerating, ...(data.model ? { model: data.model } : {}) } : t
-                        );
-                    },
-                    { revalidate: false }
+                patchThreads(currentThreads =>
+                    currentThreads.map(t => (t.id === data.id ? { ...t, isGenerating: data.isGenerating, ...(data.model ? { model: data.model } : {}) } : t))
                 );
             }
 
@@ -135,13 +142,7 @@ export function useThreads(showExternal = false): UseThreadsReturn {
             // broadcast while the socket was down (reload/drop) never arrive.
             if (message.type === 'generating_snapshot') {
                 const ids = new Set((message.data as { ids?: string[] })?.ids ?? []);
-                mutate(
-                    (currentThreads: ChatThread[] | undefined) => {
-                        if (!currentThreads) return currentThreads;
-                        return currentThreads.map(t => (t.isGenerating !== ids.has(t.id) ? { ...t, isGenerating: ids.has(t.id) } : t));
-                    },
-                    { revalidate: false }
-                );
+                patchThreads(currentThreads => currentThreads.map(t => (t.isGenerating !== ids.has(t.id) ? { ...t, isGenerating: ids.has(t.id) } : t)));
             }
 
             // Handle title generation status
@@ -173,13 +174,7 @@ export function useThreads(showExternal = false): UseThreadsReturn {
                     return next;
                 });
                 // Optimistic update for title change
-                mutate(
-                    (currentThreads: ChatThread[] | undefined) => {
-                        if (!currentThreads) return currentThreads;
-                        return currentThreads.map(t => (t.id === data.id ? { ...t, title: data.title } : t));
-                    },
-                    { revalidate: false }
-                );
+                patchThreads(currentThreads => currentThreads.map(t => (t.id === data.id ? { ...t, title: data.title } : t)));
             }
 
             if (message.type === 'thread_focus' && (message.data as ChatMessage).threadId) {
