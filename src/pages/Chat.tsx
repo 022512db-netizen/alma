@@ -956,6 +956,11 @@ export function Chat({
     // Track previous threadId to detect actual thread switches
     const prevThreadIdForStateRef = useRef<string | undefined>(undefined);
     const pendingServerLoadingSyncThreadRef = useRef<{ threadId: string } | null>(null);
+    // Thread whose restored message queue still owes a flush. The completion-time flush
+    // below only fires on a visible loading true→false transition; if the turn ended
+    // while the user was on another thread, re-entering restores the queue with loading
+    // already false and nothing would ever send it.
+    const flushQueueOnEntryRef = useRef<string | null>(null);
 
     // Load thread state when threadId changes
     useEffect(() => {
@@ -1046,7 +1051,11 @@ export function Chat({
                 }
 
                 // Restore queuedMessages from new thread's state
-                setQueuedMessages(state.queuedMessages ?? []);
+                // Sync the ref now too: until the next render it still mirrors the previous
+                // thread's queue, and the entry flush below may run in this same commit.
+                queuedMessagesRef.current = state.queuedMessages ?? [];
+                setQueuedMessages(queuedMessagesRef.current);
+                flushQueueOnEntryRef.current = state.queuedMessages?.length ? threadId : null;
             }
         } else {
             // Save queuedMessages to old thread before clearing
@@ -1063,6 +1072,7 @@ export function Chat({
             setReasoningEffort(getLastReasoningEffort());
             setQueuedMessages([]);
             pendingServerLoadingSyncThreadRef.current = null;
+            flushQueueOnEntryRef.current = null;
         }
     }, [
         threadId,
@@ -2751,6 +2761,21 @@ export function Chat({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [localIsLoading]);
+
+    // Flush a queue restored on thread entry once the thread is known to be idle (the
+    // turn finished while the user was away). If it is still generating, hand off to the
+    // transition-based flush above instead.
+    useEffect(() => {
+        if (!threadId || flushQueueOnEntryRef.current !== threadId) return;
+        if (currentThread?.id !== threadId || pendingServerLoadingSyncThreadRef.current) return;
+        if (queuedMessagesRef.current.length === 0 || currentThread.isGenerating) {
+            flushQueueOnEntryRef.current = null;
+            return;
+        }
+        if (localIsLoading || !selectedModel) return;
+        flushQueueOnEntryRef.current = null;
+        void sendQueuedMessagesRef.current();
+    }, [threadId, currentThread?.id, currentThread?.isGenerating, localIsLoading, selectedModel]);
 
     const sendMessage = async () => {
         if (!currentThread) return;
