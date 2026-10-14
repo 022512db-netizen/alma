@@ -1398,6 +1398,19 @@ export function fixSSELine(line: string): string {
     return line;
 }
 
+/** A `data:` line whose payload is valid JSON but not an object/array (e.g. `data: null`). */
+export function isNonObjectDataLine(line: string): boolean {
+    if (!line.startsWith('data:')) return false;
+    const dataStr = line.slice(5).trim();
+    if (!dataStr || dataStr === '[DONE]') return false;
+    try {
+        const data: unknown = JSON.parse(dataStr);
+        return data === null || typeof data !== 'object';
+    } catch {
+        return false;
+    }
+}
+
 export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Uint8Array> {
     let buffer = '';
     const decoder = new TextDecoder();
@@ -1415,6 +1428,15 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
                     // Notify that SSE data is flowing — keeps inactivity timer alive
                     // even when readUIMessageStream isn't yielding UIMessage updates
                     notifySSEActivity();
+                }
+
+                if (isNonObjectDataLine(line)) {
+                    // Some relay gateways interleave `data: null` (or other bare JSON
+                    // values) into the stream. The SDK's chunk schema rejects them and
+                    // the whole reply fails, so drop the event: a comment line keeps
+                    // the SSE framing and the parser never dispatches an empty event.
+                    controller.enqueue(encoder.encode(': dropped non-object data\n'));
+                    continue;
                 }
 
                 if (!line.startsWith('data: ')) {
