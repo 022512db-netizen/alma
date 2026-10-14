@@ -5,9 +5,12 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 import { randomUUID } from 'node:crypto';
 
-export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
+export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go/v1';
 export const OPENCODE_GO_USER_AGENT = 'Alma-Desktop/1.0';
-const OPENCODE_ZEN_BASE_URL = 'https://opencode.ai/zen/v1';
+// Older endpoints still saved in provider configs. The legacy `zen/go` path
+// serves Chat Completions but not Gemini's generateContent (HTTP 404), and the
+// plain Zen/inference paths bill the workspace balance instead of the Go plan.
+const LEGACY_OPENCODE_BASE_URLS = new Set(['https://opencode.ai/zen/go/v1', 'https://opencode.ai/zen/v1', 'https://opencode.ai/inference/v1']);
 
 export type OpenCodeGoApiFormat = 'openai-chat' | 'openai-responses' | 'anthropic' | 'google';
 
@@ -101,16 +104,16 @@ function transportHint(model: UnknownRecord): string {
 }
 
 /**
- * Keep OpenCode Go traffic on the subscription endpoint.
+ * Keep OpenCode Go traffic on the current subscription endpoint.
  *
  * The regular Zen endpoint accepts the same API key and exposes a larger model
- * catalog, but bills against the workspace balance instead of the Go plan. Map
- * that common misconfiguration back to the dedicated Go endpoint while still
- * allowing intentional custom gateways.
+ * catalog, but bills against the workspace balance instead of the Go plan, and
+ * the legacy `zen/go` path lacks some protocols. Map those saved URLs to the
+ * dedicated Go endpoint while still allowing intentional custom gateways.
  */
 export function resolveOpenCodeGoBaseURL(baseURL?: string | null): string {
     const normalized = baseURL?.trim().replace(/\/+$/, '');
-    if (!normalized || normalized === OPENCODE_ZEN_BASE_URL) return OPENCODE_GO_BASE_URL;
+    if (!normalized || LEGACY_OPENCODE_BASE_URLS.has(normalized)) return OPENCODE_GO_BASE_URL;
     return normalized;
 }
 

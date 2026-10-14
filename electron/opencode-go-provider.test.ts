@@ -115,7 +115,7 @@ describe('OpenCode Go request identity', () => {
         const result = await generateText({ model, prompt: 'Hi', maxOutputTokens: 16 });
 
         expect(result.text).toBe('ok');
-        expect(requestURL).toBe(`https://opencode.ai/zen/go/v1${path}`);
+        expect(requestURL).toBe(`https://opencode.ai/inference/go/v1${path}`);
         expect(requestHeaders?.get('x-opencode-session')).toBe('thread-sdk-test');
         expect(requestHeaders?.get('user-agent')).toBe(OPENCODE_GO_USER_AGENT);
     });
@@ -123,8 +123,13 @@ describe('OpenCode Go request identity', () => {
 
 describe('resolveOpenCodeGoBaseURL', () => {
     it('keeps Go requests off the balance-billed Zen endpoint', () => {
-        expect(resolveOpenCodeGoBaseURL()).toBe('https://opencode.ai/zen/go/v1');
-        expect(resolveOpenCodeGoBaseURL('https://opencode.ai/zen/v1/')).toBe('https://opencode.ai/zen/go/v1');
+        expect(resolveOpenCodeGoBaseURL()).toBe('https://opencode.ai/inference/go/v1');
+        expect(resolveOpenCodeGoBaseURL('https://opencode.ai/zen/v1/')).toBe('https://opencode.ai/inference/go/v1');
+        expect(resolveOpenCodeGoBaseURL('https://opencode.ai/inference/v1')).toBe('https://opencode.ai/inference/go/v1');
+    });
+
+    it('moves the legacy zen/go endpoint, which 404s on Gemini generateContent', () => {
+        expect(resolveOpenCodeGoBaseURL('https://opencode.ai/zen/go/v1/')).toBe('https://opencode.ai/inference/go/v1');
     });
 
     it('preserves intentional custom gateways', () => {

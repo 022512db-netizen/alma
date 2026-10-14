@@ -406,7 +406,7 @@ const PREDEFINED_PROVIDERS = [
         name: 'OpenCode Go',
         type: 'opencode-go' as const,
         descriptionKey: 'settings.providersUi.providerDescriptions.opencodeGo',
-        baseURL: 'https://opencode.ai/zen/go/v1',
+        baseURL: 'https://opencode.ai/inference/go/v1',
         models: [],
     },
     {
@@ -3006,7 +3006,7 @@ export function NewProvidersSettings() {
                                                             <DebouncedInput
                                                                 value={provider.baseURL || ''}
                                                                 onChange={value => handleBaseURLChange(provider.id, value)}
-                                                                placeholder="https://opencode.ai/zen/go/v1"
+                                                                placeholder="https://opencode.ai/inference/go/v1"
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
                                                                 {i18n.t('settings.providersUi.opencodeEndpointHint')}

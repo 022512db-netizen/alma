@@ -628,7 +628,7 @@ export interface StoredProviderModel {
     capabilityOverrides?: StoredModelCapabilities;
     isManual?: boolean; // true if manually added by user, won't be overwritten by fetch
     /** Per-model wire protocol for mixed-protocol providers such as OpenCode Go. */
-    apiFormat?: 'openai-chat' | 'openai-responses' | 'anthropic';
+    apiFormat?: 'openai-chat' | 'openai-responses' | 'anthropic' | 'google';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     providerOptions?: Record<string, any>; // AI SDK provider-specific options (e.g., { thinking: { type: 'disabled' } })
     /** Per-model custom HTTP headers (JSON string) — merged over the provider-level customHeaders. */
