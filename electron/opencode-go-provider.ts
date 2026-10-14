@@ -1,4 +1,5 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
@@ -8,7 +9,7 @@ export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
 export const OPENCODE_GO_USER_AGENT = 'Alma-Desktop/1.0';
 const OPENCODE_ZEN_BASE_URL = 'https://opencode.ai/zen/v1';
 
-export type OpenCodeGoApiFormat = 'openai-chat' | 'openai-responses' | 'anthropic';
+export type OpenCodeGoApiFormat = 'openai-chat' | 'openai-responses' | 'anthropic' | 'google';
 
 export interface OpenCodeGoStoredModel {
     id: string;
@@ -44,6 +45,12 @@ const ANTHROPIC_MODEL_FAMILIES = [/^minimax-/i, /^qwen/i, CLAUDE_MODEL_FAMILY];
  * "Internal server error" for them.
  */
 const RESPONSES_MODEL_FAMILIES = [/^muse-spark/i, /^grok-/i, /^gpt-/i];
+/**
+ * Gemini models on OpenCode Go speak Google's `generateContent` protocol
+ * (models.dev: provider.npm "@ai-sdk/google"); Chat Completions rejects them
+ * with "Model does not support this protocol."
+ */
+const GOOGLE_MODEL_FAMILY = /^gemini-/i;
 
 /**
  * OpenCode Go requires a stable session ID for every conversation. Resolve it
@@ -121,11 +128,13 @@ export function resolveOpenCodeGoApiFormat(modelId: string, metadata?: unknown):
         const hint = transportHint(model);
         if (hint.includes('anthropic') || hint.includes('/messages')) return 'anthropic';
         if (hint.includes('openai-compatible') || hint.includes('chat/completions')) return 'openai-chat';
+        if (hint.includes('@ai-sdk/google') || hint.includes('generatecontent')) return 'google';
         if (hint.includes('@ai-sdk/openai') || hint.includes('/responses')) return 'openai-responses';
     }
 
     if (ANTHROPIC_MODEL_FAMILIES.some(pattern => pattern.test(modelId))) return 'anthropic';
     if (RESPONSES_MODEL_FAMILIES.some(pattern => pattern.test(modelId))) return 'openai-responses';
+    if (GOOGLE_MODEL_FAMILY.test(modelId)) return 'google';
     return 'openai-chat';
 }
 
@@ -176,11 +185,11 @@ export function getOpenCodeGoModelApiFormat(modelId: string, availableModels?: O
     // is only what an older Alma guessed before it knew about the Responses
     // families. Let the current heuristic upgrade it instead of making users
     // re-fetch models; an explicit 'anthropic' or 'openai-responses' stays.
-    if (stored === 'openai-chat' && resolved === 'openai-responses') return resolved;
+    if (stored === 'openai-chat' && (resolved === 'openai-responses' || resolved === 'google')) return resolved;
     // Same for Claude, which an older Alma stored as 'openai-chat' too. Only
     // Claude: a stored 'openai-chat' on a custom Qwen/MiniMax id is honored.
     if (stored === 'openai-chat' && CLAUDE_MODEL_FAMILY.test(modelId)) return 'anthropic';
-    return stored === 'anthropic' || stored === 'openai-chat' || stored === 'openai-responses' ? stored : resolved;
+    return stored === 'anthropic' || stored === 'openai-chat' || stored === 'openai-responses' || stored === 'google' ? stored : resolved;
 }
 
 export function createOpenCodeGoLanguageModel(options: {
@@ -202,6 +211,15 @@ export function createOpenCodeGoLanguageModel(options: {
             fetch,
         });
         return anthropic(options.modelId);
+    }
+
+    if (apiFormat === 'google') {
+        const google = createGoogleGenerativeAI({
+            apiKey: options.apiKey,
+            baseURL,
+            fetch,
+        });
+        return google(options.modelId);
     }
 
     if (apiFormat === 'openai-responses') {

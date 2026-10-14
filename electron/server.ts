@@ -21242,12 +21242,20 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // OpenCode Go's OpenAI-compatible SDK is registered under the
                 // `opencode-go` options key, its Responses-only families
                 // (muse-spark/grok/gpt) go through @ai-sdk/openai and read the
-                // `openai` key, and its Anthropic models use the standard
+                // `openai` key, Gemini goes through @ai-sdk/google and reads the
+                // `google` key, and its Anthropic models use the standard
                 // Anthropic options assembled above.
                 if (provider?.type === 'opencode-go' && effectiveProviderType === 'custom') {
                     const openCodeGoFormat = getOpenCodeGoModelApiFormat(modelId, provider.availableModels);
                     const compatibleReasoningEffort = modelSupportsReasoning ? getOpenAIReasoningEffort(effectiveReasoningEffort) : undefined;
-                    if (openCodeGoFormat === 'openai-responses') {
+                    if (openCodeGoFormat === 'google') {
+                        if (modelSupportsReasoning && reasoningEnabled) {
+                            providerOptions.google = {
+                                ...(providerOptions.google || {}),
+                                thinkingConfig: { thinkingBudget: getThinkingBudget(effectiveReasoningEffort), includeThoughts: true },
+                            };
+                        }
+                    } else if (openCodeGoFormat === 'openai-responses') {
                         // Mirrors opencode's transform.ts for opencode-* providers on
                         // @ai-sdk/openai: stateless replay with encrypted reasoning,
                         // session-keyed prompt cache.

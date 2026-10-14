@@ -88,6 +88,15 @@ describe('OpenCode Go request identity', () => {
                 usage: { input_tokens: 1, output_tokens: 1 },
             },
         },
+        {
+            modelId: 'gemini-4-argon-contributor',
+            apiFormat: 'google' as const,
+            path: '/models/gemini-4-argon-contributor:generateContent',
+            response: {
+                candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }],
+                usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+            },
+        },
     ])('sends the required identity through the $apiFormat SDK adapter', async ({ modelId, apiFormat, path, response }) => {
         let requestHeaders: Headers | undefined;
         let requestURL = '';
@@ -146,12 +155,21 @@ describe('resolveOpenCodeGoApiFormat', () => {
         expect(resolveOpenCodeGoApiFormat('muse-spark-1.3-contributor')).toBe('openai-responses');
         expect(resolveOpenCodeGoApiFormat('grok-4.6')).toBe('openai-responses');
         expect(resolveOpenCodeGoApiFormat('gpt-5.6-luna')).toBe('openai-responses');
+        // Google-only family (models.dev: provider.npm "@ai-sdk/google").
+        expect(resolveOpenCodeGoApiFormat('gemini-4-argon-contributor')).toBe('google');
     });
 
     it('uses persisted per-model transport before family fallback', () => {
         expect(getOpenCodeGoModelApiFormat('custom-qwen', [{ id: 'custom-qwen', apiFormat: 'openai-chat' }])).toBe('openai-chat');
         expect(getOpenCodeGoModelApiFormat('custom-model', [{ id: 'custom-model', apiFormat: 'anthropic' }])).toBe('anthropic');
         expect(getOpenCodeGoModelApiFormat('custom-model', [{ id: 'custom-model', apiFormat: 'openai-responses' }])).toBe('openai-responses');
+    });
+
+    it('routes @ai-sdk/google catalog entries and stale Gemini guesses to generateContent', () => {
+        // Discord: gemini-4-argon-contributor over Chat Completions failed with
+        // "Model does not support this protocol."
+        expect(resolveOpenCodeGoApiFormat('future-model', { provider: { npm: '@ai-sdk/google' } })).toBe('google');
+        expect(getOpenCodeGoModelApiFormat('gemini-4-argon-contributor', [{ id: 'gemini-4-argon-contributor', apiFormat: 'openai-chat' }])).toBe('google');
     });
 
     it('upgrades a stale persisted openai-chat guess for Claude to the Messages endpoint', () => {

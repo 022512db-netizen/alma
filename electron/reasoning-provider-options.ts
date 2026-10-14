@@ -98,7 +98,7 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
     const isPlugin = ctx.pluginSdkType !== null;
     const openaiEffort = getOpenAIReasoningEffort(effort);
 
-    if (ctx.providerType === 'google' || ctx.pluginSdkType === 'google') {
+    if (ctx.providerType === 'google' || ctx.pluginSdkType === 'google' || ctx.openCodeGoFormat === 'google') {
         // Antigravity-style plugins on the Google SDK only think for Claude
         // models whose id says so (see server.ts).
         const lowerId = ctx.modelId.toLowerCase();
@@ -141,7 +141,7 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
     if (ctx.providerType === 'opencode-go' && openaiEffort) {
         if (ctx.openCodeGoFormat === 'openai-responses') {
             options.openai = { ...(options.openai || {}), reasoningEffort: openaiEffort };
-        } else if (ctx.openCodeGoFormat !== 'anthropic') {
+        } else if (ctx.openCodeGoFormat !== 'anthropic' && ctx.openCodeGoFormat !== 'google') {
             options['opencode-go'] = { reasoningEffort: openaiEffort };
         }
     }
