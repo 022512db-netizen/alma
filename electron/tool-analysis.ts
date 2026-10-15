@@ -383,6 +383,8 @@ Analyze this message and return the appropriate tools as JSON.`;
             model: aiModel,
             instructions: systemPrompt,
             prompt,
+            // A stalled tool-model endpoint must not hold the turn hostage.
+            abortSignal: AbortSignal.timeout(25_000),
         });
 
         // Report selecting stage

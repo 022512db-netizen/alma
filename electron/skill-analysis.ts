@@ -149,6 +149,8 @@ Analyze this message and return the appropriate skills as JSON.`;
             model: aiModel,
             instructions: systemPrompt,
             prompt,
+            // A stalled tool-model endpoint must not hold the turn hostage.
+            abortSignal: AbortSignal.timeout(25_000),
         });
 
         console.log('[SkillAnalysis] AI response received:', result.text);
@@ -211,6 +213,7 @@ Analyze this message and return the appropriate skills as JSON.`;
         };
     } catch (error) {
         console.error('Skill analysis failed:', error);
+        onProgress?.({ stage: 'ready', message: 'Skill analysis failed', selectedSkills: [] });
         return { skillIds: [], reasoning: 'Analysis failed' };
     }
 }

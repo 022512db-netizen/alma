@@ -19045,18 +19045,58 @@ ${memoryList}`;
                           )
                         : Promise.resolve(null);
 
-                // Wait for all three analyses to complete in parallel
+                // Wait for all three analyses to complete in parallel.
+                // Each one is a side request (tool model, embedding provider) that
+                // the turn does not need to succeed: if its endpoint stalls without
+                // answering, the turn must go on without it instead of sitting on
+                // "Analyzing your request for relevant skills..." forever.
+                const PRE_TURN_ANALYSIS_TIMEOUT_MS = 30_000;
+                const noMemories = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
                 const [toolAnalysisResult, memoryResult, skillAnalysisResult] = await Promise.all([
-                    toolAnalysisPromise.catch(error => {
-                        console.error('Auto tool selection failed:', error);
+                    withTimeout(
+                        toolAnalysisPromise.catch(error => {
+                            console.error('Auto tool selection failed:', error);
+                            return null;
+                        }),
+                        PRE_TURN_ANALYSIS_TIMEOUT_MS
+                    ).then(r => {
+                        if (r !== undefined) return r;
+                        console.warn(`[ParallelAnalysis] Tool analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+                        this.broadcastThreadSync('tool_analysis_progress', { threadId, stage: 'ready', message: 'Tool analysis timed out', selectedTools: [] });
                         return null;
                     }),
-                    memoryRetrievalPromise.catch(error => {
-                        console.error('Memory retrieval failed:', error);
-                        return { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
+                    withTimeout(
+                        memoryRetrievalPromise.catch(error => {
+                            console.error('Memory retrieval failed:', error);
+                            return noMemories;
+                        }),
+                        PRE_TURN_ANALYSIS_TIMEOUT_MS
+                    ).then(r => {
+                        if (r !== undefined) return r;
+                        console.warn(`[ParallelAnalysis] Memory retrieval timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+                        this.broadcastThreadSync('memory_retrieval_progress', {
+                            threadId,
+                            stage: 'ready',
+                            message: 'Memory retrieval timed out',
+                            retrievedMemories: [],
+                        });
+                        return noMemories;
                     }),
-                    skillAnalysisPromise.catch(error => {
-                        console.error('Auto skill selection failed:', error);
+                    withTimeout(
+                        skillAnalysisPromise.catch(error => {
+                            console.error('Auto skill selection failed:', error);
+                            return null;
+                        }),
+                        PRE_TURN_ANALYSIS_TIMEOUT_MS
+                    ).then(r => {
+                        if (r !== undefined) return r;
+                        console.warn(`[ParallelAnalysis] Skill analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+                        this.broadcastThreadSync('skill_analysis_progress', {
+                            threadId,
+                            stage: 'ready',
+                            message: 'Skill analysis timed out',
+                            selectedSkills: [],
+                        });
                         return null;
                     }),
                 ]);
