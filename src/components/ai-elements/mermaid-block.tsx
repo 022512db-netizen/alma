@@ -246,7 +246,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code, className, isStre
                     type="button"
                     onClick={handleCopy}
                     className="flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                    title={copied ? 'Copied!' : 'Copy code'}
+                    title={copied ? t('codeBlock.copied') : t('codeBlock.copyCode')}
                 >
                     {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                 </button>

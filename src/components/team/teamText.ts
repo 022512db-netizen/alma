@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n';
 import type { TeamMessage } from '@/services/teamApiClient';
 
 /** The plain text of a channel post — what members typed, or Alma's answer without its tool parts. */
@@ -10,7 +11,7 @@ export function textOf(m: TeamMessage): string {
 }
 
 export function authorOf(m: TeamMessage): string {
-    return m.role === 'assistant' ? 'Alma' : (m.metadata.teamAuthor?.name ?? 'someone');
+    return m.role === 'assistant' ? 'Alma' : (m.metadata.teamAuthor?.name ?? i18n.t('team.common.someone'));
 }
 
 /** Images attached to a post (`/api/team/files/<name>` on every machine; resolve before use in an `<img>`). */

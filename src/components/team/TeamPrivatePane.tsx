@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { ChatLayout } from '@/components/ChatLayout';
 import { StandaloneThreadPane } from '@/components/ChatSplitHost';
 import { Button } from '@/components/ui/button';
+import { useI18n } from '@/hooks';
 import { useThreads } from '@/hooks/useThreads';
 import { cn } from '@/lib/utils';
 import { Chat } from '@/pages/Chat';
@@ -43,6 +44,7 @@ export function TeamPrivatePane({
     canShare: boolean;
     onShared: (threadId: string) => void;
 }) {
+    const { t } = useI18n();
     const { threads } = useThreads(true);
     const shared = !!threads.find(thread => thread.id === threadId)?.metadata?.teamShared;
     const [sharing, setSharing] = useState(false);
@@ -88,18 +90,18 @@ export function TeamPrivatePane({
     const actions = shared ? (
         <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Users className="size-3.5" />
-            Shared with team
+            {t('team.privatePane.sharedWithTeam')}
         </span>
     ) : (
         <>
-            <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title="Nobody in the team sees this conversation">
+            <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title={t('team.privatePane.onlyYouHint')}>
                 <Lock className="size-3" />
-                Only you
+                {t('team.privatePane.onlyYou')}
             </span>
             {canShare && (
                 <Button variant="ghost" size="sm" className="h-7 shrink-0 gap-1.5 px-2 text-xs" disabled={sharing} onClick={() => void share()}>
                     <Users className="size-3.5" />
-                    Share with team
+                    {t('team.privatePane.shareWithTeam')}
                 </Button>
             )}
         </>

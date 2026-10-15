@@ -1031,7 +1031,7 @@ export function QuickChat() {
                     >
                         <ExpandIcon className="h-3 w-3" />
                     </Button>
-                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClose} title="Close (Esc)">
+                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClose} title={t('common.closeEsc')}>
                         <XIcon className="h-3 w-3" />
                     </Button>
                 </div>

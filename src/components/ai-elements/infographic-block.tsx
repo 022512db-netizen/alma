@@ -510,7 +510,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     <button
                         onClick={handleCopyCode}
                         className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                        title={copiedCode ? 'Copied!' : 'Copy source code'}
+                        title={copiedCode ? i18n.t('codeBlock.copied') : i18n.t('infographic.copySourceCode')}
                     >
                         {copiedCode ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                     </button>
@@ -524,7 +524,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     <button
                         onClick={handleCopyPng}
                         className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                        title={copiedPng ? 'Copied!' : 'Copy as PNG'}
+                        title={copiedPng ? i18n.t('codeBlock.copied') : i18n.t('infographic.copyAsPng')}
                     >
                         {copiedPng ? <Check className="size-3.5" /> : <Image className="size-3.5" />}
                     </button>
@@ -606,7 +606,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                                 <button
                                     onClick={handleCloseFullscreen}
                                     className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                    title="Close (Esc)"
+                                    title={i18n.t('common.closeEsc')}
                                 >
                                     <X className="size-4" />
                                 </button>

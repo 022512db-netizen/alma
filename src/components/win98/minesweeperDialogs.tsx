@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useI18n } from '@/hooks';
 import { W98, type MinesweeperLevel } from './minesweeperLevels';
 import type { BestTimes } from './minesweeperScores';
 import { MineAppIcon } from './minesweeperSprites';
@@ -101,17 +102,18 @@ function Dialog({
     );
 }
 
-const LEVEL_LABEL: Record<MinesweeperLevel, string> = { beginner: 'Beginner', intermediate: 'Intermediate', expert: 'Expert' };
+const LEVELS: MinesweeperLevel[] = ['beginner', 'intermediate', 'expert'];
 
 export function BestTimesDialog({ times, onReset, onClose, standalone }: { times: BestTimes; onReset: () => void; onClose: () => void; standalone?: boolean }) {
+    const { t } = useI18n();
     return (
-        <Dialog title="Best Times" width={230} onClose={onClose} standalone={standalone}>
+        <Dialog title={t('minesweeper.bestTimes')} width={230} onClose={onClose} standalone={standalone}>
             <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 10 }}>
                 <tbody>
-                    {(Object.keys(LEVEL_LABEL) as MinesweeperLevel[]).map(l => (
+                    {LEVELS.map(l => (
                         <tr key={l}>
-                            <td style={{ padding: '1px 0' }}>{LEVEL_LABEL[l]}:</td>
-                            <td style={{ padding: '1px 6px', textAlign: 'right' }}>{times[l].seconds} seconds</td>
+                            <td style={{ padding: '1px 0' }}>{t(`minesweeper.levels.${l}`)}:</td>
+                            <td style={{ padding: '1px 6px', textAlign: 'right' }}>{t('minesweeper.seconds', { count: times[l].seconds })}</td>
                             <td style={{ padding: '1px 0' }}>{times[l].name}</td>
                         </tr>
                     ))}
@@ -119,10 +121,10 @@ export function BestTimesDialog({ times, onReset, onClose, standalone }: { times
             </table>
             <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
                 <button type="button" className="mine-raised" style={btn} onClick={onReset}>
-                    Reset Scores
+                    {t('minesweeper.resetScores')}
                 </button>
                 <button type="button" className="mine-raised" style={btn} onClick={onClose}>
-                    OK
+                    {t('common.ok')}
                 </button>
             </div>
         </Dialog>
@@ -130,11 +132,12 @@ export function BestTimesDialog({ times, onReset, onClose, standalone }: { times
 }
 
 export function NewRecordDialog({ level, onSubmit, standalone }: { level: MinesweeperLevel; onSubmit: (name: string) => void; standalone?: boolean }) {
+    const { t } = useI18n();
     const [name, setName] = useState('Anonymous');
     return (
-        <Dialog title="Congratulations" width={220} onClose={() => onSubmit(name)} standalone={standalone}>
-            <p style={{ margin: '0 0 6px' }}>You have the fastest time for {LEVEL_LABEL[level].toLowerCase()} level.</p>
-            <p style={{ margin: '0 0 4px' }}>Please enter your name:</p>
+        <Dialog title={t('minesweeper.congratulations')} width={220} onClose={() => onSubmit(name)} standalone={standalone}>
+            <p style={{ margin: '0 0 6px' }}>{t('minesweeper.fastestTime', { level: t(`minesweeper.levels.${level}`).toLowerCase() })}</p>
+            <p style={{ margin: '0 0 4px' }}>{t('minesweeper.enterName')}</p>
             <input
                 value={name}
                 autoFocus
@@ -156,7 +159,7 @@ export function NewRecordDialog({ level, onSubmit, standalone }: { level: Minesw
             />
             <div style={{ textAlign: 'center' }}>
                 <button type="button" className="mine-raised" style={btn} onClick={() => onSubmit(name.trim() || 'Anonymous')}>
-                    OK
+                    {t('common.ok')}
                 </button>
             </div>
         </Dialog>

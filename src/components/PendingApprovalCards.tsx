@@ -84,7 +84,7 @@ const ApprovalCard = memo(function ApprovalCard({ approval }: ApprovalCardProps)
                 </div>
                 <div className="min-w-0 flex-1">
                     <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">{i18n.t('chat.permissionRequest')}</div>
-                    <div className="mt-0.5 text-sm font-semibold leading-tight">{approval.title || 'Tool permission required'}</div>
+                    <div className="mt-0.5 text-sm font-semibold leading-tight">{approval.title || i18n.t('chat.toolPermission.toolPermissionRequired')}</div>
                     <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/45 px-2.5 py-2 text-[12px] leading-relaxed text-foreground/85">
                         {approval.message}
                     </pre>
@@ -110,7 +110,7 @@ const ApprovalCard = memo(function ApprovalCard({ approval }: ApprovalCardProps)
                             className="h-9 rounded-lg border-destructive/35 bg-background/55 px-4 text-sm font-semibold text-destructive shadow-[0_1px_3px_rgba(15,23,42,0.08),0_3px_8px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-destructive/55 hover:bg-destructive/12"
                             onClick={() => void respond({ action: 'deny' })}
                         >
-                            {approval.cancelLabel || 'Deny'}
+                            {approval.cancelLabel || i18n.t('chat.toolPermission.deny')}
                         </Button>
                         <Button
                             size="sm"
@@ -132,7 +132,7 @@ const ApprovalCard = memo(function ApprovalCard({ approval }: ApprovalCardProps)
                                 void respond({ action: 'deny_with_reason', reason: trimmedReason });
                             }}
                         >
-                            {showDenyReasonInput ? 'Submit Deny Reason' : 'Deny With Reason'}
+                            {showDenyReasonInput ? i18n.t('chat.toolPermission.submitDenyReason') : i18n.t('chat.toolPermission.denyWithReason')}
                         </Button>
                         <Button
                             size="sm"
@@ -141,7 +141,7 @@ const ApprovalCard = memo(function ApprovalCard({ approval }: ApprovalCardProps)
                             className="h-9 rounded-lg px-4 text-sm font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.12),0_3px_8px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.06)]"
                             onClick={() => void respond({ action: 'allow_once' })}
                         >
-                            {approval.confirmLabel || 'Allow'}
+                            {approval.confirmLabel || i18n.t('chat.toolPermission.allow')}
                         </Button>
                         <Button
                             size="sm"
@@ -150,7 +150,7 @@ const ApprovalCard = memo(function ApprovalCard({ approval }: ApprovalCardProps)
                             className="h-9 rounded-lg border-primary/35 bg-primary/12 px-4 text-sm font-semibold text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08),0_3px_8px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-primary/20"
                             onClick={() => void respond({ action: 'allow_always' })}
                         >
-                            Always Allow
+                            {i18n.t('chat.toolPermission.alwaysAllow')}
                         </Button>
                     </div>
                 </div>

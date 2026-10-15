@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { CornerUpLeft, ImageIcon, X } from 'lucide-react';
+import { Trans } from 'react-i18next';
 import { PromptInputSubmit } from '@/components/ai-elements/prompt-input';
 import { Button } from '@/components/ui/button';
 import { LoadingOrb } from '@/components/ui/loading-orb';
+import { useI18n } from '@/hooks';
 import type { TeamMessage } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
 import { AlmaAvatar } from './TeamAvatar';
@@ -75,6 +77,7 @@ export function TeamComposer({
     onAddFiles,
     onRemoveAttachment,
 }: TeamComposerProps) {
+    const { t } = useI18n();
     const [caret, setCaret] = useState(0);
     const [highlight, setHighlight] = useState(0);
     // Escape hides the list for the text as it stands; typing on brings it back.
@@ -175,7 +178,7 @@ export function TeamComposer({
                 {candidates.length > 0 && (
                     <div
                         role="listbox"
-                        aria-label="Mention candidates"
+                        aria-label={t('team.composer.mentionCandidates')}
                         className="absolute bottom-full left-3 z-10 mb-2 min-w-40 rounded-lg border bg-popover p-1 text-sm shadow-md"
                     >
                         {candidates.map((c, i) => (
@@ -217,12 +220,16 @@ export function TeamComposer({
                                 <>
                                     <CornerUpLeft size={12} className="shrink-0" />
                                     <span className="shrink-0">
-                                        Replying to <span className="text-foreground">{authorOf(replyTo)}</span>
+                                        <Trans
+                                            i18nKey="team.composer.replyingTo"
+                                            values={{ name: authorOf(replyTo) }}
+                                            components={{ name: <span className="text-foreground" /> }}
+                                        />
                                     </span>
                                     <span className="min-w-0 flex-1 truncate text-left">{(replyQuote ?? textOf(replyTo)).slice(0, 120)}</span>
                                     <button
                                         type="button"
-                                        aria-label="Cancel reply"
+                                        aria-label={t('team.composer.cancelReply')}
                                         onClick={onCancelReply}
                                         className="shrink-0 transition-colors hover:text-foreground"
                                     >
@@ -232,9 +239,9 @@ export function TeamComposer({
                             ) : (
                                 <>
                                     <AlmaAvatar size={14} />
-                                    <span className="min-w-0 flex-1 truncate text-left">Drafted by your Alma — post it as is, edit it, or</span>
+                                    <span className="min-w-0 flex-1 truncate text-left">{t('team.composer.draftedByAlma')}</span>
                                     <button type="button" onClick={onDiscardProposed} className="shrink-0 transition-colors hover:text-foreground">
-                                        discard
+                                        {t('team.composer.discard')}
                                     </button>
                                 </>
                             )}
@@ -256,12 +263,12 @@ export function TeamComposer({
                                     />
                                     {!a.uploaded && !a.error && (
                                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                                            <LoadingOrb kind="thinking" label="Uploading" cssSize={16} />
+                                            <LoadingOrb kind="thinking" label={t('team.composer.uploading')} cssSize={16} />
                                         </div>
                                     )}
                                     <button
                                         type="button"
-                                        aria-label={`Remove ${a.file.name}`}
+                                        aria-label={t('team.composer.removeAttachment', { name: a.file.name })}
                                         onClick={() => onRemoveAttachment(a.id)}
                                         className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/att:opacity-100"
                                     >
@@ -282,24 +289,27 @@ export function TeamComposer({
                         }}
                         onSelect={e => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
                         onKeyDown={onKeyDown}
-                        placeholder={channelName ? (attachments.length > 0 ? 'Add a message, or just send' : `Message ${channelName}`) : ''}
+                        placeholder={
+                            channelName
+                                ? attachments.length > 0
+                                    ? t('team.composer.placeholderWithImages')
+                                    : t('team.composer.placeholder', { channel: channelName })
+                                : ''
+                        }
                         disabled={disabled}
                         className="field-sizing-content block max-h-[200px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-sm leading-6 outline-none placeholder:text-muted-foreground/60"
                     />
                     <div className="flex items-center gap-2 px-2 pb-2 pl-3">
                         {ask === null ? (
-                            <span
-                                className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground"
-                                title="The organizer set the team's Alma to silent"
-                            >
+                            <span className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground" title={t('team.composer.silentHint')}>
                                 <AlmaAvatar size={14} className="opacity-50" />
-                                Alma is silent here
+                                {t('team.composer.silent')}
                             </span>
                         ) : (
                             <button
                                 type="button"
                                 aria-pressed={ask}
-                                title={ask ? "The team's Alma will answer this post" : 'Only people see this post unless it says @alma'}
+                                title={ask ? t('team.composer.askOnHint') : t('team.composer.askOffHint')}
                                 onClick={onToggleAsk}
                                 className={cn(
                                     'flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-muted/50',
@@ -307,7 +317,7 @@ export function TeamComposer({
                                 )}
                             >
                                 <AlmaAvatar size={14} className={cn(!ask && 'opacity-60')} />
-                                {ask ? 'Alma will answer' : 'Ask Alma'}
+                                {ask ? t('team.composer.almaWillAnswer') : t('team.composer.askAlma')}
                             </button>
                         )}
                         <input
@@ -326,8 +336,8 @@ export function TeamComposer({
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            aria-label="Add an image"
-                            title="Add an image — or paste or drop one"
+                            aria-label={t('team.composer.addImage')}
+                            title={t('team.composer.addImageHint')}
                             disabled={disabled}
                             onClick={() => fileInputRef.current?.click()}
                             className="text-muted-foreground hover:text-foreground"
@@ -339,7 +349,7 @@ export function TeamComposer({
                             size="icon"
                             status={sending ? 'submitted' : undefined}
                             disabled={!canSend}
-                            aria-label="Post"
+                            aria-label={t('team.composer.post')}
                             onClick={e => {
                                 e.preventDefault();
                                 onSend();

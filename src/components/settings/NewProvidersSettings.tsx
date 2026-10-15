@@ -2132,12 +2132,12 @@ export function NewProvidersSettings() {
 
     const getProviderStatusMeta = (provider?: ProviderWithModels) => {
         if (!provider) {
-            return { label: 'Not configured', dotClass: 'bg-gray-300 dark:bg-gray-600' };
+            return { label: t('providerStatus.notConfigured'), dotClass: 'bg-gray-300 dark:bg-gray-600' };
         }
         if (provider.enabled) {
-            return { label: 'Active', dotClass: 'bg-primary' };
+            return { label: t('providerStatus.active'), dotClass: 'bg-primary' };
         }
-        return { label: 'Disabled', dotClass: 'bg-gray-300 dark:bg-gray-600' };
+        return { label: t('providerStatus.disabled'), dotClass: 'bg-gray-300 dark:bg-gray-600' };
     };
 
     const toggleApiKeyVisibility = (providerId: string) => {

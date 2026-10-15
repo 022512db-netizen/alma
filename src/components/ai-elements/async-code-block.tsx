@@ -503,7 +503,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
             ref={buttonRef}
             onClick={handleCopy}
             className="flex size-6 items-center justify-center rounded transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
-            title={copied ? 'Copied!' : 'Copy code'}
+            title={copied ? i18n.t('codeBlock.copied') : i18n.t('codeBlock.copyCode')}
         >
             {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </button>
@@ -562,7 +562,7 @@ export const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, cla
                             top: stickyState.top,
                             right: stickyState.right,
                         }}
-                        title={copied ? 'Copied!' : 'Copy code'}
+                        title={copied ? i18n.t('codeBlock.copied') : i18n.t('codeBlock.copyCode')}
                     >
                         {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                     </button>,

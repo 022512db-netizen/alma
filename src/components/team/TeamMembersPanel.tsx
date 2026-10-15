@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useI18n } from '@/hooks';
 import { teamApiClient, type TeamInvite, type TeamMembers, type TeamStatus } from '@/services/teamApiClient';
 import { PersonAvatar, PresenceDot } from './TeamAvatar';
 import { SavePersonButton } from './SavePersonButton';
@@ -13,11 +14,12 @@ import { SavePersonButton } from './SavePersonButton';
  * and offers the one step that fixes it.
  */
 export function TeamMembersPanel({ status, members, onClose }: { status: TeamStatus; members: TeamMembers | undefined; onClose: () => void }) {
+    const { t } = useI18n();
     const isHost = status.mode === 'host';
     const rows = [
         {
             id: 'organizer',
-            name: members?.organizer.name ?? (isHost ? status.host.name : (status.client.teamName ?? 'organizer')),
+            name: members?.organizer.name ?? (isHost ? status.host.name : (status.client.teamName ?? t('team.members.organizer'))),
             avatar: members?.organizer.avatar ?? (isHost ? status.host.avatar : null),
             online: true,
             me: isHost,
@@ -29,14 +31,12 @@ export function TeamMembersPanel({ status, members, onClose }: { status: TeamSta
     ];
     const online = rows.filter(r => r.online).length;
     return (
-        <aside aria-label="Members" className="flex w-64 shrink-0 flex-col border-l border-border/60">
+        <aside aria-label={t('team.members.title')} className="flex w-64 shrink-0 flex-col border-l border-border/60">
             <div className="flex h-11 shrink-0 items-center gap-2 px-4 text-sm">
-                <span className="font-medium">Members</span>
-                <span className="text-muted-foreground">
-                    {rows.length} · {online} online
-                </span>
+                <span className="font-medium">{t('team.members.title')}</span>
+                <span className="text-muted-foreground">{t('team.members.countOnline', { total: rows.length, online })}</span>
                 <span className="flex-1" />
-                <Button variant="ghost" size="icon-xs" aria-label="Hide members" onClick={onClose} className="text-muted-foreground">
+                <Button variant="ghost" size="icon-xs" aria-label={t('team.header.hideMembers')} onClick={onClose} className="text-muted-foreground">
                     <X size={14} />
                 </Button>
             </div>
@@ -47,7 +47,15 @@ export function TeamMembersPanel({ status, members, onClose }: { status: TeamSta
                         <span className="min-w-0 truncate text-left">{r.name}</span>
                         <PresenceDot online={r.online} />
                         <span className="truncate text-xs text-muted-foreground">
-                            {r.organizer ? (r.me ? 'organizer · you' : 'organizer') : r.me ? 'you' : r.online ? '' : 'away'}
+                            {r.organizer
+                                ? r.me
+                                    ? t('team.members.organizerYou')
+                                    : t('team.members.organizer')
+                                : r.me
+                                  ? t('team.members.you')
+                                  : r.online
+                                    ? ''
+                                    : t('team.members.away')}
                         </span>
                         <span className="flex-1" />
                         {!r.me && <SavePersonButton memberId={r.id} name={r.name} />}
@@ -56,7 +64,7 @@ export function TeamMembersPanel({ status, members, onClose }: { status: TeamSta
                 {!members && !isHost && (
                     <div className="flex items-center gap-1.5 px-2 py-2 text-xs text-muted-foreground">
                         <Loader2 size={11} className="animate-spin" />
-                        loading
+                        {t('team.members.loading')}
                     </div>
                 )}
             </div>
@@ -66,6 +74,7 @@ export function TeamMembersPanel({ status, members, onClose }: { status: TeamSta
 }
 
 function InviteBlock({ status }: { status: TeamStatus }) {
+    const { t } = useI18n();
     const [invite, setInvite] = useState<TeamInvite | null>(null);
     const [copied, setCopied] = useState(false);
     const [busy, setBusy] = useState<'invite' | 'relay' | 'sign-in' | null>(null);
@@ -117,14 +126,14 @@ function InviteBlock({ status }: { status: TeamStatus }) {
         ? null
         : !relay.enabled
           ? {
-                text: 'Invite links go through the Alma relay so they open from anywhere.',
-                action: { label: 'Turn on the relay', run: turnOnRelay, kind: 'relay' },
+                text: t('team.invite.relayOffHint'),
+                action: { label: t('team.invite.turnOnRelay'), run: turnOnRelay, kind: 'relay' },
             }
           : !relay.signedIn
-            ? { text: 'Sign in once to publish this host through the relay.', action: { label: 'Sign in with Google', run: signIn, kind: 'sign-in' } }
+            ? { text: t('team.invite.signInHint'), action: { label: t('settings.mobileRelay.signInGoogle'), run: signIn, kind: 'sign-in' } }
             : relay.state === 'error'
-              ? { text: relay.lastError ? `Relay: ${relay.lastError}` : 'The relay is not reachable right now.' }
-              : { text: 'Connecting to the relay…' };
+              ? { text: relay.lastError ? t('team.invite.relayError', { error: relay.lastError }) : t('team.invite.relayUnreachable') }
+              : { text: t('team.common.connectingRelay') };
 
     return (
         <div className="shrink-0 border-t border-border/60 px-4 pb-4 pt-3 text-xs">
@@ -132,15 +141,16 @@ function InviteBlock({ status }: { status: TeamStatus }) {
                 <div className="space-y-1">
                     <div className="flex items-center gap-1.5 text-foreground">
                         <Check size={12} />
-                        {copied ? 'Invite link copied' : 'Invite link'}
+                        {copied ? t('team.invite.linkCopied') : t('team.invite.link')}
                     </div>
                     <div className="truncate font-mono text-[11px] text-muted-foreground" title={invite.link}>
                         {invite.link}
                     </div>
                     <div className="text-muted-foreground">
-                        {invite.viaRelay ? '' : 'Works on this network only · '}Single use · valid for 7 days ·{' '}
+                        {invite.viaRelay ? '' : `${t('team.invite.thisNetworkOnly')} · `}
+                        {t('team.invite.singleUseWeek')} ·{' '}
                         <button type="button" onClick={createInvite} className="transition-colors hover:text-foreground">
-                            another
+                            {t('team.invite.another')}
                         </button>
                     </div>
                 </div>
@@ -160,13 +170,13 @@ function InviteBlock({ status }: { status: TeamStatus }) {
                     ) : (
                         <div className="flex items-center gap-1.5">
                             <Loader2 size={11} className="animate-spin" />
-                            waiting
+                            {t('team.invite.waiting')}
                         </div>
                     )}
                     {/* Two machines on one network need no relay at all. */}
                     {status.host.lanAddresses.length > 0 && (
                         <div>
-                            Same network?{' '}
+                            {t('team.invite.sameNetwork')}{' '}
                             <button
                                 type="button"
                                 disabled={busy !== null}
@@ -174,7 +184,7 @@ function InviteBlock({ status }: { status: TeamStatus }) {
                                 className="inline-flex items-center gap-1.5 text-foreground transition-colors hover:text-foreground/70 disabled:opacity-60"
                             >
                                 {busy === 'invite' && <Loader2 size={11} className="animate-spin" />}
-                                Copy a local link
+                                {t('team.invite.copyLocalLink')}
                             </button>
                         </div>
                     )}
@@ -189,9 +199,9 @@ function InviteBlock({ status }: { status: TeamStatus }) {
                         className="inline-flex items-center gap-1.5 text-foreground transition-colors hover:text-foreground/70 disabled:opacity-60"
                     >
                         {busy === 'invite' && <Loader2 size={11} className="animate-spin" />}
-                        Copy an invite link
+                        {t('team.invite.copyInviteLink')}
                     </button>
-                    <div className="text-muted-foreground">Opens from anywhere through the relay.</div>
+                    <div className="text-muted-foreground">{t('team.invite.opensAnywhere')}</div>
                     {error && <div className="text-destructive">{error}</div>}
                 </div>
             )}

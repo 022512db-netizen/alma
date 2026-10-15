@@ -1,6 +1,9 @@
 import { useMemo } from 'react';
 import useSWR from 'swr';
+import { Trans } from 'react-i18next';
 import { LoadingOrb } from '@/components/ui/loading-orb';
+import { useI18n } from '@/hooks';
+import i18n from '@/lib/i18n';
 import { teamApiClient, type TeamMessage } from '@/services/teamApiClient';
 import { AlmaAvatar, PersonAvatar } from './TeamAvatar';
 import { authorOf, imagesOf, textOf } from './teamText';
@@ -20,7 +23,7 @@ function whenOf(iso: string): string {
     const sameYear = d.getFullYear() === now.getFullYear();
     const day =
         d.toDateString() === now.toDateString()
-            ? 'Today'
+            ? i18n.t('team.common.today')
             : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
     return `${day} · ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
@@ -55,6 +58,7 @@ export function TeamSearchResults({
     avatars?: Record<string, string | null>;
     onOpen: (hit: Hit) => void;
 }) {
+    const { t } = useI18n();
     const { data, error, isLoading } = useSWR<Hit[]>(['team-search', query], () => teamApiClient.search(query), {
         revalidateOnFocus: false,
         dedupingInterval: 5000,
@@ -68,16 +72,20 @@ export function TeamSearchResults({
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     {isLoading && !data ? (
                         <>
-                            <LoadingOrb kind="thinking" label="Searching" cssSize={14} />
-                            <span>Searching…</span>
+                            <LoadingOrb kind="thinking" label={t('team.search.searching')} cssSize={14} />
+                            <span>{t('team.search.searchingEllipsis')}</span>
                         </>
                     ) : error ? (
                         <span className="text-destructive">{error instanceof Error ? error.message : String(error)}</span>
                     ) : (
                         <span>
-                            {hits.length === 0 ? 'Nothing' : hits.length === 1 ? '1 message' : `${hits.length} messages`} for{' '}
-                            <span className="text-foreground">“{query}”</span>
-                            {hits.length >= 50 && ' — the 50 newest'}
+                            <Trans
+                                i18nKey={hits.length === 0 ? 'team.search.noResults' : 'team.search.results'}
+                                count={hits.length}
+                                values={{ count: hits.length, query }}
+                                components={{ q: <span className="text-foreground" /> }}
+                            />
+                            {hits.length >= 50 && t('team.search.newest50')}
                         </span>
                     )}
                 </div>
@@ -111,7 +119,7 @@ export function TeamSearchResults({
                                 </div>
                                 <div className="min-w-0 flex-1 text-left">
                                     <div className="flex items-baseline gap-2 text-xs">
-                                        <span className="font-medium text-foreground">{mine ? 'You' : authorOf(h)}</span>
+                                        <span className="font-medium text-foreground">{mine ? t('team.search.you') : authorOf(h)}</span>
                                         <span className="text-muted-foreground">{h.channelKind === 'thread' ? h.channelName : `#${h.channelName}`}</span>
                                         <span className="text-muted-foreground">{whenOf(h.timestamp)}</span>
                                     </div>
@@ -119,7 +127,7 @@ export function TeamSearchResults({
                                         {text ? (
                                             <Snippet text={text} query={query} />
                                         ) : images.length > 0 ? (
-                                            `${images.length === 1 ? 'An image' : `${images.length} images`}`
+                                            t('team.search.images', { count: images.length })
                                         ) : (
                                             ''
                                         )}

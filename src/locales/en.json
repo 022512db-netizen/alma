@@ -355,7 +355,13 @@
             "permissionRequired": "Permission Required",
             "approve": "Approve",
             "deny": "Deny",
-            "decidedAt": "Decided at: {{time}}"
+            "decidedAt": "Decided at: {{time}}",
+            "toolPermissionRequired": "Tool permission required",
+            "allow": "Allow",
+            "allowOnce": "Allow Once",
+            "alwaysAllow": "Always Allow",
+            "denyWithReason": "Deny With Reason",
+            "submitDenyReason": "Submit Deny Reason"
         },
         "permission": {
             "awaitingApproval": "Awaiting approval",
@@ -2830,7 +2836,8 @@
         "clear": "Clear",
         "submit": "Submit",
         "input": "Input",
-        "saving": "Saving…"
+        "saving": "Saving…",
+        "closeEsc": "Close (Esc)"
     },
     "phone": {
         "drawer": {
@@ -3542,7 +3549,11 @@
             "app.willQuit": "App Will Quit"
         },
         "discard": "Discard",
-        "save": "Save"
+        "save": "Save",
+        "matchHints": {
+            "messageContent": "message content",
+            "toolName": "tool name"
+        }
     },
     "modelCapabilities": {
         "vision": "Vision",
@@ -3758,7 +3769,20 @@
         }
     },
     "minesweeper": {
-        "title": "Minesweeper"
+        "title": "Minesweeper",
+        "bestTimesMenu": "Best Times...",
+        "bestTimes": "Best Times",
+        "levels": {
+            "beginner": "Beginner",
+            "intermediate": "Intermediate",
+            "expert": "Expert"
+        },
+        "seconds_one": "{{count}} second",
+        "seconds_other": "{{count}} seconds",
+        "resetScores": "Reset Scores",
+        "congratulations": "Congratulations",
+        "fastestTime": "You have the fastest time for {{level}} level.",
+        "enterName": "Please enter your name:"
     },
     "activity": {
         "verb": {
@@ -3831,7 +3855,9 @@
         "downloadSvg": "Download as SVG",
         "viewFullscreen": "View fullscreen",
         "resetView": "Reset view",
-        "expandDiagram": "Expand diagram"
+        "expandDiagram": "Expand diagram",
+        "copySourceCode": "Copy source code",
+        "copyAsPng": "Copy as PNG"
     },
     "branchNav": {
         "previous": "Previous branch",
@@ -4507,5 +4533,226 @@
         "busy": "Translating…",
         "clickToRevert": "Click to show the original",
         "failed": "Could not translate — try again."
+    },
+    "codeBlock": {
+        "copyCode": "Copy code",
+        "copied": "Copied!"
+    },
+    "ttsDownload": {
+        "loading": "Loading {{label}} voice…",
+        "downloading": "Downloading {{label}} voice",
+        "preparing": "Preparing the voice for first use…",
+        "progress": "{{downloaded}} of {{total}}",
+        "starting": "Starting…",
+        "ready": "{{label}} voice is ready",
+        "failed": "{{label}} voice download failed"
+    },
+    "team": {
+        "common": {
+            "join": "Join",
+            "startHosting": "Start hosting",
+            "someone": "someone",
+            "today": "Today",
+            "almaAnswering": "Alma is answering",
+            "connectingRelay": "Connecting to the relay…"
+        },
+        "landing": {
+            "title": "Team",
+            "intro": "A shared channel between Almas. Only what is posted there is shared — your own chats never leave this machine.",
+            "joinWithLink": "Join with a link",
+            "hostTeam": "Host a team",
+            "yourName": "Your name",
+            "yourNameOrganizer": "Your name, shown as the organizer",
+            "emailPlaceholder": "Email, for your Gravatar — stays on this machine",
+            "askOrganizer": "Ask the organizer for the link.",
+            "inviteAfter": "You can invite people right after."
+        },
+        "header": {
+            "archived": "archived",
+            "disconnected": "disconnected",
+            "reconnecting": "reconnecting…",
+            "reopenChannel": "Reopen channel",
+            "archiveChannel": "Archive channel",
+            "archiveChannelHint": "Archive channel — keeps the history, stops new posts",
+            "hideMembers": "Hide members",
+            "showMembers": "Show members",
+            "searchMessages": "Search messages",
+            "clearSearch": "Clear search"
+        },
+        "rail": {
+            "channels": "Channels",
+            "newChannelPlaceholder": "new-channel",
+            "newChannelName": "New channel name",
+            "addChannel": "Add channel",
+            "sharedThreads": "Shared threads",
+            "archived": "Archived"
+        },
+        "images": {
+            "encodeFailed": "Could not encode image",
+            "readFailed": "Could not read image"
+        },
+        "savePerson": {
+            "inPeople": "In People",
+            "saveToPeople": "Save to People"
+        },
+        "composer": {
+            "mentionCandidates": "Mention candidates",
+            "replyingTo": "Replying to <name>{{name}}</name>",
+            "cancelReply": "Cancel reply",
+            "draftedByAlma": "Drafted by your Alma — post it as is, edit it, or",
+            "discard": "discard",
+            "uploading": "Uploading",
+            "removeAttachment": "Remove {{name}}",
+            "placeholderWithImages": "Add a message, or just send",
+            "placeholder": "Message {{channel}}",
+            "silentHint": "The organizer set the team's Alma to silent",
+            "silent": "Alma is silent here",
+            "askOnHint": "The team's Alma will answer this post",
+            "askOffHint": "Only people see this post unless it says @alma",
+            "almaWillAnswer": "Alma will answer",
+            "askAlma": "Ask Alma",
+            "addImage": "Add an image",
+            "addImageHint": "Add an image — or paste or drop one",
+            "post": "Post"
+        },
+        "members": {
+            "title": "Members",
+            "countOnline": "{{total}} · {{online}} online",
+            "organizer": "organizer",
+            "organizerYou": "organizer · you",
+            "you": "you",
+            "away": "away",
+            "online": "online",
+            "loading": "loading"
+        },
+        "invite": {
+            "relayOffHint": "Invite links go through the Alma relay so they open from anywhere.",
+            "turnOnRelay": "Turn on the relay",
+            "signInHint": "Sign in once to publish this host through the relay.",
+            "relayError": "Relay: {{error}}",
+            "relayUnreachable": "The relay is not reachable right now.",
+            "linkCopied": "Invite link copied",
+            "link": "Invite link",
+            "thisNetworkOnly": "Works on this network only",
+            "singleUseWeek": "Single use · valid for 7 days",
+            "another": "another",
+            "waiting": "waiting",
+            "sameNetwork": "Same network?",
+            "copyLocalLink": "Copy a local link",
+            "copyInviteLink": "Copy an invite link",
+            "opensAnywhere": "Opens from anywhere through the relay."
+        },
+        "messages": {
+            "yesterday": "Yesterday",
+            "replyToThis": "Reply to this",
+            "usedTools_one": "used {{count}} tool",
+            "usedTools_other": "used {{count}} tools",
+            "almaAnsweringEllipsis": "Alma is answering…",
+            "imageN": "image {{n}}",
+            "reply": "Reply",
+            "replyLower": "reply"
+        },
+        "privatePane": {
+            "sharedWithTeam": "Shared with team",
+            "onlyYouHint": "Nobody in the team sees this conversation",
+            "onlyYou": "Only you",
+            "shareWithTeam": "Share with team"
+        },
+        "search": {
+            "searching": "Searching",
+            "searchingEllipsis": "Searching…",
+            "noResults": "Nothing for <q>“{{query}}”</q>",
+            "results_one": "{{count}} message for <q>“{{query}}”</q>",
+            "results_other": "{{count}} messages for <q>“{{query}}”</q>",
+            "newest50": " — the 50 newest",
+            "you": "You",
+            "images_one": "An image",
+            "images_other": "{{count}} images"
+        },
+        "settings": {
+            "title": "Team",
+            "intro": "Host channels that other Almas can join, or join a teammate's. Only what is posted in a channel is shared — private chats never leave the machine they were typed on.",
+            "hostingAs": "Hosting as {{name}}",
+            "portValue": "Port {{port}}",
+            "lanValue": "LAN {{addresses}}",
+            "hostHint": "Members join with an invite link — through the Alma relay from anywhere, or over your LAN.",
+            "stopHosting": "Stop hosting",
+            "shownAsOrganizer": "shown as the organizer",
+            "emailLabel": "Email, for your Gravatar",
+            "staysOnMachine": "stays on this machine",
+            "staysOnMachineLong": "stays on this machine — the team only sees the picture",
+            "port": "Port",
+            "memberOf": "Member of {{team}}",
+            "aTeam": "a team",
+            "joinTeam": "Join a team",
+            "asName": "as {{name}}",
+            "clientState": {
+                "idle": "idle",
+                "connecting": "connecting",
+                "connected": "connected",
+                "error": "error",
+                "reconnecting": "reconnecting"
+            },
+            "joinHint": "Paste the invite link the organizer gave you.",
+            "leave": "Leave",
+            "howTeamSeesYou": "how the team sees you",
+            "profileTitle": "You",
+            "profileHint": "Your name and Gravatar, as the team sees them.",
+            "name": "Name",
+            "relayOff": "Off — only people on your LAN can join.",
+            "relaySignInHint": "Sign in once so people outside your LAN can join. No port forwarding needed.",
+            "relayError": "Relay error",
+            "reachAnywhere": "Reach from anywhere",
+            "copyRelayUrl": "Copy relay URL",
+            "inviteTitle": "Invite",
+            "inviteHint": "Each link admits one person and expires after a week.",
+            "inviteForPlaceholder": "who it is for (optional)",
+            "newInvite": "New invite",
+            "copyInviteLink": "Copy invite link",
+            "linkNetworkOnly": "This link only works on your network.",
+            "noAddress": "No address to reach this machine at.",
+            "reasonRelayOff": "For one that opens from anywhere, turn on Reach from anywhere above.",
+            "reasonSignIn": "For one that opens from anywhere, sign in above.",
+            "reasonError": "The relay is not up.",
+            "reasonErrorDetail": "The relay is not up — {{error}}.",
+            "reasonConnecting": "Connecting to the relay — make another in a moment for one that opens from anywhere.",
+            "singleUseExpires": "Single use · expires {{date}}",
+            "codeAndAddresses": "code and addresses",
+            "code": "code",
+            "copyCode": "Copy code",
+            "address": "address",
+            "copyHostAddress": "Copy host address",
+            "noMembers": "No one has joined yet.",
+            "membersOnline_one": "{{count}} member · {{online}} online",
+            "membersOnline_other": "{{count}} members · {{online}} online",
+            "revoked": "revoked",
+            "revoke": "revoke",
+            "modes": {
+                "silent": {
+                    "label": "Silent",
+                    "help": "Never answers members, not even @alma. You can still ask it from here."
+                },
+                "onMention": {
+                    "label": "On mention",
+                    "help": "Answers a post that says @alma, or one the member asked it to answer."
+                },
+                "topics": {
+                    "label": "Topics",
+                    "help": "As on mention, and any post that names one of the topics below."
+                }
+            },
+            "teamAlma": "Team Alma",
+            "teamAlmaHint": "When the team's Alma answers members. You are never limited on your own machine.",
+            "topicsLabel": "Topics — one per line; members get them as @ suggestions",
+            "answersPerHour": "Answers per hour — blank means unlimited",
+            "answersPerMemberAria": "Answers per member per hour",
+            "perMember": "per member",
+            "answersPerChannelAria": "Answers per channel per hour",
+            "perChannel": "per channel",
+            "channelsHint": "Every member sees every channel.",
+            "posts_one": "{{count}} post",
+            "posts_other": "{{count}} posts",
+            "newChannelPlaceholder": "new channel"
+        }
     }
 }

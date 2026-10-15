@@ -353,7 +353,13 @@
             "permissionRequired": "需要授权",
             "approve": "批准",
             "deny": "拒绝",
-            "decidedAt": "决定时间：{{time}}"
+            "decidedAt": "决定时间：{{time}}",
+            "toolPermissionRequired": "需要工具权限",
+            "allow": "允许",
+            "allowOnce": "允许一次",
+            "alwaysAllow": "始终允许",
+            "denyWithReason": "拒绝并说明原因",
+            "submitDenyReason": "提交拒绝原因"
         },
         "permission": {
             "awaitingApproval": "等待批准",
@@ -2828,7 +2834,8 @@
         "clear": "清除",
         "submit": "提交",
         "input": "输入",
-        "saving": "保存中…"
+        "saving": "保存中…",
+        "closeEsc": "关闭 (Esc)"
     },
     "phone": {
         "drawer": {
@@ -3540,7 +3547,11 @@
             "app.willQuit": "应用退出前"
         },
         "discard": "放弃",
-        "save": "保存"
+        "save": "保存",
+        "matchHints": {
+            "messageContent": "消息内容",
+            "toolName": "工具名称"
+        }
     },
     "modelCapabilities": {
         "vision": "视觉",
@@ -3756,7 +3767,19 @@
         }
     },
     "minesweeper": {
-        "title": "扫雷"
+        "title": "扫雷",
+        "bestTimesMenu": "最佳成绩...",
+        "bestTimes": "最佳成绩",
+        "levels": {
+            "beginner": "初级",
+            "intermediate": "中级",
+            "expert": "高级"
+        },
+        "seconds_other": "{{count}} 秒",
+        "resetScores": "重置成绩",
+        "congratulations": "恭喜",
+        "fastestTime": "你创造了{{level}}的最快纪录。",
+        "enterName": "请输入你的名字："
     },
     "activity": {
         "verb": {
@@ -3822,7 +3845,9 @@
         "downloadSvg": "下载 SVG",
         "viewFullscreen": "全屏查看",
         "resetView": "重置视图",
-        "expandDiagram": "展开图表"
+        "expandDiagram": "展开图表",
+        "copySourceCode": "复制源代码",
+        "copyAsPng": "复制为 PNG"
     },
     "branchNav": {
         "previous": "上一个分支",
@@ -4498,5 +4523,221 @@
         "busy": "翻译中…",
         "clickToRevert": "点击显示原文",
         "failed": "翻译失败，请重试。"
+    },
+    "codeBlock": {
+        "copyCode": "复制代码",
+        "copied": "已复制！"
+    },
+    "ttsDownload": {
+        "loading": "正在加载{{label}}语音…",
+        "downloading": "正在下载{{label}}语音",
+        "preparing": "正在准备语音，首次使用需要一点时间…",
+        "progress": "{{downloaded}} / {{total}}",
+        "starting": "正在开始…",
+        "ready": "{{label}}语音已就绪",
+        "failed": "{{label}}语音下载失败"
+    },
+    "team": {
+        "common": {
+            "join": "加入",
+            "startHosting": "开始托管",
+            "someone": "某人",
+            "today": "今天",
+            "almaAnswering": "Alma 正在回答",
+            "connectingRelay": "正在连接中继…"
+        },
+        "landing": {
+            "title": "团队",
+            "intro": "Alma 之间共享的频道。只有发到频道里的内容会被共享——你自己的对话永远不会离开这台电脑。",
+            "joinWithLink": "通过链接加入",
+            "hostTeam": "托管团队",
+            "yourName": "你的名字",
+            "yourNameOrganizer": "你的名字，将显示为组织者",
+            "emailPlaceholder": "邮箱，用于 Gravatar 头像——只保存在这台电脑上",
+            "askOrganizer": "向组织者索取链接。",
+            "inviteAfter": "之后即可邀请成员。"
+        },
+        "header": {
+            "archived": "已归档",
+            "disconnected": "已断开",
+            "reconnecting": "正在重连…",
+            "reopenChannel": "重新打开频道",
+            "archiveChannel": "归档频道",
+            "archiveChannelHint": "归档频道——保留历史记录，停止新的发言",
+            "hideMembers": "隐藏成员",
+            "showMembers": "显示成员",
+            "searchMessages": "搜索消息",
+            "clearSearch": "清除搜索"
+        },
+        "rail": {
+            "channels": "频道",
+            "newChannelPlaceholder": "新频道",
+            "newChannelName": "新频道名称",
+            "addChannel": "添加频道",
+            "sharedThreads": "共享的对话",
+            "archived": "已归档"
+        },
+        "images": {
+            "encodeFailed": "无法编码图片",
+            "readFailed": "无法读取图片"
+        },
+        "savePerson": {
+            "inPeople": "已在联系人中",
+            "saveToPeople": "保存到联系人"
+        },
+        "composer": {
+            "mentionCandidates": "提及候选",
+            "replyingTo": "回复 <name>{{name}}</name>",
+            "cancelReply": "取消回复",
+            "draftedByAlma": "由你的 Alma 起草——可以直接发送、编辑，或",
+            "discard": "丢弃",
+            "uploading": "正在上传",
+            "removeAttachment": "移除 {{name}}",
+            "placeholderWithImages": "添加一条消息，或直接发送",
+            "placeholder": "发消息到 {{channel}}",
+            "silentHint": "组织者已将团队的 Alma 设为静默",
+            "silent": "Alma 在这里保持静默",
+            "askOnHint": "团队的 Alma 会回答这条消息",
+            "askOffHint": "除非包含 @alma，否则这条消息只有成员能看到",
+            "almaWillAnswer": "Alma 会回答",
+            "askAlma": "询问 Alma",
+            "addImage": "添加图片",
+            "addImageHint": "添加图片——也可以粘贴或拖入",
+            "post": "发送"
+        },
+        "members": {
+            "title": "成员",
+            "countOnline": "{{total}} · {{online}} 在线",
+            "organizer": "组织者",
+            "organizerYou": "组织者 · 你",
+            "you": "你",
+            "away": "离开",
+            "online": "在线",
+            "loading": "加载中"
+        },
+        "invite": {
+            "relayOffHint": "邀请链接通过 Alma 中继，在任何地方都能打开。",
+            "turnOnRelay": "开启中继",
+            "signInHint": "登录一次即可通过中继发布此主机。",
+            "relayError": "中继：{{error}}",
+            "relayUnreachable": "当前无法连接到中继。",
+            "linkCopied": "邀请链接已复制",
+            "link": "邀请链接",
+            "thisNetworkOnly": "仅限当前网络",
+            "singleUseWeek": "一次性 · 7 天内有效",
+            "another": "再来一个",
+            "waiting": "等待中",
+            "sameNetwork": "在同一网络？",
+            "copyLocalLink": "复制局域网链接",
+            "copyInviteLink": "复制邀请链接",
+            "opensAnywhere": "通过中继在任何地方都能打开。"
+        },
+        "messages": {
+            "yesterday": "昨天",
+            "replyToThis": "回复这段",
+            "usedTools_other": "使用了 {{count}} 个工具",
+            "almaAnsweringEllipsis": "Alma 正在回答…",
+            "imageN": "图片 {{n}}",
+            "reply": "回复",
+            "replyLower": "回复"
+        },
+        "privatePane": {
+            "sharedWithTeam": "已与团队共享",
+            "onlyYouHint": "团队中没有人能看到这段对话",
+            "onlyYou": "仅自己可见",
+            "shareWithTeam": "与团队共享"
+        },
+        "search": {
+            "searching": "正在搜索",
+            "searchingEllipsis": "正在搜索…",
+            "noResults": "没有找到 <q>“{{query}}”</q> 的结果",
+            "results_other": "<q>“{{query}}”</q> 共 {{count}} 条消息",
+            "newest50": "——最新的 50 条",
+            "you": "你",
+            "images_other": "{{count}} 张图片"
+        },
+        "settings": {
+            "title": "团队",
+            "intro": "托管可供其他 Alma 加入的频道，或加入队友的频道。只有发到频道里的内容会被共享——私人对话永远不会离开输入它的那台电脑。",
+            "hostingAs": "以 {{name}} 的身份托管",
+            "portValue": "端口 {{port}}",
+            "lanValue": "局域网 {{addresses}}",
+            "hostHint": "成员通过邀请链接加入——可以经由 Alma 中继从任何地方加入，也可以通过局域网加入。",
+            "stopHosting": "停止托管",
+            "shownAsOrganizer": "将显示为组织者",
+            "emailLabel": "邮箱，用于 Gravatar 头像",
+            "staysOnMachine": "只保存在这台电脑上",
+            "staysOnMachineLong": "只保存在这台电脑上——团队只能看到头像",
+            "port": "端口",
+            "memberOf": "{{team}} 的成员",
+            "aTeam": "某个团队",
+            "joinTeam": "加入团队",
+            "asName": "身份：{{name}}",
+            "clientState": {
+                "idle": "空闲",
+                "connecting": "连接中",
+                "connected": "已连接",
+                "error": "出错",
+                "reconnecting": "正在重连"
+            },
+            "joinHint": "粘贴组织者给你的邀请链接。",
+            "leave": "退出",
+            "howTeamSeesYou": "团队看到的你的名字",
+            "profileTitle": "你",
+            "profileHint": "团队看到的你的名字和 Gravatar 头像。",
+            "name": "名字",
+            "relayOff": "已关闭——只有局域网内的人可以加入。",
+            "relaySignInHint": "登录一次，局域网外的人就能加入。无需端口转发。",
+            "relayError": "中继出错",
+            "reachAnywhere": "随处可达",
+            "copyRelayUrl": "复制中继地址",
+            "inviteTitle": "邀请",
+            "inviteHint": "每个链接只能邀请一人，一周后过期。",
+            "inviteForPlaceholder": "邀请谁（可选）",
+            "newInvite": "新建邀请",
+            "copyInviteLink": "复制邀请链接",
+            "linkNetworkOnly": "此链接仅在你的网络内有效。",
+            "noAddress": "没有可以访问这台电脑的地址。",
+            "reasonRelayOff": "如需在任何地方都能打开的链接，请开启上方的“随处可达”。",
+            "reasonSignIn": "如需在任何地方都能打开的链接，请在上方登录。",
+            "reasonError": "中继未运行。",
+            "reasonErrorDetail": "中继未运行——{{error}}。",
+            "reasonConnecting": "正在连接中继——稍后再生成一个，即可得到随处可打开的链接。",
+            "singleUseExpires": "一次性 · {{date}} 过期",
+            "codeAndAddresses": "邀请码和地址",
+            "code": "邀请码",
+            "copyCode": "复制邀请码",
+            "address": "地址",
+            "copyHostAddress": "复制主机地址",
+            "noMembers": "还没有人加入。",
+            "membersOnline_other": "{{count}} 位成员 · {{online}} 在线",
+            "revoked": "已撤销",
+            "revoke": "撤销",
+            "modes": {
+                "silent": {
+                    "label": "静默",
+                    "help": "从不回答成员，即使是 @alma 也不回答。你仍然可以在本机向它提问。"
+                },
+                "onMention": {
+                    "label": "被提及时",
+                    "help": "回答包含 @alma 的消息，或成员要求它回答的消息。"
+                },
+                "topics": {
+                    "label": "话题",
+                    "help": "同“被提及时”，并且会回答提到下方任一话题的消息。"
+                }
+            },
+            "teamAlma": "团队 Alma",
+            "teamAlmaHint": "团队的 Alma 何时回答成员。你在自己的电脑上不受任何限制。",
+            "topicsLabel": "话题——每行一个；成员输入 @ 时会看到这些建议",
+            "answersPerHour": "每小时回答次数——留空表示不限",
+            "answersPerMemberAria": "每位成员每小时回答次数",
+            "perMember": "每位成员",
+            "answersPerChannelAria": "每个频道每小时回答次数",
+            "perChannel": "每个频道",
+            "channelsHint": "每位成员都能看到所有频道。",
+            "posts_other": "{{count}} 条消息",
+            "newChannelPlaceholder": "新频道"
+        }
     }
 }

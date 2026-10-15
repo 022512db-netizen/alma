@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n';
 import { apiClient } from '@/services';
 import type { TeamSubmitFile } from '@/services/teamApiClient';
 
@@ -32,11 +33,11 @@ function shrink(file: File): Promise<Blob> {
             canvas.width = width;
             canvas.height = height;
             canvas.getContext('2d')?.drawImage(img, 0, 0, width, height);
-            canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Could not encode image'))), 'image/jpeg', 0.85);
+            canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error(i18n.t('team.images.encodeFailed')))), 'image/jpeg', 0.85);
         };
         img.onerror = () => {
             URL.revokeObjectURL(objectUrl);
-            reject(new Error('Could not read image'));
+            reject(new Error(i18n.t('team.images.readFailed')));
         };
         img.src = objectUrl;
     });

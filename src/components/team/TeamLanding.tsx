@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useI18n } from '@/hooks';
 import { parseInviteLink } from '@/lib/teamInvite';
 import { teamApiClient } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
@@ -23,6 +24,7 @@ export function TeamLanding({
     defaultLink?: string;
     onDone: () => void;
 }) {
+    const { t } = useI18n();
     const [path, setPath] = useState<'host' | 'join'>('join');
     const [name, setName] = useState(defaultName);
     const [email, setEmail] = useState(defaultEmail);
@@ -54,10 +56,8 @@ export function TeamLanding({
     return (
         <div className="flex h-full items-center justify-center px-8">
             <div className="w-full max-w-sm">
-                <h1 className="text-base font-medium">Team</h1>
-                <p className="mt-1.5 text-sm text-muted-foreground">
-                    A shared channel between Almas. Only what is posted there is shared — your own chats never leave this machine.
-                </p>
+                <h1 className="text-base font-medium">{t('team.landing.title')}</h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">{t('team.landing.intro')}</p>
 
                 <div className="mt-6 flex items-baseline gap-4 text-sm">
                     {(['join', 'host'] as const).map(p => (
@@ -68,7 +68,7 @@ export function TeamLanding({
                             className={cn('transition-colors hover:text-foreground', path === p ? 'text-foreground' : 'text-muted-foreground')}
                             onClick={() => setPath(p)}
                         >
-                            {p === 'join' ? 'Join with a link' : 'Host a team'}
+                            {p === 'join' ? t('team.landing.joinWithLink') : t('team.landing.hostTeam')}
                         </button>
                     ))}
                 </div>
@@ -92,27 +92,27 @@ export function TeamLanding({
                     <Input
                         value={name}
                         onChange={e => setName(e.target.value)}
-                        placeholder={path === 'join' ? 'Your name' : 'Your name, shown as the organizer'}
+                        placeholder={path === 'join' ? t('team.landing.yourName') : t('team.landing.yourNameOrganizer')}
                         autoFocus={path === 'join' && !!defaultLink}
                     />
                     <Input
                         type="email"
                         value={email}
                         onChange={e => setEmail(e.target.value)}
-                        placeholder="Email, for your Gravatar — stays on this machine"
+                        placeholder={t('team.landing.emailPlaceholder')}
                         autoComplete="email"
                         spellCheck={false}
                     />
                     <div className="flex items-center gap-3 pt-1">
                         <Button type="submit" size="sm" variant="outline" disabled={path === 'join' ? !canJoin : busy}>
                             {busy && <Loader2 size={14} className="animate-spin" />}
-                            {path === 'join' ? 'Join' : 'Start hosting'}
+                            {path === 'join' ? t('team.common.join') : t('team.common.startHosting')}
                         </Button>
                         {error ? (
                             <span className="text-xs text-destructive">{error}</span>
                         ) : (
                             <span className="text-xs text-muted-foreground">
-                                {path === 'join' ? 'Ask the organizer for the link.' : 'You can invite people right after.'}
+                                {path === 'join' ? t('team.landing.askOrganizer') : t('team.landing.inviteAfter')}
                             </span>
                         )}
                     </div>

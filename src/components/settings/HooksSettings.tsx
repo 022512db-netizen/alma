@@ -22,28 +22,32 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Webhook, Plus, Trash2, RefreshCw, FolderOpen, ChevronDown, Loader2, Terminal } from 'lucide-react';
 
-// Available hook events from HookDefinitions
+// Available hook events from HookDefinitions. Labels (hooks.events.<value>)
+// and match hints are i18n keys, translated at render time.
 const AVAILABLE_HOOKS = [
-    { value: 'chat.message.willSend', label: 'Before Message Send', matchHint: 'message content' },
-    { value: 'chat.message.didReceive', label: 'After Message Receive', matchHint: '' },
-    { value: 'chat.system.transform', label: 'System Prompt Transform', matchHint: '' },
-    { value: 'chat.params.transform', label: 'Chat Params Transform', matchHint: '' },
-    { value: 'tool.willExecute', label: 'Before Tool Execute', matchHint: 'tool name' },
-    { value: 'tool.didExecute', label: 'After Tool Execute', matchHint: 'tool name' },
-    { value: 'tool.onError', label: 'On Tool Error', matchHint: 'tool name' },
-    { value: 'thread.created', label: 'Thread Created', matchHint: '' },
-    { value: 'thread.deleted', label: 'Thread Deleted', matchHint: '' },
-    { value: 'thread.activated', label: 'Thread Activated', matchHint: '' },
-    { value: 'app.ready', label: 'App Ready', matchHint: '' },
-    { value: 'app.willQuit', label: 'App Will Quit', matchHint: '' },
+    { value: 'chat.message.willSend', matchHintKey: 'hooks.matchHints.messageContent' },
+    { value: 'chat.message.didReceive', matchHintKey: '' },
+    { value: 'chat.system.transform', matchHintKey: '' },
+    { value: 'chat.params.transform', matchHintKey: '' },
+    { value: 'tool.willExecute', matchHintKey: 'hooks.matchHints.toolName' },
+    { value: 'tool.didExecute', matchHintKey: 'hooks.matchHints.toolName' },
+    { value: 'tool.onError', matchHintKey: 'hooks.matchHints.toolName' },
+    { value: 'thread.created', matchHintKey: '' },
+    { value: 'thread.deleted', matchHintKey: '' },
+    { value: 'thread.activated', matchHintKey: '' },
+    { value: 'app.ready', matchHintKey: '' },
+    { value: 'app.willQuit', matchHintKey: '' },
 ] as const;
 
-function getHookLabel(hookName: string): string {
-    return AVAILABLE_HOOKS.find(h => h.value === hookName)?.label ?? hookName;
+type Translate = (key: string) => string;
+
+function getHookLabel(t: Translate, hookName: string): string {
+    return AVAILABLE_HOOKS.some(h => h.value === hookName) ? t(`hooks.events.${hookName}`) : hookName;
 }
 
-function getHookMatchHint(hookName: string): string {
-    return AVAILABLE_HOOKS.find(h => h.value === hookName)?.matchHint ?? '';
+function getHookMatchHint(t: Translate, hookName: string): string {
+    const key = AVAILABLE_HOOKS.find(h => h.value === hookName)?.matchHintKey;
+    return key ? t(key) : '';
 }
 
 interface DeleteTarget {
@@ -253,7 +257,7 @@ export function HooksSettings() {
     );
 
     const renderRule = (hookEvent: string, rule: HookRuleConfig, ruleIndex: number) => {
-        const matchHint = getHookMatchHint(hookEvent);
+        const matchHint = getHookMatchHint(t, hookEvent);
         return (
             <div key={ruleIndex} className="border rounded p-3 space-y-2">
                 <div className="flex items-center gap-2">
@@ -311,7 +315,7 @@ export function HooksSettings() {
                                 <CardTitle className="text-sm flex items-center gap-2">
                                     <ChevronDown size={14} className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                                     <code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">{hookEvent}</code>
-                                    <span className="text-muted-foreground font-normal">{getHookLabel(hookEvent)}</span>
+                                    <span className="text-muted-foreground font-normal">{getHookLabel(t, hookEvent)}</span>
                                 </CardTitle>
                                 <Badge variant="secondary" className="text-xs">
                                     {rules.length} {t('settings.hooks.rules')}
@@ -415,7 +419,7 @@ export function HooksSettings() {
                             {availableToAdd.map(hook => (
                                 <SelectItem key={hook.value} value={hook.value} className="text-xs">
                                     <code className="font-mono">{hook.value}</code>
-                                    <span className="ml-2 text-muted-foreground">{hook.label}</span>
+                                    <span className="ml-2 text-muted-foreground">{getHookLabel(t, hook.value)}</span>
                                 </SelectItem>
                             ))}
                         </SelectContent>

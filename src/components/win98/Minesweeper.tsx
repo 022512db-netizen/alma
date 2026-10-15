@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '@/hooks';
 import { MINESWEEPER_CELL, MINESWEEPER_LEVELS, W98, type MinesweeperLevel } from './minesweeperLevels';
 import { FaceIcon, FlagIcon, MineIcon, SevenSegment, WrongFlagIcon, type FaceMood } from './minesweeperSprites';
 import { useBestTimes } from './minesweeperScores';
@@ -110,6 +111,7 @@ function Counter({ value }: { value: number }) {
 }
 
 export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) => void }) {
+    const { t } = useI18n();
     const [level, setLevel] = useState<Level>('beginner');
     const { cols, rows, mines } = LEVELS[level];
 
@@ -327,7 +329,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                                 }}
                             >
                                 <span style={{ width: 8 }}>{level === l ? '\u2022' : ''}</span>
-                                <span style={{ textTransform: 'capitalize' }}>{l}</span>
+                                <span>{t(`minesweeper.levels.${l}`)}</span>
                             </button>
                         ))}
                         <div style={{ height: 1, background: '#808080', margin: '2px 0' }} />
@@ -350,7 +352,7 @@ export function Minesweeper({ onLevelChange }: { onLevelChange?: (level: Level) 
                                 fontFamily: 'inherit',
                             }}
                         >
-                            Best Times...
+                            {t('minesweeper.bestTimesMenu')}
                         </button>
                     </div>
                 )}

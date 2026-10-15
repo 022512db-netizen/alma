@@ -322,7 +322,13 @@
             "permissionRequired": "権限が必要",
             "approve": "承認",
             "deny": "拒否",
-            "decidedAt": "決定時刻：{{time}}"
+            "decidedAt": "決定時刻：{{time}}",
+            "toolPermissionRequired": "ツールの権限が必要です",
+            "allow": "許可",
+            "allowOnce": "今回のみ許可",
+            "alwaysAllow": "常に許可",
+            "denyWithReason": "理由を付けて拒否",
+            "submitDenyReason": "拒否理由を送信"
         },
         "permission": {
             "awaitingApproval": "承認待ち",
@@ -2717,7 +2723,8 @@
         "clear": "クリア",
         "submit": "送信",
         "input": "入力",
-        "saving": "保存中…"
+        "saving": "保存中…",
+        "closeEsc": "閉じる (Esc)"
     },
     "phone": {
         "drawer": {
@@ -3600,7 +3607,19 @@
         }
     },
     "minesweeper": {
-        "title": "マインスイーパ"
+        "title": "マインスイーパ",
+        "bestTimesMenu": "ベストタイム...",
+        "bestTimes": "ベストタイム",
+        "levels": {
+            "beginner": "初級",
+            "intermediate": "中級",
+            "expert": "上級"
+        },
+        "seconds_other": "{{count}} 秒",
+        "resetScores": "記録をリセット",
+        "congratulations": "おめでとうございます",
+        "fastestTime": "{{level}}の最速記録を達成しました。",
+        "enterName": "名前を入力してください："
     },
     "taskTool": {
         "pending": "待機中",
@@ -3680,7 +3699,9 @@
         "downloadSvg": "SVG をダウンロード",
         "viewFullscreen": "全画面表示",
         "resetView": "ビューをリセット",
-        "expandDiagram": "図を展開"
+        "expandDiagram": "図を展開",
+        "copySourceCode": "ソースコードをコピー",
+        "copyAsPng": "PNG としてコピー"
     },
     "branchNav": {
         "previous": "前のブランチ",
@@ -4356,5 +4377,249 @@
         "busy": "翻訳中…",
         "clickToRevert": "クリックで原文を表示",
         "failed": "翻訳できませんでした。もう一度お試しください。"
+    },
+    "codeBlock": {
+        "copyCode": "コードをコピー",
+        "copied": "コピーしました！"
+    },
+    "ttsDownload": {
+        "loading": "{{label}}の音声を読み込み中…",
+        "downloading": "{{label}}の音声をダウンロード中",
+        "preparing": "初回利用に向けて音声を準備中…",
+        "progress": "{{downloaded}} / {{total}}",
+        "starting": "開始しています…",
+        "ready": "{{label}}の音声の準備ができました",
+        "failed": "{{label}}の音声のダウンロードに失敗しました"
+    },
+    "hooks": {
+        "events": {
+            "chat.message.willSend": "メッセージ送信前",
+            "chat.message.didReceive": "メッセージ受信後",
+            "chat.system.transform": "システムプロンプト変換",
+            "chat.params.transform": "チャットパラメータ変換",
+            "tool.willExecute": "ツール実行前",
+            "tool.didExecute": "ツール実行後",
+            "tool.onError": "ツールエラー時",
+            "thread.created": "スレッド作成時",
+            "thread.deleted": "スレッド削除時",
+            "thread.activated": "スレッド切り替え時",
+            "app.ready": "アプリ起動完了時",
+            "app.willQuit": "アプリ終了前"
+        },
+        "matchHints": {
+            "messageContent": "メッセージ内容",
+            "toolName": "ツール名"
+        },
+        "discard": "破棄",
+        "save": "保存"
+    },
+    "providerStatus": {
+        "notConfigured": "未設定",
+        "active": "有効",
+        "disabled": "無効",
+        "inactive": "非アクティブ"
+    },
+    "team": {
+        "common": {
+            "join": "参加",
+            "startHosting": "ホストを開始",
+            "someone": "誰か",
+            "today": "今日",
+            "almaAnswering": "Alma が回答中",
+            "connectingRelay": "リレーに接続中…"
+        },
+        "landing": {
+            "title": "チーム",
+            "intro": "Alma 同士で共有するチャンネルです。共有されるのは投稿した内容だけで、自分のチャットがこのマシンの外に出ることはありません。",
+            "joinWithLink": "リンクで参加",
+            "hostTeam": "チームをホスト",
+            "yourName": "あなたの名前",
+            "yourNameOrganizer": "あなたの名前（主催者として表示）",
+            "emailPlaceholder": "Gravatar 用のメールアドレス（このマシンにのみ保存）",
+            "askOrganizer": "主催者にリンクをもらってください。",
+            "inviteAfter": "このあとすぐにメンバーを招待できます。"
+        },
+        "header": {
+            "archived": "アーカイブ済み",
+            "disconnected": "切断されました",
+            "reconnecting": "再接続中…",
+            "reopenChannel": "チャンネルを再開",
+            "archiveChannel": "チャンネルをアーカイブ",
+            "archiveChannelHint": "チャンネルをアーカイブ（履歴は残り、新しい投稿は停止）",
+            "hideMembers": "メンバーを隠す",
+            "showMembers": "メンバーを表示",
+            "searchMessages": "メッセージを検索",
+            "clearSearch": "検索をクリア"
+        },
+        "rail": {
+            "channels": "チャンネル",
+            "newChannelPlaceholder": "new-channel",
+            "newChannelName": "新しいチャンネル名",
+            "addChannel": "チャンネルを追加",
+            "sharedThreads": "共有スレッド",
+            "archived": "アーカイブ済み"
+        },
+        "images": {
+            "encodeFailed": "画像をエンコードできませんでした",
+            "readFailed": "画像を読み込めませんでした"
+        },
+        "savePerson": {
+            "inPeople": "People に登録済み",
+            "saveToPeople": "People に保存"
+        },
+        "composer": {
+            "mentionCandidates": "メンション候補",
+            "replyingTo": "<name>{{name}}</name> に返信",
+            "cancelReply": "返信をキャンセル",
+            "draftedByAlma": "あなたの Alma による下書きです。そのまま投稿、編集、または",
+            "discard": "破棄",
+            "uploading": "アップロード中",
+            "removeAttachment": "{{name}} を削除",
+            "placeholderWithImages": "メッセージを追加、またはそのまま送信",
+            "placeholder": "{{channel}} にメッセージ",
+            "silentHint": "主催者がチームの Alma をサイレントに設定しています",
+            "silent": "ここでは Alma は応答しません",
+            "askOnHint": "チームの Alma がこの投稿に回答します",
+            "askOffHint": "@alma を含めない限り、この投稿はメンバーだけが見ます",
+            "almaWillAnswer": "Alma が回答します",
+            "askAlma": "Alma に聞く",
+            "addImage": "画像を追加",
+            "addImageHint": "画像を追加（貼り付けやドロップも可）",
+            "post": "投稿"
+        },
+        "members": {
+            "title": "メンバー",
+            "countOnline": "{{total}} · {{online}} オンライン",
+            "organizer": "主催者",
+            "organizerYou": "主催者 · あなた",
+            "you": "あなた",
+            "away": "離席中",
+            "online": "オンライン",
+            "loading": "読み込み中"
+        },
+        "invite": {
+            "relayOffHint": "招待リンクは Alma リレーを経由するので、どこからでも開けます。",
+            "turnOnRelay": "リレーをオンにする",
+            "signInHint": "一度サインインすると、このホストをリレー経由で公開できます。",
+            "relayError": "リレー: {{error}}",
+            "relayUnreachable": "現在リレーに接続できません。",
+            "linkCopied": "招待リンクをコピーしました",
+            "link": "招待リンク",
+            "thisNetworkOnly": "このネットワーク内でのみ有効",
+            "singleUseWeek": "1 回限り · 7 日間有効",
+            "another": "別のリンク",
+            "waiting": "待機中",
+            "sameNetwork": "同じネットワーク？",
+            "copyLocalLink": "ローカルリンクをコピー",
+            "copyInviteLink": "招待リンクをコピー",
+            "opensAnywhere": "リレー経由でどこからでも開けます。"
+        },
+        "messages": {
+            "yesterday": "昨日",
+            "replyToThis": "これに返信",
+            "usedTools_other": "{{count}} 個のツールを使用",
+            "almaAnsweringEllipsis": "Alma が回答中…",
+            "imageN": "画像 {{n}}",
+            "reply": "返信",
+            "replyLower": "返信"
+        },
+        "privatePane": {
+            "sharedWithTeam": "チームと共有中",
+            "onlyYouHint": "チームの誰もこの会話を見られません",
+            "onlyYou": "自分のみ",
+            "shareWithTeam": "チームと共有"
+        },
+        "search": {
+            "searching": "検索中",
+            "searchingEllipsis": "検索中…",
+            "noResults": "<q>「{{query}}」</q> に一致するものはありません",
+            "results_other": "<q>「{{query}}」</q> の検索結果 {{count}} 件",
+            "newest50": "（最新 50 件）",
+            "you": "あなた",
+            "images_other": "画像 {{count}} 枚"
+        },
+        "settings": {
+            "title": "チーム",
+            "intro": "他の Alma が参加できるチャンネルをホストするか、チームメイトのチャンネルに参加します。共有されるのはチャンネルに投稿した内容だけで、プライベートなチャットが入力したマシンの外に出ることはありません。",
+            "hostingAs": "{{name}} としてホスト中",
+            "portValue": "ポート {{port}}",
+            "lanValue": "LAN {{addresses}}",
+            "hostHint": "メンバーは招待リンクで参加します。Alma リレー経由でどこからでも、または LAN 経由で参加できます。",
+            "stopHosting": "ホストを停止",
+            "shownAsOrganizer": "主催者として表示されます",
+            "emailLabel": "Gravatar 用のメールアドレス",
+            "staysOnMachine": "このマシンにのみ保存",
+            "staysOnMachineLong": "このマシンにのみ保存（チームには画像だけが表示されます）",
+            "port": "ポート",
+            "memberOf": "{{team}} のメンバー",
+            "aTeam": "チーム",
+            "joinTeam": "チームに参加",
+            "asName": "{{name}} として",
+            "clientState": {
+                "idle": "待機中",
+                "connecting": "接続中",
+                "connected": "接続済み",
+                "error": "エラー",
+                "reconnecting": "再接続中"
+            },
+            "joinHint": "主催者から受け取った招待リンクを貼り付けてください。",
+            "leave": "退出",
+            "howTeamSeesYou": "チームに表示される名前",
+            "profileTitle": "あなた",
+            "profileHint": "チームに表示される名前と Gravatar。",
+            "name": "名前",
+            "relayOff": "オフ — LAN 内の人だけが参加できます。",
+            "relaySignInHint": "一度サインインすると LAN 外の人も参加できます。ポート転送は不要です。",
+            "relayError": "リレーエラー",
+            "reachAnywhere": "どこからでも接続",
+            "copyRelayUrl": "リレー URL をコピー",
+            "inviteTitle": "招待",
+            "inviteHint": "各リンクで参加できるのは 1 人までで、1 週間で期限切れになります。",
+            "inviteForPlaceholder": "招待する相手（任意）",
+            "newInvite": "新しい招待",
+            "copyInviteLink": "招待リンクをコピー",
+            "linkNetworkOnly": "このリンクはあなたのネットワーク内でのみ有効です。",
+            "noAddress": "このマシンに到達できるアドレスがありません。",
+            "reasonRelayOff": "どこからでも開けるリンクにするには、上の「どこからでも接続」をオンにしてください。",
+            "reasonSignIn": "どこからでも開けるリンクにするには、上でサインインしてください。",
+            "reasonError": "リレーが起動していません。",
+            "reasonErrorDetail": "リレーが起動していません — {{error}}。",
+            "reasonConnecting": "リレーに接続中です。少し待ってからもう一度作成すると、どこからでも開けるリンクになります。",
+            "singleUseExpires": "1 回限り · {{date}} に期限切れ",
+            "codeAndAddresses": "コードとアドレス",
+            "code": "コード",
+            "copyCode": "コードをコピー",
+            "address": "アドレス",
+            "copyHostAddress": "ホストアドレスをコピー",
+            "noMembers": "まだ誰も参加していません。",
+            "membersOnline_other": "メンバー {{count}} 人 · {{online}} オンライン",
+            "revoked": "取り消し済み",
+            "revoke": "取り消す",
+            "modes": {
+                "silent": {
+                    "label": "サイレント",
+                    "help": "メンバーには、@alma でも一切回答しません。あなたはここから引き続き質問できます。"
+                },
+                "onMention": {
+                    "label": "メンション時",
+                    "help": "@alma を含む投稿や、メンバーが回答を求めた投稿に回答します。"
+                },
+                "topics": {
+                    "label": "トピック",
+                    "help": "メンション時と同じに加え、下のトピックのいずれかに触れた投稿にも回答します。"
+                }
+            },
+            "teamAlma": "チームの Alma",
+            "teamAlmaHint": "チームの Alma がメンバーに回答するタイミング。自分のマシンでは制限されません。",
+            "topicsLabel": "トピック — 1 行に 1 つ。メンバーには @ の候補として表示されます",
+            "answersPerHour": "1 時間あたりの回答数 — 空欄は無制限",
+            "answersPerMemberAria": "メンバーごとの 1 時間あたりの回答数",
+            "perMember": "メンバーごと",
+            "answersPerChannelAria": "チャンネルごとの 1 時間あたりの回答数",
+            "perChannel": "チャンネルごと",
+            "channelsHint": "すべてのメンバーがすべてのチャンネルを見られます。",
+            "posts_other": "{{count}} 件の投稿",
+            "newChannelPlaceholder": "新しいチャンネル"
+        }
     }
 }

@@ -9,6 +9,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { usePendingToolApprovals } from '@/hooks/usePendingToolApprovals';
 
@@ -47,13 +48,15 @@ export function ToolApprovalModal() {
         <AlertDialog open={!!activeRequest} onOpenChange={open => !open && void respond(false)}>
             <AlertDialogContent>
                 <AlertDialogHeader>
-                    <AlertDialogTitle>{activeRequest?.title || 'Tool Permission Required'}</AlertDialogTitle>
+                    <AlertDialogTitle>{activeRequest?.title || i18n.t('chat.toolPermission.toolPermissionRequired')}</AlertDialogTitle>
                     <AlertDialogDescription className="whitespace-pre-wrap">{activeRequest?.message}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                    <AlertDialogCancel onClick={() => void respond(false)}>{activeRequest?.cancelLabel || 'Deny'}</AlertDialogCancel>
+                    <AlertDialogCancel onClick={() => void respond(false)}>
+                        {activeRequest?.cancelLabel || i18n.t('chat.toolPermission.deny')}
+                    </AlertDialogCancel>
                     <AlertDialogAction onClick={() => void respond(true)} className={cn(getConfirmButtonClass())}>
-                        {activeRequest?.confirmLabel || 'Allow'}
+                        {activeRequest?.confirmLabel || i18n.t('chat.toolPermission.allow')}
                     </AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>

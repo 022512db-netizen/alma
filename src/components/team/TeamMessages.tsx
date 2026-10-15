@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { CornerUpLeft } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
 import { LoadingOrb } from '@/components/ui/loading-orb';
+import { useI18n } from '@/hooks';
+import i18n from '@/lib/i18n';
 import { teamApiClient, type TeamMessage } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
 import { AlmaAvatar, PersonAvatar } from './TeamAvatar';
@@ -29,8 +31,8 @@ function dayOf(iso: string): string {
     const today = new Date();
     const yesterday = new Date(today);
     yesterday.setDate(today.getDate() - 1);
-    if (d.toDateString() === today.toDateString()) return 'Today';
-    if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    if (d.toDateString() === today.toDateString()) return i18n.t('team.common.today');
+    if (d.toDateString() === yesterday.toDateString()) return i18n.t('team.messages.yesterday');
     return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
@@ -100,7 +102,11 @@ export function TeamMessages({
     onHighlighted,
     avatars,
 }: TeamMessagesProps) {
-    const rows = useMemo(() => layout(messages), [messages]);
+    const { t, getCurrentLanguage } = useI18n();
+    const language = getCurrentLanguage();
+    // Day labels are translated — recompute them when the language changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const rows = useMemo(() => layout(messages), [messages, language]);
     const bySlot = useMemo(() => {
         const map = new Map<string, TeamMessage>();
         for (const m of messages) map.set(m.metadata.slotId ?? m.id, m);
@@ -196,11 +202,13 @@ export function TeamMessages({
                         className="flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-muted"
                     >
                         <CornerUpLeft size={12} />
-                        Reply to this
+                        {t('team.messages.replyToThis')}
                     </button>
                 </div>
             )}
-            {loading && messages.length === 0 && <div className="flex h-full items-center justify-center text-xs text-muted-foreground">Loading…</div>}
+            {loading && messages.length === 0 && (
+                <div className="flex h-full items-center justify-center text-xs text-muted-foreground">{t('common.loading')}</div>
+            )}
             {error && <div className="py-6 text-xs text-destructive">{error}</div>}
             {!loading && !error && messages.length === 0 && !pendingAnswer && <div className="flex h-full items-center justify-center">{empty}</div>}
 
@@ -278,11 +286,7 @@ export function TeamMessages({
                                     )}
                                     {isAlma ? (
                                         <div className="text-sm leading-6">
-                                            {tools > 0 && (
-                                                <div className="text-xs text-muted-foreground">
-                                                    used {tools} tool{tools === 1 ? '' : 's'}
-                                                </div>
-                                            )}
+                                            {tools > 0 && <div className="text-xs text-muted-foreground">{t('team.messages.usedTools', { count: tools })}</div>}
                                             <Response isStreaming={streaming}>{text}</Response>
                                         </div>
                                     ) : (
@@ -298,8 +302,8 @@ export function TeamMessages({
                     <div className="mt-3 flex items-center gap-3 px-0 py-1">
                         <AlmaAvatar size={28} />
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <LoadingOrb kind="thinking" label="Alma is answering" cssSize={16} />
-                            <span>Alma is answering…</span>
+                            <LoadingOrb kind="thinking" label={t('team.common.almaAnswering')} cssSize={16} />
+                            <span>{t('team.messages.almaAnsweringEllipsis')}</span>
                         </div>
                     </div>
                 )}
@@ -310,6 +314,7 @@ export function TeamMessages({
 
 /** Images posted with a message — a quiet row; click opens one in the lightbox the private chat uses. */
 function MessageImages({ message }: { message: TeamMessage }) {
+    const { t } = useI18n();
     const images = imagesOf(message);
     if (images.length === 0) return null;
     const open = (index: number) => {
@@ -330,7 +335,7 @@ function MessageImages({ message }: { message: TeamMessage }) {
         <div className="mt-1 flex flex-wrap gap-2">
             {images.map((img, i) => {
                 const url = teamApiClient.resolveFileUrl(img.url);
-                const name = img.filename ?? `image ${i + 1}`;
+                const name = img.filename ?? t('team.messages.imageN', { n: i + 1 });
                 return (
                     <button
                         key={`${img.url}-${i}`}
@@ -419,16 +424,17 @@ function useRowSelection(listRef: React.RefObject<HTMLDivElement>, bySlot: Map<s
 
 /** Revealed on hover — sits right after the name and time, not at the row's edge. */
 function ReplyAffordance({ onClick }: { onClick: () => void }) {
+    const { t } = useI18n();
     return (
         <button
             type="button"
-            aria-label="Reply"
-            title="Reply"
+            aria-label={t('team.messages.reply')}
+            title={t('team.messages.reply')}
             onClick={onClick}
             className="inline-flex items-center gap-1 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
         >
             <CornerUpLeft size={11} />
-            reply
+            {t('team.messages.replyLower')}
         </button>
     );
 }

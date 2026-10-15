@@ -667,13 +667,13 @@ function getPersistedApprovalDecision(part: ToolUIPart | DynamicToolUIPart): Per
 function formatApprovalDecisionLabel(action: PersistedApprovalDecision['action']): string {
     switch (action) {
         case 'allow_always':
-            return 'Always Allow';
+            return i18n.t('chat.toolPermission.alwaysAllow');
         case 'allow_once':
-            return 'Allow Once';
+            return i18n.t('chat.toolPermission.allowOnce');
         case 'deny_with_reason':
-            return 'Deny With Reason';
+            return i18n.t('chat.toolPermission.denyWithReason');
         case 'deny':
-            return 'Deny';
+            return i18n.t('chat.toolPermission.deny');
         default:
             return action;
     }
@@ -1287,7 +1287,9 @@ const ToolCallBlock = memo(function ToolCallBlock({
                             <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">
                                 {i18n.t('chat.permissionRequest')}
                             </div>
-                            <div className="mt-0.5 text-sm font-semibold leading-tight">{approval.title || 'Tool permission required'}</div>
+                            <div className="mt-0.5 text-sm font-semibold leading-tight">
+                                {approval.title || i18n.t('chat.toolPermission.toolPermissionRequired')}
+                            </div>
                             <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/45 px-2.5 py-2 text-[12px] leading-relaxed text-foreground/85">
                                 {approval.message}
                             </pre>
@@ -1317,7 +1319,7 @@ const ToolCallBlock = memo(function ToolCallBlock({
                                         void respondApproval({ action: 'deny' });
                                     }}
                                 >
-                                    {approval.cancelLabel || 'Deny'}
+                                    {approval.cancelLabel || i18n.t('chat.toolPermission.deny')}
                                 </Button>
                                 <Button
                                     size="sm"
@@ -1339,7 +1341,7 @@ const ToolCallBlock = memo(function ToolCallBlock({
                                         void respondApproval({ action: 'deny_with_reason', reason: trimmedReason });
                                     }}
                                 >
-                                    {showDenyReasonInput ? 'Submit Deny Reason' : 'Deny With Reason'}
+                                    {showDenyReasonInput ? i18n.t('chat.toolPermission.submitDenyReason') : i18n.t('chat.toolPermission.denyWithReason')}
                                 </Button>
                                 <Button
                                     size="sm"
@@ -1350,7 +1352,7 @@ const ToolCallBlock = memo(function ToolCallBlock({
                                         void respondApproval({ action: 'allow_once' });
                                     }}
                                 >
-                                    {approval.confirmLabel || 'Allow'}
+                                    {approval.confirmLabel || i18n.t('chat.toolPermission.allow')}
                                 </Button>
                                 <Button
                                     size="sm"
@@ -1361,7 +1363,7 @@ const ToolCallBlock = memo(function ToolCallBlock({
                                         void respondApproval({ action: 'allow_always' });
                                     }}
                                 >
-                                    Always Allow
+                                    {i18n.t('chat.toolPermission.alwaysAllow')}
                                 </Button>
                             </div>
                         </div>

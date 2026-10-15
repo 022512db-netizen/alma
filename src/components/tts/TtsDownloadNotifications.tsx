@@ -10,10 +10,11 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
+import i18n from '@/lib/i18n';
 import { ttsSpeechApiClient, type SpeechLang, type TtsDownloadEvent } from '@/services/ttsSpeechApiClient';
 
 function langLabel(lang: SpeechLang): string {
-    return lang === 'zh' ? 'Chinese' : 'English';
+    return i18n.t(lang === 'zh' ? 'settings.readAloud.voiceChinese' : 'settings.readAloud.voiceEnglish');
 }
 
 function formatBytes(bytes: number): string {
@@ -40,7 +41,7 @@ function DownloadToast({ label, percent, detail, loading }: DownloadToastProps) 
             <div className="flex w-full items-center justify-between gap-3 text-sm font-medium">
                 <span className="flex min-w-0 items-center gap-2">
                     <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
-                    <span className="truncate">{loading ? `Loading ${label} voice…` : `Downloading ${label} voice`}</span>
+                    <span className="truncate">{loading ? i18n.t('ttsDownload.loading', { label }) : i18n.t('ttsDownload.downloading', { label })}</span>
                 </span>
                 {!loading && <span className="shrink-0 tabular-nums text-xs text-muted-foreground">{percent}%</span>}
             </div>
@@ -70,10 +71,10 @@ export function TtsDownloadNotifications() {
                     const percent = total > 0 ? Math.min(100, Math.floor((downloaded / total) * 100)) : 0;
                     const speed = formatSpeed(event.bytesPerSec ?? 0);
                     const detail = loading
-                        ? 'Preparing the voice for first use…'
+                        ? i18n.t('ttsDownload.preparing')
                         : total > 0
-                          ? `${formatBytes(downloaded)} of ${formatBytes(total)}${speed ? ` · ${speed}` : ''}`
-                          : 'Starting…';
+                          ? `${i18n.t('ttsDownload.progress', { downloaded: formatBytes(downloaded), total: formatBytes(total) })}${speed ? ` · ${speed}` : ''}`
+                          : i18n.t('ttsDownload.starting');
                     toast(<DownloadToast label={label} percent={percent} detail={detail} loading={loading} />, {
                         id,
                         duration: Infinity,
@@ -83,10 +84,10 @@ export function TtsDownloadNotifications() {
                     break;
                 }
                 case 'model-ready':
-                    toast.success(`${label} voice is ready`, { id, duration: 3000 });
+                    toast.success(i18n.t('ttsDownload.ready', { label }), { id, duration: 3000 });
                     break;
                 case 'model-error':
-                    toast.error(`${label} voice download failed`, {
+                    toast.error(i18n.t('ttsDownload.failed', { label }), {
                         id,
                         description: event.message,
                         duration: 6000,

@@ -9,6 +9,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 interface PluginConfirmDialogRequest {
@@ -65,13 +66,13 @@ export function PluginConfirmModal() {
         <AlertDialog open={!!request} onOpenChange={open => !open && handleCancel()}>
             <AlertDialogContent>
                 <AlertDialogHeader>
-                    <AlertDialogTitle>{request?.title || 'Confirm'}</AlertDialogTitle>
+                    <AlertDialogTitle>{request?.title || i18n.t('common.confirm')}</AlertDialogTitle>
                     <AlertDialogDescription>{request?.message}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                    <AlertDialogCancel onClick={handleCancel}>{request?.cancelLabel || 'Cancel'}</AlertDialogCancel>
+                    <AlertDialogCancel onClick={handleCancel}>{request?.cancelLabel || i18n.t('common.cancel')}</AlertDialogCancel>
                     <AlertDialogAction onClick={handleConfirm} className={cn(getConfirmButtonClass())}>
-                        {request?.confirmLabel || 'Confirm'}
+                        {request?.confirmLabel || i18n.t('common.confirm')}
                     </AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>

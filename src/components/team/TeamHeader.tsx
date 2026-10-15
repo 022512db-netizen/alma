@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { Archive, ArchiveRestore, Loader2, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useI18n } from '@/hooks';
 import type { TeamChannel, TeamMembers, TeamStatus } from '@/services/teamApiClient';
 import { cn } from '@/lib/utils';
 import { PersonAvatar } from './TeamAvatar';
@@ -32,11 +33,12 @@ export function TeamHeader({
     /** Organizer only: archive (true) or reopen (false) the current channel. */
     onArchive?: (archived: boolean) => void;
 }) {
+    const { t } = useI18n();
     const connection =
         status.mode === 'member' && status.client.state !== 'connected'
             ? status.client.state === 'error'
-                ? (status.client.lastError ?? 'disconnected')
-                : 'reconnecting…'
+                ? (status.client.lastError ?? t('team.header.disconnected'))
+                : t('team.header.reconnecting')
             : null;
     const people = [
         { name: members?.organizer.name ?? status.host.name, avatar: members?.organizer.avatar ?? status.host.avatar },
@@ -46,7 +48,7 @@ export function TeamHeader({
     return (
         <div className="flex h-11 shrink-0 items-center gap-3 px-5 text-sm">
             <span className="truncate font-medium">{channel ? (channel.kind === 'thread' ? channel.name : `#${channel.name}`) : '…'}</span>
-            {channel?.archivedAt && <span className="shrink-0 text-xs text-muted-foreground">archived</span>}
+            {channel?.archivedAt && <span className="shrink-0 text-xs text-muted-foreground">{t('team.header.archived')}</span>}
             {connection && (
                 <span className="flex items-center gap-1.5 text-muted-foreground">
                     <Loader2 size={11} className="animate-spin" />
@@ -60,8 +62,8 @@ export function TeamHeader({
                     variant="ghost"
                     size="icon-xs"
                     data-testid="team-archive-toggle"
-                    aria-label={channel.archivedAt ? 'Reopen channel' : 'Archive channel'}
-                    title={channel.archivedAt ? 'Reopen channel' : 'Archive channel — keeps the history, stops new posts'}
+                    aria-label={channel.archivedAt ? t('team.header.reopenChannel') : t('team.header.archiveChannel')}
+                    title={channel.archivedAt ? t('team.header.reopenChannel') : t('team.header.archiveChannelHint')}
                     className="text-muted-foreground hover:text-foreground"
                     onClick={() => onArchive(!channel.archivedAt)}
                 >
@@ -71,8 +73,8 @@ export function TeamHeader({
             <button
                 type="button"
                 aria-pressed={membersOpen}
-                aria-label={membersOpen ? 'Hide members' : 'Show members'}
-                title={membersOpen ? 'Hide members' : 'Show members'}
+                aria-label={membersOpen ? t('team.header.hideMembers') : t('team.header.showMembers')}
+                title={membersOpen ? t('team.header.hideMembers') : t('team.header.showMembers')}
                 onClick={onToggleMembers}
                 className={cn(
                     'flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-muted/50',
@@ -97,6 +99,7 @@ export function TeamHeader({
 }
 
 function SearchBox({ value, onSearch }: { value: string | null; onSearch: (query: string | null) => void }) {
+    const { t } = useI18n();
     const [text, setText] = useState(value ?? '');
     useEffect(() => {
         if (value === null) setText('');
@@ -126,16 +129,16 @@ function SearchBox({ value, onSearch }: { value: string | null; onSearch: (query
                 value={text}
                 onChange={e => setText(e.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="Search messages"
+                placeholder={t('team.header.searchMessages')}
                 spellCheck={false}
-                aria-label="Search messages"
+                aria-label={t('team.header.searchMessages')}
                 className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/70"
             />
             {(text || value !== null) && (
                 <Button
                     variant="ghost"
                     size="icon-xs"
-                    aria-label="Clear search"
+                    aria-label={t('team.header.clearSearch')}
                     className="-mr-1 text-muted-foreground"
                     onClick={() => {
                         setText('');
