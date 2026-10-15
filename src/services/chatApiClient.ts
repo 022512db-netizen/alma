@@ -163,6 +163,9 @@ export class ChatAPIClient {
                     rawData.includes('"type":"generation_stopped"') ||
                     rawData.includes('"type":"generation_error"') ||
                     rawData.includes('"type":"thread_generating"') ||
+                    // Same queue as thread_generating, or a connect-time snapshot
+                    // drained late clears a spinner a newer event just set.
+                    rawData.includes('"type":"generating_snapshot"') ||
                     rawData.includes('"type":"todo_update"') ||
                     rawData.includes('"type":"message_added"') ||
                     rawData.includes('"type":"message_deleted"') ||

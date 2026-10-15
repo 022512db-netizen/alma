@@ -120,7 +120,12 @@ export function useThreads(showExternal = false): UseThreadsReturn {
                 patchThreads(currentThreads => {
                     const exists = currentThreads.some(t => t.id === data.id);
                     if (exists) {
-                        return currentThreads.map(t => (t.id === data.id ? { ...t, ...data } : t));
+                        // The spinner belongs to thread_generating / generating_snapshot.
+                        // thread_updated is drained at idle priority and can carry the
+                        // pre-turn row (isGenerating:false), so applied after a
+                        // thread_generating:true it would turn the spinner off mid-turn.
+                        const { isGenerating: _isGenerating, ...rest } = data;
+                        return currentThreads.map(t => (t.id === data.id ? { ...t, ...rest } : t));
                     }
                     // If thread doesn't exist locally, add it — unless the
                     // list deliberately leaves it out (team channels).

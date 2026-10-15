@@ -67,3 +67,39 @@ it('keeps the first thread list when a WS patch arrives while it is loading', as
         await act(() => root.unmount());
     }
 });
+
+it('keeps the spinner when a stale thread_updated lands after thread_generating', async () => {
+    const element = document.createElement('div');
+    const root = createRoot(element);
+    let generating: Record<string, boolean | undefined> = {};
+    function Probe() {
+        generating = Object.fromEntries(useThreads().threads.map(thread => [thread.id, thread.isGenerating]));
+        return null;
+    }
+    const send = (message: unknown) => {
+        for (const listener of mocks.listeners) listener(message as BroadcastMessage);
+    };
+    try {
+        await act(() =>
+            root.render(
+                <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+                    <Probe />
+                </SWRConfig>
+            )
+        );
+        await act(async () => {
+            mocks.resolveThreads?.([{ id: 't1', title: 'One', updatedAt: '2026-10-14T00:00:00Z', isGenerating: false }]);
+        });
+
+        // The turn's start: the server sends the pre-turn row as thread_updated,
+        // then thread_generating:true; the client applies them in reverse order.
+        await act(async () => send({ type: 'thread_generating', data: { id: 't1', isGenerating: true } }));
+        await act(async () => send({ type: 'thread_updated', data: { id: 't1', title: 'Renamed', updatedAt: '2026-10-15T00:00:00Z', isGenerating: false } }));
+        expect(generating.t1).toBe(true);
+
+        await act(async () => send({ type: 'thread_generating', data: { id: 't1', isGenerating: false } }));
+        expect(generating.t1).toBe(false);
+    } finally {
+        await act(() => root.unmount());
+    }
+});
