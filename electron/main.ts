@@ -49,6 +49,7 @@ import {
 } from './services/platformPermissions';
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
 import { bundleHasCustomIcon, getOwnBundlePath, setBundleIcon } from './services/bundleIcon';
+import { syncLinuxDesktopIcon } from './services/linuxDesktopIcon';
 import { openRemoteHandoffWindow } from './remoteHandoffWindow';
 import { RemoteHostStore } from './remoteHandoffHosts';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
@@ -4512,6 +4513,22 @@ function syncBundleIcon(force: boolean): void {
     else setTimeout(apply, 10_000);
 }
 
+/**
+ * Linux AppImage: launchers read the icon from the user's .desktop entry for
+ * the AppImage, not from the window. A deb/rpm install has no APPIMAGE and
+ * keeps its system entry.
+ */
+function syncDesktopEntryIcon(): void {
+    const appImagePath = process.env.APPIMAGE;
+    if (process.platform !== 'linux' || !app.isPackaged || !appImagePath) return;
+    const iconPath = currentAppIconName === 'alma' ? null : getAppIconPath('linux');
+    void syncLinuxDesktopIcon({ appImagePath, iconPath, userDataDir: app.getPath('userData') })
+        .then(changed => {
+            if (changed > 0) console.log(`[AppIcon] Updated ${changed} desktop entr${changed === 1 ? 'y' : 'ies'}`);
+        })
+        .catch(error => console.warn('[AppIcon] Could not update desktop entries:', error));
+}
+
 function writeBundleIconStamp(stampPath: string, stamp: string): void {
     try {
         fs.writeFileSync(stampPath, stamp);
@@ -4546,6 +4563,8 @@ ipcMain.handle('set-app-icon', (_, iconKey: string) => {
         }
         // ...and the bundle icon Launchpad / Finder show.
         syncBundleIcon(true);
+        // ...and the launcher entry of a Linux AppImage.
+        syncDesktopEntryIcon();
 
         // Keep the tray on Alma's canonical logo even when the optional Dock or
         // taskbar portrait is changed in Settings.
@@ -5738,6 +5757,9 @@ app.whenReady().then(async () => {
     } catch (error) {
         console.warn('[AppIcon] Failed to load saved icon preference:', error);
     }
+
+    // Also covers an entry created after the icon was chosen.
+    syncDesktopEntryIcon();
 
     if (process.platform === 'darwin' && app.dock) {
         const dockIconPath = getAppIconPath('darwin');
