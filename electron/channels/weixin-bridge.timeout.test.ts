@@ -95,3 +95,31 @@ describe('WeixinBridge long turns', () => {
         expect((bridge as any).pendingGenerations.size).toBe(0);
     });
 });
+
+describe('WeixinBridge AttemptCompletion replies', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        mocks.messages.mockReturnValue([]);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('delivers the answer a turn hands over through AttemptCompletion', async () => {
+        const { reply, delta, complete } = fixture();
+        delta([{ type: 'part_add', part: { type: 'tool-AttemptCompletion' } }]);
+        mocks.messages.mockReturnValue(stored({ type: 'step-start' }, { type: 'tool-AttemptCompletion', output: { result: 'Final answer.' } }));
+        await complete();
+        await expect(reply).resolves.toMatchObject({ text: 'Final answer.' });
+    });
+
+    it('still delivers it after an early acknowledgment was sent', async () => {
+        const { bot, reply, delta, complete } = fixture();
+        delta([{ type: 'text_append', partType: 'text', text: 'Let me check.' }]);
+        delta([{ type: 'part_add', part: { type: 'tool-Bash' } }]);
+        expect(bot.sendTextMessage).toHaveBeenCalledWith('wx-user', 'Let me check.');
+        mocks.messages.mockReturnValue(
+            stored({ type: 'text', text: 'Let me check.' }, { type: 'tool-Bash' }, { type: 'tool-AttemptCompletion', output: { result: 'Here it is.' } })
+        );
+        await complete();
+        await expect(reply).resolves.toMatchObject({ text: 'Here it is.' });
+    });
+});

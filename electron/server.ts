@@ -14927,36 +14927,43 @@ export class APIServer {
             // Broadcast settings update to all connected clients
             this.broadcastSettingsSync('settings_updated', result);
 
+            // `mergedSettings` always carries every stored section, so "present"
+            // is not "changed": restart a channel bot only when its own section
+            // differs from what was stored. A restart rejects the bot's in-flight
+            // generations, so saving an unrelated setting must not trigger one.
+            const channelSettingsChanged = (key: string) =>
+                Boolean(mergedSettings[key]) && JSON.stringify(existingData[key]) !== JSON.stringify(mergedSettings[key]);
+
             // Restart Telegram bot if telegram settings changed
-            if (mergedSettings.telegram) {
+            if (channelSettingsChanged('telegram')) {
                 this.restartTelegramBot().catch(err => {
                     console.error('[TelegramBot] Failed to restart:', err);
                 });
             }
 
             // Restart Discord bot if discord settings changed
-            if (mergedSettings.discord) {
+            if (channelSettingsChanged('discord')) {
                 this.restartDiscordBot().catch(err => {
                     console.error('[DiscordBot] Failed to restart:', err);
                 });
             }
 
             // Restart Feishu bot if feishu settings changed
-            if (mergedSettings.feishu) {
+            if (channelSettingsChanged('feishu')) {
                 this.restartFeishuBot('feishu').catch(err => {
                     console.error('[FeishuBot] Failed to restart:', err);
                 });
             }
 
             // Restart Lark (international) bot if lark settings changed
-            if (mergedSettings.lark) {
+            if (channelSettingsChanged('lark')) {
                 this.restartFeishuBot('lark').catch(err => {
                     console.error('[LarkBot] Failed to restart:', err);
                 });
             }
 
             // Restart WeChat bot if weixin settings changed
-            if (mergedSettings.weixin) {
+            if (channelSettingsChanged('weixin')) {
                 this.restartWeixinBot().catch(err => {
                     console.error('[WeixinBot] Failed to restart:', err);
                 });

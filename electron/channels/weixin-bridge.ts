@@ -517,7 +517,12 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                     .map((p: any) => p.text)
                     .join('\n')
                     .trim();
-                if (storedText) finalText = storedText;
+                // A turn that ends with AttemptCompletion carries its answer in the
+                // tool output, not in a text part — without this WeChat got nothing.
+                const completionPart = parts.find((p: any) => p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string');
+                const completionText = completionPart ? String(completionPart.output.result).trim() : '';
+                const fullText = completionText && !storedText.includes(completionText) ? [storedText, completionText].filter(Boolean).join('\n') : storedText;
+                if (fullText) finalText = fullText;
 
                 // Extract media file paths from all parts (file parts, tool outputs, text)
                 debugLog(
