@@ -381,7 +381,7 @@ export const SpeechInputAction = memo(function SpeechInputAction({ onTranscript,
     // Listen for keyboard shortcut event
     useEffect(() => {
         const handleToggleWhisper = () => {
-            if (disabled || isInitializing || isProcessing) return;
+            if (!whisperEnabled || disabled || isInitializing || isProcessing) return;
             handleClick();
         };
 
@@ -389,7 +389,7 @@ export const SpeechInputAction = memo(function SpeechInputAction({ onTranscript,
         return () => {
             window.removeEventListener('app:toggleWhisper', handleToggleWhisper);
         };
-    }, [disabled, isInitializing, isProcessing, handleClick]);
+    }, [whisperEnabled, disabled, isInitializing, isProcessing, handleClick]);
 
     // Don't render if whisper is not enabled
     if (!whisperEnabled) {

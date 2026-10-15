@@ -259,7 +259,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
     // Initialize and update keybindings when settings change
     useEffect(() => {
         if (settings?.keybindings) {
-            keybindingManager.updateFromSettings(settings.keybindings);
+            keybindingManager.updateFromSettings(settings.keybindings, { whisperEnabled: settings.whisper?.enabled });
 
             // Initialize or update quick chat shortcut
             if (window.quickChatWindow) {
@@ -269,7 +269,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                 });
             }
         }
-    }, [settings?.keybindings]);
+    }, [settings?.keybindings, settings?.whisper?.enabled]);
 
     return (
         <div className={cn('app-window-shell h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>

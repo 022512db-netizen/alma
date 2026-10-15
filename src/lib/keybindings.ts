@@ -83,7 +83,7 @@ class KeybindingManager {
     }
 
     // Register keybindings from settings
-    async registerFromSettings(keybindings: AppSettings['keybindings']) {
+    async registerFromSettings(keybindings: AppSettings['keybindings'], options: { whisperEnabled?: boolean } = {}) {
         // Register new chat thread shortcut
         if (keybindings.newChatThread) {
             this.register(keybindings.newChatThread, () => {
@@ -120,8 +120,10 @@ class KeybindingManager {
             });
         }
 
-        // Register toggle whisper (speech input) shortcut
-        if (keybindings.toggleWhisper) {
+        // Register toggle whisper (speech input) shortcut. Only while speech input
+        // is on: the Linux/Windows default Ctrl+Shift+V is the system's
+        // "paste as plain text", and claiming it otherwise just swallows the paste.
+        if (keybindings.toggleWhisper && options.whisperEnabled) {
             this.register(keybindings.toggleWhisper, () => {
                 window.dispatchEvent(new CustomEvent('app:toggleWhisper'));
             });
@@ -165,9 +167,9 @@ class KeybindingManager {
     }
 
     // Update keybindings when settings change
-    updateFromSettings(keybindings: AppSettings['keybindings']) {
+    updateFromSettings(keybindings: AppSettings['keybindings'], options: { whisperEnabled?: boolean } = {}) {
         this.clear();
-        this.registerFromSettings(keybindings);
+        this.registerFromSettings(keybindings, options);
     }
 
     destroy() {

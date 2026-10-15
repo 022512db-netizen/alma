@@ -95,6 +95,7 @@ export default defineConfig({
                     'presentationCompiler.worker': path.resolve(__dirname, 'electron/workers/presentationCompiler.worker.ts'),
                     'presentationRenderer.worker': path.resolve(__dirname, 'electron/workers/presentationRenderer.worker.ts'),
                     'presentationMaterialExtractor.worker': path.resolve(__dirname, 'electron/workers/presentationMaterialExtractor.worker.ts'),
+                    'whisper.worker': path.resolve(__dirname, 'electron/workers/whisper.worker.ts'),
                 },
                 external: ['electron', 'electron/common', ...builtinModules.flatMap(moduleId => [moduleId, `node:${moduleId}`]), ...additionalExternalModules],
             },

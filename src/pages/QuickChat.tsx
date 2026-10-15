@@ -834,9 +834,9 @@ export function QuickChat() {
     // Initialize keybinding manager for quick chat window
     useEffect(() => {
         if (settings?.keybindings) {
-            keybindingManager.updateFromSettings(settings.keybindings);
+            keybindingManager.updateFromSettings(settings.keybindings, { whisperEnabled: settings.whisper?.enabled });
         }
-    }, [settings?.keybindings]);
+    }, [settings?.keybindings, settings?.whisper?.enabled]);
 
     // Listen for new chat thread shortcut
     useEffect(() => {
@@ -1031,7 +1031,7 @@ export function QuickChat() {
                     >
                         <ExpandIcon className="h-3 w-3" />
                     </Button>
-                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClose} title={t('common.closeEsc')}>
+                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClose} title="Close (Esc)">
                         <XIcon className="h-3 w-3" />
                     </Button>
                 </div>
