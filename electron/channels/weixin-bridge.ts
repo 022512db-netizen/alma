@@ -78,6 +78,30 @@ interface PendingGeneration {
     detached: boolean;
 }
 
+/** Whitespace-free form, for comparing texts that differ only in joiners. */
+function squashWhitespace(s: string): string {
+    return s.replace(/\s+/g, '');
+}
+
+/**
+ * Drop `sent` from the start of `text`, ignoring whitespace differences: the
+ * streamed early acknowledgment concatenates text parts directly while the
+ * stored message joins them with newlines, so an exact `startsWith` missed and
+ * the whole reply went out a second time.
+ */
+export function stripSentPrefix(text: string, sent: string): string {
+    const want = squashWhitespace(sent);
+    if (!want) return text.trim();
+    let matched = 0;
+    let i = 0;
+    for (; i < text.length && matched < want.length; i++) {
+        if (/\s/.test(text[i])) continue;
+        if (text[i] !== want[matched]) return text.trim();
+        matched++;
+    }
+    return matched === want.length ? text.slice(i).trim() : text.trim();
+}
+
 export class WeixinBridge {
     private bot: WeixinBot | null = null;
     private ws: WebSocket | null = null;
@@ -521,7 +545,10 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                 // tool output, not in a text part — without this WeChat got nothing.
                 const completionPart = parts.find((p: any) => p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string');
                 const completionText = completionPart ? String(completionPart.output.result).trim() : '';
-                const fullText = completionText && !storedText.includes(completionText) ? [storedText, completionText].filter(Boolean).join('\n') : storedText;
+                const fullText =
+                    completionText && !squashWhitespace(storedText).includes(squashWhitespace(completionText))
+                        ? [storedText, completionText].filter(Boolean).join('\n')
+                        : storedText;
                 if (fullText) finalText = fullText;
 
                 // Extract media file paths from all parts (file parts, tool outputs, text)
@@ -574,9 +601,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         }
 
         // Strip early-sent text to avoid sending it twice
-        if (gen.earlySentText && finalText.startsWith(gen.earlySentText)) {
-            finalText = finalText.slice(gen.earlySentText.length).trim();
-        }
+        if (gen.earlySentText) finalText = stripSentPrefix(finalText, gen.earlySentText);
 
         // Extract absolute file paths from text reply, send as files, and strip from text
         if (finalText) {

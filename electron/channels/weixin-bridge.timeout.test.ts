@@ -6,7 +6,7 @@ vi.mock('./weixin-bot', () => ({ WeixinBot: class {} }));
 vi.mock('./channel-mapping', () => ({ channelMappingService: {}, getWorkspaceIdForChannel: vi.fn() }));
 vi.mock('../database-sqlite', () => ({ databaseService: { getMessagesByThreadId: mocks.messages } }));
 
-import { WeixinBridge } from './weixin-bridge';
+import { WeixinBridge, stripSentPrefix } from './weixin-bridge';
 
 const MIN = 60_000;
 
@@ -121,5 +121,23 @@ describe('WeixinBridge AttemptCompletion replies', () => {
         );
         await complete();
         await expect(reply).resolves.toMatchObject({ text: 'Here it is.' });
+    });
+    it('does not resend the acknowledgment when stored parts join with newlines', async () => {
+        const { bot, reply, delta, complete } = fixture();
+        delta([{ type: 'text_append', partType: 'text', text: 'Step one.' }]);
+        delta([{ type: 'text_append', partType: 'text', text: 'Step two.' }]);
+        delta([{ type: 'part_add', part: { type: 'tool-Bash' } }]);
+        expect(bot.sendTextMessage).toHaveBeenCalledWith('wx-user', 'Step one.Step two.');
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: 'Step one.' }, { type: 'text', text: 'Step two.' }, { type: 'tool-Bash' }));
+        await complete();
+        expect((await reply).text ?? '').not.toContain('Step one');
+    });
+});
+
+describe('stripSentPrefix', () => {
+    it('ignores whitespace differences in the already-sent prefix', () => {
+        expect(stripSentPrefix('A\nB\nC', 'AB')).toBe('C');
+        expect(stripSentPrefix('A B', 'AB')).toBe('');
+        expect(stripSentPrefix('Other text', 'AB')).toBe('Other text');
     });
 });
