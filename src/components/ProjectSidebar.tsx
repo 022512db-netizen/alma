@@ -1921,8 +1921,8 @@ export function ProjectSidebar({
                             {virtualItems.length === 0 ? (
                                 !collapsed && (
                                     <div className="text-center text-muted-foreground text-sm py-8">
-                                        <p>{t('chat.clearHistory')}</p>
-                                        <p className="text-xs mt-1">{t('chat.newChat')}</p>
+                                        <p>{t('chat.noHistory')}</p>
+                                        <p className="text-xs mt-1">{t('chat.startChatting')}</p>
                                     </div>
                                 )
                             ) : (
