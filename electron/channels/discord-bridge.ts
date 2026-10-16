@@ -17,6 +17,7 @@ import { promisify } from 'util';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
+import { squashWhitespace, stripSentPrefix } from './sent-text';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceReply, shouldSendVoiceSmart, textToSpeech } from './tts-utils';
 
@@ -65,6 +66,8 @@ interface ActiveGeneration {
     isGroupChat?: boolean;
     startTime?: number;
     isVoiceMessage?: boolean;
+    /** Another turn ran in this channel at the same time, so replies quote their question. */
+    overlapped?: boolean;
 }
 
 export class DiscordBridge {
@@ -532,6 +535,7 @@ export class DiscordBridge {
                 }
             }
 
+            let overlapped = false;
             // If already generating, create a new thread
             if (this.activeGenerations.has(threadId)) {
                 const busyThreadId = threadId;
@@ -545,6 +549,10 @@ export class DiscordBridge {
                     busyThreadId
                 );
                 channelMappingService.setActiveThread('discord', channelId, mappingUserId, newThread.id);
+                // Both answers are now in flight and can land in either order.
+                const busyGen = this.activeGenerations.get(busyThreadId);
+                if (busyGen) busyGen.overlapped = true;
+                overlapped = true;
                 threadId = newThread.id;
                 text = `[System: Previous thread (${busyThreadId}) is still processing.]\n\n${text}`;
             }
@@ -609,6 +617,7 @@ export class DiscordBridge {
                 earlySentText: '',
                 isGroupChat,
                 isVoiceMessage: text.includes('[Voice message transcription]'),
+                overlapped,
             });
 
             // Channel-specific default model takes priority over thread's stored model,
@@ -1290,7 +1299,7 @@ When someone talks to you, check their profile if you need context about them.${
                     }
                     const earlyText = gen.accumulatedText.trim();
                     if (earlyText) {
-                        this.sendMessageDedup(gen.channelId, earlyText).catch(() => {});
+                        this.sendMessageDedup(gen.channelId, earlyText, gen.overlapped ? gen.userMessageId : undefined).catch(() => {});
                         gen.earlySentText = earlyText;
                     }
                 }
@@ -1540,13 +1549,13 @@ When someone talks to you, check their profile if you need context about them.${
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                     finalText = textParts.join('\n').trim();
-                    // If no text parts, check AttemptCompletion tool output as fallback
-                    if (!finalText) {
-                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
-                        if (completionPart) {
-                            finalText = completionPart.output.result;
-                            debugLog(`[DiscordBridge] handleGenerationCompleted: DB finalText from AttemptCompletion, length=${finalText.length}`);
-                        }
+                    // A turn that ends with AttemptCompletion hands its answer over in
+                    // `result`; the text parts are often only progress narration.
+                    const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string');
+                    const completionText = completionPart ? String(completionPart.output.result).trim() : '';
+                    if (completionText && !squashWhitespace(finalText).includes(squashWhitespace(completionText))) {
+                        finalText = [finalText, completionText].filter(Boolean).join('\n');
+                        debugLog(`[DiscordBridge] handleGenerationCompleted: added AttemptCompletion result, length=${completionText.length}`);
                     }
                     debugLog(
                         `[DiscordBridge] handleGenerationCompleted: DB finalText length=${finalText.length}, parts=${textParts.length}, first 100: ${finalText.substring(0, 100)}`
@@ -1564,9 +1573,9 @@ When someone talks to you, check their profile if you need context about them.${
             }
 
             // Strip early-sent text if it was already sent
-            if (gen.earlySentText && finalText.startsWith(gen.earlySentText)) {
+            if (gen.earlySentText) {
                 debugLog(`[DiscordBridge] handleGenerationCompleted: stripping early-sent text (${gen.earlySentText.length} chars)`);
-                finalText = finalText.substring(gen.earlySentText.length).trim();
+                finalText = stripSentPrefix(finalText, gen.earlySentText);
             }
 
             if (!finalText) {
@@ -1668,7 +1677,7 @@ When someone talks to you, check their profile if you need context about them.${
                 // Log bot reply
                 this.appendChatLog(gen.channelId, 'Alma', cleanedText.substring(0, 500), true, Date.now());
                 // Long replies are split into several messages by the bot (never truncated)
-                const replyTo = gen.isGroupChat ? gen.userMessageId : undefined;
+                const replyTo = gen.isGroupChat || gen.overlapped ? gen.userMessageId : undefined;
                 const sendResult = await this.sendMessagePartsDedup(gen.channelId, cleanedText, replyTo);
                 debugLog(
                     `[DiscordBridge] handleGenerationCompleted: sent ${sendResult?.length ?? 0} part(s), length=${cleanedText.length}, replyTo=${replyTo}`
