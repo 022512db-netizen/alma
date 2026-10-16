@@ -78,7 +78,8 @@ const HEARTBEAT_INTERVAL_MS = 15_000;
 /** Relay close code: another agent registered the same pairing. */
 export const RELAY_CLOSE_REPLACED = 4000;
 export const REPLACED_MESSAGE = 'Another Alma desktop took over this pairing';
-const CHUNK_SIZE = 256 * 1024;
+/** Kept small for the same reason as in relay-e2e-responder.ts: slow links must see frames arrive often. */
+const CHUNK_SIZE = 32 * 1024;
 const BACKPRESSURE_LIMIT = 16 * 1024 * 1024;
 
 export class MobileRelayClient {

@@ -19,7 +19,14 @@ import { HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
 import { subscribeUserQuestions } from './user-question';
 
-const CHUNK_SIZE = 256 * 1024;
+/**
+ * Response bodies go to the phone in frames this big. The phone tears the
+ * tunnel down when no frame arrives within 10 s of a heartbeat ping, and a
+ * frame only counts once it has fully arrived, so a 256 KB frame (~350 KB
+ * sealed) on a slow cellular downlink killed the tunnel halfway through a long
+ * thread's history (Discord report). Small frames keep proving progress.
+ */
+const CHUNK_SIZE = 32 * 1024;
 
 export class RelayE2EResponder {
     private session: E2ESession;
