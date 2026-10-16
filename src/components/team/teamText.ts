@@ -3,11 +3,16 @@ import type { TeamMessage } from '@/services/teamApiClient';
 
 /** The plain text of a channel post — what members typed, or Alma's answer without its tool parts. */
 export function textOf(m: TeamMessage): string {
-    return (m.parts || [])
+    const text = (m.parts || [])
         .filter((p): p is { type: 'text'; text: string } => p?.type === 'text' && typeof (p as { text?: unknown }).text === 'string')
         .map(p => p.text)
         .join('\n')
         .trim();
+    if (text || m.role !== 'assistant') return text;
+    // A turn that ends with AttemptCompletion hands its answer over in `result`
+    // with no text part — without this the reply renders blank.
+    const done = (m.parts || []).find(p => p?.type === 'tool-AttemptCompletion') as { output?: { result?: unknown } } | undefined;
+    return typeof done?.output?.result === 'string' ? done.output.result.trim() : '';
 }
 
 export function authorOf(m: TeamMessage): string {

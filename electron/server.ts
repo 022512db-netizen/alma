@@ -3375,7 +3375,7 @@ export class APIServer {
      * no trace of why nothing ever answered (the weekly-cron field report).
      */
     private persistGenerationFailureNoticeForAutomatedTurn(threadId: string, source: string | undefined, errorText: string): void {
-        if (source !== 'cron' && source !== 'background-resume' && source !== 'steering-followup') return;
+        if (source !== 'cron' && source !== 'background-resume' && source !== 'steering-followup' && source !== 'team') return;
         try {
             const brief = toPublicGenerationError(errorText).message.slice(0, 500);
             const notice: UIMessage = {
@@ -31611,21 +31611,22 @@ ${result.logs}
                     this.broadcastThreadSync('time_clues_changed', { team: true });
                 },
             });
+            const appendTeamMessage = (threadId: string, uiMessage: UIMessage, metadata: Record<string, unknown>) => {
+                const thread = databaseService.getThreadById(threadId);
+                const meta = (thread?.metadata || {}) as Record<string, unknown>;
+                const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+                const [saved] = databaseService.addMessage(threadId, this.persistUIMessageImages(uiMessage), {
+                    parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                    slotId: null,
+                    depth: activePath.length,
+                    appendToActivePath: true,
+                    metadata: messageOriginMetadata(metadata, 'team') as any,
+                });
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+                return saved;
+            };
             const core = new TeamCore({
-                appendMessage: (threadId, uiMessage, metadata) => {
-                    const thread = databaseService.getThreadById(threadId);
-                    const meta = (thread?.metadata || {}) as Record<string, unknown>;
-                    const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
-                    const [saved] = databaseService.addMessage(threadId, this.persistUIMessageImages(uiMessage), {
-                        parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
-                        slotId: null,
-                        depth: activePath.length,
-                        appendToActivePath: true,
-                        metadata: messageOriginMetadata(metadata, 'team') as any,
-                    });
-                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
-                    return saved;
-                },
+                appendMessage: appendTeamMessage,
                 generate: async (threadId, message, metadata) => {
                     let model = databaseService.getThreadById(threadId)?.model;
                     if (!model) {
@@ -31634,7 +31635,13 @@ ${result.logs}
                         model = settings?.chat?.defaultModel;
                     }
                     if (model && !model.includes(':')) model = this.resolveUnprefixedModel(model) || model;
-                    if (!model) throw new Error('No model configured for the team channel');
+                    if (!model) {
+                        // Members only see what lands in the channel: keep their message
+                        // and say why nothing answers, instead of failing in the host log.
+                        appendTeamMessage(threadId, message, metadata);
+                        this.persistGenerationFailureNoticeForAutomatedTurn(threadId, 'team', 'No model configured for the team channel');
+                        return;
+                    }
                     const author = metadata.teamAuthor as { name?: string } | undefined;
                     const quote = typeof metadata.quote === 'string' ? metadata.quote : '';
                     const ephemeralContext = [

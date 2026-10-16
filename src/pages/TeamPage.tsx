@@ -41,6 +41,7 @@ const VISIBLE_EVENTS = new Set([
     'message_updated',
     'message_deleted',
     'thread_generating',
+    'generation_error',
     'team_channels_changed',
     'team_members_changed',
     'team_status',
@@ -431,6 +432,11 @@ export function TeamPage() {
                 if (threadId !== channelIdRef.current) return;
                 if (payload.type === 'thread_generating') {
                     setGenerating(d.isGenerating === true);
+                    return;
+                }
+                // The turn is over; its failure notice arrives as a message.
+                if (payload.type === 'generation_error') {
+                    setGenerating(false);
                     return;
                 }
                 if (payload.type === 'message_deleted') {
