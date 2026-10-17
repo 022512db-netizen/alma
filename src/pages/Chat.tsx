@@ -862,10 +862,13 @@ export function Chat({
     const handleModelChange = useCallback(
         (value: string) => {
             setSelectedModel?.(value);
+            // Persist the pick on the thread like reasoning effort, not only on the
+            // next send: the phone reads the thread's model when it opens the chat.
+            if (threadId && value) chatThreadManager.updateThread(threadId, { model: value, skipUpdatedAt: true });
             // Clear any previous generation error when model changes
             setGenerationError(null);
         },
-        [setSelectedModel]
+        [setSelectedModel, threadId]
     );
 
     // Stable reference for messages existence check (avoids re-triggering effect on every currentThread change)

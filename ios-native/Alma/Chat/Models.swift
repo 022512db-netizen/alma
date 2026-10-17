@@ -18,6 +18,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         return t.isEmpty || t == untitled ? "New chat" : t
     }
     var model: String?
+    /// The chat's own thinking level, as the Mac composer last set it.
+    var reasoningEffort: String?
     var isGenerating: Bool
     var isFavorited: Bool
     /// Project this thread lives in (a workspace id); nil or a session
@@ -40,6 +42,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         self.id = id
         title = json["title"]?.string ?? ""
         model = json["model"]?.string
+        reasoningEffort = json["reasoningEffort"]?.string
         isGenerating = json["isGenerating"]?.bool ?? false
         isFavorited = json["isFavorited"]?.bool ?? false
         workspaceId = json["workspaceId"]?.string

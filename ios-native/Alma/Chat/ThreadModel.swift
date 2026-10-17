@@ -101,6 +101,7 @@ final class ThreadModel {
     /// A rename made on this phone, shown before the Mac echoes it back.
     func applyTitle(_ title: String) { thread?.title = title }
     func applyModel(_ id: String) { thread?.model = id }
+    func applyEffort(_ effort: String) { thread?.reasoningEffort = effort }
 
     /// The project the thread lives in (a draft knows it before the row exists).
     var workspaceId: String? { thread?.workspaceId ?? draftWorkspaceId }
@@ -285,7 +286,7 @@ final class ThreadModel {
             return
         }
         let model = thread?.model ?? app.selectedModel
-        let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? app.reasoningEffort : nil
+        let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
         do {
             try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")

@@ -382,7 +382,7 @@ final class AppModel {
 
     func createThread(title: String, workspaceId: String? = nil) async throws -> ChatThread {
         guard let api else { throw RelayError.notConnected }
-        let t = try await api.createThread(title: title, model: selectedModel, workspaceId: workspaceId)
+        let t = try await api.createThread(title: title, model: selectedModel, reasoningEffort: reasoningEffort, workspaceId: workspaceId)
         upsert(t)
         return t
     }
@@ -416,6 +416,20 @@ final class AppModel {
         } catch {
             // Keep the local choice; the next send carries it explicitly too.
             Log.app.error("setThreadModel failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Switch an existing chat's thinking level. Like the model, the chat
+    /// keeps its own level (the Mac reads it when the chat is opened), so
+    /// changing only the composer default left the two apps disagreeing.
+    func setThreadEffort(_ id: String, to effort: String) async {
+        guard let api else { return }
+        if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].reasoningEffort = effort }
+        threadModels[id]?.applyEffort(effort)
+        do {
+            try await api.updateThread(id, fields: ["reasoningEffort": .string(effort), "skipUpdatedAt": .bool(true)])
+        } catch {
+            Log.app.error("setThreadEffort failed: \(error.localizedDescription)")
         }
     }
 

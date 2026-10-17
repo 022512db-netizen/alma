@@ -10,6 +10,8 @@ struct ModelPickerView: View {
     /// not just the default for new chats.
     var threadId: String? = nil
     var threadModel: String? = nil
+    /// The open chat's own thinking level; picking one switches that chat.
+    var threadEffort: String? = nil
     @State private var query = ""
 
     /// Favorites first (as starred on the Mac), then providers A→Z. A starred
@@ -33,7 +35,10 @@ struct ModelPickerView: View {
             List {
                 if let s = selected, s.reasoning {
                     Section("Thinking") {
-                        Picker("Effort", selection: Binding(get: { app.reasoningEffort ?? "medium" }, set: { app.reasoningEffort = $0 })) {
+                        Picker("Effort", selection: Binding(get: { threadEffort ?? app.reasoningEffort ?? "medium" }, set: { effort in
+                            app.reasoningEffort = effort
+                            if let threadId { Task { await app.setThreadEffort(threadId, to: effort) } }
+                        })) {
                             ForEach(s.reasoningLevels.isEmpty ? ["low", "medium", "high"] : s.reasoningLevels, id: \.self) { level in
                                 Text(level.capitalized).tag(level)
                             }
