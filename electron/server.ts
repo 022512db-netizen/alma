@@ -272,7 +272,7 @@ import { withUsageTracking } from './usage-tracking';
 import { applyGatewayModelHints } from './gateway-model-hints';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
-import { getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
+import { getForcedResponsesReasoningOptions, getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
@@ -21236,6 +21236,9 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     providerOptions.openai = {
                         ...(providerOptions.openai || {}),
                         store: false,
+                        // Without this the SDK drops reasoningEffort for any id it
+                        // doesn't know as an OpenAI reasoning model.
+                        ...(modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort) ? getForcedResponsesReasoningOptions(modelId) : {}),
                     };
                     console.log(`[ProviderOptions] Set store=false for custom openai-responses provider: ${providerId}`);
                 }

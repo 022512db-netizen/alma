@@ -31,6 +31,16 @@ describe('buildReasoningProviderOptions', () => {
         expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'anthropic' }, 'low')).toBeUndefined();
     });
 
+    it('forces the effort through @ai-sdk/openai for non-OpenAI ids on a custom Responses provider', () => {
+        const responses = { ...base, providerType: 'custom', customApiFormat: 'openai-responses' };
+        expect(buildReasoningProviderOptions({ ...responses, modelId: 'workbuddy-ai/deepseek-v4.1-flash' }, 'high')).toEqual({
+            openai: { reasoningEffort: 'high', forceReasoning: true, systemMessageMode: 'system' },
+        });
+        // Ids the SDK already treats as reasoning models keep its defaults.
+        expect(buildReasoningProviderOptions({ ...responses, modelId: 'gpt-5.2' }, 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
+        expect(buildReasoningProviderOptions({ ...responses, modelId: 'deepseek-v4.1-flash' }, 'off')).toBeUndefined();
+    });
+
     it('keys a custom provider under the name @ai-sdk/openai-compatible reads', () => {
         expect(getOpenAICompatibleOptionsKey('My Proxy.v2')).toBe('My Proxy');
         expect(getOpenAICompatibleOptionsKey('  ')).toBeNull();

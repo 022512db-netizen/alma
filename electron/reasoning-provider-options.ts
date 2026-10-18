@@ -65,6 +65,20 @@ export function getOpenAICompatibleOptionsKey(providerName: string | null | unde
     return key ? key : null;
 }
 
+/**
+ * Extra `openai` options a custom `openai-responses` provider needs for the
+ * effort to reach the wire. @ai-sdk/openai's Responses model only emits
+ * `reasoning.effort` for ids it recognizes as OpenAI reasoning models
+ * (o1/o3/o4-mini/gpt-5*) and silently drops it for everything else — so a
+ * deepseek/qwen/… model behind a Responses-format proxy always ran at the
+ * upstream default. `forceReasoning` lifts that gate; `systemMessageMode`
+ * keeps the system prompt role the SDK would otherwise have used.
+ */
+export function getForcedResponsesReasoningOptions(modelId: string): JSONObject {
+    const sdkKnowsReasoning = /^(o1|o3|o4-mini)/.test(modelId) || (modelId.startsWith('gpt-5') && !modelId.startsWith('gpt-5-chat'));
+    return sdkKnowsReasoning ? {} : { forceReasoning: true, systemMessageMode: 'system' };
+}
+
 export type ReasoningProviderContext = {
     providerId: string;
     modelId: string;
@@ -126,6 +140,9 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
     const isOpenAI = ctx.providerType === 'openai' || ctx.providerType === 'copilot' || ctx.pluginSdkType === 'openai' || isCustomOpenAI;
     if (isOpenAI && openaiEffort) {
         options.openai = { reasoningEffort: openaiEffort };
+        if (isCustomOpenAI && ctx.customApiFormat === 'openai-responses') {
+            Object.assign(options.openai, getForcedResponsesReasoningOptions(ctx.modelId));
+        }
         if (ctx.providerType === 'copilot') {
             options.copilot = { reasoningEffort: openaiEffort };
         }
