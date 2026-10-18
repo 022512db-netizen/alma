@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, isHashlineEnabled } from './utils';
 import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { applyHashlineEdits, HashlineMismatchError, type HashlineEdit, parseTag } from './hashline';
+import { withFileLock } from './fileLock';
 
 // ============================================================================
 // Fuzzy Matching Utilities (for str_replace mode, ported from avante.nvim)
@@ -103,96 +104,98 @@ const strReplaceTool = tool({
     outputSchema: zodSchema(strReplaceOutputSchema),
     execute: async ({ file_path, old_string, new_string = '', replace_all = false }) => {
         const resolved = resolveWorkspacePath(file_path);
-        await assertFileExists(resolved);
+        return withFileLock(resolved, async () => {
+            await assertFileExists(resolved);
 
-        const original = await wfsReadTextFile(resolved);
+            const original = await wfsReadTextFile(resolved);
 
-        let occurrences = original.split(old_string).length - 1;
-        let normalizedOldString = old_string;
-        let useNormalized = false;
-        if (occurrences === 0) {
-            normalizedOldString = normalizeLineEndings(old_string);
-            const normalizedOriginal = normalizeLineEndings(original);
-            occurrences = normalizedOriginal.split(normalizedOldString).length - 1;
-            useNormalized = occurrences > 0;
-        }
+            let occurrences = original.split(old_string).length - 1;
+            let normalizedOldString = old_string;
+            let useNormalized = false;
+            if (occurrences === 0) {
+                normalizedOldString = normalizeLineEndings(old_string);
+                const normalizedOriginal = normalizeLineEndings(original);
+                occurrences = normalizedOriginal.split(normalizedOldString).length - 1;
+                useNormalized = occurrences > 0;
+            }
 
-        if (occurrences === 0) {
-            const normalizedOriginal = normalizeLineEndings(original);
-            const originalLines = normalizedOriginal.split('\n');
-            const targetLines = normalizeLineEndings(old_string).split('\n');
-            const matchResult = fuzzyMatch(originalLines, targetLines);
-            if (!matchResult) {
+            if (occurrences === 0) {
+                const normalizedOriginal = normalizeLineEndings(original);
+                const originalLines = normalizedOriginal.split('\n');
+                const targetLines = normalizeLineEndings(old_string).split('\n');
+                const matchResult = fuzzyMatch(originalLines, targetLines);
+                if (!matchResult) {
+                    return {
+                        file_path: relativeToWorkspace(resolved),
+                        replacements: 0,
+                        changed: false,
+                        preview: original.slice(0, 400),
+                    };
+                }
+                const { startLine, endLine } = matchResult;
+                const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
+                const newLines = normalizeLineEndings(new_string)
+                    .split('\n')
+                    .map(line => line.replace(/\s+$/, ''));
+                const beforeLines = originalLines.slice(0, startLine);
+                const afterLines = originalLines.slice(endLine + 1);
+                const updatedLines = [...beforeLines, ...newLines, ...afterLines];
+                let updated = updatedLines.join('\n');
+                if (originalLineEnding === '\r\n') {
+                    updated = updated.replace(/\n/g, '\r\n');
+                }
+                await wfsWriteFile(resolved, updated);
+                const changeIndex = beforeLines.join('\n').length + (beforeLines.length > 0 ? 1 : 0);
+                const anchorCandidate = new_string ? updated.indexOf(newLines[0]) : changeIndex;
+                const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
+                const snippetStart = Math.max(0, anchor - 200);
+                const snippet = updated.slice(snippetStart, snippetStart + 400);
                 return {
                     file_path: relativeToWorkspace(resolved),
-                    replacements: 0,
-                    changed: false,
-                    preview: original.slice(0, 400),
+                    replacements: 1,
+                    changed: true,
+                    preview: snippet,
+                    start_line: startLine + 1,
                 };
             }
-            const { startLine, endLine } = matchResult;
+
+            const searchString = useNormalized ? normalizedOldString : old_string;
+            const workingContent = useNormalized ? normalizeLineEndings(original) : original;
             const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
-            const newLines = normalizeLineEndings(new_string)
-                .split('\n')
-                .map(line => line.replace(/\s+$/, ''));
-            const beforeLines = originalLines.slice(0, startLine);
-            const afterLines = originalLines.slice(endLine + 1);
-            const updatedLines = [...beforeLines, ...newLines, ...afterLines];
-            let updated = updatedLines.join('\n');
-            if (originalLineEnding === '\r\n') {
+            // Match in normalized LF space when the model supplied LF for a CRLF
+            // file, then restore the file's line endings exactly once. Converting
+            // the replacement to CRLF *before* restoring the whole string used to
+            // turn every replacement newline into "\r\r\n" on Windows.
+            const replacementForWorking = useNormalized ? normalizeLineEndings(new_string) : convertLineEndings(new_string, originalLineEnding);
+
+            let changeIndex = workingContent.indexOf(searchString);
+            const startLine = workingContent.slice(0, changeIndex).split('\n').length;
+            let updated: string;
+            let replacements = 1;
+            if (replace_all) {
+                updated = workingContent.split(searchString).join(replacementForWorking);
+                replacements = occurrences;
+                changeIndex = replacementForWorking ? updated.indexOf(replacementForWorking) : changeIndex;
+            } else {
+                updated = `${workingContent.slice(0, changeIndex)}${replacementForWorking}${workingContent.slice(changeIndex + searchString.length)}`;
+            }
+            if (useNormalized && originalLineEnding === '\r\n') {
                 updated = updated.replace(/\n/g, '\r\n');
             }
             await wfsWriteFile(resolved, updated);
-            const changeIndex = beforeLines.join('\n').length + (beforeLines.length > 0 ? 1 : 0);
-            const anchorCandidate = new_string ? updated.indexOf(newLines[0]) : changeIndex;
+            const finalReplacement = convertLineEndings(new_string, originalLineEnding);
+            const anchorCandidate = finalReplacement ? updated.indexOf(finalReplacement) : changeIndex;
             const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
             const snippetStart = Math.max(0, anchor - 200);
             const snippet = updated.slice(snippetStart, snippetStart + 400);
             return {
                 file_path: relativeToWorkspace(resolved),
-                replacements: 1,
+                replacements,
                 changed: true,
                 preview: snippet,
-                start_line: startLine + 1,
+                start_line: startLine,
             };
-        }
-
-        const searchString = useNormalized ? normalizedOldString : old_string;
-        const workingContent = useNormalized ? normalizeLineEndings(original) : original;
-        const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
-        // Match in normalized LF space when the model supplied LF for a CRLF
-        // file, then restore the file's line endings exactly once. Converting
-        // the replacement to CRLF *before* restoring the whole string used to
-        // turn every replacement newline into "\r\r\n" on Windows.
-        const replacementForWorking = useNormalized ? normalizeLineEndings(new_string) : convertLineEndings(new_string, originalLineEnding);
-
-        let changeIndex = workingContent.indexOf(searchString);
-        const startLine = workingContent.slice(0, changeIndex).split('\n').length;
-        let updated: string;
-        let replacements = 1;
-        if (replace_all) {
-            updated = workingContent.split(searchString).join(replacementForWorking);
-            replacements = occurrences;
-            changeIndex = replacementForWorking ? updated.indexOf(replacementForWorking) : changeIndex;
-        } else {
-            updated = `${workingContent.slice(0, changeIndex)}${replacementForWorking}${workingContent.slice(changeIndex + searchString.length)}`;
-        }
-        if (useNormalized && originalLineEnding === '\r\n') {
-            updated = updated.replace(/\n/g, '\r\n');
-        }
-        await wfsWriteFile(resolved, updated);
-        const finalReplacement = convertLineEndings(new_string, originalLineEnding);
-        const anchorCandidate = finalReplacement ? updated.indexOf(finalReplacement) : changeIndex;
-        const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
-        const snippetStart = Math.max(0, anchor - 200);
-        const snippet = updated.slice(snippetStart, snippetStart + 400);
-        return {
-            file_path: relativeToWorkspace(resolved),
-            replacements,
-            changed: true,
-            preview: snippet,
-            start_line: startLine,
-        };
+        });
     },
 });
 
@@ -236,61 +239,63 @@ Tags MUST match the most recent read output. Stale tags are rejected with update
     outputSchema: zodSchema(hashlineOutputSchema),
     execute: async ({ path, edits: rawEdits }) => {
         const resolved = resolveWorkspacePath(path);
-        await assertFileExists(resolved);
+        return withFileLock(resolved, async () => {
+            await assertFileExists(resolved);
 
-        const original = await wfsReadTextFile(resolved);
-        const normalizedOriginal = original.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+            const original = await wfsReadTextFile(resolved);
+            const normalizedOriginal = original.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
-        const edits: HashlineEdit[] = rawEdits.map(rawEdit => {
-            const lines = rawEdit.lines === null || rawEdit.lines === undefined ? [] : rawEdit.lines;
-            switch (rawEdit.op) {
-                case 'replace': {
-                    if (!rawEdit.pos) throw new Error('replace requires a pos reference');
-                    const pos = parseTag(rawEdit.pos);
-                    const end = rawEdit.end ? parseTag(rawEdit.end) : undefined;
-                    return { op: 'replace' as const, pos, end, lines };
+            const edits: HashlineEdit[] = rawEdits.map(rawEdit => {
+                const lines = rawEdit.lines === null || rawEdit.lines === undefined ? [] : rawEdit.lines;
+                switch (rawEdit.op) {
+                    case 'replace': {
+                        if (!rawEdit.pos) throw new Error('replace requires a pos reference');
+                        const pos = parseTag(rawEdit.pos);
+                        const end = rawEdit.end ? parseTag(rawEdit.end) : undefined;
+                        return { op: 'replace' as const, pos, end, lines };
+                    }
+                    case 'append': {
+                        const pos = rawEdit.pos ? parseTag(rawEdit.pos) : undefined;
+                        return { op: 'append' as const, pos, lines };
+                    }
+                    case 'prepend': {
+                        const pos = rawEdit.pos ? parseTag(rawEdit.pos) : undefined;
+                        return { op: 'prepend' as const, pos, lines };
+                    }
                 }
-                case 'append': {
-                    const pos = rawEdit.pos ? parseTag(rawEdit.pos) : undefined;
-                    return { op: 'append' as const, pos, lines };
+            });
+
+            try {
+                const result = applyHashlineEdits(normalizedOriginal, edits);
+                if (normalizedOriginal === result.lines) {
+                    let diagnostic = `No changes made to ${path}.`;
+                    if (result.noopEdits?.length) {
+                        diagnostic += '\n' + result.noopEdits.map(e => `Edit ${e.editIndex}: identical content at ${e.loc}`).join('\n');
+                        diagnostic += '\nRe-read the file to see current state.';
+                    }
+                    return { result: diagnostic, changed: false };
                 }
-                case 'prepend': {
-                    const pos = rawEdit.pos ? parseTag(rawEdit.pos) : undefined;
-                    return { op: 'prepend' as const, pos, lines };
+
+                let finalContent = result.lines;
+                if (original.includes('\r\n')) {
+                    finalContent = finalContent.replace(/\n/g, '\r\n');
                 }
+                await wfsWriteFile(resolved, finalContent);
+
+                const addedLines = result.lines.split('\n').length - normalizedOriginal.split('\n').length;
+                const warningText = result.warnings?.length ? `\nWarnings: ${result.warnings.join('; ')}` : '';
+                return {
+                    result: `Applied ${edits.length} edit(s) to ${relativeToWorkspace(resolved)} (net ${addedLines >= 0 ? '+' : ''}${addedLines} lines)${warningText}`,
+                    changed: true,
+                    firstChangedLine: result.firstChangedLine,
+                };
+            } catch (err) {
+                if (err instanceof HashlineMismatchError) {
+                    return { result: err.message, changed: false };
+                }
+                throw err;
             }
         });
-
-        try {
-            const result = applyHashlineEdits(normalizedOriginal, edits);
-            if (normalizedOriginal === result.lines) {
-                let diagnostic = `No changes made to ${path}.`;
-                if (result.noopEdits?.length) {
-                    diagnostic += '\n' + result.noopEdits.map(e => `Edit ${e.editIndex}: identical content at ${e.loc}`).join('\n');
-                    diagnostic += '\nRe-read the file to see current state.';
-                }
-                return { result: diagnostic, changed: false };
-            }
-
-            let finalContent = result.lines;
-            if (original.includes('\r\n')) {
-                finalContent = finalContent.replace(/\n/g, '\r\n');
-            }
-            await wfsWriteFile(resolved, finalContent);
-
-            const addedLines = result.lines.split('\n').length - normalizedOriginal.split('\n').length;
-            const warningText = result.warnings?.length ? `\nWarnings: ${result.warnings.join('; ')}` : '';
-            return {
-                result: `Applied ${edits.length} edit(s) to ${relativeToWorkspace(resolved)} (net ${addedLines >= 0 ? '+' : ''}${addedLines} lines)${warningText}`,
-                changed: true,
-                firstChangedLine: result.firstChangedLine,
-            };
-        } catch (err) {
-            if (err instanceof HashlineMismatchError) {
-                return { result: err.message, changed: false };
-            }
-            throw err;
-        }
     },
 });
 

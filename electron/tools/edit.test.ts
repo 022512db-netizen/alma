@@ -56,3 +56,24 @@ describe('Edit line-ending preservation', () => {
         expect(await readFile(file, 'utf8')).toBe('alpha\r\nbeta\r\n');
     });
 });
+
+describe('Edit concurrency', () => {
+    it('keeps every edit when several Edit calls hit the same file in one parallel batch', async () => {
+        const root = await mkdtemp(path.join(os.tmpdir(), 'alma-edit-parallel-'));
+        tempRoots.push(root);
+        const file = path.join(root, 'plan.md');
+        const anchors = ['ANCHOR_1', 'ANCHOR_2', 'ANCHOR_3', 'ANCHOR_4', 'ANCHOR_5'];
+        await writeFile(file, anchors.map(a => `- ${a}`).join('\n') + '\n', 'utf8');
+
+        const results = await runWithWorkspaceAsync(root, () =>
+            Promise.all(anchors.map((a, i) => executeEdit({ file_path: 'plan.md', old_string: a, new_string: `SENTINEL_${i + 1}` })))
+        );
+        const content = await readFile(file, 'utf8');
+
+        for (const result of results) expect(result).toMatchObject({ changed: true });
+        for (let i = 1; i <= anchors.length; i++) {
+            expect(content).toContain(`SENTINEL_${i}`);
+            expect(content).not.toContain(`ANCHOR_${i}`);
+        }
+    });
+});
