@@ -17,6 +17,7 @@ import { resolveFileReference, openFileReferenceLive, looksLikeFilePath } from '
 import { toast } from 'sonner';
 import { parsePreviewUrl } from '@/lib/previewLink';
 import { PreviewLinkChip } from './preview-link';
+import { useOpenHttpLink } from '@/hooks/useOpenHttpLink';
 
 // Flatten any Streamdown children shape (string, number, array, element) to text.
 // The word-fade streaming wrapper can hand us array/element children instead of a
@@ -42,6 +43,33 @@ function extractText(node: ReactNode): string {
 // relative (`em`) so it follows whatever text it sits in — body, a heading, a
 // tool card's `text-sm` result — instead of a fixed `text-sm`.
 const INLINE_CODE_BASE = 'font-mono text-[0.9em]';
+
+// A whole inline-code span that is one http(s) URL (`https://…`).
+const INLINE_CODE_URL = /^https?:\/\/\S+$/;
+
+// Inline code that is a URL stays code-styled but becomes a real link, so it can
+// be clicked and right-click → "Open link in new tab" works. Split out so the
+// link hook only mounts for the rare URL span, not every inline code.
+const InlineCodeLink = memo(function InlineCodeLink({ href, className, children }: { href: string; className?: string; children?: ReactNode }) {
+    const openHttpLink = useOpenHttpLink();
+    return (
+        <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary decoration-primary/40 underline-offset-[3px] hover:underline"
+            data-streamdown="link"
+            onClick={e => {
+                e.preventDefault();
+                openHttpLink(href, e);
+            }}
+        >
+            <code className={cn(INLINE_CODE_BASE, 'wrap-anywhere', className)} data-streamdown="inline-code">
+                {children}
+            </code>
+        </a>
+    );
+});
 
 // Inline code. When its text names a file in the thread workspace it renders as a
 // clickable pill that opens the Artifact Sidebar's Files preview — same open sequence
@@ -88,6 +116,15 @@ const InlineCode = memo(function InlineCode({ className, children, ...props }: {
 
     if (preview) {
         return <PreviewLinkChip url={preview.url} label={preview.label} className={className} />;
+    }
+
+    const trimmed = text.trim();
+    if (INLINE_CODE_URL.test(trimmed)) {
+        return (
+            <InlineCodeLink href={trimmed} className={className}>
+                {children}
+            </InlineCodeLink>
+        );
     }
 
     if (!isFileRef) {
