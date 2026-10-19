@@ -233,11 +233,13 @@ function resolveHelperBinary(): string | null {
         candidates.push(path.join(resources, rel));
     }
 
-    // Dev — walk up from the bundled script location.
+    // Walk up from the bundled script location (packaged app and dev).
     try {
         const self = process.argv[1] || '';
         if (self) {
             const dir = path.dirname(path.resolve(self));
+            // Packaged: script in Contents/Resources/cli, helper at Contents/Resources/<rel>
+            candidates.push(path.join(dir, '..', rel));
             candidates.push(path.join(dir, '..', 'computer-use', rel));
             candidates.push(path.join(dir, '..', '..', 'computer-use', rel));
             candidates.push(path.join(dir, '..', '..', '..', 'computer-use', rel));
