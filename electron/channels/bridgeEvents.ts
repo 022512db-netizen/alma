@@ -37,3 +37,17 @@ export function toBridgeMessageDelta(value: unknown): BridgeMessageDelta | null 
             : undefined,
     };
 }
+
+/**
+ * One short line for posting a generation error into a chat. The raw error can
+ * carry stacks and request dumps; a chat only needs the first line.
+ */
+export function summarizeBridgeError(raw: string | undefined, max = 300): string {
+    const firstLine = (raw || '').split('\n').find(l => l.trim()) || '';
+    const cleaned = firstLine
+        .trim()
+        .replace(/^(Error:\s*)+/i, '')
+        .trim();
+    if (!cleaned) return 'Generation failed';
+    return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned;
+}

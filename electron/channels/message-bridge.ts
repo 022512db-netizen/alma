@@ -1422,6 +1422,13 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     }).catch(error => debugLog('[MessageBridge] Error handling failed:', error));
                 }
                 break;
+            case 'generation_stopped':
+                if (threadId) {
+                    const gen = this.activeGenerations.get(threadId);
+                    if (gen) gen.completed = true;
+                    this.cleanupGeneration(threadId);
+                }
+                break;
         }
     }
 

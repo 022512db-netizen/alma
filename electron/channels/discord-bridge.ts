@@ -18,6 +18,7 @@ import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
+import { summarizeBridgeError } from './bridgeEvents';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceReply, shouldSendVoiceSmart, textToSpeech } from './tts-utils';
 
@@ -1266,6 +1267,15 @@ When someone talks to you, check their profile if you need context about them.${
             case 'generation_error':
                 this.handleGenerationError(data as any);
                 break;
+            case 'generation_stopped':
+                // Without this a stopped turn stayed tracked and the idle watchdog
+                // re-posted its stale text 15 minutes later.
+                if (threadId) {
+                    const gen = this.activeGenerations.get(threadId);
+                    if (gen) gen.completed = true;
+                    this.cleanupGeneration(threadId);
+                }
+                break;
         }
     }
 
@@ -1953,7 +1963,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         if (gen.generationTimer) clearInterval(gen.generationTimer);
         this.activeGenerations.delete(data.threadId);
 
-        const sendResult = await this.sendMessageDedup(gen.channelId, `❌ Error: ${data.error || 'Generation failed'}`).catch(err => {
+        const sendResult = await this.sendMessageDedup(gen.channelId, `❌ Error: ${summarizeBridgeError(data.error)}`).catch(err => {
             debugLog(`[DiscordBridge] handleGenerationError: failed to send error message:`, err instanceof Error ? err.message : err);
             return null;
         });

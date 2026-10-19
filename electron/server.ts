@@ -3768,11 +3768,16 @@ export class APIServer {
             }
 
             if (enriched.requestBodyValues !== undefined) {
+                // The request body carries the whole system prompt and every tool
+                // schema (100KB+). Uncapped, it rode generation_error into chat
+                // bridges and was split into ~70 Discord messages.
+                let requestBody: string;
                 try {
-                    details.push(`requestBody: ${JSON.stringify(enriched.requestBodyValues)}`);
+                    requestBody = JSON.stringify(enriched.requestBodyValues);
                 } catch {
-                    details.push(`requestBody: ${String(enriched.requestBodyValues)}`);
+                    requestBody = String(enriched.requestBodyValues);
                 }
+                details.push(`requestBody: ${requestBody.length > 2000 ? `${requestBody.slice(0, 2000)}… (${requestBody.length} chars)` : requestBody}`);
             }
 
             if (typeof enriched.responseBody === 'string' && enriched.responseBody.trim().length > 0) {
@@ -16411,6 +16416,9 @@ export class APIServer {
             if (!opts?.superseded) {
                 databaseService.updateThread(threadId, { isGenerating: false });
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                // Chat bridges track turns until generation_completed/error, neither
+                // of which a user stop sends; this tells them the turn is over.
+                this.broadcastThreadSync('generation_stopped', { threadId });
             }
 
             // Settle every row this generation owns. The DB is only a throttled
