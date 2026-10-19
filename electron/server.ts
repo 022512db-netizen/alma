@@ -98,6 +98,7 @@ import { naturalDateRange as clueDateRange } from '../src/lib/references/dateRan
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
+import { findCutOffToolInput } from './cut-off-tool-input';
 import { createHostedProviderToolMiddleware } from './tools/hostedProviderTools';
 import { ptcSessionManager } from './tools/ptcSession';
 import { injectPtcExecutor as injectPtcExecutorShared, isPtcDenylisted, isPtcEnabled as isPtcEnabledShared, setPtcApiBaseUrl } from './tools/ptcExecutorTool';
@@ -22583,7 +22584,9 @@ Never:
                     let _streamPerfPrevYieldTs = performance.now();
                     let _streamPerfLogCounter = 0;
 
+                    let lastStreamedParts: UIMessage['parts'] | undefined;
                     for await (const uiMessage of timeoutWrappedStream) {
+                        lastStreamedParts = uiMessage.parts;
                         const _loopStartTs = performance.now();
                         const _yieldGapMs = _loopStartTs - _streamPerfPrevYieldTs;
                         streamLoopIterationCount++;
@@ -23207,8 +23210,11 @@ Never:
                         const toolResults = lastStep?.toolResults?.length ?? 0;
                         const unfinishedTools = toolCalls > toolResults;
                         const unrecognisedStop = lastFinish !== 'stop' && lastFinish !== 'error' && !stoppedMidTools && !truncated;
+                        // The stream died inside a tool call's arguments: no call, no result,
+                        // nothing above fires for finishReason 'other' with zero calls.
+                        const cutOffTool = findCutOffToolInput(lastStreamedParts);
 
-                        if (stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0)) {
+                        if (stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0) || cutOffTool) {
                             if (!stoppedMidTools && !truncated) {
                                 // Say it plainly in the log: the next report of this should be
                                 // diagnosable without guessing at the provider's vocabulary.
@@ -23220,9 +23226,11 @@ Never:
                                 const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
                                 if (responseMessages?.messages) {
                                     autoContinueCount++;
-                                    const nudge = truncated
-                                        ? 'Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote.'
-                                        : 'Your turn ended before the task was finished. Continue working from where you left off until it is fully complete.';
+                                    const nudge = cutOffTool
+                                        ? `Your previous ${cutOffTool} tool call was cut off in transit while its arguments were streaming, so it never ran. Issue it again; if its arguments are very long, split the work into smaller calls.`
+                                        : truncated
+                                          ? 'Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote.'
+                                          : 'Your turn ended before the task was finished. Continue working from where you left off until it is fully complete.';
                                     // Resume from what the last step was actually sent (the
                                     // mid-turn-compacted set, when compaction ran) plus that
                                     // step's own output — not from the full uncompacted history.
