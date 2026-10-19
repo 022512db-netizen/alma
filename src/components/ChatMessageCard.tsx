@@ -27,6 +27,7 @@ import {
 import { ActivitySegment, ActivityOrb } from '@/components/ai-elements/activity-segment';
 import { TaskOutputToolBlock, TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
+import { getCompletionPartText } from '@/lib/completionResult';
 import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import { EndResourceCards, deriveEndResourcesFromMessage, mergeEndResources } from '@/components/ChatMessageEndResources';
@@ -2821,8 +2822,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const plainText = useMemo(
         () =>
             (message.message.parts || [])
-                .filter(isTextPart)
-                .map(p => p.text)
+                .map(p => (isTextPart(p) ? p.text : getCompletionPartText(p)))
+                .filter((s): s is string => !!s)
                 .join('\n\n'),
         [message.message.parts]
     );
@@ -2868,8 +2869,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const setPendingReferenceInsert = useSetAtom(pendingReferenceInsertAtom);
     const handleReferenceMessage = useCallback(() => {
         const text = (message.message.parts || [])
-            .filter((p): p is TextUIPart => p.type === 'text')
-            .map(p => p.text)
+            .map(p => (isTextPart(p) ? p.text : getCompletionPartText(p)))
+            .filter((s): s is string => !!s)
             .join('\n');
         const firstLine = stripInlineReferences(stripElementPickBlocks(stripAppshotBlocks(text)))
             .split('\n')
@@ -3074,7 +3075,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             if (isTextPart(p)) return p.text;
             if (isFilePart(p)) return `![file](${p.url})`;
             if (isReasoningPart(p)) return `> ${p.text}`;
-            return '';
+            return getCompletionPartText(p) ?? '';
         })
         .filter((s): s is string => s.length > 0)
         .join('\n\n');
