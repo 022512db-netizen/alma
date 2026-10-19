@@ -140,7 +140,7 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
     const isOpenAI = ctx.providerType === 'openai' || ctx.providerType === 'copilot' || ctx.pluginSdkType === 'openai' || isCustomOpenAI;
     if (isOpenAI && openaiEffort) {
         options.openai = { reasoningEffort: openaiEffort };
-        if (isCustomOpenAI && ctx.customApiFormat === 'openai-responses') {
+        if ((isCustomOpenAI && ctx.customApiFormat === 'openai-responses') || ctx.providerType === 'openai') {
             Object.assign(options.openai, getForcedResponsesReasoningOptions(ctx.modelId));
         }
         if (ctx.providerType === 'copilot') {

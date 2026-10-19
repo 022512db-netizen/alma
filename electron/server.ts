@@ -21243,6 +21243,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     console.log(`[ProviderOptions] Set store=false for custom openai-responses provider: ${providerId}`);
                 }
 
+                // An OpenAI-type provider always talks Responses (see getAIModel), so a
+                // gateway serving deepseek/qwen/… under it hit the same SDK gate.
+                if (provider?.type === 'openai' && modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort)) {
+                    providerOptions.openai = { ...(providerOptions.openai || {}), ...getForcedResponsesReasoningOptions(modelId) };
+                }
+
                 // Merge user-configured providerOptions from model settings
                 // User options override auto-generated options (deep merge)
                 if (enabledModel?.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {

@@ -23,7 +23,7 @@ describe('buildReasoningProviderOptions', () => {
     });
 
     it('maps OpenAI-style providers to reasoningEffort and omits it when off', () => {
-        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai' }, 'xhigh')).toEqual({ openai: { reasoningEffort: 'xhigh' } });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai', modelId: 'o3' }, 'xhigh')).toEqual({ openai: { reasoningEffort: 'xhigh' } });
         expect(buildReasoningProviderOptions({ ...base, providerType: 'openai' }, 'off')).toBeUndefined();
         expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'openai-chat' }, 'low')).toEqual({
             openai: { reasoningEffort: 'low' },
@@ -39,6 +39,12 @@ describe('buildReasoningProviderOptions', () => {
         // Ids the SDK already treats as reasoning models keep its defaults.
         expect(buildReasoningProviderOptions({ ...responses, modelId: 'gpt-5.2' }, 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
         expect(buildReasoningProviderOptions({ ...responses, modelId: 'deepseek-v4.1-flash' }, 'off')).toBeUndefined();
+    });
+
+    it('forces the effort for non-OpenAI ids on an OpenAI-type provider (always Responses)', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai', modelId: 'workbuddy-ai/deepseek-v4.1-flash' }, 'low')).toEqual({
+            openai: { reasoningEffort: 'low', forceReasoning: true, systemMessageMode: 'system' },
+        });
     });
 
     it('keys a custom provider under the name @ai-sdk/openai-compatible reads', () => {
