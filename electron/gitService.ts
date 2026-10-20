@@ -264,8 +264,9 @@ export async function initRepo(workspacePath: string): Promise<void> {
     }
 }
 
-// Parse porcelain v2 status output
-function parseStatusLine(line: string): { staged: GitFileChange | null; unstaged: GitFileChange | null } {
+// Parse porcelain v2 status output. Paths are the fields after the fixed ones, so a path
+// with spaces stays whole (getStatus passes core.quotepath=false, so it is never C-quoted).
+export function parseStatusLine(line: string): { staged: GitFileChange | null; unstaged: GitFileChange | null } {
     if (!line || line.startsWith('#')) {
         return { staged: null, unstaged: null };
     }
@@ -299,7 +300,7 @@ function parseStatusLine(line: string): { staged: GitFileChange | null; unstaged
 
     if (type === 'u') {
         // Unmerged (conflict)
-        const filePath = parts[parts.length - 1];
+        const filePath = parts.slice(10).join(' ');
         return {
             staged: null,
             unstaged: { path: filePath, status: 'conflicted', staged: false },
@@ -309,7 +310,7 @@ function parseStatusLine(line: string): { staged: GitFileChange | null; unstaged
     if (type === '1') {
         // Ordinary changed entry
         const xy = parts[1];
-        const filePath = parts[parts.length - 1];
+        const filePath = parts.slice(8).join(' ');
         const stagedStatus = xy[0];
         const unstagedStatus = xy[1];
 
@@ -409,7 +410,7 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
     }
 
     try {
-        const output = await runGit(workspacePath, ['status', '--porcelain=v2', '--branch', '-u'], 8000);
+        const output = await runGit(workspacePath, ['-c', 'core.quotepath=false', 'status', '--porcelain=v2', '--branch', '-u'], 8000);
         const lines = output.split('\n').filter(line => line.length > 0);
 
         let branch: string | null = null;
