@@ -302,6 +302,7 @@ import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
 import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
+import { IMAGE_INPUT_REJECTED, isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -954,11 +955,42 @@ function looksLikeGreeting(text: string): boolean {
 }
 
 /**
+ * Models whose endpoint rejected image input this session, whatever their
+ * capabilities (or a user override) claim. Without this a wrong `vision: true`
+ * re-sends the same image on every later turn and the thread never answers
+ * again (Z.AI glm-5.3 with a stale vision override: 400 code 1210 forever).
+ */
+const imageRejectingModels = new Set<string>();
+
+/**
+ * What the provider said, without our own context: formatGenerationError also
+ * carries the stack and the request body, and the request body mentions
+ * "image" whenever images were sent — every failure would read as a rejection.
+ */
+function providerErrorText(error: unknown): string {
+    if (!(error instanceof Error)) return typeof error === 'string' ? error : '';
+    const enriched = error as Error & { responseBody?: unknown; data?: unknown; lastError?: unknown };
+    const parts = [error.message];
+    if (typeof enriched.responseBody === 'string') parts.push(enriched.responseBody);
+    if (enriched.data !== undefined) {
+        try {
+            parts.push(JSON.stringify(enriched.data));
+        } catch {
+            // Unserializable data: the message and body above still stand.
+        }
+    }
+    if (enriched.lastError !== undefined && enriched.lastError !== error) parts.push(providerErrorText(enriched.lastError));
+    return parts.join('\n');
+}
+
+/**
  * Check if an error is retryable (network errors, rate limits, server errors).
  */
 function isRetryableError(error: unknown): boolean {
     if (!(error instanceof Error)) return false;
     const msg = error.message || '';
+    // An endpoint refused the turn's images; the retry withholds them.
+    if (msg === IMAGE_INPUT_REJECTED) return true;
     const lower = msg.toLowerCase();
     // Rate limit
     if (msg.includes('429') || lower.includes('rate limit')) return true;
@@ -18670,6 +18702,15 @@ ${memoryList}`;
         // Execute the generation within the workspace context
         const executeGeneration = async () => {
             capturedStreamError = null;
+            // Whether a request of this attempt carried inline images (see IMAGE_INPUT_REJECTED).
+            let attemptSentImages = false;
+            const imageRejectionError = (error: unknown): Error | null => {
+                if (!attemptSentImages || imageRejectingModels.has(model)) return null;
+                if (!isImageInputRejection(providerErrorText(error))) return null;
+                imageRejectingModels.add(model);
+                console.warn(`[Vision] ${model} rejected image input; retrying with images withheld for the rest of this session`);
+                return new Error(IMAGE_INPUT_REJECTED);
+            };
             // Each retry attempt measures itself. Without this the first phase of
             // attempt 2 absorbs everything attempt 1 spent, including the stream
             // timeout that caused the retry.
@@ -20721,11 +20762,14 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         : undefined;
 
                 // Normalize tool part states then convert messages to ensure image support
+                // An endpoint that already refused images this session overrides any vision claim.
+                const turnVisionInput = imageRejectingModels.has(model) ? false : mergedModelCapabilities?.vision;
+
                 const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
                 // A corrupted image payload anywhere in the replayed history wedges
                 // the thread on EVERY later turn — see modelMessageSanitizer.ts.
                 let modelMessages = withSanitizedModelMessages(
-                    await runWithVisionInput(mergedModelCapabilities?.vision, () =>
+                    await runWithVisionInput(turnVisionInput, () =>
                         convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
                     )
                 );
@@ -20742,12 +20786,21 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         mainModelId: modelId,
                         mainProviderType: visionProviderType,
                         mainModelString: model,
-                        mainCapabilityOverrides: enabledModel?.capabilityOverrides,
+                        // A rejected endpoint routes its user images through the relay too.
+                        mainCapabilityOverrides:
+                            turnVisionInput === false && mergedModelCapabilities?.vision === true
+                                ? { ...(enabledModel?.capabilityOverrides ?? {}), vision: false }
+                                : enabledModel?.capabilityOverrides,
                         // Plugin models have no DB row; their effective caps (plugin catalog +
                         // settings-stored overrides) come from the canonical resolver.
                         mainAutoCapabilities: isPluginProvider ? await resolveModelCapabilities(providerId, modelId) : enabledModel?.capabilities,
                     });
                 }
+                // Whatever survived the per-tool gates and the relay (MCP / ChromeRelay
+                // images, a relay whose model is unavailable) must not reach a model
+                // that is not confirmed to see it — see visionImagePolicy.ts.
+                modelMessages = stripImagesForNonVisionModel(modelMessages, turnVisionInput);
+                attemptSentImages = messagesContainImages(modelMessages);
 
                 // Prepend memory context to the last user message's content
                 // This improves prompt caching:
@@ -22195,6 +22248,11 @@ Never:
                         // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
                         prepareStep: async (stepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
                             const stepResult = await prepareStepBody(stepArgs);
+                            // This step's tool results were built after the turn-start strip.
+                            const stepMessages = stepResult.messages ?? stepArgs.messages;
+                            const visionSafeMessages = stripImagesForNonVisionModel(stepMessages, turnVisionInput);
+                            if (visionSafeMessages !== stepMessages) stepResult.messages = visionSafeMessages;
+                            if (!attemptSentImages) attemptSentImages = messagesContainImages(visionSafeMessages);
                             // Steps after the first carry tool calls/results appended
                             // after the original cache markers — move them to the tail.
                             if (stepArgs.stepNumber > 0) {
@@ -22224,7 +22282,7 @@ Never:
                         threadId,
                         messageId: messageStorageId,
                         source: typeof opts?.source === 'string' ? opts.source : undefined,
-                        visionInput: mergedModelCapabilities?.vision,
+                        visionInput: turnVisionInput,
                     });
 
                     // Pin the workspace onto this async resource via enterWith for the
@@ -23840,6 +23898,9 @@ Never:
                             throw tokenLimitError;
                         }
 
+                        const imageRejected = imageRejectionError(capturedStreamError);
+                        if (imageRejected) throw imageRejected;
+
                         // If this is a retryable error (server_error, network issues, etc.),
                         // throw it so the outer retry loop can handle with exponential backoff
                         const retryCandidate =
@@ -23921,6 +23982,10 @@ Never:
 
                 // Check if this is a token limit error - let outer retry logic handle compaction
                 const errorToCheck = capturedStreamError ?? error;
+                if (!this.isTokenLimitError(errorToCheck)) {
+                    const imageRejected = imageRejectionError(errorToCheck);
+                    if (imageRejected) throw imageRejected;
+                }
                 if (this.isTokenLimitError(errorToCheck)) {
                     console.log('[TokenLimit] Detected token limit error, throwing for retry with compaction');
                     const tokenLimitError = new Error('TOKEN_LIMIT_ERROR');

@@ -29,3 +29,104 @@ export function replaceImagesWithUnsupportedNotice(messages: ModelMessage[], mod
         return changed ? { ...message, content } : message;
     });
 }
+
+const TOOL_IMAGE_NOTICE_UNSUPPORTED = '[image not loaded: the current model has no vision capability]';
+const TOOL_IMAGE_NOTICE_UNCONFIRMED = '[image not loaded: the current model is not confirmed to support image input]';
+
+/** Inline image blocks a user message or a tool result can carry, across AI SDK shapes. */
+function isImageBlock(block: unknown): boolean {
+    if (!block || typeof block !== 'object') return false;
+    const candidate = block as { type?: unknown; mediaType?: unknown };
+    if (candidate.type === 'image' || candidate.type === 'image-data' || candidate.type === 'image-url') return true;
+    if (candidate.type === 'file' || candidate.type === 'file-data' || candidate.type === 'media') {
+        return typeof candidate.mediaType === 'string' && candidate.mediaType.startsWith('image/');
+    }
+    return false;
+}
+
+/**
+ * Last line before the request leaves: a model not confirmed to see images gets
+ * no image block at all, wherever it came from.
+ *
+ * The per-producer gates (Read / Screenshot / browser via modelCanSeeImages)
+ * do not cover every producer — MCP tools and ChromeRelay screenshots inline
+ * images unconditionally, and the vision-model relay leaves user images
+ * untouched when its model is unavailable. One image a text-only endpoint
+ * rejects (Z.AI answers 400 code 1210) is replayed on every later turn, so the
+ * thread never answers again. Fail closed, same as modelCanSeeImages: only an
+ * explicit `vision === true` lets images through.
+ *
+ * Returns the same array instance when nothing was stripped.
+ */
+export function stripImagesForNonVisionModel(messages: ModelMessage[], visionInput: boolean | undefined): ModelMessage[] {
+    if (visionInput === true) return messages;
+    const notice = visionInput === false ? TOOL_IMAGE_NOTICE_UNSUPPORTED : TOOL_IMAGE_NOTICE_UNCONFIRMED;
+    let stripped = 0;
+
+    const next = messages.map(message => {
+        if (!message || !Array.isArray(message.content)) return message;
+
+        if (message.role === 'user') {
+            let changed = false;
+            const content = message.content.map(part => {
+                if (!isImageBlock(part)) return part;
+                changed = true;
+                stripped++;
+                return { type: 'text' as const, text: notice };
+            });
+            return changed ? ({ ...message, content } as ModelMessage) : message;
+        }
+
+        if (message.role !== 'tool') return message;
+        let messageChanged = false;
+        const content = message.content.map(part => {
+            const output = (part as { output?: { type?: unknown; value?: unknown } }).output;
+            if (!output || output.type !== 'content' || !Array.isArray(output.value)) return part;
+            let outputChanged = false;
+            const value = output.value.map((block: unknown) => {
+                if (!isImageBlock(block)) return block;
+                outputChanged = true;
+                stripped++;
+                return { type: 'text' as const, text: notice };
+            });
+            if (!outputChanged) return part;
+            messageChanged = true;
+            return { ...(part as object), output: { ...output, value } };
+        });
+        return messageChanged ? ({ ...message, content } as ModelMessage) : message;
+    });
+
+    if (stripped === 0) return messages;
+    console.warn(`[visionImagePolicy] stripped ${stripped} image block(s) bound for a model without confirmed vision (vision=${String(visionInput)})`);
+    return next;
+}
+
+/** Whether any user message or tool result in `messages` still carries an inline image. */
+export function messagesContainImages(messages: ModelMessage[]): boolean {
+    for (const message of messages) {
+        if (!message || !Array.isArray(message.content)) continue;
+        if (message.role === 'user' && message.content.some(isImageBlock)) return true;
+        if (message.role !== 'tool') continue;
+        for (const part of message.content) {
+            const output = (part as { output?: { type?: unknown; value?: unknown } }).output;
+            if (output?.type === 'content' && Array.isArray(output.value) && output.value.some(isImageBlock)) return true;
+        }
+    }
+    return false;
+}
+
+/** Sentinel the generation loop retries on, with images withheld from the model. */
+export const IMAGE_INPUT_REJECTED = 'IMAGE_INPUT_REJECTED';
+
+/**
+ * Does a provider error read as "this endpoint does not take image input"?
+ * Only consulted when the failed request actually carried images, so a loose
+ * match costs at most one image-free retry. Z.AI's text-only GLM endpoints
+ * answer an image block with HTTP 400 code 1210 (invalid parameter) and no
+ * mention of images at all, hence the bare code.
+ */
+export function isImageInputRejection(errorText: string): boolean {
+    if (!errorText) return false;
+    if (/\b1210\b/.test(errorText)) return true;
+    return /image|vision|multi-?modal|content\.?type|图片|图像|视觉/i.test(errorText);
+}

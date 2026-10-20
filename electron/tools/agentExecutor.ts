@@ -75,6 +75,7 @@ import { resolveSubagentVisionInput } from './subagentVision';
 import { providerRegistry } from '../plugins/providerRegistry';
 import { serviceTierHeader } from '../network-hints';
 import { injectPtcExecutor } from './ptcExecutorTool';
+import { stripImagesForNonVisionModel } from '../visionImagePolicy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1837,12 +1838,13 @@ export async function executeAgent(
         // capability of the model that ACTUALLY won selection into that new
         // context; omitting it made every provider fail closed after Task
         // delegation even when the parent/model catalog said vision=true.
+        const subagentVisionInput = await resolveSubagentVisionInput(executionModelString, savedContext?.visionInput);
         toolHooksContext.setContext({
             threadId: threadId ?? savedContext?.threadId ?? '',
             messageId: context?.subagentMessageId ?? parentMessageId ?? savedContext?.messageId ?? '',
             sessionId: `subagent:${task.id}`,
             source: savedContext?.source,
-            visionInput: await resolveSubagentVisionInput(executionModelString, savedContext?.visionInput),
+            visionInput: subagentVisionInput,
         });
         const statelessResponsesOptions = await getStatelessResponsesProviderOptions(executionModelString);
         const statelessResponseProviderKeys = getStatelessResponseProviderKeys((statelessResponsesOptions ?? {}) as Record<string, unknown>);
@@ -1959,12 +1961,14 @@ export async function executeAgent(
             stopWhen: stepCountIs(maxSteps),
             prepareStep: async (stepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
                 const compacted = compactionStep ? await compactionStep(stepArgs) : undefined;
-                const messages = compacted ?? stepArgs.messages;
+                const baseMessages = compacted ?? stepArgs.messages;
+                // MCP / ChromeRelay tool images bypass the per-tool vision gates.
+                const messages = stripImagesForNonVisionModel(baseMessages, subagentVisionInput);
                 const stepMessages =
                     statelessResponseProviderKeys.length > 0 ? stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) : messages;
                 const reportStep = finalReportStep(stepArgs.stepNumber, maxSteps, stepMessages);
                 if (reportStep) return reportStep;
-                return statelessResponseProviderKeys.length > 0 || compacted ? { messages: stepMessages } : {};
+                return statelessResponseProviderKeys.length > 0 || compacted || messages !== baseMessages ? { messages: stepMessages } : {};
             },
             abortSignal,
             onStepEnd: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
