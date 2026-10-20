@@ -23109,6 +23109,10 @@ Never:
                                         `[AttemptCompletion] Retrying with ${currentModelMessages.length} messages (added ${responseMessages.messages.length} response messages + 1 reminder)`
                                     );
 
+                                    // The failed request this recovers from must not outlive it: a later
+                                    // successful AttemptCompletion would otherwise still end as generation_error.
+                                    capturedStreamError = null;
+
                                     // Continue to next iteration of the retry loop, appending to the same bubble
                                     captureSameBubbleContinuation();
                                     continue;
