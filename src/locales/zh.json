@@ -241,6 +241,10 @@
             "steerHint": "插话 — 立即把这条消息注入正在生成的回答",
             "steerError": "插话失败，无法引导当前回答"
         },
+        "renderFailed": {
+            "title": "这条消息无法显示。",
+            "retry": "重试"
+        },
         "fileReference": {
             "notFound": "工作区里没有找到 {{name}}"
         },

@@ -243,6 +243,10 @@
             "steerHint": "Steer — inject this message into the running response now",
             "steerError": "Failed to steer the current response"
         },
+        "renderFailed": {
+            "title": "This message could not be displayed.",
+            "retry": "Retry"
+        },
         "fileReference": {
             "notFound": "{{name}} is not in this workspace"
         },

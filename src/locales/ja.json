@@ -241,6 +241,10 @@
             "steerHint": "介入 — このメッセージを生成中の応答に今すぐ差し込みます",
             "steerError": "現在の応答への介入に失敗しました"
         },
+        "renderFailed": {
+            "title": "このメッセージを表示できませんでした。",
+            "retry": "再試行"
+        },
         "fileReference": {
             "notFound": "{{name}} はこのワークスペースにありません"
         },

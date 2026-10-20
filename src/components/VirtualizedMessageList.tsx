@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
 import { MessageTimeBoundary } from './MessageTimeBoundary';
+import { MessageRenderBoundary } from './MessageRenderBoundary';
 import type { ChatMessage, RetrievedMemory, SkillExtractionStage, ExtractedSkillInfo } from '@/types/chat';
 import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
@@ -802,36 +803,38 @@ export const VirtualizedMessageList = memo(
                     return (
                         <div data-message-id={message.id} className="pb-2 pl-6 pr-[39px]">
                             <MessageTimeBoundary message={message} previous={messages[index - 1]} />
-                            <ChatMessageCard
-                                threadId={threadId}
-                                threadModel={threadModel}
-                                enableArtifacts={enableArtifacts}
-                                isLastMessage={isLastMessage}
-                                nextAssistantMessage={nextAssistantMessage}
-                                message={message}
-                                isLoading={messageIsLoading}
-                                selectedModel={selectedModel}
-                                selectedTools={selectedTools}
-                                selectedMCPServers={selectedMCPServers}
-                                reasoningEffort={reasoningEffort}
-                                autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
-                                autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
-                                retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
-                                skillExtraction={
-                                    skillExtractionByMessageId?.get(message.id) ??
-                                    (message.metadata?.extractedSkill
-                                        ? { stage: 'done' as const, message: '', extractedSkill: message.metadata.extractedSkill }
-                                        : undefined)
-                                }
-                                onViewExtractedSkill={onViewExtractedSkill}
-                                subagentMessages={subagentMessagesByOwner.get(message.id)}
-                                isDeleting={Boolean(deletingMessageIds?.has(message.id))}
-                                isInLiveTurn={isLoading && index >= liveTurnStartIndex}
-                                onEditRequest={onEditRequest}
-                                onBranchRequest={onBranchRequest}
-                                onRetryStart={onRetryStart}
-                                onRollbackRequest={onRollbackRequest}
-                            />
+                            <MessageRenderBoundary message={message}>
+                                <ChatMessageCard
+                                    threadId={threadId}
+                                    threadModel={threadModel}
+                                    enableArtifacts={enableArtifacts}
+                                    isLastMessage={isLastMessage}
+                                    nextAssistantMessage={nextAssistantMessage}
+                                    message={message}
+                                    isLoading={messageIsLoading}
+                                    selectedModel={selectedModel}
+                                    selectedTools={selectedTools}
+                                    selectedMCPServers={selectedMCPServers}
+                                    reasoningEffort={reasoningEffort}
+                                    autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
+                                    autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
+                                    retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
+                                    skillExtraction={
+                                        skillExtractionByMessageId?.get(message.id) ??
+                                        (message.metadata?.extractedSkill
+                                            ? { stage: 'done' as const, message: '', extractedSkill: message.metadata.extractedSkill }
+                                            : undefined)
+                                    }
+                                    onViewExtractedSkill={onViewExtractedSkill}
+                                    subagentMessages={subagentMessagesByOwner.get(message.id)}
+                                    isDeleting={Boolean(deletingMessageIds?.has(message.id))}
+                                    isInLiveTurn={isLoading && index >= liveTurnStartIndex}
+                                    onEditRequest={onEditRequest}
+                                    onBranchRequest={onBranchRequest}
+                                    onRetryStart={onRetryStart}
+                                    onRollbackRequest={onRollbackRequest}
+                                />
+                            </MessageRenderBoundary>
                         </div>
                     );
                 },

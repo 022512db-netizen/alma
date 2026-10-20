@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { AlertTriangle, ExpandIcon, XIcon, PlusIcon, ArrowDown, EyeIcon, EyeOffIcon } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
+import { MessageRenderBoundary } from '@/components/MessageRenderBoundary';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { AccessibilityRequestModal } from '@/components/AccessibilityRequestModal';
 import { FileUIPart, TextUIPart } from 'ai';
@@ -1069,35 +1070,36 @@ export function QuickChat() {
                                     }
                                 }
                                 return (
-                                    <ChatMessageCard
-                                        key={message.id}
-                                        threadId={currentThread.id}
-                                        threadModel={currentThread.model}
-                                        enableArtifacts={currentThread.enableArtifacts}
-                                        isLastMessage={isLastMessage}
-                                        nextAssistantMessage={nextAssistantMessage}
-                                        message={message}
-                                        isLoading={isLoading}
-                                        selectedModel={selectedModel}
-                                        selectedTools={selectedTools}
-                                        isDeleting={deletingMessageIds.has(message.id)}
-                                        onEditRequest={({ text, fileParts }) => {
-                                            setInput(text);
-                                            setAttachedFiles(filePartsToAttachments(fileParts ?? []));
-                                            // Focus input for editing
-                                            setTimeout(() => {
-                                                if (textAreaRef.current) {
-                                                    textAreaRef.current.focus();
-                                                    const len = textAreaRef.current.value.length;
-                                                    textAreaRef.current.setSelectionRange(len, len);
-                                                }
-                                            }, 0);
-                                        }}
-                                        onRetryStart={messageId => {
-                                            setRetryingMessageId(messageId);
-                                            setIsLoading(true);
-                                        }}
-                                    />
+                                    <MessageRenderBoundary key={message.id} message={message}>
+                                        <ChatMessageCard
+                                            threadId={currentThread.id}
+                                            threadModel={currentThread.model}
+                                            enableArtifacts={currentThread.enableArtifacts}
+                                            isLastMessage={isLastMessage}
+                                            nextAssistantMessage={nextAssistantMessage}
+                                            message={message}
+                                            isLoading={isLoading}
+                                            selectedModel={selectedModel}
+                                            selectedTools={selectedTools}
+                                            isDeleting={deletingMessageIds.has(message.id)}
+                                            onEditRequest={({ text, fileParts }) => {
+                                                setInput(text);
+                                                setAttachedFiles(filePartsToAttachments(fileParts ?? []));
+                                                // Focus input for editing
+                                                setTimeout(() => {
+                                                    if (textAreaRef.current) {
+                                                        textAreaRef.current.focus();
+                                                        const len = textAreaRef.current.value.length;
+                                                        textAreaRef.current.setSelectionRange(len, len);
+                                                    }
+                                                }, 0);
+                                            }}
+                                            onRetryStart={messageId => {
+                                                setRetryingMessageId(messageId);
+                                                setIsLoading(true);
+                                            }}
+                                        />
+                                    </MessageRenderBoundary>
                                 );
                             })}
                             {(isLoading || retryingMessageId) &&
