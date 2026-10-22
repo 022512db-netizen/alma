@@ -190,7 +190,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-sm p-0 gap-0 overflow-hidden">
+            <DialogContent className="max-w-md p-0 gap-0 overflow-hidden">
                 {/* Header */}
                 <div className="px-5 pt-5 pb-4">
                     <h2 className="text-base font-semibold text-foreground">{t('updater.title')}</h2>
@@ -287,7 +287,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                 )}
 
                 {/* Footer */}
-                <DialogFooter className="px-5 py-4 bg-muted/30 border-t border-border/50">
+                <DialogFooter className="px-5 py-4 gap-2 sm:flex-wrap sm:space-x-0 bg-muted/30 border-t border-border/50">
                     {(isUpdateAvailable || isDownloaded) && !isActivelyDownloading && newVersion && (
                         <Button
                             variant="ghost"
