@@ -247,6 +247,20 @@ function stableIdHash(input: string): string {
  * `custom-agent-N` fallback changed whenever profiles reordered, silently
  * breaking existing references.
  */
+/**
+ * Model a Task call actually runs on. A model the user pinned on the agent
+ * wins over one the calling model guessed in the Task arguments: the caller
+ * can't see the pin, so it invents ids (`gpt-5.1`) that override the user's
+ * choice — and the profile's reasoningEffort only makes sense for the pinned
+ * model. Returns the requested model only when nothing is pinned.
+ */
+export function resolveTaskModel(requested: string | undefined, pinned: string | undefined): { model: string | undefined; fromCaller: boolean } {
+    const pin = pinned?.trim();
+    if (pin) return { model: pin, fromCaller: false };
+    const req = requested?.trim();
+    return req ? { model: req, fromCaller: true } : { model: undefined, fromCaller: false };
+}
+
 export function normalizeAgentId(input: string, fallback: string): string {
     const trimmed = input.trim();
     const normalized = trimmed

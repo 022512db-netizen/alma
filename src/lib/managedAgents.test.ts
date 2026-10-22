@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings } from './managedAgents';
+import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings, resolveTaskModel } from './managedAgents';
 
 describe('normalizeAgentId', () => {
     it('keeps the ASCII part of a mixed CJK/ASCII name (the 0.0.990 bug report shape)', () => {
@@ -84,5 +84,19 @@ describe('per-agent fastMode', () => {
         expect(developerFast('inherit')).toBeUndefined();
         expect(developerFast('turbo')).toBeUndefined();
         expect(developerFast(undefined)).toBeUndefined();
+    });
+});
+
+describe('resolveTaskModel', () => {
+    it("keeps the agent's pinned model over one the caller guessed (Discord: pinned developer ran on gpt-5.1)", () => {
+        expect(resolveTaskModel('gpt-5.1', 'openai:gpt-6.1-sol')).toEqual({ model: 'openai:gpt-6.1-sol', fromCaller: false });
+        expect(resolveTaskModel(undefined, 'openai:gpt-6.1-sol')).toEqual({ model: 'openai:gpt-6.1-sol', fromCaller: false });
+    });
+
+    it('uses the requested model only when nothing is pinned', () => {
+        expect(resolveTaskModel('openai:gpt-5.1', undefined)).toEqual({ model: 'openai:gpt-5.1', fromCaller: true });
+        expect(resolveTaskModel('openai:gpt-5.1', '  ')).toEqual({ model: 'openai:gpt-5.1', fromCaller: true });
+        expect(resolveTaskModel(undefined, undefined)).toEqual({ model: undefined, fromCaller: false });
+        expect(resolveTaskModel('', '')).toEqual({ model: undefined, fromCaller: false });
     });
 });

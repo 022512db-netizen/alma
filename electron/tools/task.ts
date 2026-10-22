@@ -8,7 +8,7 @@ import { getAIModelByProviderId } from '../ai-model';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveManagedAgentProfile } from './managedAgents';
-import { DEFAULT_MANAGED_AGENT_PROFILES } from '../../src/lib/managedAgents';
+import { DEFAULT_MANAGED_AGENT_PROFILES, resolveTaskModel } from '../../src/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
@@ -167,14 +167,17 @@ export const taskTool = tool({
         }
 
         const effectiveSubagentType = (managedAgent?.executionMode || subagent_type) as SubagentType;
-        const effectiveModel = model || managedAgent?.model;
+        const { model: effectiveModel, fromCaller } = resolveTaskModel(model, managedAgent?.model);
+        if (model && !fromCaller && model.trim() !== effectiveModel) {
+            console.log(`[Task] Agent "${agent_id}" is pinned to "${effectiveModel}"; ignoring requested model "${model}"`);
+        }
 
         // An explicitly requested model must actually exist. The executor used to fall back to
         // the parent conversation model silently (noted only in the task's JSONL log), so a
         // typo'd or nonexistent model name still "passed" — the caller never learned their
         // model choice was ignored.
-        if (model) {
-            const parsed = parseModelString(model);
+        if (fromCaller && effectiveModel) {
+            const parsed = parseModelString(effectiveModel);
             const resolved = parsed
                 ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(error => {
                       console.warn(`[Task] Failed to resolve explicitly requested model "${model}":`, error);
@@ -207,7 +210,7 @@ export const taskTool = tool({
                 parentToolCallId,
                 // The profile's effort only means something for the profile's
                 // own model; an explicit `model` override runs at its default.
-                reasoningEffort: model ? undefined : managedAgent?.reasoningEffort,
+                reasoningEffort: fromCaller ? undefined : managedAgent?.reasoningEffort,
             });
         }
 

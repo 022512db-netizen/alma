@@ -39,7 +39,7 @@ export const taskInputSchema = z
             .string()
             .optional()
             .describe(
-                'Optional model to use for this agent. If not specified, inherits from parent. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.'
+                'Optional model ("providerId:modelId") to use for this agent. If not specified, inherits from parent. Ignored when agent_id names an agent the user pinned to a model. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.'
             ),
         resume: z
             .string()
