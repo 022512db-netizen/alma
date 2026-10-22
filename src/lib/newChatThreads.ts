@@ -282,6 +282,7 @@ class NewChatThreadManager {
             fastMode?: boolean;
             enabledMCPServerIds?: string[];
             replaceMessageId?: string;
+            regenerate?: boolean;
             fromQuickChat?: boolean;
             userMessageMetadata?: Record<string, unknown>;
             hummingbirdContext?: {

@@ -3058,8 +3058,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             await chatThreadManager.stopGeneration(threadId).catch(() => {});
         }
         // Generate new response from conversation end - no retryOfMessageId needed
-        // Backend will read all messages from activePath and generate a new response
+        // Backend will read all messages from activePath and generate a new response.
+        // `regenerate` lets the server supersede a turn still running there: isLoading
+        // lags after a network error, and repeated clicks otherwise ran in parallel.
         await chatThreadManager.generateResponse(threadId, modelForGeneration, null, {
+            regenerate: true,
             tools: toolsForApi,
             reasoningEffort,
             enabledMCPServerIds: selectedMCPServers,

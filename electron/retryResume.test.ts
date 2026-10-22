@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
-import { messagesToFoldInOnRetry, sliceBeforeRetriedMessage } from './retryResume';
+import { messagesToFoldInOnRetry, regenerateRetryTarget, sliceBeforeRetriedMessage } from './retryResume';
 
 const msg = (id: string, role: UIMessage['role'], parts: UIMessage['parts'] = [{ type: 'text', text: id }]): UIMessage => ({ id, role, parts }) as UIMessage;
 
@@ -53,5 +53,22 @@ describe('messagesToFoldInOnRetry', () => {
         const fresh = [msg('u1', 'user'), msg('a-1st', 'assistant'), msg('a-2nd', 'assistant')];
         const afterFirst = new Set(['u1', 'a-1st']);
         expect(messagesToFoldInOnRetry(afterFirst, fresh).map(m => m.id)).toEqual(['a-2nd']);
+    });
+});
+
+describe('regenerateRetryTarget', () => {
+    it('retries the in-flight assistant row when a regenerate lands on a live turn', () => {
+        expect(regenerateRetryTarget({ regenerate: true, generating: true, inflightMessageStorageId: 't--a1' })).toBe('t--a1');
+    });
+
+    it('has nothing to replace on an idle thread or before the live turn wrote its row', () => {
+        expect(regenerateRetryTarget({ regenerate: true, generating: false, inflightMessageStorageId: 't--a1' })).toBeNull();
+        expect(regenerateRetryTarget({ regenerate: true, generating: true, inflightMessageStorageId: null })).toBeNull();
+    });
+
+    it('leaves plain turns and explicit retries/edits alone', () => {
+        expect(regenerateRetryTarget({ generating: true, inflightMessageStorageId: 't--a1' })).toBeNull();
+        expect(regenerateRetryTarget({ regenerate: true, retryOfMessageId: 't--a0', generating: true, inflightMessageStorageId: 't--a1' })).toBeNull();
+        expect(regenerateRetryTarget({ regenerate: true, replaceMessageId: 't--u0', generating: true, inflightMessageStorageId: 't--a1' })).toBeNull();
     });
 });

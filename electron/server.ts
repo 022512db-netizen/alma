@@ -251,7 +251,7 @@ import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, reco
 import { resolveNativeContextManagement } from './native-context-management';
 import { buildEffectiveMessages } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
-import { messagesToFoldInOnRetry, sliceBeforeRetriedMessage } from './retryResume';
+import { messagesToFoldInOnRetry, regenerateRetryTarget, sliceBeforeRetriedMessage } from './retryResume';
 import { OVERFLOW_DIR, spillOverflow } from './tools/overflowStore';
 import {
     applyDecision,
@@ -15487,6 +15487,7 @@ export class APIServer {
                                 userMessage,
                                 retryOfMessageId,
                                 replaceMessageId,
+                                regenerate,
                                 tools,
                                 reasoningEffort,
                                 fastMode,
@@ -15551,6 +15552,7 @@ export class APIServer {
                             await this.generateChatResponse(threadId, model, userMessage, {
                                 retryOfMessageId,
                                 replaceMessageId,
+                                regenerate: regenerate === true,
                                 toolKeys: tools,
                                 reasoningEffort,
                                 fastMode: typeof fastMode === 'boolean' ? fastMode : undefined,
@@ -18018,6 +18020,8 @@ ${memoryList}`;
         opts?: {
             retryOfMessageId?: string | null;
             replaceMessageId?: string | null;
+            /** Regenerate from the end of the conversation (no message named); supersedes a live turn */
+            regenerate?: boolean;
             toolKeys?: string[];
             reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
             /** Fast mode for this turn; undefined = the thread's setting */
@@ -18072,7 +18076,21 @@ ${memoryList}`;
         // (Discord: "编辑的消息我再发一遍，它就会出现2个同时一起做"). Superseded, not
         // ended — the new turn flips isGenerating back on at once, so no false
         // broadcast in between.
-        if ((opts?.replaceMessageId || opts?.retryOfMessageId) && opts?.source !== 'background-resume' && this.activeGenerations.has(threadId)) {
+        // A regenerate from the conversation end names no message, so it becomes a
+        // retry of the live turn's assistant row (see regenerateRetryTarget).
+        const regenerateTarget = regenerateRetryTarget({
+            regenerate: opts?.regenerate,
+            retryOfMessageId: opts?.retryOfMessageId,
+            replaceMessageId: opts?.replaceMessageId,
+            generating: this.activeGenerations.has(threadId),
+            inflightMessageStorageId: this.inflightAssistantMessages.get(threadId)?.messageStorageId,
+        });
+        if (regenerateTarget) opts = { ...opts, retryOfMessageId: regenerateTarget };
+        if (
+            (opts?.replaceMessageId || opts?.retryOfMessageId || opts?.regenerate) &&
+            opts?.source !== 'background-resume' &&
+            this.activeGenerations.has(threadId)
+        ) {
             console.log(`[Generation] edit/retry arrived while thread ${threadId} is generating; stopping the superseded turn`);
             this.stopGeneration(threadId, { superseded: true });
         }

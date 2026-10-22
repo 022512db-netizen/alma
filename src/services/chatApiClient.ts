@@ -524,6 +524,8 @@ export class ChatAPIClient {
             fastMode?: boolean;
             enabledMCPServerIds?: string[];
             replaceMessageId?: string;
+            /** Regenerate from the conversation end; the server supersedes a live turn */
+            regenerate?: boolean;
             userMessageMetadata?: Record<string, unknown>;
             fromQuickChat?: boolean;
             hummingbirdContext?: {
@@ -543,6 +545,7 @@ export class ChatAPIClient {
                         userMessage,
                         retryOfMessageId: options?.retryOfMessageId,
                         replaceMessageId: options?.replaceMessageId,
+                        regenerate: options?.regenerate,
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
                         fastMode: options?.fastMode,

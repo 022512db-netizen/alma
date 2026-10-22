@@ -43,3 +43,27 @@ export function messagesToFoldInOnRetry(known: ReadonlySet<string>, effective: U
         return Array.isArray(message.parts) && message.parts.length > 0;
     });
 }
+
+/**
+ * Which row a "regenerate from the end of the conversation" should replace.
+ *
+ * That request names no message (the thread ends on the user's turn), so it
+ * never tripped the edit/retry supersede guard: clicking Regenerate again
+ * after a network error, while the first retry was still streaming, started
+ * a second and a third turn beside it (Discord: three parallel runs, three
+ * final replies). While a turn is live, the regenerate is a retry of that
+ * turn's in-flight assistant row -- the superseded turn stops and its row is
+ * replaced instead of a new reply stacking after it. Null means nothing to
+ * replace: an idle thread, or a live turn that has not written its row yet.
+ */
+export function regenerateRetryTarget(opts: {
+    regenerate?: boolean;
+    retryOfMessageId?: string | null;
+    replaceMessageId?: string | null;
+    generating: boolean;
+    inflightMessageStorageId?: string | null;
+}): string | null {
+    if (!opts.regenerate || !opts.generating) return null;
+    if (opts.retryOfMessageId || opts.replaceMessageId) return null;
+    return opts.inflightMessageStorageId || null;
+}
