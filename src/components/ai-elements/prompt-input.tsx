@@ -46,6 +46,8 @@ import {
     promptLineCountChanged,
     resolvePromptCaretPosition,
     shouldSnapPromptCaret,
+    getPromptCaretMirrorWidth,
+    MAX_PREDICTED_CARET_CHARS,
 } from './prompt-caret';
 import { getLocalFilePath } from '@/lib/localFilePath';
 import { openFileReferenceLive } from '@/lib/fileReference';
@@ -552,7 +554,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // any difference (e.g. `line-break`, which governs CJK kinsoku) moves the
             // mirror's wrap points and the painted caret lands on the wrong character.
             const typography = PROMPT_CARET_MIRROR_TYPOGRAPHY.map(prop => `${prop}: ${style.getPropertyValue(prop)};`).join('\n');
-            const signature = [textarea.clientWidth, lineHeight, typography].join('|');
+            // clientWidth is rounded to whole pixels; at fractional widths (Windows
+            // display scaling) a mirror off by half a pixel wraps some lines at
+            // different points, and over a long paste the painted caret drifts
+            // into blank space or back into earlier text. Use the exact width.
+            const mirrorWidth = getPromptCaretMirrorWidth(textarea, style);
+            const signature = [mirrorWidth, lineHeight, typography].join('|');
 
             if (mirror.dataset.signature !== signature) {
                 mirror.style.cssText = `
@@ -564,7 +571,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     white-space: pre-wrap;
                     word-wrap: break-word;
                     overflow-wrap: break-word;
-                    width: ${textarea.clientWidth}px;
+                    width: ${mirrorWidth}px;
                     line-height: ${lineHeight};
                     ${typography}
                 `;
@@ -942,10 +949,14 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         useEffect(() => {
             const textarea = internalRef.current;
             if (!textarea || typeof ResizeObserver === 'undefined') return;
-            const observer = new ResizeObserver(syncOverlayScroll);
+            const observer = new ResizeObserver(() => {
+                syncOverlayScroll();
+                // Growing to max height adds a scrollbar and narrows the wrap width.
+                if (!useSystemCaret) scheduleCaretUpdate();
+            });
             observer.observe(textarea);
             return () => observer.disconnect();
-        }, [syncOverlayScroll]);
+        }, [scheduleCaretUpdate, syncOverlayScroll, useSystemCaret]);
 
         // Parse text into segments, rendering skill tokens as styled badges
         // Compute skillTokenNameSet inline (not via useMemo) to avoid stale cache issues
@@ -1078,7 +1089,16 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                         const lastValue = lastTextValueRef.current;
                         const hasNewline = promptLineCountChanged(lastValue, currentValue);
 
-                        if (isFastTyping && lengthDelta !== 0 && lastCaretPositionRef.current && !hasNewline) {
+                        // Only guess for keystroke-sized edits: a multi-character insert
+                        // (paste, voice input, IME commit) wraps lines, which a horizontal
+                        // char-width guess can't follow.
+                        if (
+                            isFastTyping &&
+                            Math.abs(lengthDelta) <= MAX_PREDICTED_CARET_CHARS &&
+                            lengthDelta !== 0 &&
+                            lastCaretPositionRef.current &&
+                            !hasNewline
+                        ) {
                             // Predict caret movement based on text length change
                             const direction = lengthDelta > 0 ? 'forward' : 'backward';
                             predictCaretMove(direction, Math.abs(lengthDelta));

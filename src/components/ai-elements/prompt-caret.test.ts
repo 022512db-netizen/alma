@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+    getPromptCaretMirrorWidth,
     isPromptCaretNavigationKey,
+    MAX_PREDICTED_CARET_CHARS,
     PROMPT_CARET_MIRROR_TYPOGRAPHY,
     promptLineCountChanged,
     resolvePromptCaretPosition,
@@ -51,5 +53,25 @@ describe('prompt caret positioning', () => {
         expect(PROMPT_CARET_MIRROR_TYPOGRAPHY).toContain('line-break');
         expect(PROMPT_CARET_MIRROR_TYPOGRAPHY).toContain('word-break');
         expect(PROMPT_CARET_MIRROR_TYPOGRAPHY).toContain('unicode-bidi');
+    });
+
+    it('wraps the mirror at the exact fractional width, not the rounded clientWidth', () => {
+        const box = (rect: number, offset: number, client: number) => ({
+            offsetWidth: offset,
+            clientWidth: client,
+            getBoundingClientRect: () => ({ width: rect }) as DOMRect,
+        });
+        const noBorder = { borderLeftWidth: '0px', borderRightWidth: '0px' };
+        // 150% display scaling: 523.33px textarea, clientWidth rounds to 523.
+        expect(getPromptCaretMirrorWidth(box(523.33, 523, 523), noBorder)).toBeCloseTo(523.33);
+        // A classic Windows scrollbar takes 17px out of the wrap width.
+        expect(getPromptCaretMirrorWidth(box(523.33, 523, 506), noBorder)).toBeCloseTo(506.33);
+        expect(getPromptCaretMirrorWidth(box(522, 522, 520), { borderLeftWidth: '1px', borderRightWidth: '1px' })).toBe(520);
+        // A scaled ancestor skews the rect; fall back to the layout width.
+        expect(getPromptCaretMirrorWidth(box(300, 500, 500), noBorder)).toBe(500);
+    });
+
+    it('does not guess the caret ahead for a pasted or dictated chunk', () => {
+        expect(MAX_PREDICTED_CARET_CHARS).toBeLessThan(10);
     });
 });

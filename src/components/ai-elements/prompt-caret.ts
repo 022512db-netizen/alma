@@ -84,3 +84,24 @@ export const PROMPT_CARET_MIRROR_TYPOGRAPHY = [
     'border',
     'box-sizing',
 ] as const;
+
+/** Longest edit the caret still guesses ahead for; anything bigger is a paste or IME commit. */
+export const MAX_PREDICTED_CARET_CHARS = 2;
+
+type MirrorWidthSource = Pick<HTMLElement, 'offsetWidth' | 'clientWidth' | 'getBoundingClientRect'>;
+type MirrorWidthStyle = Pick<CSSStyleDeclaration, 'borderLeftWidth' | 'borderRightWidth'>;
+
+/**
+ * The textarea's exact border-box width minus its borders and scrollbar — the
+ * width the border-box mirror needs to wrap lines where the textarea does.
+ * `clientWidth` is rounded to an integer, so it can't be used directly.
+ */
+export const getPromptCaretMirrorWidth = (textarea: MirrorWidthSource, style: MirrorWidthStyle): number => {
+    const borders = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
+    const scrollbar = Math.max(0, textarea.offsetWidth - textarea.clientWidth - Math.round(borders));
+    // A transformed ancestor (scale animation) skews the rect; it is only a
+    // sub-pixel refinement of offsetWidth, so fall back when it disagrees.
+    const rectWidth = textarea.getBoundingClientRect().width;
+    const width = Math.abs(rectWidth - textarea.offsetWidth) < 1 ? rectWidth : textarea.offsetWidth;
+    return Math.max(0, width - borders - scrollbar);
+};
