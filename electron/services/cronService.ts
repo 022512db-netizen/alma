@@ -12,6 +12,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { Cron } from 'croner';
 import { databaseService } from '../database-sqlite';
+import { getAssistantResponseText } from '../assistantOutput';
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
@@ -576,11 +577,9 @@ export class CronService {
                 this.recordRun(jobId, null, 'Completed generation has no persisted assistant result');
                 return;
             }
-            const responseText = response.message.parts
-                .filter(part => part.type === 'text')
-                .map(part => (part as { text?: string }).text || '')
-                .join('\n')
-                .trim();
+            // AttemptCompletion carries the final answer for models that end the
+            // turn through it; reading only text parts dropped those reminders.
+            const responseText = getAssistantResponseText(response.message);
             if (!responseText) {
                 this.recordRun(jobId, null, 'Generation completed without a text result');
                 return;

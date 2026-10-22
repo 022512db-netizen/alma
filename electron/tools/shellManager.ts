@@ -371,7 +371,12 @@ const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: 
     }
     // If this shell was launched by a thread, signal completion so a turn that
     // already ended can be resumed to consume the output (background-task resume).
-    if (shell.originThreadId) {
+    // A shell the model killed itself (KillShell) was deliberately abandoned in
+    // that turn — its exit is not news, and resuming would only wake an idle
+    // thread to inspect a process it already gave up on.
+    if (shell.originThreadId && shell.killRequestedAt !== undefined) {
+        console.log(`[BGResume] not resuming for explicitly killed shell ${shell.id}`);
+    } else if (shell.originThreadId) {
         const ok = exitCode === 0 && !signal && !shell.timedOut;
         const tail = (shell.stdout || shell.stderr || '').trim().slice(-200);
         // The model may have polled BashOutput an instant before exit and seen

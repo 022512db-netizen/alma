@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getShellSnapshot, killShell, startBackgroundCommand } from './shellManager';
+import { setBackgroundResumeHandler, type BackgroundCompletion } from '../services/backgroundTaskResume';
 
 // Regression tests for the 0.4.13 background-shell report:
 // 1. a background shell WITHOUT an explicit timeout must never be marked
@@ -66,5 +67,27 @@ describe('background shell timeout & kill semantics', () => {
             expect(second.signal).toBe('SIGKILL');
         }
         await waitFor(() => getShellSnapshot(snap.id)?.running === false, 10_000);
+    });
+
+    it('a shell the model killed via KillShell does not resume its thread; a natural exit still does', async () => {
+        // Discord (SSNQ): a deliberately killed background shell woke the idle
+        // thread with a "background task finished" resume turn.
+        const completions: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => completions.push(c));
+        try {
+            const killed = await startBackgroundCommand('sleep 20', undefined, undefined, 'thread-1');
+            started.push(killed.id);
+            await new Promise(r => setTimeout(r, 200));
+            expect(killShell(killed.id).killed).toBe(true);
+            await waitFor(() => getShellSnapshot(killed.id)?.running === false);
+
+            const natural = await startBackgroundCommand('echo DONE', undefined, undefined, 'thread-1');
+            started.push(natural.id);
+            await waitFor(() => getShellSnapshot(natural.id)?.running === false);
+
+            expect(completions.map(c => c.id)).toEqual([natural.id]);
+        } finally {
+            setBackgroundResumeHandler(null);
+        }
     });
 });

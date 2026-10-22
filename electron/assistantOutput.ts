@@ -34,3 +34,29 @@ export function hasUserVisibleAssistantOutput(message: Pick<UIMessage, 'parts'> 
         return false;
     });
 }
+
+/**
+ * The deliverable text of an assistant message: its text parts, plus the
+ * AttemptCompletion result when the model ended the turn through that tool
+ * (common for agentic models — the final answer then lives only in the tool
+ * input/output, not in any text part).
+ */
+export function getAssistantResponseText(message: Pick<UIMessage, 'parts'> | null | undefined): string {
+    if (!Array.isArray(message?.parts)) return '';
+    const texts: string[] = [];
+    let completion = '';
+    for (const part of message.parts) {
+        const candidate = part as unknown as Record<string, unknown>;
+        if (candidate.type === 'text' && typeof candidate.text === 'string') {
+            texts.push(candidate.text);
+        } else if (candidate.type === 'tool-AttemptCompletion') {
+            const output = candidate.output as Record<string, unknown> | undefined;
+            const input = candidate.input as Record<string, unknown> | undefined;
+            const result = hasNonEmptyString(output?.result) ? output?.result : input?.result;
+            if (hasNonEmptyString(result)) completion = (result as string).trim();
+        }
+    }
+    const text = texts.join('\n').trim();
+    if (!completion || text.includes(completion)) return text;
+    return text ? `${text}\n\n${completion}` : completion;
+}

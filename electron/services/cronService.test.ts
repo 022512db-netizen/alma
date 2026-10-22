@@ -288,6 +288,26 @@ describe('one-shot cron lifecycle', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(service.getJobRuns(job.id)[0].error).toBe('Generation completed without a text result');
     });
+    it('delivers a reminder whose final answer came through AttemptCompletion', async () => {
+        // Discord (SSNQ): runs failed with "without a text result" and nothing reached the channel.
+        const job = add('isolated');
+        const sent = vi.fn(async () => {});
+        service.updateJob(job.id, { payload: { deliverTo: '123' } });
+        service.setSendToTelegram(sent);
+        await vi.advanceTimersByTimeAsync(180_000);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: info.threadId,
+            message: {
+                role: 'assistant',
+                parts: [{ type: 'tool-AttemptCompletion', state: 'output-available', input: { result: 'Stand up' }, output: { result: 'Stand up' } }],
+            },
+        });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sent).toHaveBeenCalledWith('123', 'Stand up');
+        expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Success]');
+    });
     it('a one-shot more than 24.86 days out waits for its due time instead of firing on creation or re-enable', async () => {
         // Node clamps timer delays above 2^31-1 ms to 1 ms; a 33-day reminder used to dispatch immediately.
         const job = add('main', '2026-10-15T16:04:27Z');

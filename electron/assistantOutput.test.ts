@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasUserVisibleAssistantOutput } from './assistantOutput';
+import { getAssistantResponseText, hasUserVisibleAssistantOutput } from './assistantOutput';
 
 describe('hasUserVisibleAssistantOutput', () => {
     it('rejects a Gemini reasoning-only response', () => {
@@ -25,5 +25,21 @@ describe('hasUserVisibleAssistantOutput', () => {
         [{ type: 'file', mediaType: 'image/png', url: 'http://localhost/image.png' }],
     ])('accepts user-visible output %#', part => {
         expect(hasUserVisibleAssistantOutput({ parts: [part as never] })).toBe(true);
+    });
+});
+
+describe('getAssistantResponseText', () => {
+    it('falls back to the AttemptCompletion result when there is no text part', () => {
+        expect(
+            getAssistantResponseText({
+                parts: [{ type: 'tool-AttemptCompletion', state: 'input-available', input: { result: 'Time to stretch' } } as never],
+            })
+        ).toBe('Time to stretch');
+    });
+
+    it('appends the completion result after interim text, without duplicating it', () => {
+        const completion = { type: 'tool-AttemptCompletion', state: 'output-available', input: { result: 'Done' }, output: { result: 'Done' } } as never;
+        expect(getAssistantResponseText({ parts: [{ type: 'text', text: 'Checking' } as never, completion] })).toBe('Checking\n\nDone');
+        expect(getAssistantResponseText({ parts: [{ type: 'text', text: 'All Done' } as never, completion] })).toBe('All Done');
     });
 });
