@@ -408,6 +408,7 @@ interface Window {
         sendAction: (id: string, actionId: string) => void;
         sendPresented: (id: string) => void;
         setClickThrough: (enabled: boolean) => void;
+        setCardRect: (rect: { x: number; y: number; width: number; height: number } | null) => void;
         onTheme: (callback: (snapshot: unknown) => void) => () => void;
         getTheme: () => Promise<unknown>;
     };

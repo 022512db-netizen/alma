@@ -89,6 +89,16 @@ const PANEL_WIDTH = 400;
 const PANEL_HEIGHT = 320;
 const PANEL_TOP_MARGIN = 12;
 const PANEL_RIGHT_MARGIN = 16;
+/**
+ * `setIgnoreMouseEvents(true, { forward: true })` is implemented on Windows
+ * with a system-wide low-level mouse hook (WH_MOUSE_LL): every cursor move
+ * on the machine round-trips through Alma's main process, which makes the
+ * whole desktop's cursor stutter while a toast is up. On Windows we ignore
+ * mouse events WITHOUT forwarding and instead poll the cursor against the
+ * card's rect, re-enabling hit-testing only when it is over the card.
+ */
+const FORWARD_MOUSE_EVENTS = process.platform !== 'win32';
+const CURSOR_POLL_MS = 50;
 
 class NotificationsManager {
     private panel: BrowserWindow | null = null;
@@ -114,6 +124,10 @@ class NotificationsManager {
      * of starting in default theme and flashing into the user's choice.
      */
     private themeSnapshot: NotificationThemeSnapshot | null = null;
+
+    /** Card rect in panel (DIP) coordinates, reported by the renderer. */
+    private cardRect: { x: number; y: number; width: number; height: number } | null = null;
+    private cursorPollTimer: ReturnType<typeof setInterval> | null = null;
 
     /** Set on before-quit; no panel may be (re)created while the app quits. */
     private quitting = false;
@@ -398,7 +412,7 @@ class NotificationsManager {
         } else {
             panel.setAlwaysOnTop(true);
         }
-        panel.setIgnoreMouseEvents(true, { forward: true });
+        this.setPanelClickThrough(panel, true);
 
         this.repositionPanelOnCursorDisplay(panel);
 
@@ -425,6 +439,8 @@ class NotificationsManager {
         panel.on('closed', () => {
             this.panel = null;
             this.rendererReady = false;
+            this.cardRect = null;
+            this.stopCursorPoll();
         });
 
         // Re-arm click-through whenever the panel loses key — mirrors the
@@ -432,7 +448,7 @@ class NotificationsManager {
         // panel is `focusable: false` so this is belt + suspenders, but it
         // matters when devtools or another floater briefly steal focus.
         panel.on('blur', () => {
-            if (!panel.isDestroyed()) panel.setIgnoreMouseEvents(true, { forward: true });
+            if (!panel.isDestroyed()) this.setPanelClickThrough(panel, true);
         });
 
         // Multi-display safety: if displays change mid-flight, re-pin the
@@ -456,6 +472,44 @@ class NotificationsManager {
         }
         this.panel = panel;
         return panel;
+    }
+
+    private setPanelClickThrough(panel: BrowserWindow, enabled: boolean): void {
+        if (FORWARD_MOUSE_EVENTS) {
+            panel.setIgnoreMouseEvents(enabled, { forward: true });
+            return;
+        }
+        panel.setIgnoreMouseEvents(enabled);
+        if (enabled && this.cardRect) this.startCursorPoll(panel);
+        else this.stopCursorPoll();
+    }
+
+    /** Windows only: stands in for `forward: true` — see FORWARD_MOUSE_EVENTS. */
+    private startCursorPoll(panel: BrowserWindow): void {
+        if (this.cursorPollTimer) return;
+        this.cursorPollTimer = setInterval(() => {
+            const rect = this.cardRect;
+            if (panel.isDestroyed() || !rect) {
+                this.stopCursorPoll();
+                return;
+            }
+            const cursor = screen.getCursorScreenPoint();
+            const bounds = panel.getContentBounds();
+            const x = cursor.x - bounds.x;
+            const y = cursor.y - bounds.y;
+            if (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height) {
+                // Hand the mouse to the card; its mouseleave re-arms click-through.
+                this.stopCursorPoll();
+                panel.setIgnoreMouseEvents(false);
+            }
+        }, CURSOR_POLL_MS);
+    }
+
+    private stopCursorPoll(): void {
+        if (this.cursorPollTimer) {
+            clearInterval(this.cursorPollTimer);
+            this.cursorPollTimer = null;
+        }
     }
 
     /** Top-right of the display nearest the current cursor position. */
@@ -609,7 +663,13 @@ class NotificationsManager {
         // over the visible card.
         ipcMain.on(AlmaNotificationChannels.SetClickThrough, (_evt, enabled: boolean) => {
             if (!this.panel || this.panel.isDestroyed()) return;
-            this.panel.setIgnoreMouseEvents(!!enabled, { forward: true });
+            this.setPanelClickThrough(this.panel, !!enabled);
+        });
+
+        ipcMain.on(AlmaNotificationChannels.SetCardRect, (_evt, rect: { x: number; y: number; width: number; height: number } | null) => {
+            this.cardRect = rect && rect.width > 0 && rect.height > 0 ? rect : null;
+            if (!this.cardRect) this.stopCursorPoll();
+            else if (this.panel && !this.panel.isDestroyed() && this.panel.isVisible()) this.setPanelClickThrough(this.panel, true);
         });
 
         // Renderer signals "fully animated in" — mirrors Littlebird's

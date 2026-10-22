@@ -129,6 +129,23 @@ function NotificationFrame({ notification }: { notification: AlmaNotification })
     const { dismiss, clearAll, queueCount } = useNotificationCtx();
     const [hovered, setHovered] = useState(false);
     const presentedRef = useRef(false);
+    const frameRef = useRef<HTMLDivElement>(null);
+
+    // Report the card's untransformed layout box so main can hit-test the
+    // cursor against it on Windows, where click-through can't forward
+    // mouse moves without a system-wide hook.
+    useEffect(() => {
+        const el = frameRef.current;
+        if (!el) return;
+        const report = () => bridge()?.setCardRect?.({ x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight });
+        report();
+        const ro = new ResizeObserver(report);
+        ro.observe(el);
+        return () => {
+            ro.disconnect();
+            bridge()?.setCardRect?.(null);
+        };
+    }, []);
 
     // Single chime per notification, tied to its id so re-renders don't
     // double-fire. We schedule slightly after mount so the strike lands
@@ -168,6 +185,7 @@ function NotificationFrame({ notification }: { notification: AlmaNotification })
 
     return (
         <motion.div
+            ref={frameRef}
             drag="x"
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={{ left: 0, right: 0.5 }}

@@ -1159,6 +1159,7 @@ contextBridge.exposeInMainWorld('notificationWindow', {
     sendAction: (id: string, actionId: string) => ipcRenderer.send('alma-notification:action', { id, actionId }),
     sendPresented: (id: string) => ipcRenderer.send('alma-notification:presented', { id }),
     setClickThrough: (enabled: boolean) => ipcRenderer.send('alma-notification:set-clickthrough', enabled),
+    setCardRect: (rect: { x: number; y: number; width: number; height: number } | null) => ipcRenderer.send('alma-notification:set-card-rect', rect),
     onTheme: (callback: (snapshot: unknown) => void) => {
         const handler = (_evt: Electron.IpcRendererEvent, snapshot: unknown) => callback(snapshot);
         ipcRenderer.on('alma-notification:theme', handler);

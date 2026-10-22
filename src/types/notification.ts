@@ -54,6 +54,8 @@ export const AlmaNotificationChannels = {
     QueueChanged: 'alma-notification:queue-changed',
     /** renderer → main: enable/disable mouse pass-through on the panel. */
     SetClickThrough: 'alma-notification:set-clickthrough',
+    /** renderer → main: the card's layout rect in the panel (null when gone). */
+    SetCardRect: 'alma-notification:set-card-rect',
 } as const;
 
 export type AlmaNotificationChannel = (typeof AlmaNotificationChannels)[keyof typeof AlmaNotificationChannels];
