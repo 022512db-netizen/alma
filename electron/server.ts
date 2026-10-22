@@ -273,7 +273,7 @@ import { withUsageTracking } from './usage-tracking';
 import { applyGatewayModelHints } from './gateway-model-hints';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, buildDeepSeekProviderOptions, createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
-import { getForcedResponsesReasoningOptions, getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
+import { getAnthropicThinkingOptions, getForcedResponsesReasoningOptions, getOpenAICompatibleOptionsKey } from './reasoning-provider-options';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
@@ -21077,12 +21077,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 // Anthropic provider options (extended thinking) - skip for plugin providers
                 if (!isPluginProvider && (effectiveProviderType === 'anthropic' || isCustomAnthropicFormat) && modelSupportsReasoning && reasoningEnabled) {
-                    providerOptions.anthropic = {
-                        thinking: {
-                            type: 'enabled',
-                            budgetTokens: getThinkingBudget(effectiveReasoningEffort),
-                        },
-                    };
+                    providerOptions.anthropic = getAnthropicThinkingOptions(modelId, effectiveReasoningEffort);
                 }
 
                 if (nativeContextManagement?.providerKey === 'anthropic') {

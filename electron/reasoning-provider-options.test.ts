@@ -79,6 +79,27 @@ describe('buildReasoningProviderOptions', () => {
         expect(buildReasoningProviderOptions(ctx, 'off')).toBeUndefined();
     });
 
+    it('sends adaptive thinking + effort to Claude 4.6+ instead of a token budget', () => {
+        // Discord (Margma): gateways that turn `enabled` into `adaptive` drop budget_tokens,
+        // so the selected level never reached Claude 5.x.
+        const ctx = { ...base, providerType: 'custom', customApiFormat: 'anthropic', customOptionsKey: 'gw' };
+        const adaptive = (effort: string) => ({ anthropic: { thinking: { type: 'adaptive', display: 'summarized' }, effort } });
+        expect(buildReasoningProviderOptions({ ...ctx, modelId: 'claude-opus-5-5' }, 'low')).toEqual(adaptive('low'));
+        expect(buildReasoningProviderOptions({ ...ctx, modelId: 'claude-haiku-5-5' }, 'xhigh')).toEqual(adaptive('xhigh'));
+        expect(buildReasoningProviderOptions({ ...ctx, modelId: 'anthropic/claude-sonnet-5.5' }, 'ultra')).toEqual(adaptive('max'));
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic', modelId: 'claude-fable-5-1' }, 'max')).toEqual(adaptive('max'));
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic', modelId: 'claude-opus-4-7' }, 'xhigh')).toEqual(adaptive('xhigh'));
+        // 4.6 has adaptive thinking but no xhigh effort.
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic', modelId: 'claude-sonnet-4-6' }, 'xhigh')).toEqual(adaptive('max'));
+        expect(buildReasoningProviderOptions({ ...ctx, modelId: 'claude-opus-5-5' }, 'off')).toBeUndefined();
+        // Older models keep the budget.
+        for (const modelId of ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1-20250805', 'claude-sonnet-4-20250514', 'claude-3-7-sonnet']) {
+            expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic', modelId }, 'high')).toEqual({
+                anthropic: { thinking: { type: 'enabled', budgetTokens: 32768 } },
+            });
+        }
+    });
+
     it('only lets Google-SDK plugin Claude models think when their id says so', () => {
         const plugin = { ...base, pluginSdkType: 'google' };
         expect(buildReasoningProviderOptions({ ...plugin, modelId: 'claude-sonnet-4-5' }, 'medium')).toBeUndefined();

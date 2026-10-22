@@ -41,6 +41,55 @@ export function getThinkingBudget(effort: string): number {
     }
 }
 
+/**
+ * Claude 4.6+ (Opus/Sonnet 4.6, Opus 4.7+, every 5.x) think adaptively: the
+ * level travels as `output_config.effort`, and `budget_tokens` is deprecated.
+ * Gateways that rewrite `enabled` → `adaptive` drop the budget, so sending only
+ * a budget lost the selected level entirely (Discord: Margma).
+ */
+function parseClaudeVersion(modelId: string): { family: string; major: number; minor: number } | null {
+    const m = /claude-(opus|sonnet|haiku|fable)-(\d+)(?:[-.](\d{1,2})(?!\d))?/i.exec(modelId);
+    if (!m) return null;
+    return { family: m[1].toLowerCase(), major: Number(m[2]), minor: m[3] ? Number(m[3]) : 0 };
+}
+
+export function claudeSupportsAdaptiveThinking(modelId: string): boolean {
+    const v = parseClaudeVersion(modelId);
+    if (!v) return false;
+    return v.major >= 5 || (v.major === 4 && v.minor >= 6 && v.family !== 'haiku');
+}
+
+function claudeSupportsXhighEffort(modelId: string): boolean {
+    const v = parseClaudeVersion(modelId);
+    return !!v && (v.major >= 5 || (v.major === 4 && v.minor >= 7));
+}
+
+/** `anthropic` providerOptions that make a Claude model think at `effort` (caller ensures effort !== 'off'). */
+export function getAnthropicThinkingOptions(modelId: string, effort: string): JSONObject {
+    if (!claudeSupportsAdaptiveThinking(modelId)) {
+        return { thinking: { type: 'enabled', budgetTokens: getThinkingBudget(effort) } };
+    }
+    let anthropicEffort: string;
+    switch (effort) {
+        case 'low':
+        case 'medium':
+        case 'high':
+        case 'max':
+            anthropicEffort = effort;
+            break;
+        case 'xhigh':
+            anthropicEffort = claudeSupportsXhighEffort(modelId) ? 'xhigh' : 'max';
+            break;
+        case 'ultra':
+            anthropicEffort = 'max';
+            break;
+        default:
+            anthropicEffort = 'medium';
+    }
+    // Opus 4.7+ omits thinking text unless asked; keep the reasoning visible.
+    return { thinking: { type: 'adaptive', display: 'summarized' }, effort: anthropicEffort };
+}
+
 /** Effort string for OpenAI-style `reasoning_effort`; undefined means "don't send". */
 export function getOpenAIReasoningEffort(effort: string): string | undefined {
     switch (effort) {
@@ -129,7 +178,7 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
         ctx.openCodeGoFormat === 'anthropic' ||
         (ctx.providerType === 'custom' && ctx.customApiFormat === 'anthropic');
     if (!isPlugin && dbAnthropic && enabled) {
-        options.anthropic = { thinking: { type: 'enabled', budgetTokens: getThinkingBudget(effort) } };
+        options.anthropic = getAnthropicThinkingOptions(ctx.modelId, effort);
     }
 
     if (ctx.providerType === 'openrouter') {
