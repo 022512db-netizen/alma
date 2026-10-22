@@ -18784,6 +18784,9 @@ ${memoryList}`;
                     databaseProviderModelType = 'anthropic';
                 }
                 const effectiveProviderType = pluginSdkType || databaseProviderModelType;
+                // A custom provider in Anthropic format is built on the Anthropic SDK,
+                // so it reads providerOptions.anthropic (thinking) like the native type.
+                const isCustomAnthropicFormat = !isPluginProvider && provider?.type === 'custom' && provider?.apiFormat === 'anthropic';
                 const deepSeekResponsesEnabled = provider?.type === 'deepseek' && supportsDeepSeekResponsesApi(modelId);
 
                 // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
@@ -21073,7 +21076,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 }
 
                 // Anthropic provider options (extended thinking) - skip for plugin providers
-                if (!isPluginProvider && effectiveProviderType === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
+                if (!isPluginProvider && (effectiveProviderType === 'anthropic' || isCustomAnthropicFormat) && modelSupportsReasoning && reasoningEnabled) {
                     providerOptions.anthropic = {
                         thinking: {
                             type: 'enabled',
@@ -21337,7 +21340,8 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         // User using flat format like {"store": false}
                         // Auto-wrap into the appropriate provider key based on provider type
                         const providerKey = pluginSdkType || provider?.type;
-                        const targetKey = providerKey === 'custom' ? 'openai' : providerKey; // custom providers use openai-compatible API
+                        // custom providers use the openai-compatible API, except the Anthropic format
+                        const targetKey = providerKey === 'custom' ? (isCustomAnthropicFormat ? 'anthropic' : 'openai') : providerKey;
                         if (targetKey && knownProviderKeys.includes(targetKey)) {
                             providerOptions[targetKey] = {
                                 ...(providerOptions[targetKey] || {}),

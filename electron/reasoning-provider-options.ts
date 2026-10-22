@@ -122,7 +122,12 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
         }
     }
 
-    const dbAnthropic = ctx.providerType === 'anthropic' || ctx.providerType === 'kimi-coding-plan' || ctx.openCodeGoFormat === 'anthropic';
+    // A custom provider in Anthropic format runs on the Anthropic SDK too.
+    const dbAnthropic =
+        ctx.providerType === 'anthropic' ||
+        ctx.providerType === 'kimi-coding-plan' ||
+        ctx.openCodeGoFormat === 'anthropic' ||
+        (ctx.providerType === 'custom' && ctx.customApiFormat === 'anthropic');
     if (!isPlugin && dbAnthropic && enabled) {
         options.anthropic = { thinking: { type: 'enabled', budgetTokens: getThinkingBudget(effort) } };
     }

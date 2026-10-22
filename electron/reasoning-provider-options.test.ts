@@ -28,7 +28,7 @@ describe('buildReasoningProviderOptions', () => {
         expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'openai-chat' }, 'low')).toEqual({
             openai: { reasoningEffort: 'low' },
         });
-        expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'anthropic' }, 'low')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'anthropic' }, 'low')).not.toHaveProperty('openai');
     });
 
     it('forces the effort through @ai-sdk/openai for non-OpenAI ids on a custom Responses provider', () => {
@@ -70,6 +70,13 @@ describe('buildReasoningProviderOptions', () => {
         expect(buildReasoningProviderOptions({ ...base, providerType: 'google' }, 'low')).toEqual({
             google: { thinkingConfig: { thinkingBudget: 4096, includeThoughts: true } },
         });
+    });
+
+    it('gives a custom provider in Anthropic format the Anthropic thinking budget', () => {
+        // Discord (Margma): custom + anthropic ignored the selected thinking level.
+        const ctx = { ...base, providerType: 'custom', customApiFormat: 'anthropic', customOptionsKey: 'my-gateway' };
+        expect(buildReasoningProviderOptions(ctx, 'low')).toEqual({ anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } } });
+        expect(buildReasoningProviderOptions(ctx, 'off')).toBeUndefined();
     });
 
     it('only lets Google-SDK plugin Claude models think when their id says so', () => {
