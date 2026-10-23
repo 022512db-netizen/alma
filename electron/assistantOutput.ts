@@ -36,6 +36,21 @@ export function hasUserVisibleAssistantOutput(message: Pick<UIMessage, 'parts'> 
 }
 
 /**
+ * Whether the turn actually ran tools. A model can do real work through tools
+ * and end without a closing text reply; that turn is finished, not empty —
+ * discarding and re-running it repeats every tool side effect.
+ */
+export function hasExecutedToolWork(message: Pick<UIMessage, 'parts'> | null | undefined): boolean {
+    if (!Array.isArray(message?.parts)) return false;
+    return message.parts.some(part => {
+        const candidate = part as unknown as Record<string, unknown>;
+        const type = candidate.type;
+        const isTool = type === 'dynamic-tool' || (typeof type === 'string' && type.startsWith('tool-'));
+        return isTool && (candidate.state === 'output-available' || candidate.state === 'output-error');
+    });
+}
+
+/**
  * The deliverable text of an assistant message: its text parts, plus the
  * AttemptCompletion result when the model ended the turn through that tool
  * (common for agentic models — the final answer then lives only in the tool

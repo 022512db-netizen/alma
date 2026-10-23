@@ -357,7 +357,8 @@ import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-env
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
-import { hasUserVisibleAssistantOutput } from './assistantOutput';
+import { hasExecutedToolWork, hasUserVisibleAssistantOutput } from './assistantOutput';
+import { repairUIMessageChunks } from './uiMessageChunkRepair';
 import { resolveBunPath } from './bunPath';
 import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
@@ -22516,15 +22517,17 @@ Never:
                               // Resume the persisted bubble on same-message continuations (see
                               // sameBubbleContinuation); undefined = fresh message.
                               message: sameBubbleContinuation,
-                              stream: toUIMessageStream({
-                                  stream: result.stream,
-                                  tools: selectedTools,
-                                  // The SDK's default onError masks every tool/stream error as
-                                  // "An error occurred." (a leak guard for hosted apps). Alma is a
-                                  // local app — the "client" IS the user, and the mask just makes
-                                  // failures undiagnosable. Surface the real message.
-                                  onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
-                              }),
+                              stream: repairUIMessageChunks(
+                                  toUIMessageStream({
+                                      stream: result.stream,
+                                      tools: selectedTools,
+                                      // The SDK's default onError masks every tool/stream error as
+                                      // "An error occurred." (a leak guard for hosted apps). Alma is a
+                                      // local app — the "client" IS the user, and the mask just makes
+                                      // failures undiagnosable. Surface the real message.
+                                      onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
+                                  })
+                              ),
                               terminateOnError: false,
                               onError: streamError => {
                                   console.error('UI message stream error:', streamError);
@@ -23349,7 +23352,10 @@ Never:
                     // Some providers (notably Gemini) can yield reasoning chunks and
                     // then end without a final answer. That is not a successful turn:
                     // route it through the existing empty-response retry path.
-                    if (!hasVisibleAssistantOutput && !abortController.signal.aborted) {
+                    // A turn that ran tools did real work even without a closing reply
+                    // (cursor/auto often ends that way); retrying would discard it and
+                    // re-run every tool.
+                    if (!hasVisibleAssistantOutput && !hasExecutedToolWork(latestStreamedMessage) && !abortController.signal.aborted) {
                         console.error(`[STREAM_ERROR] LLM ended without user-visible output for thread: ${threadId}, model: ${model}`);
                         throw new Error('LLM_EMPTY_STREAM');
                     }

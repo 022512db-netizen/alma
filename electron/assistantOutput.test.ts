@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAssistantResponseText, hasUserVisibleAssistantOutput } from './assistantOutput';
+import { getAssistantResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput } from './assistantOutput';
 
 describe('hasUserVisibleAssistantOutput', () => {
     it('rejects a Gemini reasoning-only response', () => {
@@ -41,5 +41,18 @@ describe('getAssistantResponseText', () => {
         const completion = { type: 'tool-AttemptCompletion', state: 'output-available', input: { result: 'Done' }, output: { result: 'Done' } } as never;
         expect(getAssistantResponseText({ parts: [{ type: 'text', text: 'Checking' } as never, completion] })).toBe('Checking\n\nDone');
         expect(getAssistantResponseText({ parts: [{ type: 'text', text: 'All Done' } as never, completion] })).toBe('All Done');
+    });
+});
+
+describe('hasExecutedToolWork', () => {
+    it('counts tools that came back with a result or an error', () => {
+        expect(hasExecutedToolWork({ parts: [{ type: 'tool-Bash', state: 'output-available', output: 'ok' } as never] })).toBe(true);
+        expect(hasExecutedToolWork({ parts: [{ type: 'dynamic-tool', state: 'output-error', errorText: 'x' } as never] })).toBe(true);
+    });
+
+    it('ignores reasoning and tool calls that never ran', () => {
+        expect(hasExecutedToolWork({ parts: [{ type: 'reasoning', text: 'hmm' } as never] })).toBe(false);
+        expect(hasExecutedToolWork({ parts: [{ type: 'tool-Bash', state: 'input-available', input: {} } as never] })).toBe(false);
+        expect(hasExecutedToolWork(null)).toBe(false);
     });
 });
