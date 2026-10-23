@@ -15,7 +15,7 @@ import { getOpenAIApiKey } from './tts-utils';
 
 // discord.js is loaded lazily to allow ws-proxy-patch to run first.
 // Types are imported for type-checking only.
-import type { Client as ClientType, FetchMessagesOptions, Guild, Message as MessageType, TextChannel as TextChannelType } from 'discord.js';
+import type { Client as ClientType, FetchMessagesOptions, Guild, Message as MessageType, PartialMessage, TextChannel as TextChannelType } from 'discord.js';
 type Client = ClientType;
 type Message = MessageType;
 type TextChannel = TextChannelType;
@@ -76,9 +76,26 @@ export function nameMentionTriggersReply(text: string, opts: { mentionOnly: bool
     return text.toLowerCase().includes('alma');
 }
 
+/** Edits to messages older than this never wake the bot. */
+export const EDIT_TRIGGER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether an edited message should be answered as a new request. Only an edit
+ * that adds an @mention of the bot counts: a message the bot already answered,
+ * or one that already mentioned it, is never answered twice (embed unfurls
+ * also arrive as edits). `mentionedBefore` is null when the pre-edit message
+ * wasn't cached.
+ */
+export function editAddressesBot(opts: { mentionedNow: boolean; mentionedBefore: boolean | null; alreadyHandled: boolean; ageMs: number }): boolean {
+    if (!opts.mentionedNow || opts.mentionedBefore === true || opts.alreadyHandled) return false;
+    return opts.ageMs < EDIT_TRIGGER_MAX_AGE_MS;
+}
+
 export class DiscordBot {
     private client: Client;
     private seenMessages = new BoundedSeenSet();
+    /** Messages already passed to onMessage — an edit must not answer them again. */
+    private answeredMessages = new BoundedSeenSet();
     private token: string;
     private botId: string | null = null;
     private botUsername: string | null = null;
@@ -225,6 +242,10 @@ export class DiscordBot {
             this.handleMessage(msg);
         });
 
+        this.client.on('messageUpdate', (oldMsg, newMsg) => {
+            void this.handleMessageEdit(oldMsg, newMsg);
+        });
+
         this.client.on('error', err => {
             console.error('[DiscordBot] Client error:', err.message);
         });
@@ -244,6 +265,55 @@ export class DiscordBot {
         this.client.on('shardError', (err, shardId) => {
             console.error(`[DiscordBot] Shard ${shardId} error:`, err.message);
         });
+    }
+
+    private async handleMessageEdit(oldMsg: Message | PartialMessage, newMsg: Message | PartialMessage): Promise<void> {
+        const botUser = this.client.user;
+        if (!botUser) return;
+        let msg: Message;
+        try {
+            msg = newMsg.partial ? await newMsg.fetch() : newMsg;
+        } catch {
+            return;
+        }
+        if (msg.author.id === this.botId) return;
+        const shouldAnswer = editAddressesBot({
+            mentionedNow: msg.mentions.has(botUser),
+            mentionedBefore: oldMsg.partial ? null : oldMsg.mentions.has(botUser),
+            alreadyHandled: this.answeredMessages.has(msg.id),
+            ageMs: Date.now() - msg.createdTimestamp,
+        });
+        // Mark before the async handling so a quick follow-up edit (e.g. the
+        // link unfurl) can't start a second reply.
+        if (!shouldAnswer || this.answeredMessages.checkAndMark(msg.id)) return;
+        botDebugLog(`[DiscordBot] messageUpdate id=${msg.id} ch=${msg.channelId} — edit added a mention, handling as new message`);
+        this.forgetMessage(msg.channelId, msg.id);
+        await this.handleMessage(msg);
+    }
+
+    /** Drop the pre-edit copy of a message so the edited one replaces it. */
+    private forgetMessage(channelId: string, messageId: string): void {
+        const history = this.groupHistory.get(channelId);
+        if (history) {
+            this.groupHistory.set(
+                channelId,
+                history.filter(m => m.messageId !== messageId)
+            );
+        }
+        const skipped = this.skippedMessages.get(channelId);
+        if (skipped) {
+            this.skippedMessages.set(
+                channelId,
+                skipped.filter(m => m.messageId !== messageId)
+            );
+        }
+        const pending = this.pendingDetection.get(channelId);
+        if (pending) {
+            this.pendingDetection.set(
+                channelId,
+                pending.filter(p => p.msg.id !== messageId)
+            );
+        }
     }
 
     private async handleMessage(msg: Message): Promise<void> {
@@ -482,6 +552,7 @@ export class DiscordBot {
                 `[DiscordBot] Calling onMessage with ${imagePaths.length} images, ${audioPaths.length} audio, ${filePaths.length} files, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
             );
             const avatarUrl = msg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
+            this.answeredMessages.checkAndMark(msg.id);
             // Never pass raw audio files to the AI model — they should be transcribed via STT first.
             // The transcription text is already in processedText. Passing raw audio causes errors
             // with models that don't support audio input (e.g. Anthropic: 'media type: audio/wav' not supported).
@@ -570,6 +641,7 @@ export class DiscordBot {
                             .join('\n');
 
                         const avatarUrl = lastMsg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
+                        for (const b of batch) this.answeredMessages.checkAndMark(b.msg.id);
                         this.onMessage(channelId, userId, processedText, username, lastMsg.id, undefined, undefined, undefined, !!lastMsg.guild, avatarUrl);
                     }
                 } catch (err) {

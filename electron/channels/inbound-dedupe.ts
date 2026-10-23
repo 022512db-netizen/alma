@@ -20,6 +20,10 @@ export class BoundedSeenSet {
 
     constructor(private readonly limit = 1000) {}
 
+    has(id: string): boolean {
+        return this.seen.has(id);
+    }
+
     /** Returns true when the id was already seen (caller should skip). Marks it seen otherwise. */
     checkAndMark(id: string): boolean {
         if (this.seen.has(id)) return true;
