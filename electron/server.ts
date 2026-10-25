@@ -343,6 +343,7 @@ import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { beginDiagnosticOperation, classifyApiOperation } from './services/responsivenessDiagnostics';
 import { buildInitialActiveTools, expandActiveToolCompanions, mentionsOverflowArchive } from './tools/activeToolSet';
+import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
 import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
@@ -2826,6 +2827,20 @@ export class APIServer {
     // takes priority over these: on collision the automated turn is aborted instead of
     // letting two generations interleave on the same thread.
     private bgResumeControllers = new WeakSet<AbortController>();
+    // Tool selection / MCP servers / effort of each thread's last interactive turn, so a
+    // turn the server starts itself sends the same tool list and keeps the prompt cache
+    // (see turnSettingsInheritance.ts).
+    private lastInteractiveTurnSettings = new Map<string, InheritableTurnSettings>();
+
+    private interactiveTurnSettingsFor(threadId: string): InheritableTurnSettings | null {
+        const remembered = this.lastInteractiveTurnSettings.get(threadId);
+        if (remembered) return remembered;
+        // After a restart: the thread's saved tool selection is what the renderer would send.
+        const saved = databaseService.getThreadById(threadId)?.tools;
+        if (saved === AUTO_TOOL_SELECTION) return { toolKeys: [AUTO_TOOL_SELECTION] };
+        if (Array.isArray(saved)) return { toolKeys: saved };
+        return null;
+    }
     private acpPermissionDeniedThreads = new Set<string>();
     private deniedAcpToolCallIds = new Map<string, Set<string>>();
     // Mutex lock for settings operations to prevent race conditions
@@ -18070,6 +18085,13 @@ ${memoryList}`;
             _phaseMark = now;
             console.log(`[PERF] generateChatResponse: ${label} took ${phaseMs}ms (${now - _genStart}ms into the turn)`);
         };
+
+        // A server-started turn (background resume, steering follow-up, loop, goal) carries
+        // no tool selection; give it the last interactive turn's, or its request drops to the
+        // always-on tools and misses the whole prompt cache.
+        const capturedSettings = captureInteractiveTurnSettings(opts);
+        if (capturedSettings) this.lastInteractiveTurnSettings.set(threadId, capturedSettings);
+        else opts = inheritTurnSettings(opts, this.interactiveTurnSettingsFor(threadId));
 
         // An edit or retry replaces the turn that is running right now: the user
         // resent an edited message because the reply stalled or went the wrong
