@@ -82,6 +82,12 @@ const AT_BOTTOM_THRESHOLD_PX = 120;
 export const ACTIVITY_TOGGLE_SETTLE_MS = 700;
 /** Cadence of the belt-and-suspenders bottom-pin check while streaming (see the effect that uses it). */
 const PIN_CORRECTOR_INTERVAL_MS = 250;
+/** How long after a thread is entered the bottom pin waits for row heights to settle (see entryPinUntilRef). */
+const ENTRY_PIN_WINDOW_MS = 1500;
+/** Quiet period (no content-height change) after which the entry-window pin fires. */
+const ENTRY_PIN_SETTLE_MS = 50;
+/** Longest the entry-window pin is deferred while heights keep changing (a streaming reply never goes quiet). */
+const ENTRY_PIN_MAX_WAIT_MS = 200;
 // Throttle interval for notifying the timeline which message is centered.
 const VISIBLE_MESSAGE_NOTIFY_INTERVAL_MS = 96;
 // Overscan (px above/below the viewport) — keeps a modest buffer so scrolling
@@ -461,6 +467,12 @@ export const VirtualizedMessageList = memo(
             // Any upward gesture disengages pinning entirely; reaching the
             // bottom again (scroll-to-bottom button or manual) re-engages it.
             const pinDisengagedRef = useRef(false);
+            const pinScrollerToBottom = useCallback(() => {
+                if (pinDisengagedRef.current) return;
+                const scroller = scrollerElRef.current;
+                if (!scroller || scroller instanceof Window) return;
+                scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
+            }, []);
             // The gate is per thread: a thread always opens at the bottom, so it
             // must open pinned. Left over from the previous thread (the user had
             // scrolled up there), it silently stopped the new thread from
@@ -471,21 +483,70 @@ export const VirtualizedMessageList = memo(
             // turn can show the live message before the history fetch lands, and
             // Virtuoso would otherwise keep the top-of-list position — the thread
             // opened scrolled to the top.
-            const entryRef = useRef<{ key?: string; length: number; singleMount: boolean }>({ length: 0, singleMount: false });
+            // History is told apart from the new-chat handshake's reply (one row
+            // appended under the single user message) by the FIRST row changing:
+            // history lands above the live message. A length-only `+2` test missed
+            // a 1-user + 1-assistant thread (live reply, then a 2-row history).
+            const entryRef = useRef<{ key?: string; length: number; firstId?: string; singleMount: boolean }>({ length: 0, singleMount: false });
+            // Entering a thread, Virtuoso lands on the last message only after
+            // several frames (initialTopMostItemIndex waits for measured sizes),
+            // and rows keep changing height while they mount and re-measure
+            // (markdown, code highlighting, images, tool cards, Virtuoso's own
+            // measure-and-remount pass). Two failure modes, both ending on the
+            // first message:
+            // - The content observer's synchronous `scrollTo(scrollHeight)` raced
+            //   Virtuoso: each jump remounted rows below the fold, scrollHeight
+            //   swung by thousands of px, the browser's clamp of scrollTop read to
+            //   Virtuoso as an UPWARD scroll, and its upward-scroll size
+            //   compensation then scrollBy(-delta)'d on every re-measure — walking
+            //   the view back to the top.
+            // - Once the view was more than AT_BOTTOM_THRESHOLD_PX off the bottom,
+            //   no guard recovered it (followOutput, the content observer and the
+            //   corrector all require already being near the bottom), so a thread
+            //   entered mid-stream stayed at the top while it streamed.
+            // So for ENTRY_PIN_WINDOW_MS after entry the bottom is held
+            // unconditionally (unless the user scrolls up), but only pinned once
+            // heights have been quiet for ENTRY_PIN_SETTLE_MS (at most
+            // ENTRY_PIN_MAX_WAIT_MS, so a streaming reply cannot starve it), plus
+            // a final pin when the window closes. Not armed for a reference jump
+            // (initialMessageId) or the single-message mount until its history lands.
+            const entryPinUntilRef = useRef(0);
+            const entrySettleTimerRef = useRef(0);
+            const entryPendingSinceRef = useRef(0);
+            const entryCloseTimerRef = useRef(0);
             useLayoutEffect(() => {
                 const entry = entryRef.current;
                 const length = messages.length;
+                const firstId = messages[0]?.id;
+                const armEntryPin = () => {
+                    entryPinUntilRef.current = performance.now() + ENTRY_PIN_WINDOW_MS;
+                    window.clearTimeout(entryCloseTimerRef.current);
+                    entryCloseTimerRef.current = window.setTimeout(() => {
+                        window.clearTimeout(entrySettleTimerRef.current);
+                        entryPendingSinceRef.current = 0;
+                        // Through Virtuoso, not a raw scrollTo: it targets the last
+                        // row by index, so rows still re-measuring don't strand it.
+                        if (!pinDisengagedRef.current) virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+                    }, ENTRY_PIN_WINDOW_MS);
+                };
                 if (entry.key !== scrollKey || entry.length === 0) {
                     if (entry.key !== scrollKey) pinDisengagedRef.current = false;
-                    entryRef.current = { key: scrollKey, length, singleMount: length === 1 };
+                    entryPinUntilRef.current = 0;
+                    window.clearTimeout(entryCloseTimerRef.current);
+                    if (length > 1 && !initialMessageId) armEntryPin();
+                    entryRef.current = { key: scrollKey, length, firstId, singleMount: length === 1 };
                     return;
                 }
-                if (entry.singleMount && length >= entry.length + 2 && !pinDisengagedRef.current) {
+                if (entry.singleMount && length > entry.length && (firstId !== entry.firstId || length >= entry.length + 2) && !pinDisengagedRef.current) {
                     entry.singleMount = false;
                     virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+                    if (!initialMessageId) armEntryPin();
                 }
                 entry.length = length;
-            }, [scrollKey, messages.length]);
+                entry.firstId = firstId;
+                // messages[0]?.id is read through `messages`; length + first id are the real triggers.
+                // eslint-disable-next-line react-hooks/exhaustive-deps
+            }, [scrollKey, messages.length, messages[0]?.id, initialMessageId]);
             // Expanding an activity segment is a reading gesture: treat it like an
             // upward wheel tick and disengage pinning, or the content observer
             // snaps the view to the bottom the moment the rail grows.
@@ -515,17 +576,13 @@ export const VirtualizedMessageList = memo(
             // window after one of these, so programmatic pull-backs never re-arm
             // the machinery against the user.
             const lastDownwardIntentAtRef = useRef(0);
-            const pinScrollerToBottom = useCallback(() => {
-                if (pinDisengagedRef.current) return;
-                const scroller = scrollerElRef.current;
-                if (!scroller || scroller instanceof Window) return;
-                scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
-            }, []);
             const observeScrollerContent = useCallback(
                 (scroller: HTMLElement | null) => {
                     contentObserverRef.current?.disconnect();
                     contentObserverRef.current = null;
                     contentHeightRef.current = 0;
+                    window.clearTimeout(entrySettleTimerRef.current);
+                    entryPendingSinceRef.current = 0;
                     if (!scroller) return;
                     // Virtuoso DOM: scroller > viewport (height:100%, NEVER resizes)
                     // > [item-list, footer-container]. The scrollable height is the
@@ -553,6 +610,23 @@ export const VirtualizedMessageList = memo(
                             const clientShrink = prevClientHeight - scroller.clientHeight;
                             prevClientHeight = scroller.clientHeight;
                             const effectiveGrowth = Math.max(0, contentGrowth) + Math.max(0, clientShrink);
+                            // Thread entry: hold the bottom regardless of distance,
+                            // but never pin mid-measure (see entryPinUntilRef). Any
+                            // change counts, since rows re-measuring shrink as well
+                            // as grow.
+                            const now = performance.now();
+                            if (now < entryPinUntilRef.current) {
+                                if (contentGrowth !== 0 || clientShrink !== 0) {
+                                    if (!entryPendingSinceRef.current) entryPendingSinceRef.current = now;
+                                    const delay = Math.max(0, Math.min(ENTRY_PIN_SETTLE_MS, entryPendingSinceRef.current + ENTRY_PIN_MAX_WAIT_MS - now));
+                                    window.clearTimeout(entrySettleTimerRef.current);
+                                    entrySettleTimerRef.current = window.setTimeout(() => {
+                                        entryPendingSinceRef.current = 0;
+                                        pinScrollerToBottom();
+                                    }, delay);
+                                }
+                                return;
+                            }
                             if (effectiveGrowth <= 0) return;
                             // Distance-based decision, computed synchronously right
                             // here: was the view at/near the bottom BEFORE this
@@ -577,7 +651,14 @@ export const VirtualizedMessageList = memo(
                 },
                 [pinScrollerToBottom, refreshScrollGeometry]
             );
-            useEffect(() => () => contentObserverRef.current?.disconnect(), []);
+            useEffect(
+                () => () => {
+                    contentObserverRef.current?.disconnect();
+                    window.clearTimeout(entrySettleTimerRef.current);
+                    window.clearTimeout(entryCloseTimerRef.current);
+                },
+                []
+            );
 
             // Belt-and-suspenders for the loading/streaming phase: whatever the
             // cause (paths the observers can't see — style/transform reflows,
@@ -602,7 +683,7 @@ export const VirtualizedMessageList = memo(
                     if (ts - lastCheck < PIN_CORRECTOR_INTERVAL_MS) return;
                     lastCheck = ts;
                     const scroller = scrollerElRef.current;
-                    if (!pinDisengagedRef.current && scroller && !(scroller instanceof Window)) {
+                    if (!pinDisengagedRef.current && performance.now() >= entryPinUntilRef.current && scroller && !(scroller instanceof Window)) {
                         const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
                         if (gap > 4 && gap <= AT_BOTTOM_THRESHOLD_PX) {
                             scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' });
