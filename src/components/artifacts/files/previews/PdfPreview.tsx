@@ -15,7 +15,20 @@ interface PdfPreviewProps {
     filePath: string;
 }
 
-export const PdfPreview = memo(function PdfPreview({ src }: PdfPreviewProps) {
+// Remember the page each PDF was left on, so reopening it (or restarting / updating
+// Alma) continues where the reader stopped instead of jumping back to page 1.
+const pageStorageKey = (filePath: string) => `alma:pdf-page:${filePath}`;
+
+function readSavedPage(filePath: string): number {
+    try {
+        const page = Number(localStorage.getItem(pageStorageKey(filePath)));
+        return Number.isInteger(page) && page > 0 ? page : 1;
+    } catch {
+        return 1;
+    }
+}
+
+export const PdfPreview = memo(function PdfPreview({ src, filePath }: PdfPreviewProps) {
     const [numPages, setNumPages] = useState<number>(0);
     const [pageNumber, setPageNumber] = useState(1);
     const [scale, setScale] = useState(1.0);
@@ -27,11 +40,18 @@ export const PdfPreview = memo(function PdfPreview({ src }: PdfPreviewProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const dragStartRef = useRef({ x: 0, y: 0 });
     const positionStartRef = useRef({ x: 0, y: 0 });
+    // The file whose document has loaded; page changes are only saved for it.
+    const loadedPathRef = useRef<string | null>(null);
 
-    const onDocumentLoadSuccess = useCallback(({ numPages }: { numPages: number }) => {
-        setNumPages(numPages);
-        setIsLoading(false);
-    }, []);
+    const onDocumentLoadSuccess = useCallback(
+        ({ numPages }: { numPages: number }) => {
+            setNumPages(numPages);
+            setPageNumber(Math.min(readSavedPage(filePath), numPages));
+            loadedPathRef.current = filePath;
+            setIsLoading(false);
+        },
+        [filePath]
+    );
 
     const onDocumentLoadError = useCallback((error: Error) => {
         setError(error.message);
@@ -55,6 +75,7 @@ export const PdfPreview = memo(function PdfPreview({ src }: PdfPreviewProps) {
 
     // Reset state when src changes
     useEffect(() => {
+        loadedPathRef.current = null;
         setPosition({ x: 0, y: 0 });
         setScale(1);
         setPageNumber(1);
@@ -62,6 +83,15 @@ export const PdfPreview = memo(function PdfPreview({ src }: PdfPreviewProps) {
         setIsLoading(true);
         setError(null);
     }, [src]);
+
+    useEffect(() => {
+        if (loadedPathRef.current !== filePath) return;
+        try {
+            localStorage.setItem(pageStorageKey(filePath), String(pageNumber));
+        } catch {
+            // Storage unavailable: the page just isn't remembered.
+        }
+    }, [filePath, pageNumber]);
 
     // Handle wheel event for pinch-to-zoom (trackpad) and scroll-to-zoom (mouse)
     const handleWheel = useCallback(
