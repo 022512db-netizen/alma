@@ -47,7 +47,7 @@ export function captureInteractiveTurnSettings(
 export function inheritTurnSettings<T extends InheritableTurnSettings & { source?: string; noTools?: boolean }>(
     opts: T | undefined,
     fallback: InheritableTurnSettings | null | undefined
-): T | undefined {
+): (T & InheritableTurnSettings) | undefined {
     if (!opts?.source || !SETTINGS_INHERITING_SOURCES.has(opts.source) || opts.noTools || !fallback) return opts;
     return {
         ...opts,
