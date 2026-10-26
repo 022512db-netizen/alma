@@ -881,7 +881,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                     {displayError && part.state === 'output-available' && (
                                         <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
                                             <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
-                                            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                                            <div className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive [overflow-wrap:anywhere]">
                                                 {displayError}
                                             </div>
                                         </div>
@@ -904,7 +904,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({
                                     {part.state === 'output-error' && part.errorText && (
                                         <div className={cn('space-y-1.5', hasSubagentContent && 'mt-4')}>
                                             <h4 className="text-xs text-muted-foreground/70">{i18n.t('taskTool.errorLabel')}</h4>
-                                            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                                            <div className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive [overflow-wrap:anywhere]">
                                                 {part.errorText}
                                             </div>
                                             {canResumeAsNewRun && (
