@@ -309,7 +309,17 @@ export function resolveToolName(requested: string, availableNames: string[]): st
         const canonical = normalizedToCanonical.get(normalizeKey(candidate));
         if (canonical) return canonical;
     }
+    // Gemini sometimes namespaces the name it calls ("default_api:AttemptCompletion",
+    // "functions.Read"); retry with the bare name.
+    const bare = stripToolNamespace(requested);
+    if (bare !== requested) return resolveToolName(bare, availableNames);
     return null;
+}
+
+/** "default_api:AttemptCompletion" / "functions.Read" → the name after the last ':' or '.'. */
+export function stripToolNamespace(name: string): string {
+    const m = /^[A-Za-z0-9_-]+(?:[:.][A-Za-z0-9_-]+)*[:.]([A-Za-z0-9_-]+)$/.exec(name);
+    return m ? m[1] : name;
 }
 
 /**

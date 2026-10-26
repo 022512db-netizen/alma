@@ -106,6 +106,12 @@ describe('resolveToolName', () => {
         expect(resolveToolName('webfetch', available)).toBe('WebFetch');
     });
 
+    it('resolves namespaced names Gemini sometimes sends', () => {
+        expect(resolveToolName('default_api:Read', available)).toBe('Read');
+        expect(resolveToolName('functions.web_fetch', available)).toBe('WebFetch');
+        expect(resolveToolName('default_api:Nope', available)).toBeNull();
+    });
+
     it('resolves curated aliases', () => {
         expect(resolveToolName('read_file', available)).toBe('Read');
         expect(resolveToolName('fetch', available)).toBe('WebFetch');

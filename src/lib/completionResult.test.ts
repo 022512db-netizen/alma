@@ -12,6 +12,12 @@ describe('getCompletionPartText', () => {
         ).toBe('ok');
     });
 
+    it('recognizes a namespaced AttemptCompletion (Gemini)', () => {
+        expect(getCompletionPartText({ type: 'dynamic-tool', toolName: 'default_api:AttemptCompletion', input: { result: 'done' } })).toBe('done');
+        expect(getCompletionPartText({ type: 'tool-default_api.AttemptCompletion', input: { result: 'done' } })).toBe('done');
+        expect(getCompletionPartText({ type: 'dynamic-tool', toolName: 'NotAttemptCompletion', input: { result: 'x' } })).toBeNull();
+    });
+
     it('ignores other parts', () => {
         expect(getCompletionPartText({ type: 'text', text: 'hi' })).toBeNull();
         expect(getCompletionPartText({ type: 'tool-Bash', input: { result: 'x' } })).toBeNull();

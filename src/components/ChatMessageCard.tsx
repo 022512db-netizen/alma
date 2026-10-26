@@ -27,7 +27,7 @@ import {
 import { ActivitySegment, ActivityOrb } from '@/components/ai-elements/activity-segment';
 import { TaskOutputToolBlock, TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
-import { getCompletionPartText } from '@/lib/completionResult';
+import { getCompletionPartText, isAttemptCompletionToolName } from '@/lib/completionResult';
 import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import { EndResourceCards, deriveEndResourcesFromMessage, mergeEndResources } from '@/components/ChatMessageEndResources';
@@ -416,7 +416,7 @@ function buildAcpSubagentMessages(
 function isStandaloneToolPart(part: UIPart): boolean {
     if (!(isToolUIPart(part) || isDynamicToolPart(part))) return false;
     const raw = extractRawToolName(part as ToolUIPart | DynamicToolUIPart);
-    if (raw === 'Task' || raw === 'AttemptCompletion') return true;
+    if (raw === 'Task' || isAttemptCompletionToolName(raw)) return true;
     if (isGenerativeUITool(raw)) return true;
     return normalizeToolName(raw) === 'ask_user_question';
 }
@@ -1022,7 +1022,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                     );
                 }
 
-                if (rawToolName === 'AttemptCompletion') {
+                if (isAttemptCompletionToolName(rawToolName)) {
                     return (
                         <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                             <AttemptCompletionBlock part={toolPart} />
@@ -2536,7 +2536,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     }
 
                                     // Check if this is an AttemptCompletion tool
-                                    if (rawToolName === 'AttemptCompletion') {
+                                    if (isAttemptCompletionToolName(rawToolName)) {
                                         return (
                                             <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                                 <AttemptCompletionBlock part={part} />

@@ -1,6 +1,16 @@
 import type { DynamicToolUIPart, ToolUIPart } from 'ai';
 
 /**
+ * Whether a tool name is AttemptCompletion. Gemini sometimes calls it with a
+ * namespace ("default_api:AttemptCompletion"); without this the final answer
+ * folded into a collapsed tool row (Discord #bug-report: SSNQ).
+ */
+export function isAttemptCompletionToolName(name: unknown): boolean {
+    if (typeof name !== 'string') return false;
+    return name === 'AttemptCompletion' || /[:.]AttemptCompletion$/.test(name);
+}
+
+/**
  * Extract the final answer an AttemptCompletion tool call carries: the
  * `result` argument it was called with, falling back to its output.
  */
@@ -32,11 +42,14 @@ export function getCompletionResult(part: ToolUIPart | DynamicToolUIPart): strin
 export function getCompletionPartText(part: unknown): string | null {
     if (typeof part !== 'object' || part === null) return null;
     const p = part as { type?: unknown; toolName?: unknown };
-    const isCompletion =
-        p.type === 'tool-AttemptCompletion' ||
-        (p.type === 'dynamic-tool' &&
-            (p.toolName === 'AttemptCompletion' ||
-                (typeof p.toolName === 'object' && p.toolName !== null && (p.toolName as { name?: unknown }).name === 'AttemptCompletion')));
-    if (!isCompletion) return null;
+    const name =
+        p.type === 'dynamic-tool'
+            ? typeof p.toolName === 'object' && p.toolName !== null
+                ? (p.toolName as { name?: unknown }).name
+                : p.toolName
+            : typeof p.type === 'string' && p.type.startsWith('tool-')
+              ? p.type.slice(5)
+              : undefined;
+    if (!isAttemptCompletionToolName(name)) return null;
     return getCompletionResult(part as ToolUIPart | DynamicToolUIPart);
 }
