@@ -198,6 +198,12 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <span className="text-sm font-medium">{t('settings.chat.openLinksInApp')}</span>
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.openLinksInAppDesc')}</p>
+
+                    <label className="flex items-center gap-3">
+                        <Checkbox checked={settings.chat.browserAutoPip !== false} onCheckedChange={checked => handleChatUpdate('browserAutoPip', !!checked)} />
+                        <span className="text-sm font-medium">{t('settings.chat.browserAutoPip')}</span>
+                    </label>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.browserAutoPipDesc')}</p>
                 </div>
             </Card>
 

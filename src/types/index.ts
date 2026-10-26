@@ -68,6 +68,9 @@ export interface AppSettings {
         };
         // Open http(s) links from chat in the built-in dock browser (default true).
         openLinksInApp?: boolean;
+        // Pop up the floating picture-in-picture mirror when the agent drives the
+        // built-in browser while its panel is out of view (default true).
+        browserAutoPip?: boolean;
         // User-defined "@ask about this" buttons shown beside "reference selection"
         // when text is selected in a message: one click sends `prompt` with the
         // selection attached as a snippet reference.

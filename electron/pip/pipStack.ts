@@ -444,7 +444,13 @@ export function upsertPresentation({ auto, ...args }: UpsertPresentationArgs): v
     const w = ensureWindow();
     render();
     // A hidden dev instance (ALMA_START_HIDDEN=1) keeps the panel off screen too.
-    if (!w.isVisible() && (app.isPackaged || process.env.ALMA_START_HIDDEN !== '1')) {
+    // A minimized window reports !isVisible(), so showing it whenever it was not
+    // visible popped a minimized panel straight back up on every navigation/click
+    // (Discord: 8ugMak1r — "最小化了，它还会一直弹").
+    if (w.isMinimized()) {
+        // Asked for by hand: bring it back; the agent's own activity leaves it be.
+        if (!auto) w.restore();
+    } else if (!w.isVisible() && (app.isPackaged || process.env.ALMA_START_HIDDEN !== '1')) {
         // showInactive: never steal focus from what the user is doing.
         w.once('ready-to-show', () => w.showInactive());
         w.showInactive();

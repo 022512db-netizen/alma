@@ -1184,6 +1184,8 @@
             },
             "openLinksInApp": "在内置浏览器打开链接",
             "openLinksInAppDesc": "回复中的链接在侧栏内置浏览器打开，核验证据不用离开 Alma。Cmd/Ctrl+点击 始终使用系统浏览器。",
+            "browserAutoPip": "AI 操作浏览器时弹出画中画",
+            "browserAutoPipDesc": "AI 用内置浏览器时，如果浏览器面板不在眼前，会弹出一个悬浮小窗让你看它在做什么。关掉后不再自动弹出，需要时仍可手动打开。",
             "selectionActions": {
                 "title": "选中文本快捷提问",
                 "description": "在消息里选中文本时，这些按钮会出现在「引用选中内容」旁边。点一下就把提示语和选中内容作为你的提问发出。",

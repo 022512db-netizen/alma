@@ -31,6 +31,7 @@ import { DEFAULT_BROWSER_ENV_ID, partitionForEnv } from '../../src/lib/browserEn
 import { getMainWindow } from '../main-window-ref';
 import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
+import { databaseService } from '../database-sqlite';
 import { boundScreenshotSize } from './iabScreenshotBounds';
 
 export interface IabTarget {
@@ -195,6 +196,17 @@ export function isViewerKey(key: string): boolean {
 }
 
 const PROTOCOL_VERSION = '1.3';
+
+/** `chat.browserAutoPip` (default on): the user can turn off the auto-shown PIP mirror. */
+function isAutoPipEnabled(): boolean {
+    try {
+        const raw = databaseService.getSettings();
+        const data = raw?.settingsData ? JSON.parse(raw.settingsData) : {};
+        return data?.chat?.browserAutoPip !== false;
+    } catch {
+        return true;
+    }
+}
 
 export class IabManager {
     private targets = new Map<string, IabTarget>();
@@ -586,6 +598,7 @@ export class IabManager {
             if (!this.hasLiveTarget(workspaceId)) return;
             const ws = workspaceId ?? this.soleWorkspaceId();
             if (isBrowserPanelVisible(ws)) return;
+            if (!isAutoPipEnabled()) return;
             showPreviewPip(ws, thread, { auto: true });
         } catch {
             // best effort — the PIP is a nicety, never block navigation
