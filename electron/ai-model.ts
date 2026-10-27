@@ -23,6 +23,7 @@ import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './dee
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { withStreamingFallback } from './streaming-fallback';
 import { withUsageTracking, type UsagePurpose } from './usage-tracking';
+import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
@@ -320,8 +321,9 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: provider.name,
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
-                fetch: customFetch,
+                fetch: wrapFetchWithStreamUsageFallback(customFetch),
                 headers: customHeadersObj,
+                includeUsage: true,
             });
             return openai(modelId);
         }
