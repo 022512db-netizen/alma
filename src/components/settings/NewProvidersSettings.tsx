@@ -1634,8 +1634,8 @@ export function NewProvidersSettings() {
                 if (p.id === providerId) {
                     const currentModels = p.models || [];
                     if (enabled) {
-                        // Add the model ID to enabled list
-                        updatedModels = [...currentModels, modelId];
+                        // Add the model ID to enabled list (once — it may already be there)
+                        updatedModels = currentModels.includes(modelId) ? currentModels : [...currentModels, modelId];
                     } else {
                         // Remove the model ID from enabled list
                         updatedModels = currentModels.filter(id => id !== modelId);

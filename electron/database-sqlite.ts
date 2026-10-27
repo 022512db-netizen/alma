@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable no-empty */
+import { normalizeEnabledModelIds } from './enabledModelIds';
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
@@ -2407,7 +2408,8 @@ export class DatabaseService {
     private migrateProviderModelsToIds(): void {
         if (!this.sqlite) return;
 
-        const MIGRATION_NAME = 'provider_models_to_ids_v1';
+        // v2: also collapses lists saved mixed (objects + IDs) after v1 had run.
+        const MIGRATION_NAME = 'provider_models_to_ids_v2';
 
         // Skip if migration has already been run
         if (this.hasMigrationRun(MIGRATION_NAME)) {
@@ -2427,14 +2429,13 @@ export class DatabaseService {
                         models = [];
                     }
 
-                    // Check if migration is needed (first element is an object, not a string)
-                    if (models.length === 0 || typeof models[0] === 'string') {
+                    // Extract model IDs from objects. Lists written mixed (objects and IDs,
+                    // possibly the same model twice) are collapsed too, not just all-object ones.
+                    const modelIds = normalizeEnabledModelIds(models);
+                    if (models.length === modelIds.length && models.every(m => typeof m === 'string')) {
                         // Already migrated or empty, skip
                         continue;
                     }
-
-                    // Extract model IDs from objects
-                    const modelIds: string[] = models.map((m: any) => (typeof m === 'string' ? m : m.id)).filter(Boolean);
 
                     // Parse availableModels to merge capabilities from old models format
                     let availableModels: StoredProviderModel[] = [];
@@ -5844,6 +5845,7 @@ export class DatabaseService {
         const now = new Date().toISOString();
         const updateData: Partial<NewProvider> = {
             ...updates,
+            ...(updates.models !== undefined ? { models: normalizeEnabledModelIds(updates.models) } : {}),
             updatedAt: now,
         };
 
@@ -5877,9 +5879,10 @@ export class DatabaseService {
             return undefined;
         }
 
-        this.db.update(providers).set({ models: modelIds }).where(eq(providers.id, providerId)).run();
+        const ids = normalizeEnabledModelIds(modelIds);
+        this.db.update(providers).set({ models: ids }).where(eq(providers.id, providerId)).run();
 
-        provider.models = modelIds;
+        provider.models = ids;
         return provider;
     }
 
