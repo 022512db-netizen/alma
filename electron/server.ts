@@ -343,6 +343,7 @@ import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { beginDiagnosticOperation, classifyApiOperation } from './services/responsivenessDiagnostics';
 import { buildInitialActiveTools, expandActiveToolCompanions, mentionsOverflowArchive } from './tools/activeToolSet';
+import { INTERRUPTED_TOOL_WINDOW_MS, STUCK_GENERATION_WINDOW_MS, shouldResumeAfterRestart } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
 import { setBackgroundResumeHandler, setBackgroundConsumedHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
@@ -26354,38 +26355,28 @@ Never:
             const allThreads = databaseService.getAllThreads();
             let resetCount = 0;
             const threadsToResume: Array<{ id: string; title: string; model?: string }> = [];
+            const nowMs = Date.now();
             for (const thread of allThreads) {
-                if (thread.isGenerating) {
+                const wasGenerating = !!thread.isGenerating;
+                if (wasGenerating) {
                     databaseService.updateThread(thread.id, { isGenerating: false });
                     resetCount++;
                     console.log(`[StartupRecovery] Reset stuck generation for thread: ${thread.id} ("${thread.title}")`);
                 }
 
-                // Check ALL threads for recently interrupted tool calls (within last 30 min).
-                // Tool parts may have been marked 'output-error' by stale-tool cleanup above,
-                // but the thread still needs to resume to handle the interruption.
-                const recentCutoff = Date.now() - 30 * 60 * 1000; // 30 minutes
-                const threadUpdatedAt = thread.updatedAt ? new Date(thread.updatedAt).getTime() : 0;
-                if (threadUpdatedAt < recentCutoff) continue; // Skip old threads
+                // Resume threads that were mid-turn when the app died (still flagged
+                // generating), plus recently touched threads with an interrupted tool
+                // call. Tool parts may have been marked 'output-error' by stale-tool
+                // cleanup above, but the thread still needs to resume to handle it.
+                const updatedAtMs = thread.updatedAt ? new Date(thread.updatedAt).getTime() : 0;
+                if (nowMs - updatedAtMs > (wasGenerating ? STUCK_GENERATION_WINDOW_MS : INTERRUPTED_TOOL_WINDOW_MS)) continue; // Skip old threads
 
                 // Only the newest message matters here — loading the whole thread
                 // (every large JSON row) for this check froze startup on big DBs.
                 const lastMsg = databaseService.getLastMessageByThreadId(thread.id);
-                if (lastMsg) {
-                    const msg = typeof lastMsg.message === 'string' ? JSON.parse(lastMsg.message) : lastMsg.message;
-                    if (msg.role !== 'assistant') continue; // Only resume if last message is from assistant
-
-                    const hadInterruptedTool = msg.parts?.some(
-                        (p: Record<string, unknown>) =>
-                            typeof p.type === 'string' &&
-                            (p.type.startsWith('tool-') || p.type === 'dynamic-tool') &&
-                            (p.state === 'input-available' ||
-                                p.state === 'input-streaming' ||
-                                (p.state === 'output-error' && p.errorText === 'Interrupted (app restarted)'))
-                    );
-                    if (hadInterruptedTool && !threadsToResume.some(t => t.id === thread.id)) {
-                        threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model ?? undefined });
-                    }
+                const msg = lastMsg ? (typeof lastMsg.message === 'string' ? JSON.parse(lastMsg.message) : lastMsg.message) : null;
+                if (shouldResumeAfterRestart({ wasGenerating, updatedAtMs, nowMs, lastMessage: msg }) && !threadsToResume.some(t => t.id === thread.id)) {
+                    threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model ?? undefined });
                 }
             }
             if (resetCount > 0) {
@@ -26415,9 +26406,9 @@ Never:
                 // completed subagent output instead of a dead "interrupted" error.
                 const resumedSubagents = await this.autoResumeInterruptedSubagents(thread.id);
 
-                // Threads only land here when their newest message is an assistant
-                // message (resetStuckGenerations checks that), so a single-row
-                // fetch suffices — no need to load the whole thread for context.
+                // Only the newest message describes what was in flight (it may also be
+                // the user's own message when the first step never answered), so a
+                // single-row fetch suffices — no need to load the whole thread.
                 const newest = databaseService.getLastMessageByThreadId(thread.id);
                 const newestRole = newest ? (typeof newest.message === 'string' ? JSON.parse(newest.message) : newest.message).role : undefined;
                 const lastAssistant = newestRole === 'assistant' ? newest : undefined;
