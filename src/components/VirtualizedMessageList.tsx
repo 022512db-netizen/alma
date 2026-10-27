@@ -25,6 +25,7 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { updateScrollMetrics } from '@/lib/scrollDebugLog';
 import { useStreamPhase } from '@/lib/streamDebugStore';
 import { referenceInitialLocation } from '@/lib/references/messageNavigation';
+import { estimateMessageHeights } from '@/lib/messageHeightEstimate';
 import { collectTaskToolAnchors, sliceSubagentMessagesByOwner, type TaskToolAnchors } from '@/lib/subagentMessageUtils';
 
 export interface VirtualizedMessageListProps {
@@ -864,6 +865,21 @@ export const VirtualizedMessageList = memo(
                 }
                 return 0;
             }, [messages]);
+            // Per-row height estimates for this Virtuoso mount (keyed by scrollKey).
+            // Virtuoso only reads them while its size tree is still empty, so they
+            // are computed once per mount and the same array is kept across
+            // streaming re-renders. See messageHeightEstimate.ts for why the
+            // default first-item probe made long threads freeze on entry.
+            const heightEstimatesRef = useRef<{ key: string | undefined; estimates: number[] } | null>(null);
+            let heightEstimates: number[] | undefined;
+            if (messages.length > 1) {
+                let entry = heightEstimatesRef.current;
+                if (entry === null || entry.key !== scrollKey) {
+                    entry = { key: scrollKey, estimates: estimateMessageHeights(messages) };
+                    heightEstimatesRef.current = entry;
+                }
+                heightEstimates = entry.estimates;
+            }
             const itemContent = useCallback(
                 (index: number, message: ChatMessage) => {
                     const isLastMessage = index === liveTailIndex;
@@ -1007,6 +1023,7 @@ export const VirtualizedMessageList = memo(
                                   )
                         }
                         initialItemCount={messages.length === 1 ? 1 : undefined}
+                        heightEstimates={heightEstimates}
                         increaseViewportBy={OVERSCAN_PX}
                         components={{ Footer }}
                     />

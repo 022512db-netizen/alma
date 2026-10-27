@@ -111,6 +111,33 @@ export function getCurrentThemes(): { dark: string; light: string } {
 }
 
 /**
+ * Highlighted HTML by theme + lang + code, least recently used first.
+ *
+ * codeToHtml is synchronous and costs ~25ms per 100 lines. A code block that
+ * scrolls out of the virtualized list and back, or a thread opened a second
+ * time, used to pay that again for exactly the same input. Bounded by source
+ * characters so a long session cannot grow it without limit.
+ */
+const HTML_CACHE_MAX_CHARS = 2_000_000;
+const HTML_CACHE_MAX_ENTRY_CHARS = 200_000;
+const htmlCache = new Map<string, string>();
+const htmlCacheSizes = new Map<string, number>();
+let htmlCacheChars = 0;
+
+function rememberHtml(key: string, codeLength: number, html: string): void {
+    if (codeLength > HTML_CACHE_MAX_ENTRY_CHARS) return;
+    htmlCache.set(key, html);
+    htmlCacheSizes.set(key, codeLength);
+    htmlCacheChars += codeLength;
+    for (const oldest of htmlCache.keys()) {
+        if (htmlCacheChars <= HTML_CACHE_MAX_CHARS) break;
+        htmlCacheChars -= htmlCacheSizes.get(oldest) ?? 0;
+        htmlCache.delete(oldest);
+        htmlCacheSizes.delete(oldest);
+    }
+}
+
+/**
  * Highlight code directly
  * Returns a promise that resolves with highlighted HTML
  */
@@ -136,10 +163,20 @@ export async function highlightCode(code: string, lang: string, isDark: boolean)
         themeToUse = theme.includes('light') ? 'one-light' : 'one-dark-pro';
     }
 
-    return highlighter.codeToHtml(code, {
+    const cacheKey = `${themeToUse}\u0000${langToUse}\u0000${code}`;
+    const cached = htmlCache.get(cacheKey);
+    if (cached !== undefined) {
+        // Refresh recency.
+        htmlCache.delete(cacheKey);
+        htmlCache.set(cacheKey, cached);
+        return cached;
+    }
+    const html = highlighter.codeToHtml(code, {
         lang: langToUse as BundledLanguage,
         theme: themeToUse as BundledTheme,
     });
+    rememberHtml(cacheKey, code.length, html);
+    return html;
 }
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
