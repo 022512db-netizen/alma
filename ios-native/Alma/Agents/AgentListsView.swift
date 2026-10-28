@@ -124,7 +124,6 @@ private struct AgentRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AgentIcon(isAgent: true, status: pane.agentStatus)
             VStack(alignment: .leading, spacing: 2) {
                 Text(snapshot.name(of: pane))
                     .foregroundStyle(Theme.Text.primary)
@@ -146,7 +145,8 @@ private struct AgentRow: View {
 }
 
 /// A small monochrome mark for the agent in a pane, set before a row's
-/// subtitle in the subtitle's own colour. Nothing for agents without one.
+/// subtitle in the subtitle's own colour: a terminal for a plain shell,
+/// nothing for agents without a mark.
 struct AgentGlyph: View {
     let agent: String?
     @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 11
@@ -164,6 +164,11 @@ struct AgentGlyph: View {
                 .font(.system(size: size + 2, weight: .semibold, design: .serif))
                 .frame(width: size, height: size)
                 .accessibilityLabel("pi")
+        case nil:
+            Image(systemName: "terminal")
+                .font(.system(size: size - 1, weight: .medium))
+                .frame(width: size, height: size)
+                .accessibilityLabel("Terminal")
         default:
             EmptyView()
         }

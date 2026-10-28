@@ -350,7 +350,6 @@ private struct TabRow: View {
         let panes = snapshot.panes(in: tab)
         let lead = panes.first { $0.agent != nil } ?? panes.first
         HStack(spacing: 12) {
-            AgentIcon(isAgent: lead?.agent != nil, status: tab.agentStatus)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tab.displayName)
                     .foregroundStyle(Theme.Text.primary)
@@ -518,25 +517,6 @@ struct StatusAccessory: View {
     }
 }
 
-/// A quiet tile: the agent's state is the row's trailing accessory, so
-/// the icon only tells an agent from a shell.
-struct AgentIcon: View {
-    let isAgent: Bool
-    let status: AgentStatus
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(Theme.Surface.composer)
-            .frame(width: 36, height: 36)
-            .overlay {
-                Image(systemName: isAgent ? "sparkle" : "terminal")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.Text.secondary)
-                    .symbolEffect(.pulse, isActive: status == .working)
-            }
-    }
-}
-
 /// The panes of a tab with more than one.
 struct AgentTabView: View {
     @Environment(AppModel.self) private var app
@@ -548,10 +528,14 @@ struct AgentTabView: View {
         List(tab.map { snapshot.panes(in: $0) } ?? []) { pane in
             NavigationLink(value: AgentRoute.pane(pane.id)) {
                 HStack(spacing: 12) {
-                    AgentIcon(isAgent: pane.agent != nil, status: pane.agentStatus)
                     VStack(alignment: .leading) {
                         Text(pane.displayName).foregroundStyle(Theme.Text.primary).lineLimit(1)
-                        Text(pane.shortCwd ?? "").font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(1)
+                        HStack(spacing: 4) {
+                            AgentGlyph(agent: pane.agent)
+                            Text(pane.shortCwd ?? "").lineLimit(1)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Theme.Text.secondary)
                     }
                     Spacer(minLength: 0)
                     if pane.agent != nil { StatusAccessory(status: pane.agentStatus) }
@@ -570,20 +554,17 @@ struct AgentTabView: View {
     }
 }
 
-/// Where a new Claude tab will appear, while the Mac opens it.
+/// Where a new tab will appear, while the Mac opens it.
 private struct StartingRow: View {
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Theme.Surface.composer)
-                .frame(width: 36, height: 36)
-                .overlay { ProgressView().controlSize(.small) }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Starting Claude…").font(.body.weight(.medium)).foregroundStyle(Theme.Text.primary)
+                Text("Starting…").font(.body.weight(.medium)).foregroundStyle(Theme.Text.primary)
                 Text("Opening a tab on your Mac").font(.caption).foregroundStyle(Theme.Text.secondary)
             }
             .phaseAnimator([1.0, 0.5]) { view, opacity in view.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.9) }
             Spacer(minLength: 0)
+            ProgressView().controlSize(.small)
         }
         .padding(.vertical, 2)
     }
