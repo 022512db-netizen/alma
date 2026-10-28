@@ -1,0 +1,237 @@
+// herdr's view of the Mac's terminals: workspaces, tabs, panes and the
+// coding agents running in them, as /ws/herdr reports it. Named Herdr* so
+// they never clash with Alma's own workspaces.
+
+import Foundation
+
+/// The lifecycle state herdr reports for an agent.
+enum AgentStatus: String, Sendable, Comparable {
+    case blocked, working, done, idle, unknown
+
+    init(_ json: JSONValue?) { self = json?.string.flatMap(AgentStatus.init(rawValue:)) ?? .unknown }
+
+    /// Lower sorts first: what needs the user comes before what doesn't.
+    private var rank: Int {
+        switch self {
+        case .blocked: 0
+        case .done: 1
+        case .working: 2
+        case .idle: 3
+        case .unknown: 4
+        }
+    }
+
+    static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
+
+    var needsYou: Bool { self == .blocked || self == .done }
+
+    var label: String {
+        switch self {
+        case .blocked: "Needs input"
+        case .working: "Working"
+        case .done: "Done"
+        case .idle: "Idle"
+        case .unknown: "—"
+        }
+    }
+}
+
+struct HerdrWorkspace: Identifiable, Hashable, Sendable {
+    var id: String
+    var label: String
+    var tabCount: Int
+
+    init?(_ j: JSONValue) {
+        guard let id = j["workspace_id"]?.string else { return nil }
+        self.id = id
+        label = j["label"]?.string ?? id
+        tabCount = j["tab_count"]?.int ?? 0
+    }
+}
+
+struct HerdrTab: Identifiable, Hashable, Sendable {
+    var id: String
+    var workspaceID: String
+    var number: Int
+    var label: String
+    var agentStatus: AgentStatus
+
+    init?(_ j: JSONValue) {
+        guard let id = j["tab_id"]?.string, let ws = j["workspace_id"]?.string else { return nil }
+        self.id = id
+        workspaceID = ws
+        number = j["number"]?.int ?? 0
+        label = j["label"]?.string ?? ""
+        agentStatus = AgentStatus(j["agent_status"])
+    }
+}
+
+struct HerdrPane: Identifiable, Hashable, Sendable {
+    var id: String
+    var workspaceID: String
+    var tabID: String
+    var cwd: String?
+    var agent: String?
+    var title: String?
+    var agentStatus: AgentStatus
+    var sessionAgent: String?
+    var sessionKind: String?
+
+    init?(_ j: JSONValue) {
+        guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
+        self.id = id
+        workspaceID = ws
+        tabID = tab
+        cwd = j["cwd"]?.string
+        agent = j["agent"]?.string
+        title = j["terminal_title_stripped"]?.string
+        agentStatus = AgentStatus(j["agent_status"])
+        sessionAgent = j["agent_session"]?["agent"]?.string
+        sessionKind = j["agent_session"]?["kind"]?.string
+    }
+
+    /// Whether the pane can be shown as a chat rather than a screen.
+    var hasChat: Bool { sessionAgent == "claude" && sessionKind == "id" }
+
+    var displayName: String {
+        if let title, !title.isEmpty { return title }
+        if let agent { return agent.capitalized }
+        return cwd.map { ($0 as NSString).lastPathComponent } ?? id
+    }
+
+    var shortCwd: String? {
+        guard let cwd else { return nil }
+        let home = "/Users/"
+        if cwd.hasPrefix(home), let slash = cwd.dropFirst(home.count).firstIndex(of: "/") {
+            return "~" + cwd[slash...]
+        }
+        return cwd
+    }
+}
+
+struct HerdrSnapshot: Equatable, Sendable {
+    var version: String?
+    var workspaces: [HerdrWorkspace] = []
+    var tabs: [HerdrTab] = []
+    var panes: [HerdrPane] = []
+
+    static let empty = HerdrSnapshot()
+
+    init() {}
+
+    init(_ j: JSONValue) {
+        version = j["version"]?.string
+        workspaces = (j["workspaces"]?.array ?? []).compactMap(HerdrWorkspace.init)
+        tabs = (j["tabs"]?.array ?? []).compactMap(HerdrTab.init)
+        panes = (j["panes"]?.array ?? []).compactMap(HerdrPane.init)
+    }
+
+    /// In herdr's order, which is the order on screen. `number` can lag
+    /// behind a tab that was moved, so it isn't used for sorting.
+    func tabs(in workspace: HerdrWorkspace) -> [HerdrTab] { tabs.filter { $0.workspaceID == workspace.id } }
+    func panes(in tab: HerdrTab) -> [HerdrPane] { panes.filter { $0.tabID == tab.id } }
+    func pane(_ id: String) -> HerdrPane? { panes.first { $0.id == id } }
+    func tab(_ id: String) -> HerdrTab? { tabs.first { $0.id == id } }
+    func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id } }
+
+    /// Agents waiting on the user, most urgent first.
+    var needsYou: [HerdrPane] {
+        panes.filter { $0.agent != nil && $0.agentStatus.needsYou }.sorted { $0.agentStatus < $1.agentStatus }
+    }
+
+    var anyBlocked: Bool { panes.contains { $0.agent != nil && $0.agentStatus == .blocked } }
+}
+
+// MARK: - Chat
+
+/// An image the transcript refers to, as a path the backend serves.
+struct HerdrImage: Hashable, Sendable {
+    var url: String
+
+    init?(_ j: JSONValue) {
+        guard let url = j["url"]?.string else { return nil }
+        self.url = url
+    }
+}
+
+struct HerdrToolCall: Hashable, Sendable {
+    var id: String
+    var name: String
+    var summary: String?
+    var input: [String: JSONValue]
+    var result: String?
+    var resultImages: [HerdrImage]
+    var isError: Bool
+    var done: Bool
+
+    init?(_ j: JSONValue) {
+        guard let id = j["id"]?.string, let name = j["name"]?.string else { return nil }
+        self.id = id
+        self.name = name
+        summary = j["summary"]?.string
+        input = j["input"]?.object ?? [:]
+        result = j["result"]?.string
+        resultImages = (j["result_images"]?.array ?? []).compactMap(HerdrImage.init)
+        isError = j["is_error"]?.bool ?? false
+        done = j["done"]?.bool ?? false
+    }
+
+    func string(_ key: String) -> String? { input[key]?.string }
+}
+
+struct HerdrChatItem: Identifiable, Hashable, Sendable {
+    enum Kind: String, Sendable { case user, assistant, thinking, tool, notice }
+
+    var id: String
+    var kind: Kind
+    var text: String?
+    var images: [HerdrImage]
+    var tool: HerdrToolCall?
+
+    init?(_ j: JSONValue) {
+        guard let id = j["id"]?.string, let kind = j["kind"]?.string.flatMap(Kind.init(rawValue:)) else { return nil }
+        self.id = id
+        self.kind = kind
+        text = j["text"]?.string
+        images = (j["images"]?.array ?? []).compactMap(HerdrImage.init)
+        tool = j["tool"].flatMap(HerdrToolCall.init)
+    }
+}
+
+struct HerdrChatPage: Sendable {
+    var items: [HerdrChatItem]
+    var start: Int64
+    var end: Int64
+
+    init?(_ j: JSONValue?) {
+        guard let j, let start = j["start"]?.double, let end = j["end"]?.double else { return nil }
+        items = (j["items"]?.array ?? []).compactMap(HerdrChatItem.init)
+        self.start = Int64(start)
+        self.end = Int64(end)
+    }
+}
+
+enum HerdrMedia {
+    static let extensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
+
+    /// What RemoteImage fetches for an image the chat refers to: the
+    /// backend's own `/api/herdr/image/…` URL, or a file on the Mac.
+    static func url(for ref: String) -> String {
+        if ref.hasPrefix("/api/") { return ref }
+        var c = URLComponents()
+        c.path = "/api/herdr/file"
+        c.queryItems = [URLQueryItem(name: "path", value: ref)]
+        return c.string ?? ref
+    }
+
+    /// Absolute image paths mentioned in a piece of text, for showing the
+    /// screenshots an agent talks about.
+    static func imagePaths(in text: String) -> [String] {
+        let pattern = /(?:^|[\s`(\["'])(\/[^\s`)\]"']+\.(?:png|jpe?g|gif|webp|heic))/.ignoresCase()
+        var seen = Set<String>()
+        return text.matches(of: pattern).compactMap { m in
+            let p = String(m.output.1)
+            return seen.insert(p).inserted ? p : nil
+        }
+    }
+}

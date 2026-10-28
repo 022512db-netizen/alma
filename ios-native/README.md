@@ -19,6 +19,7 @@ ios-native/
                          ChatView, MessageRow, ComposerView, ModelPickerView
     Markdown/            Streaming-aware Markdown (MarkdownUI) + Highlightr code blocks
     Settings/            SettingsView
+    Agents/              herdr coding agents on the Mac: list, chat transcript, screen, prompts
     Design/              Theme tokens (accent, surfaces, radii, spacing)
     Support/             JSONValue, Keychain, Haptics, RemoteImage
     Resources/           Assets (icon, accent, launch background)

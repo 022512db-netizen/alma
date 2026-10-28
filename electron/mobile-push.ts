@@ -78,7 +78,7 @@ export interface MobilePushContent {
     threadId: string;
     title: string;
     body: string;
-    kind: 'reply' | 'question';
+    kind: 'reply' | 'question' | 'agent';
     /** Extra keys the phone reads when the notification is tapped. */
     data?: Record<string, string>;
 }

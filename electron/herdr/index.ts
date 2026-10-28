@@ -1,0 +1,354 @@
+// herdr on the phone. herdr (a terminal multiplexer for coding agents) runs
+// on this Mac; the phone reaches it through Alma's own server, so the relay,
+// E2E encryption, pairing of several Macs and APNs all come for free. This
+// module is the whole Mac side: herdr's socket API behind /api/herdr/*,
+// live topology on /ws/herdr, Claude Code transcripts as chat pages on
+// /api/herdr/chat and /ws/herdr/chat, and a push when an agent needs you.
+
+import crypto from 'crypto';
+import express, { type Application, type Request, type Response } from 'express';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import type { WebSocket } from 'ws';
+import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
+import { HerdrHub, type HerdrStatusChange } from './hub';
+import { HerdrImageStore, HerdrTranscript, findClaudeTranscript, type HerdrChatItem } from './transcript';
+
+/**
+ * Methods the phone may not call: they stop or replace the herdr server,
+ * install code on this Mac, or hold a socket open (events go through
+ * /ws/herdr instead).
+ */
+const DENIED_METHODS = new Set([
+    'server.stop',
+    'server.live_handoff',
+    'integration.install',
+    'integration.uninstall',
+    'plugin.link',
+    'plugin.unlink',
+    'events.subscribe',
+]);
+
+const UPLOAD_TYPES: Record<string, string> = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/heic': '.heic',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+};
+
+const FILE_TYPES: Record<string, string> = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.heic': 'image/heic',
+    '.bmp': 'image/bmp',
+    '.tiff': 'image/tiff',
+    '.svg': 'image/svg+xml',
+};
+
+const STREAM_POLL_MS = 350;
+const PING_MS = 20_000;
+
+export interface HerdrOptions {
+    /** Where images and uploads live, e.g. `<userData>/herdr`. */
+    dataDir: string;
+    /**
+     * Called when an agent starts waiting on the user or finishes, once a
+     * phone has used this feature. The caller decides whether the phone
+     * should buzz (it stays quiet while someone is at the desk).
+     */
+    onAgentNeedsYou?: (alert: HerdrAgentAlert) => void;
+}
+
+export interface HerdrAgentAlert {
+    paneId: string;
+    title: string;
+    body: string;
+}
+
+interface PaneSession {
+    pane_id: string;
+    cwd?: string | null;
+    agent_session?: { agent?: string; kind?: string; value?: string } | null;
+}
+
+class HerdrService {
+    readonly client: HerdrClient;
+    readonly hub: HerdrHub;
+    readonly images: HerdrImageStore;
+    private phoneSeenFile: string;
+    private phoneSeen: boolean;
+
+    constructor(private readonly options: HerdrOptions) {
+        // ALMA_HERDR_SESSION points at a named herdr session (tests use one
+        // so they never touch the user's real agents).
+        this.client = new HerdrClient(herdrSocketPath(process.env.ALMA_HERDR_SESSION || undefined));
+        this.hub = new HerdrHub(this.client);
+        this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
+        this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
+        this.phoneSeen = fs.existsSync(this.phoneSeenFile);
+        this.hub.join(message => {
+            if (message.type === 'status') this.statusChanged(message.change);
+        });
+        this.hub.start();
+    }
+
+    /**
+     * The phone opened the agents screen. From then on agents that need the
+     * user are pushed; before that the user may never have heard of this
+     * feature, and an older app would not know what to do with the tap.
+     */
+    markPhoneSeen(): void {
+        if (this.phoneSeen) return;
+        this.phoneSeen = true;
+        try {
+            fs.mkdirSync(this.options.dataDir, { recursive: true });
+            fs.writeFileSync(this.phoneSeenFile, new Date().toISOString());
+        } catch {
+            /* the flag only lasts this run */
+        }
+    }
+
+    private statusChanged(change: HerdrStatusChange): void {
+        if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
+        if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
+        const agent = change.agent ? change.agent.charAt(0).toUpperCase() + change.agent.slice(1) : 'Agent';
+        const snap = this.hub.currentSnapshot() as { workspaces?: { workspace_id: string; label?: string }[] } | null;
+        const workspace = snap?.workspaces?.find(w => w.workspace_id === change.workspace_id)?.label;
+        const title = [workspace, agent].filter(Boolean).join(' · ');
+        const what = change.to === 'blocked' ? 'Needs your input' : 'Finished';
+        const body = change.title ? `${what} — ${change.title}` : what;
+        this.options.onAgentNeedsYou({ paneId: change.pane_id, title, body });
+    }
+
+    private paneSession(paneId: string): PaneSession | null {
+        const snap = this.hub.currentSnapshot() as { panes?: PaneSession[] } | null;
+        return snap?.panes?.find(p => p.pane_id === paneId) ?? null;
+    }
+
+    /** The transcript of the agent in a pane. Only Claude Code sessions are readable so far. */
+    transcriptFor(paneId: string): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
+        const p = this.paneSession(paneId);
+        if (!p) return { error: 'pane_not_found' };
+        const s = p.agent_session;
+        if (!s?.value || s.kind !== 'id') return { error: 'no_agent_session' };
+        if (s.agent !== 'claude') return { error: 'unsupported_agent' };
+        const file = findClaudeTranscript(s.value, p.cwd ?? undefined);
+        if (!file) return { error: 'transcript_not_found' };
+        return { transcript: new HerdrTranscript(file, this.images), sessionId: s.value };
+    }
+}
+
+let service: HerdrService | null = null;
+
+function clampInt(raw: unknown, fallback: number, lo: number, hi: number): number {
+    const n = Number.parseInt(String(raw ?? ''), 10);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+}
+
+export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
+    const svc = (service = new HerdrService(options));
+
+    app.get('/api/herdr/info', async (_req: Request, res: Response) => {
+        const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: os.hostname().replace(/\.(local|lan)$/, '') };
+        try {
+            info.herdr = await svc.client.call('ping', {}, 3_000);
+        } catch (err) {
+            info.herdr_error = err instanceof Error ? err.message : String(err);
+        }
+        res.json(info);
+    });
+
+    app.post('/api/herdr/rpc', async (req: Request, res: Response) => {
+        const method = typeof req.body?.method === 'string' ? req.body.method : '';
+        if (!method) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {method, params}' } });
+        if (DENIED_METHODS.has(method)) {
+            return res.status(403).json({ error: { code: 'forbidden', message: `${method} is not available from the phone` } });
+        }
+        try {
+            // agent.wait and prompt --wait can block for minutes; the phone's
+            // own timeout decides.
+            const result = await svc.client.call(method, req.body?.params ?? {}, 10 * 60_000);
+            res.json({ result: result ?? null });
+            if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    app.get('/api/herdr/chat', (req: Request, res: Response) => {
+        const found = svc.transcriptFor(String(req.query.pane ?? ''));
+        if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
+        const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
+        try {
+            const page = found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
+            res.json({ session_id: found.sessionId, page });
+        } catch (err) {
+            res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    app.get('/api/herdr/image/:name', (req: Request, res: Response) => {
+        const file = svc.images.file(String(req.params.name));
+        if (!file || !fs.existsSync(file)) return res.status(404).end();
+        res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+        res.sendFile(file);
+    });
+
+    // An image the agent mentions by absolute path, so the chat can show
+    // screenshots it saved. Only image types are served.
+    app.get('/api/herdr/file', (req: Request, res: Response) => {
+        let p = String(req.query.path ?? '');
+        if (p.startsWith('~/')) p = path.join(os.homedir(), p.slice(2));
+        if (!path.isAbsolute(p)) return res.status(400).send('absolute path required');
+        p = path.normalize(p);
+        const type = FILE_TYPES[path.extname(p).toLowerCase()];
+        if (!type) return res.status(403).send('only images are served');
+        let st: fs.Stats;
+        try {
+            st = fs.statSync(p);
+        } catch {
+            return res.status(404).end();
+        }
+        if (!st.isFile() || st.size > 50 * 1024 * 1024) return res.status(404).end();
+        res.setHeader('Content-Type', type);
+        res.setHeader('Cache-Control', 'private, max-age=60');
+        fs.createReadStream(p).pipe(res);
+    });
+
+    // An image from the phone. Its path goes into the prompt; Claude Code
+    // attaches image paths it is given.
+    app.post('/api/herdr/upload', express.raw({ type: () => true, limit: '30mb' }), (req: Request, res: Response) => {
+        const ext =
+            UPLOAD_TYPES[
+                String(req.headers['content-type'] ?? '')
+                    .split(';')[0]
+                    .trim()
+            ];
+        if (!ext) return res.status(415).send('unsupported image type');
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).send('empty upload');
+        const dir = path.join(options.dataDir, 'uploads');
+        const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+        const file = path.join(dir, `${stamp}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+        try {
+            fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+            fs.writeFileSync(file, req.body, { mode: 0o600, flag: 'wx' });
+        } catch (err) {
+            return res.status(500).send(err instanceof Error ? err.message : String(err));
+        }
+        res.json({ path: file });
+    });
+}
+
+/**
+ * Serves the herdr sockets; returns false for any other path so the caller
+ * goes on. `/ws/herdr` carries topology and status; `/ws/herdr/chat`
+ * follows one pane's transcript.
+ */
+export function handleHerdrSocket(ws: WebSocket, url: URL): boolean {
+    if (url.pathname === '/ws/herdr') {
+        if (!service) return closeUnavailable(ws);
+        serveEvents(service, ws);
+        return true;
+    }
+    if (url.pathname === '/ws/herdr/chat') {
+        if (!service) return closeUnavailable(ws);
+        serveChatStream(service, ws, url);
+        return true;
+    }
+    return false;
+}
+
+function closeUnavailable(ws: WebSocket): true {
+    ws.close(1011, 'herdr is not available');
+    return true;
+}
+
+function keepAlive(ws: WebSocket): () => void {
+    let alive = true;
+    ws.on('pong', () => (alive = true));
+    const timer = setInterval(() => {
+        if (!alive) return ws.terminate();
+        alive = false;
+        try {
+            ws.ping();
+        } catch {
+            /* closing */
+        }
+    }, PING_MS);
+    return () => clearInterval(timer);
+}
+
+function serveEvents(svc: HerdrService, ws: WebSocket): void {
+    svc.markPhoneSeen();
+    const send = (message: unknown) => {
+        // A phone that can't keep up only misses intermediate states; the
+        // next snapshot it receives is complete.
+        if (ws.readyState === ws.OPEN && ws.bufferedAmount < 4 * 1024 * 1024) ws.send(JSON.stringify(message));
+    };
+    const { initial, leave } = svc.hub.join(send);
+    initial.forEach(send);
+    svc.hub.kick();
+    const stopPing = keepAlive(ws);
+    ws.on('close', () => {
+        leave();
+        stopPing();
+    });
+}
+
+// Follows a transcript and pushes items as Claude Code appends them. When the
+// pane starts another session (for example after /clear) it says so and the
+// phone reloads.
+function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
+    const pane = url.searchParams.get('pane') ?? '';
+    const found = svc.transcriptFor(pane);
+    if ('error' in found) {
+        ws.close(4404, found.error);
+        return;
+    }
+    const { transcript, sessionId } = found;
+    let offset = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);
+    const tools = new Map<string, HerdrChatItem>();
+    // Seed recent tool calls so results that arrive later find their call.
+    if (offset > 0) {
+        try {
+            for (const item of transcript.readBefore(offset, 40).items) {
+                if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
+            }
+        } catch {
+            /* the stream still works, results just show as new calls */
+        }
+    }
+    const send = (message: unknown) => {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+    };
+    const timer = setInterval(() => {
+        const current = svc.transcriptFor(pane);
+        if (!('error' in current) && current.sessionId !== sessionId) {
+            send({ type: 'session_changed', session_id: current.sessionId });
+            ws.close(1000, 'session changed');
+            return;
+        }
+        try {
+            const read = transcript.readFrom(offset, tools);
+            if (read.items.length > 0 || read.offset !== offset) {
+                offset = read.offset;
+                send({ type: 'items', items: read.items, end: offset });
+            }
+        } catch {
+            /* the file may be mid-rotation; try again next tick */
+        }
+        // Forget finished calls so the map stays small on long sessions.
+        if (tools.size > 200) for (const [k, v] of tools) if (v.tool?.done) tools.delete(k);
+    }, STREAM_POLL_MS);
+    const stopPing = keepAlive(ws);
+    ws.on('close', () => {
+        clearInterval(timer);
+        stopPing();
+    });
+}

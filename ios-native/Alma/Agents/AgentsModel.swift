@@ -1,0 +1,288 @@
+// The coding agents on the paired Mac, through Alma's own backend: herdr
+// state over /ws/herdr, actions over /api/herdr/rpc. One per connection, so
+// switching Macs swaps it with everything else that belongs to a Mac.
+
+import Foundation
+import Observation
+
+struct AgentError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+@MainActor
+@Observable
+final class AgentsModel {
+    /// nil until the Mac answers; false when its Alma has no herdr support.
+    private(set) var available: Bool?
+    /// Whether herdr is running on the Mac.
+    private(set) var herdrOnline = true
+    private(set) var snapshot = HerdrSnapshot.empty
+    /// The socket is open and has said hello.
+    private(set) var connected = false
+
+    let backend: any Backend
+    private var loop: Task<Void, Never>?
+    private var socket: (any BackendSocket)?
+
+    init(backend: any Backend) { self.backend = backend }
+
+    func start() {
+        guard loop == nil else { return }
+        loop = Task { [weak self] in await self?.run() }
+    }
+
+    func stop() {
+        loop?.cancel()
+        loop = nil
+        let s = socket
+        socket = nil
+        Task { await s?.close() }
+    }
+
+    /// After a resume: an Alma that lacked herdr may have been updated, and
+    /// a socket on a dead link redials.
+    func kick() {
+        if available == false {
+            available = nil
+            stop()
+            start()
+        } else {
+            let s = socket
+            Task { await s?.close() }
+        }
+    }
+
+    private func run() async {
+        // An older Alma answers unknown routes with its web app, not JSON.
+        while available == nil, !Task.isCancelled {
+            if let r = try? await backend.get("/api/herdr/info") {
+                available = r.isOK && r.json?["online"]?.bool != nil
+            } else {
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+        guard available == true else { return }
+        var delay: Double = 1
+        while !Task.isCancelled {
+            if let s = try? await backend.socket(path: "/ws/herdr") {
+                socket = s
+                for await m in s.messages {
+                    guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
+                    delay = 1
+                    connected = true
+                    apply(json)
+                }
+                socket = nil
+            }
+            connected = false
+            guard !Task.isCancelled else { return }
+            try? await Task.sleep(for: .seconds(delay))
+            delay = min(delay * 2, 8)
+        }
+    }
+
+    private func apply(_ j: JSONValue) {
+        switch j["type"]?.string {
+        case "snapshot":
+            let snap = HerdrSnapshot(j["snapshot"] ?? .null)
+            if snap != snapshot { snapshot = snap }
+        case "herdr":
+            herdrOnline = j["online"]?.bool ?? true
+            if !herdrOnline { snapshot = .empty }
+        default:
+            // Status changes reach the phone as push notifications.
+            break
+        }
+    }
+
+    // MARK: Actions
+
+    /// Calls a herdr socket method on the Mac.
+    @discardableResult
+    func rpc(_ method: String, _ params: [String: JSONValue] = [:]) async throws -> JSONValue {
+        let r = try await backend.post("/api/herdr/rpc", json: ["method": .string(method), "params": .object(params)])
+        let json = r.json
+        if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error") }
+        guard r.isOK else { throw AgentError(message: "The Mac answered with HTTP \(r.status).") }
+        return json?["result"] ?? .null
+    }
+
+    func prompt(_ pane: HerdrPane, _ text: String) async throws {
+        try await rpc("agent.prompt", ["target": .string(pane.id), "text": .string(text)])
+    }
+
+    func sendKeys(_ pane: HerdrPane, _ keys: [String]) async throws {
+        try await rpc("pane.send_keys", ["pane_id": .string(pane.id), "keys": .array(keys.map { .string($0) })])
+    }
+
+    func sendText(_ pane: HerdrPane, _ text: String) async throws {
+        try await rpc("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)])
+    }
+
+    /// Text the pane shows now. `ansi` keeps colors.
+    func screen(_ pane: HerdrPane, ansi: Bool) async throws -> String {
+        let res = try await rpc("pane.read", ["pane_id": .string(pane.id), "source": "visible", "format": .string(ansi ? "ansi" : "text")])
+        return res["read"]?["text"]?.string ?? ""
+    }
+
+    /// Opens a tab in the workspace and starts Claude Code in it.
+    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?) async throws {
+        var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
+        if let cwd { params["cwd"] = .string(cwd) }
+        let res = try await rpc("tab.create", params)
+        if let paneID = Self.first("pane_id", in: res) {
+            try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": "claude"])
+            try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+        }
+    }
+
+    func rename(_ tab: HerdrTab, to label: String) async throws {
+        try await rpc("tab.rename", ["tab_id": .string(tab.id), "label": .string(label)])
+    }
+
+    func close(_ tab: HerdrTab) async throws {
+        try await rpc("tab.close", ["tab_id": .string(tab.id)])
+    }
+
+    /// Stores an image on the Mac and returns its path there.
+    func upload(_ data: Data, mimeType: String) async throws -> String {
+        let r = try await backend.request("POST", "/api/herdr/upload", headers: ["content-type": mimeType], body: data)
+        guard r.isOK, let path = r.json?["path"]?.string else {
+            throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
+        }
+        return path
+    }
+
+    /// The first string found under `key` anywhere in a value.
+    private static func first(_ key: String, in value: JSONValue) -> String? {
+        switch value {
+        case .object(let o):
+            if let s = o[key]?.string { return s }
+            for v in o.values { if let s = first(key, in: v) { return s } }
+            return nil
+        case .array(let a):
+            for v in a { if let s = first(key, in: v) { return s } }
+            return nil
+        default:
+            return nil
+        }
+    }
+}
+
+/// One agent pane's conversation: a page of history, older pages on demand,
+/// and live items from /ws/herdr/chat.
+@MainActor
+@Observable
+final class AgentChatModel {
+    enum Phase: Equatable {
+        case loading
+        case ready
+        /// The pane has no transcript the app can read (another agent, or none yet).
+        case unavailable(String)
+        case failed(String)
+    }
+
+    let paneID: String
+    private(set) var items: [HerdrChatItem] = []
+    private(set) var phase: Phase = .loading
+    private(set) var loadingOlder = false
+    /// Bumped when new items arrive at the bottom, so the view can follow.
+    private(set) var appendCount = 0
+
+    private var start: Int64 = 0
+    private var end: Int64 = 0
+    private var index: [String: Int] = [:]
+
+    var hasOlder: Bool { start > 0 }
+
+    init(paneID: String) { self.paneID = paneID }
+
+    func run(_ backend: any Backend) async {
+        while !Task.isCancelled {
+            await loadLatest(backend)
+            guard phase == .ready else { return }
+            let changed = await follow(backend)
+            if !changed { try? await Task.sleep(for: .seconds(1)) }
+        }
+    }
+
+    private func chatPath(before: Int64? = nil) -> String {
+        var c = URLComponents()
+        c.path = "/api/herdr/chat"
+        c.queryItems = [URLQueryItem(name: "pane", value: paneID), URLQueryItem(name: "limit", value: "60")]
+        if let before { c.queryItems?.append(URLQueryItem(name: "before", value: String(before))) }
+        return c.string ?? c.path
+    }
+
+    private func loadLatest(_ backend: any Backend) async {
+        do {
+            let r = try await backend.get(chatPath())
+            let json = r.json
+            if let code = json?["error"]?["code"]?.string {
+                phase = .unavailable(code)
+                return
+            }
+            guard let page = HerdrChatPage(json?["page"]) else {
+                if items.isEmpty { phase = .failed("The Mac answered with HTTP \(r.status).") }
+                return
+            }
+            replace(with: page.items)
+            start = page.start
+            end = page.end
+            phase = .ready
+        } catch {
+            if items.isEmpty { phase = .failed(error.localizedDescription) }
+        }
+    }
+
+    /// Follows the transcript until the socket closes. Returns true when the
+    /// pane moved to another session and the history must be reloaded.
+    private func follow(_ backend: any Backend) async -> Bool {
+        var c = URLComponents()
+        c.path = "/ws/herdr/chat"
+        c.queryItems = [URLQueryItem(name: "pane", value: paneID), URLQueryItem(name: "from", value: String(end))]
+        guard let s = try? await backend.socket(path: c.string ?? c.path) else { return false }
+        defer { Task { await s.close() } }
+        for await m in s.messages {
+            if Task.isCancelled { return false }
+            guard case .text(let text) = m, let j = JSONValue.parse(text) else { continue }
+            switch j["type"]?.string {
+            case "items":
+                let fresh = (j["items"]?.array ?? []).compactMap(HerdrChatItem.init)
+                for item in fresh { upsert(item) }
+                if let e = j["end"]?.double { end = Int64(e) }
+                if !fresh.isEmpty { appendCount += 1 }
+            case "session_changed":
+                return true
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    func loadOlder(_ backend: any Backend) async {
+        guard hasOlder, !loadingOlder else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let r = try? await backend.get(chatPath(before: start)), let page = HerdrChatPage(r.json?["page"]) else { return }
+        let fresh = page.items.filter { index[$0.id] == nil }
+        replace(with: fresh + items)
+        start = page.start
+    }
+
+    private func replace(with list: [HerdrChatItem]) {
+        items = list
+        index = Dictionary(list.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+    }
+
+    private func upsert(_ item: HerdrChatItem) {
+        if let i = index[item.id] {
+            items[i] = item
+        } else {
+            index[item.id] = items.count
+            items.append(item)
+        }
+    }
+}

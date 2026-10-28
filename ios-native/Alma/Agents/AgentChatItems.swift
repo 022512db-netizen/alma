@@ -1,0 +1,282 @@
+// One entry of an agent's transcript: the user's message, the agent's
+// reply, its thinking, a tool call, or a notice such as a slash command.
+
+import SwiftUI
+
+struct AgentChatItemView: View {
+    let item: HerdrChatItem
+
+    var body: some View {
+        switch item.kind {
+        case .user: UserBubble(item: item)
+        case .assistant: AssistantText(text: item.text ?? "")
+        case .thinking: ThinkingView(text: item.text ?? "")
+        case .tool: if let tool = item.tool { AgentToolCard(tool: tool) }
+        case .notice: NoticeView(text: item.text ?? "")
+        }
+    }
+}
+
+private struct AssistantText: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MarkdownText(text: text)
+            ForEach(HerdrMedia.imagePaths(in: text), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0)) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct UserBubble: View {
+    let item: HerdrChatItem
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 48)
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(item.images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 220) }
+                ForEach(HerdrMedia.imagePaths(in: item.text ?? ""), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0), maxHeight: 220) }
+                if let text = item.text, !text.isEmpty {
+                    Text(text)
+                        .font(.message)
+                        .foregroundStyle(Theme.Bubble.userText)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                }
+            }
+        }
+    }
+}
+
+private struct ThinkingView: View {
+    let text: String
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 5) {
+                    Text("Thinking")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
+            }
+            .buttonStyle(.plain)
+            if open {
+                Text(text)
+                    .font(.footnote)
+                    .italic()
+                    .foregroundStyle(Theme.Text.secondary)
+                    .textSelection(.enabled)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct NoticeView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(Theme.Text.secondary)
+            .lineLimit(4)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Theme.Surface.code, in: Capsule())
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// A tool call and its result, folded to one line until tapped.
+struct AgentToolCard: View {
+    let tool: HerdrToolCall
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: icon)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .frame(width: 18)
+                    Text(tool.name)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.Text.primary)
+                    Text(tool.summary ?? "")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    status
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if open {
+                Rectangle().fill(Theme.Surface.separator).frame(height: 0.5)
+                ToolDetail(tool: tool)
+                    .padding(12)
+                    .transition(.opacity)
+            }
+            if !tool.resultImages.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(tool.resultImages, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 200) }
+                    }
+                    .padding([.horizontal, .bottom], 12)
+                }
+            }
+        }
+        .background(Theme.Surface.code.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous)
+                .strokeBorder(tool.isError ? Theme.Text.destructive.opacity(0.35) : Theme.Surface.separator, lineWidth: 0.5)
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if !tool.done {
+            ProgressView().controlSize(.mini)
+        } else if tool.isError {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive).font(.footnote)
+        } else {
+            Image(systemName: "checkmark").foregroundStyle(Theme.Text.tertiary).font(.caption.weight(.semibold))
+        }
+    }
+
+    private var icon: String {
+        switch tool.name {
+        case "Bash", "BashOutput": "terminal"
+        case "Read": "doc.text"
+        case "Write": "square.and.pencil"
+        case "Edit", "MultiEdit", "NotebookEdit": "pencil.line"
+        case "Grep", "Glob": "magnifyingglass"
+        case "WebFetch", "WebSearch": "globe"
+        case "Task", "Agent": "person.2"
+        case "TodoWrite": "checklist"
+        default: tool.name.hasPrefix("mcp__") ? "puzzlepiece.extension" : "wrench.and.screwdriver"
+        }
+    }
+}
+
+private struct ToolDetail: View {
+    let tool: HerdrToolCall
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch tool.name {
+            case "Bash":
+                if let cmd = tool.string("command") { CodeBlockView(source: "```sh\n\(cmd)\n```") }
+            case "Edit":
+                EditDiff(old: tool.string("old_string") ?? "", new: tool.string("new_string") ?? "")
+            case "MultiEdit":
+                ForEach(Array((tool.input["edits"]?.array ?? []).enumerated()), id: \.offset) { _, e in
+                    EditDiff(old: e["old_string"]?.string ?? "", new: e["new_string"]?.string ?? "")
+                }
+            case "Write":
+                if let content = tool.string("content") {
+                    CodeBlockView(source: "```\(((tool.string("file_path") ?? "") as NSString).pathExtension)\n\(content)\n```")
+                }
+            case "TodoWrite":
+                TodoList(todos: tool.input["todos"]?.array ?? [])
+            default:
+                if !tool.input.isEmpty { CodeBlockView(source: "```json\n\(JSONValue.object(tool.input).prettyText)\n```") }
+            }
+            if let path = tool.string("file_path") {
+                Text(path).font(.caption.monospaced()).foregroundStyle(Theme.Text.secondary).textSelection(.enabled)
+            }
+            if let result = tool.result, !result.isEmpty, tool.name != "TodoWrite" {
+                ScrollView(.vertical) {
+                    Text(result)
+                        .font(.terminalFace(size: 12))
+                        .foregroundStyle(tool.isError ? Theme.Text.destructive : Theme.Text.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 260)
+            }
+        }
+    }
+}
+
+/// Removed lines in red, added lines in green, trimmed to what changed.
+private struct EditDiff: View {
+    let old: String
+    let new: String
+
+    var body: some View {
+        let lines = Self.diff(old: old, new: new)
+        ScrollView(.horizontal, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line.prefix + line.text)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(line.prefix == " " ? Theme.Text.secondary : Theme.Text.primary)
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(line.prefix == "-" ? Color.red.opacity(0.08) : line.prefix == "+" ? Color.green.opacity(0.09) : .clear)
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    struct Line { var prefix: String; var text: String }
+
+    /// A line diff with the common head and tail kept as context.
+    static func diff(old: String, new: String) -> [Line] {
+        let a = old.components(separatedBy: "\n")
+        let b = new.components(separatedBy: "\n")
+        var head = 0
+        while head < a.count, head < b.count, a[head] == b[head] { head += 1 }
+        var tail = 0
+        while tail < a.count - head, tail < b.count - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+        var out: [Line] = []
+        out += a[max(0, head - 2)..<head].map { Line(prefix: " ", text: $0) }
+        out += a[head..<(a.count - tail)].map { Line(prefix: "-", text: $0) }
+        out += b[head..<(b.count - tail)].map { Line(prefix: "+", text: $0) }
+        out += a[(a.count - tail)..<min(a.count, a.count - tail + 2)].map { Line(prefix: " ", text: $0) }
+        return out
+    }
+}
+
+private struct TodoList: View {
+    let todos: [JSONValue]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(todos.enumerated()), id: \.offset) { _, todo in
+                let status = todo["status"]?.string ?? ""
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: status == "completed" ? "checkmark.circle.fill" : status == "in_progress" ? "circle.dotted.circle" : "circle")
+                        .foregroundStyle(status == "in_progress" ? Theme.Text.primary : Theme.Text.secondary)
+                    Text(todo["content"]?.string ?? "")
+                        .font(.footnote)
+                        .strikethrough(status == "completed")
+                        .foregroundStyle(status == "completed" ? Theme.Text.secondary : Theme.Text.primary)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,420 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+/** One row of the chat the phone draws for an agent pane. */
+export interface HerdrChatItem {
+    id: string;
+    kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'notice';
+    time?: string;
+    text?: string;
+    images?: HerdrChatImage[];
+    tool?: HerdrChatTool;
+}
+
+export interface HerdrChatTool {
+    id: string;
+    name: string;
+    summary?: string;
+    input?: Record<string, unknown>;
+    result?: string;
+    result_images?: HerdrChatImage[];
+    is_error?: boolean;
+    done: boolean;
+}
+
+export interface HerdrChatImage {
+    url: string;
+    media_type: string;
+}
+
+/** A window of items ending at `end`; `start` is the cursor for the page before it (0 at the file's beginning). */
+export interface HerdrChatPage {
+    items: HerdrChatItem[];
+    start: number;
+    end: number;
+}
+
+interface ContentBlock {
+    type?: string;
+    text?: string;
+    thinking?: string;
+    id?: string;
+    name?: string;
+    input?: Record<string, unknown>;
+    tool_use_id?: string;
+    content?: unknown;
+    is_error?: boolean;
+    source?: { type?: string; media_type?: string; data?: string };
+}
+
+export const HERDR_IMAGE_PREFIX = '/api/herdr/image/';
+
+const MB = 1 << 20;
+const NEWLINE = 0x0a;
+
+/**
+ * Reads one Claude Code session file. Files grow to hundreds of megabytes, so
+ * it reads pages from the end and follows appends; it never parses the whole
+ * file.
+ */
+export class HerdrTranscript {
+    constructor(
+        readonly path: string,
+        private readonly images: HerdrImageStore | null
+    ) {}
+
+    /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
+    readBefore(end: number, want: number): HerdrChatPage {
+        const fd = fs.openSync(this.path, 'r');
+        try {
+            const size = fs.fstatSync(fd).size;
+            if (end < 0 || end > size) end = size;
+            end = completeLinesEnd(fd, end);
+            let chunk = 2 * MB;
+            for (;;) {
+                let start = Math.max(0, end - chunk);
+                let buf = readAt(fd, start, end - start);
+                if (start > 0) {
+                    // Drop the partial first line; it belongs to the page before.
+                    const i = buf.indexOf(NEWLINE);
+                    if (i < 0) {
+                        buf = Buffer.alloc(0);
+                        start = end;
+                    } else {
+                        buf = buf.subarray(i + 1);
+                        start += i + 1;
+                    }
+                }
+                const items = this.parse(buf, null);
+                if (items.length >= want || start === 0 || chunk >= 256 * MB) return { items, start, end };
+                chunk *= 4;
+            }
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /**
+     * The items in complete lines after `offset`, and the offset to continue
+     * from. `tools` carries tool calls seen earlier so their results attach.
+     */
+    readFrom(offset: number, tools: Map<string, HerdrChatItem>): { items: HerdrChatItem[]; offset: number } {
+        const fd = fs.openSync(this.path, 'r');
+        try {
+            const size = fs.fstatSync(fd).size;
+            if (size < offset) offset = 0; // the file was replaced
+            if (size === offset) return { items: [], offset };
+            const buf = readAt(fd, offset, size - offset);
+            const i = buf.lastIndexOf(NEWLINE);
+            if (i < 0) return { items: [], offset };
+            const complete = buf.subarray(0, i + 1);
+            return { items: this.parse(complete, tools), offset: offset + complete.length };
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /**
+     * Turns transcript lines into items. A tool result updates its call's item
+     * in place; when the call is in `tools` (from an earlier read) the updated
+     * call is emitted again with the same ID.
+     */
+    parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
+        const out: HerdrChatItem[] = [];
+        const local = new Map<string, HerdrChatItem>();
+        const emitted = new Set<string>();
+        let pos = 0;
+        while (pos < buf.length) {
+            let nl = buf.indexOf(NEWLINE, pos);
+            if (nl < 0) nl = buf.length;
+            const line = buf.subarray(pos, nl);
+            pos = nl + 1;
+            if (line.indexOf('"message"') < 0) continue;
+            let e: {
+                type?: string;
+                uuid?: string;
+                timestamp?: string;
+                isSidechain?: boolean;
+                isMeta?: boolean;
+                message?: { content?: unknown };
+            };
+            try {
+                e = JSON.parse(line.toString('utf8'));
+            } catch {
+                continue;
+            }
+            if (!e || e.isSidechain || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) continue;
+            const content = e.message?.content;
+            const blocks: ContentBlock[] =
+                typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? (content as ContentBlock[]) : [];
+            if (blocks.length === 0) continue;
+            const uuid = e.uuid ?? '';
+            const time = e.timestamp || undefined;
+            const userText: string[] = [];
+            const userImages: HerdrChatImage[] = [];
+            blocks.forEach((b, i) => {
+                if (!b || typeof b !== 'object') return;
+                const id = i > 0 ? `${uuid}:${i}` : uuid;
+                if (e.type === 'assistant' && b.type === 'text') {
+                    const text = (b.text ?? '').trim();
+                    if (text) out.push({ id, kind: 'assistant', time, text });
+                } else if (e.type === 'assistant' && b.type === 'thinking') {
+                    const text = (b.thinking ?? '').trim();
+                    if (text) out.push({ id, kind: 'thinking', time, text: truncate(text, 8000) });
+                } else if (e.type === 'assistant' && b.type === 'tool_use') {
+                    const name = b.name ?? '';
+                    const item: HerdrChatItem = {
+                        id,
+                        kind: 'tool',
+                        time,
+                        tool: { id: b.id ?? '', name, summary: toolSummary(name, b.input ?? {}) || undefined, input: trimInput(b.input), done: false },
+                    };
+                    local.set(b.id ?? '', item);
+                    out.push(item);
+                } else if (b.type === 'tool_result') {
+                    const key = b.tool_use_id ?? '';
+                    let item = local.get(key);
+                    if (!item && tools) {
+                        item = tools.get(key);
+                        if (item && !emitted.has(item.id)) {
+                            emitted.add(item.id);
+                            out.push(item);
+                        }
+                    }
+                    if (!item?.tool) return;
+                    const { text, images } = this.resultContent(b.content);
+                    item.tool.result = truncate(text, 6000) || undefined;
+                    item.tool.result_images = images.length ? images : undefined;
+                    item.tool.is_error = b.is_error || undefined;
+                    item.tool.done = true;
+                } else if (e.type === 'user' && b.type === 'text') {
+                    userText.push(b.text ?? '');
+                } else if (e.type === 'user' && b.type === 'image') {
+                    const img = this.storeImage(b);
+                    if (img) userImages.push(img);
+                }
+            });
+            if (userText.length || userImages.length) {
+                const item = userItem(uuid, time, userText.join('\n'), userImages);
+                if (item) out.push(item);
+            }
+        }
+        if (tools) for (const [k, v] of local) tools.set(k, v);
+        // Copies, so later results don't change items already sent.
+        return out.map(item => (item.tool ? { ...item, tool: { ...item.tool } } : { ...item }));
+    }
+
+    private resultContent(raw: unknown): { text: string; images: HerdrChatImage[] } {
+        if (typeof raw === 'string') return { text: raw, images: [] };
+        if (!Array.isArray(raw)) return { text: '', images: [] };
+        const texts: string[] = [];
+        const images: HerdrChatImage[] = [];
+        for (const b of raw as ContentBlock[]) {
+            if (b?.type === 'text') texts.push(b.text ?? '');
+            else if (b?.type === 'image') {
+                const img = this.storeImage(b);
+                if (img) images.push(img);
+            }
+        }
+        return { text: texts.join('\n'), images };
+    }
+
+    private storeImage(b: ContentBlock): HerdrChatImage | null {
+        const src = b.source;
+        if (!src || src.type !== 'base64' || !src.data || !src.media_type || !this.images) return null;
+        const name = this.images.put(src.data, src.media_type);
+        return name ? { url: HERDR_IMAGE_PREFIX + name, media_type: src.media_type } : null;
+    }
+}
+
+function readAt(fd: number, position: number, length: number): Buffer {
+    const buf = Buffer.alloc(length);
+    let read = 0;
+    while (read < length) {
+        const n = fs.readSync(fd, buf, read, length - read, position + read);
+        if (n === 0) break;
+        read += n;
+    }
+    return buf.subarray(0, read);
+}
+
+/** Moves `end` back to just after the last newline, so a line still being written is read on the next poll. */
+function completeLinesEnd(fd: number, end: number): number {
+    const step = 64 * 1024;
+    let hi = end;
+    while (hi > 0 && end - hi < 64 * MB) {
+        const lo = Math.max(0, hi - step);
+        const buf = readAt(fd, lo, hi - lo);
+        const i = buf.lastIndexOf(NEWLINE);
+        if (i >= 0) return lo + i + 1;
+        hi = lo;
+    }
+    return end;
+}
+
+const RE_SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+const RE_COMMAND_NAME = /<command-name>([\s\S]*?)<\/command-name>/;
+const RE_COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+const RE_COMMAND_OUT = /<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>/;
+const RE_TASK_SUMMARY = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summary>/;
+// eslint-disable-next-line no-control-regex
+const RE_ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+const RE_ANY_TAG = /^\s*<([a-z][a-z0-9-]*)>/;
+
+/** What the user typed; Claude Code's wrapped slash-command and notification records become short notices. */
+export function userItem(id: string, time: string | undefined, raw: string, images: HerdrChatImage[]): HerdrChatItem | null {
+    const text = raw.replace(RE_SYSTEM_REMINDER, '').trim();
+    let m = RE_COMMAND_NAME.exec(text);
+    if (m) {
+        let cmd = m[1].trim();
+        const args = RE_COMMAND_ARGS.exec(text);
+        if (args && args[1].trim()) cmd += ' ' + args[1].trim();
+        return { id, kind: 'notice', time, text: cmd };
+    }
+    m = RE_COMMAND_OUT.exec(text);
+    if (m) {
+        const out = m[1].replace(RE_ANSI, '').trim();
+        return out ? { id, kind: 'notice', time, text: truncate(out, 2000) } : null;
+    }
+    m = RE_TASK_SUMMARY.exec(text);
+    if (m) return { id, kind: 'notice', time, text: m[1].trim() };
+    m = RE_ANY_TAG.exec(text);
+    // Other harness records (caveats, hook output) are not the user's words.
+    if (m && text.includes(`</${m[1]}>`)) return null;
+    if (text.startsWith('[Request interrupted')) return { id, kind: 'notice', time, text: 'Interrupted' };
+    if (!text && images.length === 0) return null;
+    return { id, kind: 'user', time, text, images: images.length ? images : undefined };
+}
+
+export function toolSummary(name: string, input: Record<string, unknown>): string {
+    const str = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '');
+    let s = '';
+    switch (name) {
+        case 'Bash':
+            s = str('description') || str('command');
+            break;
+        case 'Read':
+        case 'Edit':
+        case 'Write':
+        case 'MultiEdit':
+        case 'NotebookEdit':
+            s = str('file_path') || str('notebook_path');
+            break;
+        case 'Grep':
+        case 'Glob':
+            s = str('pattern');
+            break;
+        case 'WebFetch':
+            s = str('url');
+            break;
+        case 'WebSearch':
+            s = str('query');
+            break;
+        case 'Agent':
+        case 'Task':
+            s = str('description');
+            break;
+        case 'Skill':
+            s = str('skill');
+            break;
+        default:
+            for (const k of ['description', 'command', 'query', 'url', 'path', 'file_path', 'name', 'prompt']) {
+                s = str(k);
+                if (s) break;
+            }
+    }
+    return truncate(s.split(/\s+/).filter(Boolean).join(' '), 160);
+}
+
+function trimInput(input: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+    if (!input || typeof input !== 'object') return undefined;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input)) out[k] = trimValue(v, 0);
+    return out;
+}
+
+function trimValue(v: unknown, depth: number): unknown {
+    if (typeof v === 'string') return truncate(v, 4000);
+    if (Array.isArray(v)) return depth > 3 ? '…' : v.slice(0, 50).map(x => trimValue(x, depth + 1));
+    if (v && typeof v === 'object') {
+        if (depth > 3) return '…';
+        const out: Record<string, unknown> = {};
+        for (const [k, x] of Object.entries(v)) out[k] = trimValue(x, depth + 1);
+        return out;
+    }
+    return v;
+}
+
+export function truncate(s: string, n: number): string {
+    if (s.length <= n) return s;
+    let cut = n;
+    // Don't split a surrogate pair.
+    const code = s.charCodeAt(cut - 1);
+    if (code >= 0xd800 && code <= 0xdbff) cut--;
+    return s.slice(0, cut) + '\n…';
+}
+
+const IMAGE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+
+/** Transcript images on disk, named by content hash, so the phone loads them by URL instead of inside chat JSON. */
+export class HerdrImageStore {
+    private seen = new Set<string>();
+
+    constructor(readonly dir: string) {}
+
+    put(b64: string, mediaType: string): string | null {
+        const ext = IMAGE_EXT[mediaType];
+        if (!ext) return null;
+        const name = crypto.createHash('sha256').update(b64).digest('hex').slice(0, 32) + '.' + ext;
+        if (this.seen.has(name)) return name;
+        const file = path.join(this.dir, name);
+        try {
+            if (!fs.existsSync(file)) {
+                fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+                const tmp = file + '.tmp';
+                fs.writeFileSync(tmp, Buffer.from(b64, 'base64'), { mode: 0o600 });
+                fs.renameSync(tmp, file);
+            }
+        } catch {
+            return null;
+        }
+        this.seen.add(name);
+        return name;
+    }
+
+    /** The file for a name this store hands out, or null for anything else. */
+    file(name: string): string | null {
+        return /^[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(name) ? path.join(this.dir, name) : null;
+    }
+}
+
+export function validSessionId(id: string): boolean {
+    return id.length > 0 && id.length <= 80 && /^[0-9a-fA-F-]+$/.test(id);
+}
+
+/**
+ * The session file Claude Code writes for `id`. Claude names the project
+ * folder after the cwd with every non-alphanumeric character replaced by
+ * '-', so that is tried first, then every project folder.
+ */
+export function findClaudeTranscript(id: string, cwd: string | undefined, home = os.homedir()): string | null {
+    if (!validSessionId(id)) return null;
+    const root = path.join(home, '.claude', 'projects');
+    if (cwd) {
+        const p = path.join(root, cwd.replace(/[^A-Za-z0-9]/g, '-'), id + '.jsonl');
+        if (fs.existsSync(p)) return p;
+    }
+    let dirs: string[];
+    try {
+        dirs = fs.readdirSync(root);
+    } catch {
+        return null;
+    }
+    for (const dir of dirs) {
+        const p = path.join(root, dir, id + '.jsonl');
+        if (fs.existsSync(p)) return p;
+    }
+    return null;
+}

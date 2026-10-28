@@ -102,8 +102,8 @@ final class DirectBackend: Backend, @unchecked Sendable {
     func socket(path: String) async throws -> any BackendSocket {
         var comps = URLComponents(url: base, resolvingAgainstBaseURL: false)!
         comps.scheme = comps.scheme == "https" ? "wss" : "ws"
-        comps.path += path
-        let task = session.webSocketTask(with: comps.url!)
+        // Appended as text so a `?query` in the path stays a query.
+        let task = session.webSocketTask(with: URL(string: comps.url!.absoluteString + path)!)
         task.maximumMessageSize = 64 * 1024 * 1024
         task.resume()
         return DirectSocket(task: task)

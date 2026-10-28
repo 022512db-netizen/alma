@@ -27,6 +27,8 @@ final class AppModel {
     private(set) var api: AlmaAPI?
     private(set) var socket: ThreadSocket?
     private var questionSocket: QuestionSocket?
+    /// The coding agents in herdr on this Mac, when its Alma serves them.
+    private(set) var agents: AgentsModel?
     /// Questions the Mac is blocked on right now, newest last.
     private(set) var pendingQuestions: [PendingQuestion] = []
     private(set) var status: ConnectionStatus = .unpaired
@@ -195,6 +197,9 @@ final class AppModel {
                 self.handleQuestion(e)
             }
         }
+        let agents = AgentsModel(backend: b)
+        self.agents = agents
+        agents.start()
         Task { await self.bootstrap() }
     }
 
@@ -211,6 +216,8 @@ final class AppModel {
             await q?.stop()
             await b?.shutdown()
         }
+        agents?.stop()
+        agents = nil
         socket = nil
         questionSocket = nil
         pendingQuestions = []
@@ -224,6 +231,7 @@ final class AppModel {
         guard pairing != nil else { return }
         Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
+        agents?.kick()
         Task { [backend, socket, questionSocket] in
             if let relay = backend as? RelayBackend {
                 // A dead tunnel is torn down here, which finishes its sockets

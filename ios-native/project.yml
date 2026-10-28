@@ -14,7 +14,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     DEVELOPMENT_TEAM: LY7MVTUDZG
-    MARKETING_VERSION: "1.62"
+    MARKETING_VERSION: "1.63"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -33,7 +33,8 @@ packages:
   # VT100/xterm emulation for the Terminal tab (the Mac's PTYs, relayed).
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm
-    from: "1.20.0"
+    # 1.99 renamed the TerminalView APIs TerminalView.swift uses; stay on 1.20.x.
+    minorVersion: "1.20.0"
 targets:
   Alma:
     type: application

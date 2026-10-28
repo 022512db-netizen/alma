@@ -23,7 +23,9 @@ struct ThreadsView: View {
         guard let id = app.requestedThreadId else { return }
         app.requestedThreadId = nil
         showSettings = false
-        if path.last != id { path = [id] }
+        // An agent's notification opens it over the agents list.
+        let target = id.hasPrefix(AgentRoute.panePrefix) ? [AgentRoute.home, id] : [id]
+        if path != target { path = target }
     }
     @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents
     /// Collapsed project ids, kept per phone (it is a reading preference,
@@ -197,6 +199,19 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                 }
+                if app.agents?.available == true {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { path.append(AgentRoute.home) } label: {
+                            Image(systemName: "sparkles.rectangle.stack")
+                                .overlay(alignment: .topTrailing) {
+                                    if app.agents?.snapshot.anyBlocked == true {
+                                        Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
+                                    }
+                                }
+                        }
+                        .accessibilityLabel("Agents")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     // Tap: a new chat. Hold: a new chat in a project.
                     Menu {
@@ -240,7 +255,11 @@ struct ThreadsView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
             .navigationDestination(for: String.self) { id in
-                ChatView(model: app.threadModel(for: id))
+                if AgentRoute.isAgentPage(id) {
+                    AgentRoute.page(for: id)
+                } else {
+                    ChatView(model: app.threadModel(for: id))
+                }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $reordering) { ProjectOrderView() }
