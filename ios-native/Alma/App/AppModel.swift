@@ -222,6 +222,7 @@ final class AppModel {
             }
         }
         let agents = AgentsModel(backend: b, cache: AgentCache(pairing: pairing.id))
+        agents.activity = AgentsActivity(backend: b, pairing: pairing.id)
         self.agents = agents
         agents.start()
         Task { await self.bootstrap() }

@@ -1,0 +1,106 @@
+// The agents' Live Activity, from the app's side: started while the app is
+// on screen and an agent is at work (iOS lets only a foreground app start
+// one), with its push token handed to the Mac, which keeps it current
+// while the phone sleeps. While the app runs it updates the activity
+// itself as well.
+
+import ActivityKit
+import Foundation
+import UIKit
+
+extension AgentsActivityAttributes.ContentState {
+    /// The Mac's rule (`activityState` in electron/herdr/live-activity.ts).
+    init(_ snap: HerdrSnapshot) {
+        let agents = snap.panes.filter { $0.agent != nil }
+        let blocked = agents.filter { $0.agentStatus == .blocked }
+        let working = agents.filter { $0.agentStatus == .working }
+        let top = blocked.first ?? working.first
+        self.init(
+            working: working.count,
+            blocked: blocked.count,
+            workspace: top.flatMap { snap.workspace($0.workspaceID)?.label } ?? "",
+            agent: top?.agent?.capitalized ?? "",
+            title: top.flatMap { snap.tab($0.tabID)?.displayName } ?? "",
+            status: top?.agentStatus.rawValue ?? "idle"
+        )
+    }
+}
+
+@MainActor
+final class AgentsActivity {
+    private let backend: any Backend
+    private let pairing: String
+    private var activity: Activity<AgentsActivityAttributes>?
+    private var watch: Task<Void, Never>?
+    private var last: AgentsActivityAttributes.ContentState?
+
+    init(backend: any Backend, pairing: String) {
+        self.backend = backend
+        self.pairing = pairing
+        for a in Activity<AgentsActivityAttributes>.activities {
+            if a.attributes.pairing == pairing, activity == nil, a.activityState == .active {
+                follow(a)
+            } else {
+                Task { await a.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
+    }
+
+    func sync(_ snap: HerdrSnapshot) {
+        let state = AgentsActivityAttributes.ContentState(snap)
+        // The same state again still starts one the background couldn't.
+        guard state != last || (activity == nil && state.active) else { return }
+        last = state
+        if let activity {
+            if state.active {
+                Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
+            } else {
+                // The Mac ends it too; whichever lands first wins.
+                Task { await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(.now + 15 * 60)) }
+                self.activity = nil
+            }
+        } else if state.active, UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled {
+            do {
+                let a = try Activity.request(
+                    attributes: AgentsActivityAttributes(pairing: pairing),
+                    content: ActivityContent(state: state, staleDate: nil),
+                    pushType: .token
+                )
+                follow(a)
+            } catch {
+                Log.app.error("live activity not started: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Hands each push token to the Mac, and takes it back when the
+    /// activity ends or is swiped away.
+    private func follow(_ a: Activity<AgentsActivityAttributes>) {
+        activity = a
+        watch?.cancel()
+        watch = Task { [backend, weak self] in
+            let tokens = Task {
+                for await data in a.pushTokenUpdates {
+                    #if DEBUG
+                    let environment = "development"
+                    #else
+                    let environment = "production"
+                    #endif
+                    _ = try? await backend.put("/api/herdr/live-activity", json: ["token": .string(Self.hex(data)), "environment": .string(environment)])
+                }
+            }
+            for await state in a.activityStateUpdates where state == .ended || state == .dismissed {
+                if let data = a.pushToken {
+                    _ = try? await backend.request("DELETE", "/api/herdr/live-activity?token=\(Self.hex(data))", headers: [:], body: nil)
+                }
+                break
+            }
+            tokens.cancel()
+            if self?.activity?.id == a.id { self?.activity = nil }
+        }
+    }
+
+    private nonisolated static func hex(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+}

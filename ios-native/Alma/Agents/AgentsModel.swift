@@ -30,6 +30,8 @@ final class AgentsModel {
     private var socket: (any BackendSocket)?
 
     let cache: AgentCache?
+    /// The Live Activity this Mac's agents show while they work.
+    @ObservationIgnored var activity: AgentsActivity?
 
     init(backend: any Backend, cache: AgentCache? = nil) {
         self.backend = backend
@@ -123,6 +125,7 @@ final class AgentsModel {
             }
             live = true
             clearSettledNotifications()
+            activity?.sync(snapshot)
         case "herdr":
             herdrOnline = j["online"]?.bool ?? true
             if !herdrOnline { snapshot = .empty; live = true }

@@ -41,7 +41,9 @@ targets:
     platform: iOS
     sources:
       - path: Alma
+      - path: Shared
     dependencies:
+      - target: AlmaWidgets
       - package: MarkdownUI
       - package: Highlightr
       - package: WebRTC
@@ -81,6 +83,8 @@ targets:
           - CaskaydiaCoveNerdFontMono-Regular.ttf
           - CaskaydiaCoveNerdFontMono-Bold.ttf
         ITSAppUsesNonExemptEncryption: false
+        # herdr's agents on the lock screen and in the Dynamic Island (AlmaWidgets).
+        NSSupportsLiveActivities: true
         NSCameraUsageDescription: Alma uses the camera to scan the pairing QR code shown on your Mac.
         NSPhotoLibraryUsageDescription: Alma attaches images from your photo library to chat messages.
         NSPhotoLibraryAddUsageDescription: Alma saves images from chats to your photo library when you ask it to.
@@ -110,6 +114,32 @@ targets:
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Alma App Store
           CODE_SIGN_ENTITLEMENTS: Alma/Alma.entitlements
+  # The agents' Live Activity (lock screen and Dynamic Island).
+  AlmaWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AlmaWidgets
+      - path: Shared
+    info:
+      path: AlmaWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Alma
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.yetone.alma.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Alma Widgets App Store
   # Unit tests for the parts that are pure functions of what the Mac sends:
   # screen parsing, reflow, list moves. `xcodebuild test -scheme Alma`.
   AlmaTests:
