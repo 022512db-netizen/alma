@@ -313,6 +313,9 @@ enum TerminalCells {
 
 /// How the screen fits the pane's columns onto the phone.
 enum TerminalWidthMode: String, CaseIterable, Identifiable {
+    /// Wrapped again at the phone's width, at a size you pinch: paragraphs
+    /// the pane wrapped are joined and wrapped to the phone's columns.
+    case reflow
     /// The pane's real width at a size you pinch; scrolls both ways.
     case original
     /// The font shrinks until every column fits the phone's width.
@@ -322,13 +325,15 @@ enum TerminalWidthMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .reflow: "Wrap to Phone"
         case .original: "Original Width"
-        case .fit: "Fit Width"
+        case .fit: "Shrink to Fit"
         }
     }
 
     var symbol: String {
         switch self {
+        case .reflow: "text.justify.left"
         case .original: "arrow.left.and.right"
         case .fit: "arrow.right.and.line.vertical.and.arrow.left"
         }
@@ -463,7 +468,7 @@ final class AgentScreenFeed {
 struct AgentScreenView: View {
     let agents: AgentsModel
     let pane: HerdrPane
-    @AppStorage("agents.screen.widthMode") private var widthMode: TerminalWidthMode = .original
+    @AppStorage("agents.screen.layout") private var widthMode: TerminalWidthMode = .reflow
     @AppStorage("agents.screen.fontSize") private var fontSize: Double = 12
     @State private var feed = AgentScreenFeed()
     @State private var pinchBase: Double?
@@ -486,11 +491,22 @@ struct AgentScreenView: View {
 
     private var shownSize: CGFloat { widthMode == .fit ? fitSize : CGFloat(fontSize) }
 
+    /// The phone's width in cells at the chosen size.
+    private var phoneColumns: Int {
+        let cell = TerminalCells.cell(TerminalFont.current.uiFont(size: CGFloat(fontSize)))
+        guard viewport.width > 0, cell > 0 else { return columns }
+        return max(12, Int((viewport.width - Self.inset * 2) / cell))
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView(widthMode == .fit ? .vertical : [.horizontal, .vertical]) {
+            ScrollView(widthMode == .original ? [.horizontal, .vertical] : .vertical) {
                 VStack(alignment: .leading, spacing: 0) {
-                    TerminalGrid(raw: feed.text, fontSize: shownSize, columns: columns)
+                    if widthMode == .reflow {
+                        TerminalGrid(raw: TerminalReflow.reflow(feed.text, paneColumns: columns, to: phoneColumns), fontSize: shownSize, columns: phoneColumns)
+                    } else {
+                        TerminalGrid(raw: feed.text, fontSize: shownSize, columns: columns)
+                    }
                     Color.clear.frame(width: 1, height: 1).id("end")
                 }
                 .padding(Self.inset)
@@ -499,6 +515,9 @@ struct AgentScreenView: View {
             .defaultScrollAnchor(.bottomLeading)
             .onChange(of: feed.lineCount) { _, _ in proxy.scrollTo("end", anchor: .bottomLeading) }
             .softScrollEdges()
+            // Fill the page whatever the text's width: the columns a
+            // reflowed screen takes come from this size.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Surface.background)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
             .gesture(
