@@ -33,6 +33,7 @@ extension HerdrChatItem {
 
 private struct AssistantText: View {
     let text: String
+    @State private var selecting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -40,11 +41,19 @@ private struct AssistantText: View {
             ForEach(HerdrMedia.imagePaths(in: text), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Markdown only copies a whole block; the sheet picks any part.
+        .contextMenu {
+            MessageMenu(text: text) { selecting = true }
+        } preview: {
+            MessagePreview(text: text, user: false)
+        }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
     }
 }
 
 private struct UserBubble: View {
     let item: HerdrChatItem
+    @State private var selecting = false
 
     var body: some View {
         HStack {
@@ -56,10 +65,15 @@ private struct UserBubble: View {
                     Text(text)
                         .font(.message)
                         .foregroundStyle(Theme.Bubble.userText)
-                        .textSelection(.enabled)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .contextMenu {
+                            MessageMenu(text: text) { selecting = true }
+                        } preview: {
+                            MessagePreview(text: text, user: true)
+                        }
+                        .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
                 }
                 if item.queued {
                     Label("Sent while working", systemImage: "text.line.first.and.arrowtriangle.forward")
