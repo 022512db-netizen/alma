@@ -1384,6 +1384,42 @@ Environment:
             return;
         }
 
+        if (subcmd === 'notify') {
+            const threadId = args[2];
+            const notifyArgs = args.slice(3);
+            const textIdx = notifyArgs.indexOf('--text');
+            const text = (textIdx !== -1 ? notifyArgs[textIdx + 1] || '' : notifyArgs.join(' ')).trim();
+            if (!threadId || !text) {
+                console.error('Usage: alma thread notify <thread-id> <text>   (adds a visible message to the thread without running the model)');
+                process.exit(1);
+            }
+            // While the thread is generating the server answers 409; wait for the turn to end.
+            const deadline = Date.now() + 120_000;
+            for (;;) {
+                let resp;
+                try {
+                    resp = await fetch(`${BASE_URL}/api/threads/${encodeURIComponent(threadId)}/notify`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ text }),
+                    });
+                } catch {
+                    console.error(`Error: Cannot connect to Alma at ${BASE_URL}`);
+                    process.exit(1);
+                }
+                const result = await resp.json().catch(() => ({}));
+                if (resp.ok) {
+                    console.log(`✅ Notice added to thread ${threadId} (message ${result.messageId})`);
+                    return;
+                }
+                if (resp.status !== 409 || Date.now() >= deadline) {
+                    console.error(`❌ Notify failed: HTTP ${resp.status}${result?.error ? ' — ' + result.error : ''}`);
+                    process.exit(1);
+                }
+                await new Promise(resolve => setTimeout(resolve, 2000));
+            }
+        }
+
         if (subcmd === 'switch') {
             const targetId = args[2];
             if (!targetId) {
@@ -1409,7 +1445,7 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma thread <create|delete|search|compact|messages|switch>');
+        console.error('Usage: alma thread <create|delete|search|compact|messages|notify|switch>');
         process.exit(1);
     }
 

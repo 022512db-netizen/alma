@@ -31,6 +31,10 @@ alma thread delete <thread-id>
 # Read thread messages
 alma thread messages <thread-id> [--limit 20]
 
+# Add a visible plain-text message to a thread without running the model
+# (alerts from scripts/monitors; waits while the thread is generating)
+alma thread notify <thread-id> <text>
+
 # Switch current chat to a different thread
 alma thread switch <thread-id>
 

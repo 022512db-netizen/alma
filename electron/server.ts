@@ -6,6 +6,7 @@ import { resolveReasoningEffort } from './effective-reasoning-effort';
 import { isStreamTerminationError } from './stream-termination';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
+import { parseThreadNotice, ThreadNoticeError } from './threadNotice';
 import { messageOriginMetadata } from '../src/lib/conversationTime';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
@@ -5769,6 +5770,30 @@ export class APIServer {
                 if (error instanceof ThreadFileDeliveryError) return res.status(error.status).json({ error: error.message });
                 console.error('[ThreadFileDelivery] Failed:', error);
                 return res.status(500).json({ error: 'File delivery failed' });
+            }
+        });
+
+        // `alma thread notify`: an outside event's plain-text message, no model call.
+        this.app.post('/api/threads/:threadId/notify', (req, res) => {
+            try {
+                const { threadId } = req.params;
+                const text = parseThreadNotice(req.body);
+                const thread = databaseService.getThreadById(threadId);
+                if (!thread) throw new ThreadNoticeError(404, 'Thread not found');
+                // A turn in progress owns the end of the active path; the CLI retries after it.
+                if (this.activeGenerations.has(threadId)) throw new ThreadNoticeError(409, 'Thread is generating');
+                const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+                const [saved] = databaseService.addMessage(
+                    threadId,
+                    { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
+                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true }
+                );
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+                return res.json({ ok: true, messageId: saved.id });
+            } catch (error) {
+                if (error instanceof ThreadNoticeError) return res.status(error.status).json({ error: error.message });
+                console.error('[ThreadNotice] Failed:', error);
+                return res.status(500).json({ error: 'Notice failed' });
             }
         });
 
