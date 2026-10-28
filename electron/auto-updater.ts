@@ -159,6 +159,12 @@ let downloadedVersion: string | null = null;
 // Set while a download was started by the auto-download setting, so its end
 // can leave a "ready to restart" notification.
 let backgroundDownload = false;
+// Set once "restart to update" has been asked for. On macOS, while Squirrel is
+// still staging the update, electron-updater's quitAndInstall() only queues a
+// listener and returns — the button looks dead, people click again, and every
+// click queued another relaunch: two Almas came back (Discord: fishshadow).
+// Cleared on an updater error so a failed install can be retried.
+let installRequested = false;
 
 function getInitialStatus(): AutoUpdateStatusPayload {
     if (lastStatus === null) {
@@ -291,6 +297,7 @@ function registerAutoUpdaterListeners() {
     });
 
     updater.on('error', error => {
+        installRequested = false;
         AUTO_UPDATE_LOGGER.error(`Update error: ${error.message}`);
         broadcastStatus({ status: 'error', detail: error.message, triggeredByUser: manualCheckInProgress });
     });
@@ -609,6 +616,11 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
 }
 
 export function quitAndInstall() {
+    if (installRequested) {
+        AUTO_UPDATE_LOGGER.info('quitAndInstall already requested; ignoring repeat call');
+        return;
+    }
+    installRequested = true;
     // Windows: the NSIS package is the assisted installer (nsis.oneClick: false), so a
     // non-silent install pops the full wizard — welcome page, directory picker, the lot —
     // every time the user clicks "Restart to update". Pass isSilent so the installer runs

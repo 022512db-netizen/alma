@@ -183,8 +183,13 @@ export function AboutSettings(props: AboutSettingsProps) {
         }
     }, [t]);
 
+    const [isRestarting, setIsRestarting] = useState(false);
+    useEffect(() => {
+        if (status.status === 'error') setIsRestarting(false);
+    }, [status.status]);
     const handleRestart = useCallback(() => {
         if (window.almaApp) {
+            setIsRestarting(true);
             window.almaApp.quitAndInstall();
         }
     }, []);
@@ -325,7 +330,12 @@ export function AboutSettings(props: AboutSettingsProps) {
                             </Button>
                         )}
                         {/* Restart button - shown when update is downloaded */}
-                        {isDownloaded && <Button onClick={() => setShowRestartConfirm(true)}>{t('updater.restartNow')}</Button>}
+                        {isDownloaded && (
+                            <Button onClick={() => setShowRestartConfirm(true)} disabled={isRestarting} className="gap-1.5">
+                                {isRestarting && <Loader2 className="h-4 w-4 animate-spin" />}
+                                {isRestarting ? t('updater.restarting') : t('updater.restartNow')}
+                            </Button>
+                        )}
                         {/* Retry button - shown when download failed */}
                         {downloadError && !isDownloading && (
                             <Button variant="outline" onClick={handleDownloadUpdate}>

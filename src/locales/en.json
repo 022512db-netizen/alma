@@ -3106,6 +3106,7 @@
         "downloadFailed": "Download failed. Please try again.",
         "retry": "Retry",
         "restartNow": "Restart Now",
+        "restarting": "Restarting…",
         "restartConfirm": {
             "title": "Restart to Apply Update?",
             "description": "The update has been downloaded. Would you like to restart the application now to apply the update?",

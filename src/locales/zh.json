@@ -3104,6 +3104,7 @@
         "downloadFailed": "下载失败，请重试。",
         "retry": "重试",
         "restartNow": "立即重启",
+        "restarting": "正在重启…",
         "restartConfirm": {
             "title": "重启以应用更新？",
             "description": "更新已下载完成。是否立即重启应用程序以应用更新？",

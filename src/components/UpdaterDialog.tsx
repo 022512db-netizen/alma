@@ -110,8 +110,15 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
         }
     }, [t]);
 
+    // macOS can take a few seconds to stage the update before quitting; without
+    // feedback the button looks dead and gets clicked again.
+    const [isRestarting, setIsRestarting] = useState(false);
+    useEffect(() => {
+        if (status?.status === 'error') setIsRestarting(false);
+    }, [status?.status]);
     const handleRestart = useCallback(() => {
         if (window.almaApp) {
+            setIsRestarting(true);
             window.almaApp.quitAndInstall();
         }
     }, []);
@@ -323,9 +330,9 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                         </Button>
                     )}
                     {isDownloaded && (
-                        <Button size="sm" onClick={handleRestart} className="gap-1.5">
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            {t('updater.restartNow')}
+                        <Button size="sm" onClick={handleRestart} disabled={isRestarting} className="gap-1.5">
+                            {isRestarting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                            {isRestarting ? t('updater.restarting') : t('updater.restartNow')}
                         </Button>
                     )}
                     {downloadError && (
