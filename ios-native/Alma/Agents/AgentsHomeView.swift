@@ -43,12 +43,13 @@ struct AgentsHomeView: View {
     var body: some View {
         let agents = app.agents
         let snapshot = agents?.snapshot ?? .empty
-        // Every question, but only a few finished agents: the rest are in
-        // their workspace below, and a long pile of ticks hides the list.
+        // Questions first, then finished agents.
         let mine = snapshot.needsYou.filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
-        let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }.prefix(3)
+        let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
         List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.Surface.background.ignoresSafeArea())
         .animation(Motion.snappy, value: snapshot)
         .animation(Motion.snappy, value: starting)
         .animation(Motion.snappy, value: selected)
@@ -56,8 +57,7 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         .navigationTitle(current(snapshot)?.label ?? "Agents")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbarTitleMenu { workspacePicker(snapshot) }
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
@@ -91,29 +91,30 @@ struct AgentsHomeView: View {
     }
 
     @ViewBuilder
-    private func workspacePicker(_ snapshot: HerdrSnapshot) -> some View {
-        if snapshot.workspaces.count > 1 {
-            Picker("Workspace", selection: $selected.animation(Motion.snappy)) {
-                Label("All Workspaces", systemImage: "square.stack.3d.up").tag("")
-                ForEach(snapshot.workspaces) { ws in
-                    let blocked = snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked }
-                    Label(ws.label, systemImage: blocked ? "exclamationmark.circle.fill" : "folder").tag(ws.id)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
     private func rows(online: Bool, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
         if !online {
             Label("herdr isn't running on this Mac", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
         }
+        if snapshot.workspaces.count > 1 {
+            WorkspaceBar(snapshot: snapshot, selected: $selected)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+        }
         if !urgent.isEmpty {
             Section("Needs You") {
-                ForEach(urgent) { pane in
-                    NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouRow(snapshot: snapshot, pane: pane) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(urgent) { pane in
+                            NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
+                                .buttonStyle(.pressable)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.vertical, 4)
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
         }
         ForEach(shown(snapshot)) { ws in
@@ -133,7 +134,7 @@ struct AgentsHomeView: View {
                 Button("Close", systemImage: "xmark", role: .destructive) { closing = tab }
             }
             .swipeActions(edge: .leading) {
-                Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }.tint(.indigo)
+                Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
             }
             .contextMenu {
                 Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
@@ -269,22 +270,75 @@ private struct TabRow: View {
     }
 }
 
-private struct NeedsYouRow: View {
+/// One tap to show a single workspace. A dot marks one with an agent
+/// waiting on you.
+private struct WorkspaceBar: View {
+    let snapshot: HerdrSnapshot
+    @Binding var selected: String
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    chip("All", id: "", waiting: false)
+                    ForEach(snapshot.workspaces) { ws in
+                        chip(ws.label, id: ws.id, waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.vertical, 2)
+            }
+            .onAppear { proxy.scrollTo(selected, anchor: .center) }
+        }
+    }
+
+    private func chip(_ title: String, id: String, waiting: Bool) -> some View {
+        let on = selected == id
+        return Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { selected = id }
+        } label: {
+            HStack(spacing: 6) {
+                if waiting { AgentStatusDot(status: .blocked) }
+                Text(title).lineLimit(1)
+            }
+            .font(.subheadline.weight(on ? .semibold : .regular))
+            .foregroundStyle(on ? Theme.Surface.background : Theme.Text.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(on ? Theme.Text.primary : Theme.Surface.composer, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .id(id)
+    }
+}
+
+private struct NeedsYouCard: View {
     let snapshot: HerdrSnapshot
     let pane: HerdrPane
 
     var body: some View {
-        HStack(spacing: 12) {
-            AgentIcon(isAgent: true, status: pane.agentStatus)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(snapshot.name(of: pane)).foregroundStyle(Theme.Text.primary).lineLimit(1)
-                Text([snapshot.workspace(pane.workspaceID)?.label, pane.agentStatus == .blocked ? "Waiting for your answer" : "Finished"]
-                    .compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                AgentStatusDot(status: pane.agentStatus)
+                Text(pane.agentStatus == .blocked ? "Needs input" : pane.agentStatus.label)
             }
+            .font(.caption)
+            .foregroundStyle(Theme.Text.secondary)
+            Text(snapshot.name(of: pane))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Text(snapshot.workspace(pane.workspaceID)?.label ?? "")
+                .font(.caption2)
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
         }
+        .padding(12)
+        .frame(width: 180, height: 104, alignment: .topLeading)
+        .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -310,43 +364,22 @@ private struct StatusAccessory: View {
     }
 }
 
-/// A Settings-style icon: a white glyph on a tile in the status colour.
+/// A quiet tile: the agent's state is the row's trailing accessory, so
+/// the icon only tells an agent from a shell.
 struct AgentIcon: View {
     let isAgent: Bool
     let status: AgentStatus
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(status.tileColor.gradient)
-            .frame(width: 30, height: 30)
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .fill(Theme.Surface.composer)
+            .frame(width: 36, height: 36)
             .overlay {
-                Image(systemName: isAgent ? status.glyph : "terminal.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                Image(systemName: isAgent ? "sparkle" : "terminal")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.Text.secondary)
                     .symbolEffect(.pulse, isActive: status == .working)
-                    .contentTransition(.symbolEffect(.replace))
             }
-            .animation(Motion.snappy, value: status)
-    }
-}
-
-extension AgentStatus {
-    var tileColor: Color {
-        switch self {
-        case .blocked: .orange
-        case .working: .blue
-        case .done: .green
-        case .idle, .unknown: .gray
-        }
-    }
-
-    var glyph: String {
-        switch self {
-        case .blocked: "hand.raised.fill"
-        case .working: "sparkle"
-        case .done: "checkmark"
-        case .idle, .unknown: "sparkle"
-        }
     }
 }
 
