@@ -289,7 +289,7 @@ import {
 import { condenseErrorResponseBody, toPublicGenerationError, isTokenLimitError as isTokenLimitErrorNarrow } from './generation-error';
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
-import { mergeAutoSelection } from './autoSelectionOrder';
+import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
@@ -18980,9 +18980,12 @@ ${memoryList}`;
 
                 // Pre-resolve tool models once to avoid redundant isAuthenticated() calls
                 // (each call involves expensive keychain I/O for plugin providers)
+                // A background-task notice reuses the thread's earlier picks (see picksNewAutoSelection).
+                const analyzesNewPicks = picksNewAutoSelection(opts?.source);
                 const needsToolModel =
-                    (useAutoToolSelection && userTextForAnalysis.trim()) ||
-                    (useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0);
+                    analyzesNewPicks &&
+                    ((useAutoToolSelection && userTextForAnalysis.trim()) ||
+                        (useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0));
                 const needsMemoryToolModel = userTextForAnalysis.trim();
 
                 const [preResolvedToolModel, preResolvedMemoryToolModel] = await Promise.all([
@@ -19001,7 +19004,7 @@ ${memoryList}`;
                 _perfPhase('tool model pre-resolution');
 
                 const toolAnalysisPromise =
-                    useAutoToolSelection && userTextForAnalysis.trim()
+                    analyzesNewPicks && useAutoToolSelection && userTextForAnalysis.trim()
                         ? analyzeToolsForMessage(
                               userTextForAnalysis,
                               (progress: ToolAnalysisProgress) => {
@@ -19057,7 +19060,7 @@ ${memoryList}`;
                     : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> });
 
                 const skillAnalysisPromise =
-                    useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0
+                    analyzesNewPicks && useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0
                         ? analyzeSkillsForMessage(
                               userTextForAnalysis,
                               skillsForAnalysis,

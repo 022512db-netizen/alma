@@ -17,3 +17,20 @@ export function mergeAutoSelection(earlier: Iterable<string>, current: Iterable<
     for (const id of current ?? []) merged.add(id);
     return [...merged];
 }
+
+/**
+ * Whether a turn may add new auto-selected tools and skills, or must reuse the
+ * thread's earlier picks as they are.
+ *
+ * A background-task notice is server text, not a new request: it names
+ * BashOutput and TaskOutput, so the tool analysis reliably picked whichever of
+ * them the thread did not have yet. That added a tool, tools sit at the very
+ * front of the prompt-cache prefix, and the resumed turn wrote the whole
+ * conversation to cache again (Discord #bug-report: Margma — "依旧百分百复现",
+ * a full miss on every background-task resume, Claude via Magpie). The tools
+ * that finish the work are already there: Bash brings BashOutput and Task
+ * brings TaskOutput (see activeToolSet.ts), and ToolSearch reaches the rest.
+ */
+export function picksNewAutoSelection(source: string | undefined): boolean {
+    return source !== 'background-resume';
+}
