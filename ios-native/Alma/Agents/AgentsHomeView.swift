@@ -55,6 +55,7 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortChats") private var chatSort = AgentSort.herdr
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     @State private var creatingWorkspace = false
+    @State private var editMode = EditMode.inactive
 
     var body: some View {
         let agents = app.agents
@@ -63,6 +64,8 @@ struct AgentsHomeView: View {
         let mine = snapshot.needsYou.filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
         let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
         List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
+        // A long press opens a row's menu, so dragging waits for Reorder.
+        .environment(\.editMode, $editMode)
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
@@ -80,23 +83,34 @@ struct AgentsHomeView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                // The indexes and the rarer action live here, out of the
-                // way of the conversations.
-                Menu("More", systemImage: "ellipsis") {
-                    if workspaceID == nil, !snapshot.workspaces.isEmpty {
-                        Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
-                        Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
-                        Divider()
-                    }
-                    Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
-                        .disabled(agents?.connected != true || agents?.herdrOnline == false)
-                    Divider()
-                    sortMenu("Sort Chats", selection: $chatSort)
-                    if workspaceID == nil { sortMenu("Sort Spaces", selection: $spaceSort) }
+            if editMode.isEditing {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { withAnimation(Motion.snappy) { editMode = .inactive } }
                 }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    // The indexes and the rarer action live here, out of the
+                    // way of the conversations.
+                    Menu("More", systemImage: "ellipsis") {
+                        if workspaceID == nil, !snapshot.workspaces.isEmpty {
+                            Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
+                            Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
+                            Divider()
+                        }
+                        Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
+                            .disabled(agents?.connected != true || agents?.herdrOnline == false)
+                        Divider()
+                        Button("Reorder Chats", systemImage: "line.3.horizontal") {
+                            chatSort = .herdr
+                            withAnimation(Motion.snappy) { editMode = .active }
+                        }
+                        .disabled(snapshot.tabs.count < 2)
+                        sortMenu("Sort Chats", selection: $chatSort)
+                        if workspaceID == nil { sortMenu("Sort Spaces", selection: $spaceSort) }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
             }
-            ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
         }
         .sheet(isPresented: $creatingWorkspace) {
             if let agents {
@@ -195,8 +209,12 @@ struct AgentsHomeView: View {
 
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         NavigationLink(value: route(for: tab, in: snapshot)) { TabRow(snapshot: snapshot, tab: tab) }
+            // No destructive role: on a swipe that deletes the row at once,
+            // before the alert is answered, and the list crashed when the
+            // close then landed on a row it had already dropped.
             .swipeActions(edge: .trailing) {
-                Button("Close", systemImage: "xmark", role: .destructive) { closing = tab }
+                Button("Close", systemImage: "xmark") { closing = tab }
+                    .tint(.red)
             }
             .swipeActions(edge: .leading) {
                 Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
@@ -340,6 +358,12 @@ private struct TabDialogs: ViewModifier {
                 }
             } message: {
                 Text("Everything running in this tab on your Mac stops.")
+            }
+            // A tab closed on the Mac meanwhile has nothing left to ask about.
+            .onChange(of: agents?.snapshot.tabs.map(\.id)) { _, ids in
+                guard let ids else { return }
+                if let tab = closing, !ids.contains(tab.id) { closing = nil }
+                if let tab = renaming, !ids.contains(tab.id) { renaming = nil }
             }
     }
 }

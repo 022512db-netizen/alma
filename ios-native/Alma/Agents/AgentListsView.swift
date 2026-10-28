@@ -8,6 +8,7 @@ import SwiftUI
 struct SpacesView: View {
     @Environment(AppModel.self) private var app
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
+    @State private var editMode = EditMode.inactive
 
     var body: some View {
         let snapshot = app.agents?.snapshot ?? .empty
@@ -23,12 +24,25 @@ struct SpacesView: View {
                 Task { try? await agents.move(spaces[i], to: to) }
             } : nil)
         }
+        .environment(\.editMode, $editMode)
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
         .animation(Motion.snappy, value: snapshot)
         .navigationTitle("Spaces")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if editMode.isEditing {
+                    Button("Done") { withAnimation(Motion.snappy) { editMode = .inactive } }
+                } else if spaces.count > 1 {
+                    Button("Reorder", systemImage: "line.3.horizontal") {
+                        spaceSort = .herdr
+                        withAnimation(Motion.snappy) { editMode = .active }
+                    }
+                }
+            }
+        }
         .refreshable { app.agents?.kick() }
         .overlay {
             if snapshot.workspaces.isEmpty {
