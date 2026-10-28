@@ -6886,6 +6886,7 @@ export class APIServer {
         registerHerdrRoutes(this.app, {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),
             onAgentNeedsYou: firePhoneAgentNotification,
+            onLiveActivity: push => mobilePush?.updateActivity(push),
         });
         // The card-scoped consultant (explains/suggests only; no write path to the card)
         registerProjectCardConsultRoutes(this.app);

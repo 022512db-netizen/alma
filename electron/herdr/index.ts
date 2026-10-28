@@ -14,6 +14,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
+import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes } from './mutes';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
@@ -99,6 +100,8 @@ export interface HerdrOptions {
      * should buzz (it stays quiet while someone is at the desk).
      */
     onAgentNeedsYou?: (alert: HerdrAgentAlert) => void;
+    /** Sends an update for the phone's Live Activity (APNs `liveactivity`). */
+    onLiveActivity?: (push: HerdrActivityPush) => void;
 }
 
 export interface HerdrAgentAlert {
@@ -125,6 +128,7 @@ class HerdrService {
     readonly hub: HerdrHub;
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
+    readonly activity: HerdrLiveActivity;
     private phoneSeenFile: string;
     private phoneSeen: boolean;
 
@@ -137,8 +141,10 @@ class HerdrService {
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
+        this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
         this.hub.join(message => {
             if (message.type === 'status') this.statusChanged(message.change);
+            if (message.type === 'snapshot') this.activity.update(message.snapshot);
         });
         this.hub.start();
     }
@@ -267,6 +273,20 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const id = req.body?.workspace;
         if (typeof id !== 'string' || !id) return res.status(400).json({ error: { code: 'bad_request', message: 'workspace is required' } });
         res.json({ workspaces: svc.mutes.set(id, req.body?.muted !== false) });
+    });
+
+    // The phone's Live Activity: its push token, while the activity lasts.
+    app.put('/api/herdr/live-activity', (req: Request, res: Response) => {
+        const token = typeof req.body?.token === 'string' ? req.body.token.toLowerCase() : '';
+        if (!/^[0-9a-f]{64,200}$/.test(token)) return res.status(400).json({ error: { code: 'bad_request', message: 'token is required' } });
+        const environment = req.body?.environment === 'development' ? 'development' : 'production';
+        svc.activity.register({ token, environment }, svc.hub.currentSnapshot());
+        res.json({ ok: true });
+    });
+
+    app.delete('/api/herdr/live-activity', (req: Request, res: Response) => {
+        svc.activity.unregister(typeof req.query.token === 'string' ? req.query.token.toLowerCase() : undefined);
+        res.json({ ok: true });
     });
 
     app.post('/api/herdr/rpc', async (req: Request, res: Response) => {

@@ -1,0 +1,154 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * The phone's Live Activity for herdr's agents: how many are working, how
+ * many wait on the user, and the one that matters most. The phone starts
+ * it (only an app on screen may) and hands over its push token; from then
+ * on the Mac keeps it current through the relay, since a phone in a pocket
+ * runs no code of its own. Ending it gives the token up: the next activity
+ * brings a new one.
+ */
+export interface HerdrActivityState {
+    working: number;
+    blocked: number;
+    /** The agent shown: the first one waiting on the user, else the first at work. */
+    workspace: string;
+    agent: string;
+    title: string;
+    status: string;
+}
+
+export interface HerdrActivityToken {
+    token: string;
+    environment: 'production' | 'development';
+}
+
+export interface HerdrActivityPush extends HerdrActivityToken {
+    payload: Record<string, unknown>;
+    /** 10 for what the user should see now, 5 for the rest (Apple budgets 10s). */
+    priority: 5 | 10;
+}
+
+interface Snap {
+    workspaces?: { workspace_id: string; label?: string | null }[];
+    tabs?: { tab_id: string; label?: string | null; number?: number }[];
+    panes?: { pane_id: string; tab_id: string; workspace_id: string; agent?: string | null; agent_status?: string | null }[];
+}
+
+/** The same rule the phone draws its first state with (AgentsActivity.swift). */
+export function activityState(snapshot: unknown): HerdrActivityState {
+    const snap = (snapshot ?? {}) as Snap;
+    const agents = (snap.panes ?? []).filter(p => p.agent);
+    const blocked = agents.filter(p => p.agent_status === 'blocked');
+    const working = agents.filter(p => p.agent_status === 'working');
+    const top = blocked[0] ?? working[0];
+    const tab = top && snap.tabs?.find(t => t.tab_id === top.tab_id);
+    const agent = top?.agent ?? '';
+    return {
+        working: working.length,
+        blocked: blocked.length,
+        workspace: (top && snap.workspaces?.find(w => w.workspace_id === top.workspace_id)?.label) || '',
+        agent: agent ? agent.charAt(0).toUpperCase() + agent.slice(1) : '',
+        title: tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '',
+        status: top?.agent_status ?? 'idle',
+    };
+}
+
+const UPDATE_GAP_MS = 3_000;
+/** How long an ended activity stays on the lock screen. */
+const LINGER_S = 15 * 60;
+
+export class HerdrLiveActivity {
+    private token: HerdrActivityToken | null = null;
+    private last: string | null = null;
+    private lastBlocked = 0;
+    private sentAt = 0;
+    private pending: ReturnType<typeof setTimeout> | null = null;
+    private latest: unknown = null;
+
+    constructor(
+        private readonly file: string,
+        private readonly send: (push: HerdrActivityPush) => void,
+        private readonly now: () => number = Date.now
+    ) {
+        try {
+            const t = JSON.parse(fs.readFileSync(file, 'utf8')) as HerdrActivityToken;
+            if (typeof t.token === 'string') this.token = t;
+        } catch {
+            /* none yet */
+        }
+    }
+
+    get active(): boolean {
+        return this.token !== null;
+    }
+
+    register(token: HerdrActivityToken, snapshot: unknown): void {
+        this.token = token;
+        this.last = null;
+        this.lastBlocked = activityState(snapshot).blocked;
+        this.save();
+        this.update(snapshot);
+    }
+
+    unregister(token?: string): void {
+        if (token && this.token?.token !== token) return;
+        this.token = null;
+        this.last = null;
+        if (this.pending) clearTimeout(this.pending);
+        this.pending = null;
+        this.save();
+    }
+
+    /**
+     * A new snapshot. Pushes only when what the activity shows changed, and
+     * a burst of changes goes out as one; an agent starting to wait on the
+     * user goes at once.
+     */
+    update(snapshot: unknown): void {
+        if (!this.token) return;
+        this.latest = snapshot;
+        const state = activityState(snapshot);
+        const json = JSON.stringify(state);
+        if (json === this.last) return;
+        const urgent = state.blocked > this.lastBlocked;
+        const wait = this.sentAt + UPDATE_GAP_MS - this.now();
+        if (!urgent && wait > 0) {
+            this.pending ??= setTimeout(() => {
+                this.pending = null;
+                this.update(this.latest);
+            }, wait);
+            return;
+        }
+        this.push(state, json, urgent);
+    }
+
+    private push(state: HerdrActivityState, json: string, urgent: boolean): void {
+        const token = this.token;
+        if (!token) return;
+        const timestamp = Math.floor(this.now() / 1000);
+        const end = state.working === 0 && state.blocked === 0;
+        const aps: Record<string, unknown> = { timestamp, event: end ? 'end' : 'update', 'content-state': state };
+        if (end) aps['dismissal-date'] = timestamp + LINGER_S;
+        // No alert: the agent's own notification already buzzes.
+        this.send({ ...token, payload: { aps }, priority: urgent || end ? 10 : 5 });
+        this.last = json;
+        this.lastBlocked = state.blocked;
+        this.sentAt = this.now();
+        if (end) this.unregister();
+    }
+
+    private save(): void {
+        try {
+            if (!this.token) {
+                fs.rmSync(this.file, { force: true });
+                return;
+            }
+            fs.mkdirSync(path.dirname(this.file), { recursive: true });
+            fs.writeFileSync(this.file, JSON.stringify(this.token));
+        } catch {
+            /* the token only lasts this run */
+        }
+    }
+}

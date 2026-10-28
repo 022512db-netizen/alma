@@ -39,6 +39,10 @@ export interface MobilePushNotification {
     environment: MobilePushEnvironment;
     /** Same id for updates of the same thing: APNs keeps only the newest. */
     collapseId?: string;
+    /** APNs push type; `alert` when absent. A Live Activity takes `liveactivity`. */
+    pushType?: 'alert' | 'liveactivity';
+    /** APNs priority; 10 when absent. */
+    priority?: 5 | 10;
     payload: Record<string, unknown>;
 }
 
@@ -185,6 +189,19 @@ export class MobilePushService {
         };
         if (!this.transport.send(frame)) return null;
         return frame;
+    }
+
+    /**
+     * A Live Activity update, to the activity's own push token (not a
+     * device token). False when there is no relay socket to carry it.
+     */
+    updateActivity(update: { token: string; environment: MobilePushEnvironment; payload: Record<string, unknown>; priority: 5 | 10 }): boolean {
+        const frame: MobilePushFrame = {
+            t: 'push',
+            id: `p${++this.counter}-${Date.now().toString(36)}`,
+            notifications: [{ ...update, pushType: 'liveactivity' }],
+        };
+        return this.transport.send(frame);
     }
 
     /** The relay's answer: prune tokens APNs will never deliver to again. */
