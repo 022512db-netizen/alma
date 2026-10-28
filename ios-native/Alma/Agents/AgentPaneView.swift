@@ -72,6 +72,15 @@ struct AgentPaneView: View {
             .fullScreenCover(item: $lightbox.item) { item in
                 ImageLightboxView(item: item, dismiss: { lightbox.item = nil })
             }
+            #if DEBUG
+            .onAppear {
+                // The desktop sheet for a simulator run: ALMA_DEV_SCREEN=desktop.
+                if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "desktop", desktop == nil {
+                    desktop = ScreenLiveModel(app: app)
+                    showDesktop = true
+                }
+            }
+            #endif
             .sheet(isPresented: $showDesktop) {
                 if let desktop {
                     NavigationStack {

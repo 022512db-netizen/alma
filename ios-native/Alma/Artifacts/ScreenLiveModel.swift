@@ -50,6 +50,7 @@ final class ScreenLiveModel {
     @ObservationIgnored private var rtc: BrowserRTC?
     @ObservationIgnored private var rtcAttempts = 0
     @ObservationIgnored private var rtcRetry: Task<Void, Never>?
+    @ObservationIgnored private var videoWatchdog: Task<Void, Never>?
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var holders = 0
@@ -228,6 +229,7 @@ final class ScreenLiveModel {
             case .state(let state):
                 NSLog("[ScreenLive] rtc %@", state)
                 rtcState = state
+                if state == "connected" { watchForVideo() }
                 if state == "failed" || state == "closed" {
                     stopRTC(state: state)
                     scheduleRTCRetry()
@@ -240,6 +242,21 @@ final class ScreenLiveModel {
         }
         rtc = peer
         sendOnSocket(["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly)])
+    }
+
+    /// The Mac stops sending stills once the link connects, so a video the
+    /// phone cannot draw (a decoder that refuses the stream, packets that
+    /// never arrive) would leave the picture empty for good. With no first
+    /// frame soon after connecting, fall back to stills for this session.
+    private func watchForVideo() {
+        videoWatchdog?.cancel()
+        videoWatchdog = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, !Task.isCancelled, rtcState == "connected", !videoReady else { return }
+            NSLog("[ScreenLive] no video frame 5s after connecting; staying on stills")
+            rtcAttempts = 3
+            stopRTC(state: "failed")
+        }
     }
 
     private func scheduleRTCRetry() {
@@ -255,6 +272,8 @@ final class ScreenLiveModel {
     private func stopRTC(state: String) {
         rtcRetry?.cancel()
         rtcRetry = nil
+        videoWatchdog?.cancel()
+        videoWatchdog = nil
         let had = rtc != nil
         rtc?.close()
         rtc = nil
