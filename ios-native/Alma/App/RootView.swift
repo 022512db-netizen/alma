@@ -28,6 +28,7 @@ struct RootView: View {
         }
         .foregroundStyle(Theme.Text.primary)
         .background(Theme.Surface.background.ignoresSafeArea())
+        .overlay(alignment: .top) { LocalRouteNote() }
         .alert("Connect this iPhone to Alma?", isPresented: Binding(get: { app.pendingPairingLink != nil }, set: { if !$0 { app.pendingPairingLink = nil } })) {
             Button("Connect") {
                 if let l = app.pendingPairingLink { try? app.pair(with: l) }
@@ -90,3 +91,57 @@ private struct DevMessageSurfaces: View {
     }
 }
 #endif
+
+/// A short note when the link to the Mac leaves the relay for the local
+/// network: same Mac, a shorter road. It drops in under the status bar and
+/// leaves on its own.
+private struct LocalRouteNote: View {
+    @Environment(AppModel.self) private var app
+    @State private var shown: Date?
+
+    var body: some View {
+        ZStack {
+            if shown != nil {
+                HStack(spacing: 10) {
+                    Image(systemName: "wifi")
+                        .font(.subheadline.weight(.semibold))
+                        .symbolEffect(.variableColor.iterative, options: .nonRepeating)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("On your local Wi-Fi")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Straight to your Mac. Faster and smoother.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.leading, 16)
+                .padding(.trailing, 20)
+                .padding(.vertical, 10)
+                .floatingChrome(Capsule(), interactive: false)
+                .padding(.top, 6)
+                .onTapGesture { withAnimation(Motion.snappy) { shown = nil } }
+                .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.78), value: shown)
+        #if DEBUG
+        .task {
+            // The note for a simulator run: ALMA_DEV_ROUTE_NOTE=1.
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE_NOTE"] != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            app.movedToLocal = .now
+        }
+        #endif
+        .onChange(of: app.movedToLocal) { _, at in
+            guard let at else { return }
+            shown = at
+            Haptics.selection()
+            Task {
+                try? await Task.sleep(for: .seconds(ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE_NOTE"] != nil ? 60 : 3.2))
+                if shown == at { shown = nil }
+            }
+        }
+    }
+}

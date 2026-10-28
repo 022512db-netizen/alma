@@ -34,7 +34,19 @@ final class AppModel {
     private(set) var status: ConnectionStatus = .unpaired
     /// Which road a relay pairing's tunnel is on right now: straight to the
     /// Mac on this network, or through the relay. Nil while not connected.
-    private(set) var route: TunnelRoute?
+    private(set) var route: TunnelRoute? {
+        didSet {
+            guard let route else { return }
+            // Off the relay and onto the Mac's own network: worth a word.
+            if route == .direct, lastRoute == .relay { movedToLocal = .now }
+            lastRoute = route
+        }
+    }
+    /// The road before the last one, through the gaps of a switch.
+    @ObservationIgnored private var lastRoute: TunnelRoute?
+    /// When the tunnel last moved from the relay onto the local network;
+    /// the root shows a short note.
+    var movedToLocal: Date?
     /// Bumped each time a backend is stood up. A chat page on screen
     /// re-attaches and reloads on the change, so a page opened across a
     /// re-pair never keeps a spinner or an empty list from the old link.
@@ -177,6 +189,7 @@ final class AppModel {
             : DirectBackend(base: pairing.link.target)
         backend = b
         route = nil
+        lastRoute = nil
         if let relay = b as? RelayBackend {
             let onRoute: @Sendable (TunnelRoute?) -> Void = { [weak self] r in
                 guard let model = self else { return }
