@@ -75,8 +75,8 @@ export class HerdrTranscript {
         private readonly images: HerdrImageStore | null,
         /** A subagent's own file, where every line is a sidechain line. */
         private readonly sidechain = false,
-        /** Whose session file this is: Claude Code's or pi's. */
-        readonly format: 'claude' | 'pi' = 'claude'
+        /** Whose session file this is: Claude Code's, pi's or Codex's. */
+        readonly format: 'claude' | 'pi' | 'codex' = 'claude'
     ) {}
 
     /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
@@ -136,7 +136,7 @@ export class HerdrTranscript {
      * user's own messages are returned, not task notifications.
      */
     pendingQueue(tail = QUEUE_TAIL): HerdrQueuedMessage[] {
-        if (this.format === 'pi') return [];
+        if (this.format !== 'claude') return [];
         const fd = fs.openSync(this.path, 'r');
         let buf: Buffer;
         try {
@@ -160,6 +160,7 @@ export class HerdrTranscript {
      */
     parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
         if (this.format === 'pi') return this.parsePi(buf, tools);
+        if (this.format === 'codex') return this.parseCodex(buf, tools);
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
         const emitted = new Set<string>();
@@ -290,8 +291,7 @@ export class HerdrTranscript {
             }
             const m = e?.type === 'message' ? e.message : undefined;
             if (!m || typeof m !== 'object') continue;
-            const blocks: PiContent[] =
-                typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content : [];
+            const blocks: PiContent[] = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content : [];
             switch (m.role) {
                 case 'user': {
                     const texts: string[] = [];
@@ -395,6 +395,147 @@ export class HerdrTranscript {
         }
         if (tools) for (const [k, v] of local) tools.set(k, v);
         return out.map(item => (item.tool ? { ...item, tool: { ...item.tool } } : { ...item }));
+    }
+
+    /**
+     * The same for a Codex rollout file: Responses API items, one per line
+     * (`response_item`), with tool calls and their outputs as items of
+     * their own. Shell calls are drawn as Claude Code's Bash.
+     */
+    private parseCodex(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
+        const out: HerdrChatItem[] = [];
+        const local = new Map<string, HerdrChatItem>();
+        const emitted = new Set<string>();
+        let pos = 0;
+        while (pos < buf.length) {
+            let nl = buf.indexOf(NEWLINE, pos);
+            if (nl < 0) nl = buf.length;
+            const line = buf.subarray(pos, nl);
+            pos = nl + 1;
+            if (line.indexOf('"response_item"') < 0 && line.indexOf('"turn_aborted"') < 0 && line.indexOf('"compacted"') < 0) continue;
+            let e: { type?: string; timestamp?: string; payload?: CodexItem };
+            try {
+                e = JSON.parse(line.toString('utf8'));
+            } catch {
+                continue;
+            }
+            const p = e?.payload;
+            if (!p || typeof p !== 'object') continue;
+            const time = e.timestamp || undefined;
+            // Not every item carries an ID; the line itself is stable.
+            const id = p.id || 'codex-' + crypto.createHash('sha1').update(line).digest('hex').slice(0, 16);
+            if (e.type === 'compacted') {
+                out.push({ id, kind: 'notice', time, text: 'Context compacted' });
+                continue;
+            }
+            if (e.type === 'event_msg') {
+                if (p.type === 'turn_aborted') out.push({ id, kind: 'notice', time, text: 'Interrupted' });
+                continue;
+            }
+            if (e.type !== 'response_item') continue;
+            switch (p.type) {
+                case 'message': {
+                    const blocks = Array.isArray(p.content) ? p.content : [];
+                    const text = blocks
+                        .filter(b => b?.type === 'input_text' || b?.type === 'output_text')
+                        .map(b => b.text ?? '')
+                        .join('\n');
+                    if (p.role === 'user') {
+                        // Codex's own context, sent as user messages.
+                        if (text.trimStart().startsWith('# AGENTS.md instructions') || isCodexContext(text)) break;
+                        const images = blocks.flatMap(b => (b?.type === 'input_image' ? (this.storeDataUrl(b.image_url) ?? []) : []));
+                        const item = userItem(id, time, text, images);
+                        if (item) out.push(item);
+                    } else if (p.role === 'assistant') {
+                        if (text.trim()) out.push({ id, kind: 'assistant', time, text: text.trim() });
+                    }
+                    break;
+                }
+                case 'reasoning': {
+                    const text = (p.summary ?? [])
+                        .map(b => b?.text ?? '')
+                        .join('\n\n')
+                        .trim();
+                    if (text) out.push({ id, kind: 'thinking', time, text: truncate(text, 8000) });
+                    break;
+                }
+                case 'function_call':
+                case 'custom_tool_call':
+                case 'local_shell_call': {
+                    const { name, input } = codexTool(p);
+                    const callId = p.call_id ?? id;
+                    const item: HerdrChatItem = {
+                        id,
+                        kind: 'tool',
+                        time,
+                        tool: {
+                            id: callId,
+                            name,
+                            summary: toolSummary(name, input) || undefined,
+                            input: trimInput(input),
+                            done: p.type === 'local_shell_call' && p.status === 'completed',
+                        },
+                    };
+                    local.set(callId, item);
+                    out.push(item);
+                    break;
+                }
+                case 'function_call_output':
+                case 'custom_tool_call_output': {
+                    const key = p.call_id ?? '';
+                    let item = local.get(key);
+                    if (!item && tools) {
+                        item = tools.get(key);
+                        if (item && !emitted.has(item.id)) {
+                            emitted.add(item.id);
+                            out.push(item);
+                        }
+                    }
+                    if (!item?.tool) break;
+                    const { text, images, failed } = this.codexOutput(p.output);
+                    item.tool.result = truncate(text.replace(RE_ANSI, ''), 6000) || undefined;
+                    item.tool.result_images = images.length ? images : undefined;
+                    item.tool.is_error = failed || undefined;
+                    item.tool.done = true;
+                    break;
+                }
+            }
+        }
+        if (tools) for (const [k, v] of local) tools.set(k, v);
+        return out.map(item => (item.tool ? { ...item, tool: { ...item.tool } } : { ...item }));
+    }
+
+    /** A tool's output: plain text, `{output, metadata}` JSON, or content blocks. */
+    private codexOutput(raw: unknown): { text: string; images: HerdrChatImage[]; failed: boolean } {
+        if (Array.isArray(raw)) {
+            const blocks = raw as CodexContent[];
+            return {
+                text: blocks
+                    .filter(b => b?.type === 'input_text' || b?.type === 'output_text')
+                    .map(b => b.text ?? '')
+                    .join('\n'),
+                images: blocks.flatMap(b => (b?.type === 'input_image' ? (this.storeDataUrl(b.image_url) ?? []) : [])),
+                failed: false,
+            };
+        }
+        if (typeof raw !== 'string') return { text: '', images: [], failed: false };
+        if (raw.startsWith('{')) {
+            try {
+                const o = JSON.parse(raw) as { output?: unknown; metadata?: { exit_code?: number } };
+                if (typeof o.output === 'string') return { text: o.output, images: [], failed: (o.metadata?.exit_code ?? 0) !== 0 };
+            } catch {
+                /* plain text that starts with a brace */
+            }
+        }
+        const exit = /^Exit code: (\d+)/m.exec(raw);
+        return { text: raw, images: [], failed: !!exit && exit[1] !== '0' };
+    }
+
+    private storeDataUrl(url: string | undefined): HerdrChatImage | null {
+        const m = url ? /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(url) : null;
+        if (!m || !this.images) return null;
+        const name = this.images.put(m[2], m[1]);
+        return name ? { url: HERDR_IMAGE_PREFIX + name, media_type: m[1] } : null;
     }
 
     private storePiImage(b: PiContent): HerdrChatImage | null {
@@ -693,6 +834,93 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
         default:
             return { name, input: a };
     }
+}
+
+interface CodexContent {
+    type?: string;
+    text?: string;
+    image_url?: string;
+}
+
+interface CodexItem {
+    type?: string;
+    id?: string;
+    role?: string;
+    status?: string;
+    content?: CodexContent[];
+    summary?: { text?: string }[];
+    name?: string;
+    arguments?: string;
+    input?: string;
+    call_id?: string;
+    action?: { command?: string[]; workdir?: string };
+    output?: unknown;
+}
+
+/** `<environment_context>…</environment_context>` and its kin: what Codex tells the model, not what the user typed. */
+function isCodexContext(text: string): boolean {
+    const m = /^\s*<([a-z][a-z0-9_]*)>/.exec(text);
+    return !!m && text.includes(`</${m[1]}>`);
+}
+
+/** A Codex tool call as the Claude Code tool it matches, so the phone draws it the same way. */
+export function codexTool(p: CodexItem): { name: string; input: Record<string, unknown> } {
+    const shell = (cmd: unknown, cwd?: unknown) => {
+        // ["bash", "-lc", "the command"] reads as the command itself.
+        const argv = Array.isArray(cmd) ? cmd.map(String) : typeof cmd === 'string' ? [cmd] : [];
+        const command = argv.length >= 3 && /(^|\/)(ba|z)?sh$/.test(argv[0]) && argv[1].startsWith('-') ? argv.slice(2).join(' ') : argv.join(' ');
+        return { name: 'Bash', input: { command, cwd } };
+    };
+    if (p.type === 'local_shell_call') return shell(p.action?.command, p.action?.workdir);
+    if (p.type === 'custom_tool_call') {
+        const name = p.name ?? 'tool';
+        return name === 'apply_patch' ? { name: 'apply_patch', input: { patch: p.input ?? '' } } : { name, input: { input: p.input ?? '' } };
+    }
+    let args: Record<string, unknown> = {};
+    try {
+        const v: unknown = JSON.parse(p.arguments ?? '{}');
+        if (v && typeof v === 'object') args = v as Record<string, unknown>;
+    } catch {
+        args = { arguments: p.arguments };
+    }
+    switch (p.name) {
+        case 'shell':
+        case 'container.exec':
+            return shell(args.command, args.workdir);
+        case 'exec_command':
+            return shell(args.cmd ?? args.command, args.workdir);
+        default:
+            return { name: p.name ?? 'tool', input: args };
+    }
+}
+
+/**
+ * The rollout file Codex writes for a session, from the thread ID its
+ * herdr integration reports: `rollout-<time>-<id>.jsonl` in a folder per
+ * day under ~/.codex/sessions. Newest days first; a pane's session is
+ * almost always recent.
+ */
+export function findCodexTranscript(id: string, home = os.homedir()): string | null {
+    if (!validSessionId(id)) return null;
+    const root = path.join(home, '.codex', 'sessions');
+    const desc = (dir: string) => {
+        try {
+            return fs.readdirSync(dir).sort().reverse();
+        } catch {
+            return [];
+        }
+    };
+    const suffix = `-${id}.jsonl`;
+    for (const y of desc(root)) {
+        for (const m of desc(path.join(root, y))) {
+            for (const d of desc(path.join(root, y, m))) {
+                const dir = path.join(root, y, m, d);
+                const f = desc(dir).find(f => f.startsWith('rollout-') && f.endsWith(suffix));
+                if (f) return path.join(dir, f);
+            }
+        }
+    }
+    return null;
 }
 
 /**

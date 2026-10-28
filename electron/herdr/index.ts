@@ -16,7 +16,15 @@ import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrMutes } from './mutes';
 import { HerdrScreenStream } from './screen';
-import { HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, findPiTranscript, type HerdrChatItem } from './transcript';
+import {
+    HerdrImageStore,
+    HerdrTranscript,
+    findClaudeSubagent,
+    findClaudeTranscript,
+    findCodexTranscript,
+    findPiTranscript,
+    type HerdrChatItem,
+} from './transcript';
 
 /**
  * Methods the phone may call. A list of what is allowed rather than what
@@ -166,7 +174,7 @@ class HerdrService {
         return snap?.panes?.find(p => p.pane_id === paneId) ?? null;
     }
 
-    /** The transcript of the agent in a pane: Claude Code's or pi's session file. */
+    /** The transcript of the agent in a pane: Claude Code's, pi's or Codex's session file. */
     transcriptFor(paneId: string): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
         const p = this.paneSession(paneId);
         if (!p) return { error: 'pane_not_found' };
@@ -178,6 +186,11 @@ class HerdrService {
             return { transcript: new HerdrTranscript(file, this.images, false, 'pi'), sessionId: s.value };
         }
         if (s.kind !== 'id') return { error: 'no_agent_session' };
+        if (s.agent === 'codex') {
+            const file = findCodexTranscript(s.value);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'codex'), sessionId: s.value };
+        }
         if (s.agent !== 'claude') return { error: 'unsupported_agent' };
         const file = findClaudeTranscript(s.value, p.cwd ?? undefined);
         if (!file) return { error: 'transcript_not_found' };
@@ -275,7 +288,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!agent) return res.json({ error: { code: 'subagent_not_found', message: 'no transcript for this subagent' } });
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
         try {
-            const page = new HerdrTranscript(agent.file, svc.images, true).readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 200, 1, 400));
+            const page = new HerdrTranscript(agent.file, svc.images, true).readBefore(
+                Number.isFinite(before) ? before : -1,
+                clampInt(req.query.limit, 200, 1, 400)
+            );
             res.json({ agent: { type: agent.agentType, description: agent.description, finished: agent.finished }, page });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
