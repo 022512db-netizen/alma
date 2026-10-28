@@ -16,6 +16,8 @@ final class AgentSubagentModel {
         case loading
         case ready
         case missing
+        /// The Mac's Alma predates subagent transcripts.
+        case outdated
         case failed(String)
     }
 
@@ -35,7 +37,7 @@ final class AgentSubagentModel {
     func run(_ backend: any Backend) async {
         while !Task.isCancelled {
             await load(backend)
-            if finished || phase == .missing { return }
+            if finished || phase == .missing || phase == .outdated { return }
             try? await Task.sleep(for: .seconds(2))
         }
     }
@@ -57,7 +59,7 @@ final class AgentSubagentModel {
                 return
             }
             guard let page = HerdrChatPage(json?["page"]) else {
-                if items.isEmpty { phase = .failed("The Mac answered with HTTP \(r.status).") }
+                if items.isEmpty { phase = r.status == 404 ? .outdated : .failed("The Mac answered with HTTP \(r.status).") }
                 return
             }
             if page.items != items { items = page.items }
@@ -107,11 +109,13 @@ struct AgentSubagentSheet: View {
         switch model.phase {
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .missing:
+        case .missing, .outdated:
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    Text("This Claude Code version keeps no transcript for the subagent.")
+                    Text(model.phase == .outdated
+                         ? "Update Alma on your Mac to follow the subagent's own steps. Its result is below."
+                         : "This Claude Code version keeps no transcript for the subagent.")
                         .font(.footnote)
                         .foregroundStyle(Theme.Text.secondary)
                     if let result = tool.result, !result.isEmpty { MarkdownText(text: result) }
