@@ -317,6 +317,7 @@ private struct AgentChatView: View {
             // A tap on the conversation puts the keyboard away, as in Alma's own chats.
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .chatScrollEdges()
+            .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
             .environment(\.herdrPaneID, model.paneID)
             .onChange(of: model.appendCount) { _, _ in
                 // The scroll anchor keeps the end in view while following
@@ -360,13 +361,17 @@ private struct AgentChatView: View {
         }
     }
 
-    /// Pins the end, then once more without animation if rows that just
+    /// Pins the end, then again without animation while rows that just
     /// appeared measured taller than estimated and the end slipped away.
+    /// The arrow's slack is no test here: short of the end is short.
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
         withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
-            if following && !atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+            for _ in 0..<3 where following && endGap.value > 2 {
+                proxy.scrollTo("bottom", anchor: .bottom)
+                try? await Task.sleep(for: .milliseconds(120))
+            }
         }
     }
 }

@@ -149,6 +149,18 @@ extension View {
         }
     }
 
+    /// Calls `action` when the scroll view rests past the end of its
+    /// content: rows that shrank, or a shorter session, leave the offset
+    /// where nothing is drawn, and the page reads blank until scrolled.
+    @ViewBuilder
+    func onRestPastEnd(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.modifier(PastEndWatch(action: action))
+        } else {
+            self
+        }
+    }
+
     /// The conversation: a firm edge under the title so text never reads
     /// through it, a soft one under the floating composer.
     @ViewBuilder
@@ -158,5 +170,28 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+@available(iOS 18, *)
+private struct PastEndWatch: ViewModifier {
+    let action: () -> Void
+    @State private var past = false
+    @State private var idle = true
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { g in
+                let end = max(g.contentSize.height + g.contentInsets.bottom - g.containerSize.height, -g.contentInsets.top)
+                return g.contentOffset.y > end + 1
+            } action: { _, now in
+                past = now
+                if now && idle { action() }
+            }
+            // A pull past the end while dragging is the reader's bounce.
+            .onScrollPhaseChange { _, phase in
+                idle = phase == .idle
+                if idle && past { action() }
+            }
     }
 }
