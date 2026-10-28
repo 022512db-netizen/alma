@@ -18,19 +18,32 @@ import { HerdrScreenStream } from './screen';
 import { HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, findPiTranscript, type HerdrChatItem } from './transcript';
 
 /**
- * Methods the phone may not call: they stop or replace the herdr server,
- * install code on this Mac, or hold a socket open (events go through
- * /ws/herdr instead).
+ * Methods the phone may call. A list of what is allowed rather than what
+ * is not, so a method a newer herdr adds (to stop its server, install code
+ * on this Mac, hold a socket open) stays off the phone until it is named
+ * here. Reads (`*.list`, `*.get`) are always fine.
  */
-const DENIED_METHODS = new Set([
-    'server.stop',
-    'server.live_handoff',
-    'integration.install',
-    'integration.uninstall',
-    'plugin.link',
-    'plugin.unlink',
-    'events.subscribe',
+const ALLOWED_METHODS = new Set([
+    'ping',
+    'agent.prompt',
+    'agent.start',
+    'pane.read',
+    'pane.layout',
+    'pane.send_keys',
+    'pane.send_text',
+    'tab.create',
+    'tab.close',
+    'tab.move',
+    'tab.rename',
+    'workspace.create',
+    'workspace.close',
+    'workspace.move',
+    'workspace.rename',
 ]);
+
+export function phoneMayCall(method: string): boolean {
+    return ALLOWED_METHODS.has(method) || /^[a-z_]+\.(list|get)$/.test(method);
+}
 
 const UPLOAD_TYPES: Record<string, string> = {
     'image/png': '.png',
@@ -139,6 +152,11 @@ class HerdrService {
         this.options.onAgentNeedsYou({ paneId: change.pane_id, title, body });
     }
 
+    /** The agent session a pane is in, as the snapshot says: no file lookups. */
+    sessionOf(paneId: string): string | null {
+        return this.paneSession(paneId)?.agent_session?.value ?? null;
+    }
+
     private paneSession(paneId: string): PaneSession | null {
         const snap = this.hub.currentSnapshot() as { panes?: PaneSession[] } | null;
         return snap?.panes?.find(p => p.pane_id === paneId) ?? null;
@@ -161,6 +179,25 @@ class HerdrService {
         if (!file) return { error: 'transcript_not_found' };
         return { transcript: new HerdrTranscript(file, this.images), sessionId: s.value };
     }
+}
+
+/**
+ * Where an agent's screenshots can be: the home folder (not ~/Library,
+ * which holds other apps' data such as Messages attachments) and the
+ * temporary folders. `p` is already resolved, so a link can't lead out.
+ */
+export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir()): boolean {
+    const real = (dir: string) => {
+        try {
+            return fs.realpathSync(dir);
+        } catch {
+            return dir;
+        }
+    };
+    const inside = (dir: string) => p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+    const h = real(home);
+    if (inside(h)) return !inside(path.join(h, 'Library'));
+    return [tmp, '/tmp', '/private/tmp', '/private/var/folders'].map(real).some(inside);
 }
 
 let service: HerdrService | null = null;
@@ -186,7 +223,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.post('/api/herdr/rpc', async (req: Request, res: Response) => {
         const method = typeof req.body?.method === 'string' ? req.body.method : '';
         if (!method) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {method, params}' } });
-        if (DENIED_METHODS.has(method)) {
+        if (!phoneMayCall(method)) {
             return res.status(403).json({ error: { code: 'forbidden', message: `${method} is not available from the phone` } });
         }
         try {
@@ -246,6 +283,12 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         p = path.normalize(p);
         const type = FILE_TYPES[path.extname(p).toLowerCase()];
         if (!type) return res.status(403).send('only images are served');
+        try {
+            p = fs.realpathSync(p);
+        } catch {
+            return res.status(404).end();
+        }
+        if (!imagePathAllowed(p)) return res.status(403).send('not a place agents keep images');
         let st: fs.Stats;
         try {
             st = fs.statSync(p);
@@ -389,9 +432,11 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
         }
     };
     const timer = setInterval(() => {
-        const current = svc.transcriptFor(pane);
-        if (!('error' in current) && current.sessionId !== sessionId) {
-            send({ type: 'session_changed', session_id: current.sessionId });
+        // The snapshot names the session; finding its file means scanning
+        // folders, which is left to the phone's reload.
+        const current = svc.sessionOf(pane);
+        if (current && current !== sessionId) {
+            send({ type: 'session_changed', session_id: current });
             ws.close(1000, 'session changed');
             return;
         }
