@@ -163,6 +163,41 @@ final class AlmaAPI: Sendable {
         return r.json?["activePath"]?.array?.compactMap(\.string) ?? []
     }
 
+    /// The transcripts of a thread's subagents, one message per agent, keyed
+    /// to the Task call that started it (`parentToolCallId`).
+    func subagentMessages(threadId: String) async throws -> [(toolCallId: String, message: ChatMessage)] {
+        let r = try check(await backend.get("/api/threads/\(threadId)/subagent-messages"))
+        return (r.json?.array ?? []).compactMap { row in
+            guard let call = row["parentToolCallId"]?.string, let m = ChatMessage(row) else { return nil }
+            return (call, m)
+        }
+    }
+
+    /// The subagents still running on a thread, as they stand right now: the
+    /// stored rows lag the stream.
+    func liveSubagents(threadId: String) async throws -> [(toolCallId: String, taskId: String?, message: ChatMessage)] {
+        let r = try check(await backend.get("/api/threads/\(threadId)/subagents/live"))
+        return (r.json?.array ?? []).compactMap { snap in
+            guard let call = snap["context"]?["parentToolCallId"]?.string, let msg = snap["message"], let id = msg["id"]?.string,
+                  let m = ChatMessage(.object(["id": .string(id), "threadId": .string(threadId), "message": msg])) else { return nil }
+            return (call, snap["context"]?["taskId"]?.string, m)
+        }
+    }
+
+    /// A subagent task's status in the Mac's task registry; nil once the
+    /// registry no longer has it (it drops tasks on restart).
+    func agentTask(_ id: String) async throws -> SubagentTaskStatus? {
+        let r = try await backend.get("/api/agents/tasks/\(id)")
+        if r.status == 404 { return nil }
+        return SubagentTaskStatus(try check(r).json?["task"])
+    }
+
+    /// Run an interrupted subagent again from its saved transcript; its
+    /// result lands in the same Task call.
+    func resumeAgentTask(_ id: String) async throws {
+        _ = try check(await backend.post("/api/agents/tasks/\(id)/resume", json: .object([:])))
+    }
+
     struct UploadedImage: Sendable {
         /// Gallery-cache URL on the Mac, usable as a message file part.
         let url: String

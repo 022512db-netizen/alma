@@ -468,6 +468,10 @@ final class AgentScreenFeed {
 struct AgentScreenView: View {
     let agents: AgentsModel
     let pane: HerdrPane
+    /// Put the cursor in the command field on arrival: set when the user
+    /// switched here from the chat to type, not when the pane opens on its
+    /// screen and the keyboard would only hide it.
+    var focusInput = false
     @AppStorage("agents.screen.layout") private var widthMode: TerminalWidthMode = .reflow
     @AppStorage("agents.screen.fontSize") private var fontSize: Double = 12
     @State private var feed = AgentScreenFeed()
@@ -475,6 +479,7 @@ struct AgentScreenView: View {
     @State private var viewport: CGSize = .zero
     @State private var line = ""
     @State private var showKeys = true
+    @FocusState private var lineFocused: Bool
 
     private static let inset: CGFloat = 10
 
@@ -601,6 +606,7 @@ struct AgentScreenView: View {
                         .autocorrectionDisabled()
                         .submitLabel(.send)
                         .onSubmit(send)
+                        .focused($lineFocused)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .frame(minHeight: 36)
@@ -622,6 +628,13 @@ struct AgentScreenView: View {
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
         .task(id: pane.id) { await feed.run(agents, paneID: pane.id) }
+        .task {
+            // After the switch's transition: focus asked for mid-transition
+            // is dropped.
+            guard focusInput else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            lineFocused = true
+        }
     }
 
     private func send() {

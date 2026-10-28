@@ -40,7 +40,7 @@ struct AgentPaneView: View {
             Group {
                 switch current {
                 case .chat: AgentChatView(agents: agents, pane: pane).id(pane.id).transition(.blurReplace)
-                case .screen: AgentScreenView(agents: agents, pane: pane).id(pane.id).transition(.blurReplace)
+                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen).id(pane.id).transition(.blurReplace)
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())

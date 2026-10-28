@@ -492,6 +492,20 @@ final class ThreadModel {
         }
     }
 
+    /// A tool call by id, as the thread has it now: the latest message first,
+    /// since a call is never split across messages.
+    func part(toolCallId id: String) -> Part? {
+        for m in messages.reversed() {
+            if let p = m.parts.first(where: { $0.toolCallId == id }) { return p }
+        }
+        return nil
+    }
+
+    /// The Task / Agent calls that started this chat's subagents, oldest first.
+    var subagentCalls: [Part] {
+        messages.flatMap { m in m.parts.filter(SubagentCall.isSubagent).map { $0.withThread(m.threadId) } }
+    }
+
     func stop() async {
         guard let socket = app.socket else { return }
         try? await socket.stopGeneration(threadId: threadId)

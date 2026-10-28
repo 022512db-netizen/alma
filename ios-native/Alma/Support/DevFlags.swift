@@ -60,9 +60,12 @@ enum DevFlags {
     nonisolated(unsafe) static let dictationSample = ProcessInfo.processInfo.environment["ALMA_DEV_DICTATION_SAMPLE"] == "1"
     /// Pretend the Mac pushed its clipboard over shortly after the Screen page opens.
     nonisolated(unsafe) static let clipboardSample = ProcessInfo.processInfo.environment["ALMA_DEV_CLIPBOARD_SAMPLE"] == "1"
+    /// Open the chat's subagents: "list", or "detail" for the newest one.
+    static let subagents = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS"] ?? ""
     #else
     static let expandAll = false
     static let openFirstTool = false
+    static let subagents = ""
     static let workspaceTab: WorkspaceSheet.Tab = .files
     static let attachFiles: [URL] = []
     static let dropFiles: [URL] = []

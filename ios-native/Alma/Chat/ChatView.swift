@@ -25,6 +25,7 @@ struct ChatView: View {
     @State private var showModelPicker = false
     @State private var rename = RenameDraft()
     @State private var showWorkspace = false
+    @State private var showSubagents = false
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
     /// The floating Mac-screen thumbnail was closed for this turn.
     @State private var screenPIPDismissed = false
@@ -624,6 +625,18 @@ struct ChatView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
+                // Only once the chat has delegated: most never do.
+                if !model.subagentCalls.isEmpty {
+                    Button {
+                        Haptics.selection()
+                        showSubagents = true
+                    } label: {
+                        Image(systemName: "person.2")
+                    }
+                    .accessibilityLabel("Subagents")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 if showsWorkspaceButton {
                     Button {
                         Haptics.selection()
@@ -643,6 +656,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort) }
         .renameThreadAlert($rename)
+        .sheet(isPresented: $showSubagents) { SubagentListSheet(threadId: model.threadId).environment(model) }
         .sheet(isPresented: $showWorkspace, onDismiss: { workspaceTab = DevFlags.workspaceTab }) {
             WorkspaceSheet(ws: model.workspace, tab: $workspaceTab, onImageEdit: applyWorkspaceImageEdit)
         }
@@ -702,6 +716,7 @@ struct ChatView: View {
                 model.workspace.openRequest = .file(file)
             }
             if DevFlags.screenFull { showScreenFull = true }
+            if !DevFlags.subagents.isEmpty { showSubagents = true }
             if DevFlags.annotate { await devOpenAnnotator() }
             #endif
         }

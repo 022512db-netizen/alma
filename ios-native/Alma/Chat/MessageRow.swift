@@ -565,7 +565,7 @@ private struct AssistantRow: View {
                          streaming: streaming && isLast,
                          duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
         case .tools(let parts):
-            ToolGroupRow(parts: parts)
+            ToolGroupRow(parts: parts.map { $0.withThread(message.threadId) })
         case .widget(let p, let html):
             WidgetView(part: p, html: html)
         case .completion(let p):
@@ -894,6 +894,7 @@ struct ToolGroupRow: View {
     @State private var selected: Part?
     @State private var autoOpened = false
     @Environment(WorkspaceModel.self) private var workspace: WorkspaceModel?
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
 
     /// A finished Write/Edit whose file the panel knows about opens its
     /// diff there instead of the raw tool sheet.
@@ -922,7 +923,14 @@ struct ToolGroupRow: View {
             }
         }
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .sheet(item: $selected) { p in ToolDetailSheet(part: p) }
+        .sheet(item: $selected) { p in
+            // A delegated agent opens on its own work, not the Task call's JSON.
+            if SubagentCall.isSubagent(p), let threadId = p.threadIdHint ?? thread?.threadId {
+                SubagentSheet(part: p, threadId: threadId)
+            } else {
+                ToolDetailSheet(part: p)
+            }
+        }
         .task {
             #if DEBUG
             if DevFlags.openFirstTool, !autoOpened, let first = parts.first { autoOpened = true; selected = first }

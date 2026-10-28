@@ -1,0 +1,388 @@
+// A thread's subagents: what each one was asked, what it is doing or did
+// (its own transcript, tool by tool), and a way to start an interrupted one
+// again. Mirrors the desktop's Task card (task-tool.tsx) and its "Resume as
+// new run".
+
+import SwiftUI
+
+/// A subagent task as the Mac's task registry has it.
+struct SubagentTaskStatus: Sendable, Equatable {
+    var status: String
+    var result: String?
+    var error: String?
+
+    init?(_ json: JSONValue?) {
+        guard let status = json?["status"]?.string else { return nil }
+        self.status = status
+        result = json?["result"]?["result"]?.string
+        error = json?["result"]?["error"]?.string
+    }
+
+    var isRunning: Bool { Self.running.contains(status) }
+    static let running: Set<String> = ["created", "resumed", "running"]
+}
+
+/// What a Task / Agent tool call says about the subagent it started.
+struct SubagentCall {
+    let part: Part
+
+    static func isSubagent(_ p: Part) -> Bool { p.isTool && ["Task", "Agent"].contains(p.toolName ?? "") }
+
+    private var input: JSONValue { part.input["args"]?.object != nil ? part.input["args"]! : part.input }
+
+    var description: String {
+        let d = input["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return d.isEmpty ? "Subagent" : d
+    }
+    var prompt: String? { input["prompt"]?.string }
+    var agentType: String? { input["subagent_type"]?.string ?? input["agent_id"]?.string }
+    var model: String? { input["model"]?.string }
+    var taskId: String? { part.output["taskId"]?.string ?? part.output["task_id"]?.string }
+    /// The task's status when the call returned: a background agent returns
+    /// at once, still running.
+    var snapshotStatus: String? { part.output["status"]?.string }
+    var finished: Bool { part.state == "output-available" || part.state == "output-error" }
+
+    var result: String? {
+        let r: String?
+        if let s = part.output.string { r = s }
+        else if let blocks = part.output.array {
+            // ACP (Claude Code) results are content blocks.
+            r = blocks.compactMap { $0["text"]?.string ?? $0["content"]?["text"]?.string }.joined(separator: "\n")
+        } else { r = part.output["result"]?.string ?? part.output["output"]?.string }
+        guard let r, !r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              r != "Task is still running...", r != "Agent started in background. Use TaskOutput to check results." else { return nil }
+        return r
+    }
+    var error: String? { part.output["error"]?.string ?? part.errorText }
+
+    /// Killed with the app: the desktop's isTaskInterruptedByAppRestart.
+    var interrupted: Bool {
+        (part.state == "output-error" && part.errorText == "Interrupted (app restarted)")
+            || part.output["error"]?.string == "Process terminated on app restart"
+    }
+}
+
+@MainActor @Observable
+final class SubagentModel {
+    let threadId: String
+    let toolCallId: String
+    private(set) var transcript: ChatMessage?
+    /// A live snapshot is current: the agent is streaming now.
+    private(set) var live = false
+    private(set) var liveTaskId: String?
+    private(set) var task: SubagentTaskStatus?
+    private(set) var loaded = false
+    private(set) var resuming = false
+    private(set) var resumeError: String?
+
+    init(threadId: String, toolCallId: String) {
+        self.threadId = threadId
+        self.toolCallId = toolCallId
+    }
+
+    func running(_ call: SubagentCall, generating: Bool) -> Bool {
+        if let task { return task.isRunning }
+        if live { return true }
+        if let s = call.snapshotStatus, SubagentTaskStatus.running.contains(s) { return true }
+        return !call.finished && generating
+    }
+
+    /// Keep the transcript current while the agent runs; one read once it
+    /// has finished. `current` gives the Task call as the thread has it now.
+    func run(_ api: AlmaAPI, current: () -> (SubagentCall, Bool)) async {
+        while !Task.isCancelled {
+            let (call, generating) = current()
+            let snapshot = try? await api.liveSubagents(threadId: threadId).first { $0.toolCallId == toolCallId }
+            if let snapshot {
+                transcript = snapshot.message
+                liveTaskId = snapshot.taskId ?? liveTaskId
+            } else if live || !loaded || !running(call, generating: generating) {
+                // Just finished, first look, or the last read: the stored row.
+                if let stored = try? await api.subagentMessages(threadId: threadId).last(where: { $0.toolCallId == toolCallId }) {
+                    transcript = stored.message
+                }
+            }
+            live = snapshot != nil
+            if let id = liveTaskId ?? call.taskId, !call.finished || call.snapshotStatus.map(SubagentTaskStatus.running.contains) == true || task?.isRunning == true {
+                task = try? await api.agentTask(id)
+            }
+            loaded = true
+            guard running(call, generating: generating) || resuming else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+        }
+    }
+
+    func resume(_ api: AlmaAPI, taskId: String) async {
+        resuming = true
+        resumeError = nil
+        do {
+            try await api.resumeAgentTask(taskId)
+            Haptics.notify(.success)
+        } catch {
+            resumeError = error.localizedDescription
+            Haptics.notify(.error)
+        }
+        // The resumed run streams into the same call; the next poll picks it up.
+        try? await Task.sleep(for: .seconds(2))
+        resuming = false
+    }
+}
+
+struct SubagentDetailView: View {
+    let part: Part
+    let threadId: String
+    @Environment(AppModel.self) private var app
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @State private var model: SubagentModel?
+    @State private var showPrompt = false
+    @State private var runToken = 0
+
+    /// The call as the thread has it now (the sheet opened on a copy).
+    private var current: SubagentCall {
+        SubagentCall(part: part.toolCallId.flatMap { thread?.part(toolCallId: $0) } ?? part)
+    }
+    private var generating: Bool { thread?.isGenerating ?? false }
+
+    var body: some View {
+        let call = current
+        let running = model?.running(call, generating: generating) ?? (!call.finished && generating)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(call.description)
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    statusLine(call, running: running)
+                }
+                if call.interrupted, !running, let id = model?.liveTaskId ?? call.taskId {
+                    resumeCard(taskId: id)
+                }
+                if let prompt = call.prompt, !prompt.isEmpty {
+                    DisclosureGroup(isExpanded: $showPrompt) {
+                        Text(prompt)
+                            .font(.callout)
+                            .foregroundStyle(Theme.Text.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 6)
+                    } label: {
+                        Text("Prompt").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Text.primary)
+                    }
+                    .tint(Theme.Text.secondary)
+                }
+                transcript(call, running: running)
+                if let e = model?.task?.error ?? call.error, !running, !call.interrupted {
+                    Text(e).font(.callout).foregroundStyle(Theme.Text.destructive).textSelection(.enabled)
+                }
+            }
+            .padding(Theme.Spacing.gutter)
+        }
+        .navigationTitle(call.agentType ?? "Subagent")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: runToken) {
+            guard let api = app.api, let id = part.toolCallId else { return }
+            let m = model ?? SubagentModel(threadId: threadId, toolCallId: id)
+            model = m
+            await m.run(api) { (current, generating) }
+        }
+        .onChange(of: running) { _, now in
+            // The parent turn picked the agent up again (a resume, a steer):
+            // start polling once more.
+            if now { runToken += 1 }
+        }
+    }
+
+    @ViewBuilder
+    private func statusLine(_ call: SubagentCall, running: Bool) -> some View {
+        HStack(spacing: 6) {
+            if running {
+                ProgressView().controlSize(.mini)
+                Text(model?.live == true ? "Working" : "Running")
+            } else if call.interrupted {
+                Image(systemName: "pause.circle.fill")
+                Text("Interrupted")
+            } else if call.part.state == "output-error" || model?.task?.status == "failed" {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Text.destructive)
+                Text("Failed")
+            } else if call.finished {
+                Image(systemName: "checkmark.circle.fill")
+                Text("Done")
+            } else {
+                Image(systemName: "stop.circle")
+                Text("Stopped")
+            }
+            if let n = model?.transcript?.parts.filter(\.isTool).count, n > 0 {
+                Text("·").foregroundStyle(.tertiary)
+                Text(n == 1 ? "1 tool call" : "\(n) tool calls")
+            }
+            if let m = call.model {
+                Text("·").foregroundStyle(.tertiary)
+                Text(m).lineLimit(1)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.Text.secondary)
+        .contentTransition(.interpolate)
+        .animation(Motion.snappy, value: running)
+    }
+
+    private func resumeCard(taskId: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("The Mac quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat.")
+                .font(.callout)
+                .foregroundStyle(Theme.Text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                Haptics.impact(.light)
+                guard let api = app.api, let model else { return }
+                Task {
+                    await model.resume(api, taskId: taskId)
+                    runToken += 1
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if model?.resuming == true { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
+                    Text(model?.resuming == true ? "Resuming…" : "Resume")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .contentShape(Capsule())
+                .floatingChrome(Capsule(), interactive: false)
+            }
+            .buttonStyle(.pressable)
+            .disabled(model?.resuming == true || !app.status.isOnline)
+            if let e = model?.resumeError {
+                Text(e).font(.footnote).foregroundStyle(Theme.Text.destructive)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func transcript(_ call: SubagentCall, running: Bool) -> some View {
+        if let t = model?.transcript, !t.parts.isEmpty {
+            // The agent's own turn, drawn like any reply. Not the thread's
+            // message: no retry, and its tool rows open their own sheets.
+            MessageRow(message: t, isLast: true, generating: running && model?.live == true)
+                .environment(nil as ThreadModel?)
+                .padding(.horizontal, -Theme.Spacing.gutter)
+            if !running, let r = model?.task?.result ?? call.result, !t.plainText.contains(r.prefix(200)) {
+                resultSection(r)
+            }
+        } else if model?.loaded != true || running {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(model?.loaded == true ? "Starting…" : "Loading…").font(.callout).foregroundStyle(Theme.Text.secondary)
+            }
+            .padding(.vertical, 8)
+        } else if let r = model?.task?.result ?? call.result {
+            resultSection(r)
+        } else if call.error == nil {
+            Text("No transcript").font(.callout).foregroundStyle(.tertiary)
+        }
+    }
+
+    private func resultSection(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Result").font(.caption.weight(.semibold)).foregroundStyle(Theme.Text.secondary)
+            MarkdownText(text: text)
+        }
+    }
+}
+
+/// One subagent, from tapping its Task row.
+struct SubagentSheet: View {
+    let part: Part
+    let threadId: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SubagentDetailView(part: part, threadId: threadId)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+/// Every subagent the chat has started, newest first.
+struct SubagentListSheet: View {
+    let threadId: String
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @Environment(\.dismiss) private var dismiss
+    @State private var path: [String] = []
+
+    private var calls: [Part] { (thread?.subagentCalls ?? []).reversed() }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                ForEach(calls) { p in
+                    NavigationLink(value: p.id) {
+                        SubagentRow(call: SubagentCall(part: p), generating: thread?.isGenerating ?? false)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .overlay {
+                if calls.isEmpty {
+                    ContentUnavailableView("No Subagents", systemImage: "person.2", description: Text("Agents this chat delegates to show up here."))
+                }
+            }
+            .navigationTitle("Subagents")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: String.self) { id in
+                if let p = calls.first(where: { $0.id == id }) {
+                    SubagentDetailView(part: p, threadId: threadId)
+                }
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            #if DEBUG
+            .task {
+                // After the chat has loaded its messages.
+                try? await Task.sleep(for: .seconds(2))
+                if DevFlags.subagents == "detail", path.isEmpty, let first = calls.first { path = [first.id] }
+            }
+            #endif
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct SubagentRow: View {
+    let call: SubagentCall
+    let generating: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if !call.finished && generating || call.snapshotStatus.map(SubagentTaskStatus.running.contains) == true {
+                    ProgressView().controlSize(.small)
+                } else if call.interrupted {
+                    Image(systemName: "pause.circle")
+                } else if call.part.state == "output-error" {
+                    Image(systemName: "xmark.circle").foregroundStyle(Theme.Text.destructive)
+                } else if call.finished {
+                    Image(systemName: "checkmark.circle")
+                } else {
+                    Image(systemName: "stop.circle")
+                }
+            }
+            .font(.body)
+            .foregroundStyle(Theme.Text.secondary)
+            .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(call.description).font(.body).lineLimit(2)
+                if let sub = [call.agentType, call.interrupted ? "Interrupted" : nil].compactMap({ $0 }).first {
+                    Text(sub).font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(1)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
