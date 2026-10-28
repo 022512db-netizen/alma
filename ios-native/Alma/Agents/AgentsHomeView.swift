@@ -72,6 +72,7 @@ struct AgentsHomeView: View {
         }
         .navigationTitle(current(snapshot)?.label ?? "Agents")
         .navigationBarTitleDisplayMode(.inline)
+        .routeSubtitle()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 // The indexes and the rarer action live here, out of the

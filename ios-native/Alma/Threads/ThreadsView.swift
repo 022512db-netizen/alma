@@ -208,6 +208,7 @@ struct ThreadsView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
             .navigationTitle("Alma")
             .navigationBarTitleDisplayMode(.inline)
+            .routeSubtitle()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
