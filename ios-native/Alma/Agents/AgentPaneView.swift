@@ -8,6 +8,12 @@ struct AgentPaneView: View {
     @Environment(AppModel.self) private var app
     let paneID: String
     @State private var mode: Mode?
+    /// Images in the chat open here, full screen, to zoom and pan.
+    @State private var lightbox = Lightbox()
+    /// The Mac's whole desktop, driven from the phone, as in Alma's own
+    /// workspace sheet. Made on first use; it holds a socket only while shown.
+    @State private var desktop: ScreenLiveModel?
+    @State private var showDesktop = false
 
     enum Mode { case chat, screen }
 
@@ -16,8 +22,8 @@ struct AgentPaneView: View {
             let current = mode ?? (pane.hasChat ? .chat : .screen)
             Group {
                 switch current {
-                case .chat: AgentChatView(agents: agents, pane: pane)
-                case .screen: AgentScreenView(agents: agents, pane: pane)
+                case .chat: AgentChatView(agents: agents, pane: pane).transition(.blurReplace)
+                case .screen: AgentScreenView(agents: agents, pane: pane).transition(.blurReplace)
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
@@ -34,8 +40,20 @@ struct AgentPaneView: View {
                                 .font(.caption2)
                                 .foregroundStyle(Theme.Text.secondary)
                                 .lineLimit(1)
+                                .contentTransition(.interpolate)
                         }
+                        .animation(Motion.snappy, value: pane.agentStatus)
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Haptics.selection()
+                        if desktop == nil { desktop = ScreenLiveModel(app: app) }
+                        showDesktop = true
+                    } label: {
+                        Image(systemName: "display")
+                    }
+                    .accessibilityLabel("Control the Mac")
                 }
                 if pane.hasChat {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -50,6 +68,25 @@ struct AgentPaneView: View {
                     }
                 }
             }
+            .environment(lightbox)
+            .fullScreenCover(item: $lightbox.item) { item in
+                ImageLightboxView(item: item, dismiss: { lightbox.item = nil })
+            }
+            .sheet(isPresented: $showDesktop) {
+                if let desktop {
+                    NavigationStack {
+                        ScreenLiveView(live: desktop)
+                            .navigationTitle("Mac")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("Done") { showDesktop = false }
+                                }
+                            }
+                    }
+                    .presentationDragIndicator(.visible)
+                }
+            }
         } else if app.agents?.connected == false || app.agents == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -58,13 +95,29 @@ struct AgentPaneView: View {
     }
 }
 
+/// An agent's state as a dot. One waiting on you breathes out a soft ring,
+/// so it reads from across the screen without shouting.
 struct AgentStatusDot: View {
     let status: AgentStatus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Circle()
             .fill(status.color)
             .frame(width: 7, height: 7)
+            .background {
+                if status == .blocked && !reduceMotion {
+                    PhaseAnimator([false, true]) { out in
+                        Circle()
+                            .fill(status.color)
+                            .scaleEffect(out ? 2.6 : 1)
+                            .opacity(out ? 0 : 0.45)
+                    } animation: { out in
+                        out ? .easeOut(duration: 1.6) : .linear(duration: 0)
+                    }
+                }
+            }
+            .animation(Motion.snappy, value: status)
     }
 }
 
@@ -87,6 +140,14 @@ private struct AgentChatView: View {
     let pane: HerdrPane
     @State private var model: AgentChatModel
     @State private var atBottom = true
+    @State private var viewport: CGFloat = 0
+    /// Bumped by the composer on each send.
+    @State private var sentCount = 0
+    /// Follow new items until then, even when the reader is scrolled up:
+    /// the message just sent is still on its way back from the Mac.
+    @State private var followUntil = Date.distantPast
+    /// What Claude Code offers to send next, read off its prompt line.
+    @State private var suggestion: String?
 
     init(agents: AgentsModel, pane: HerdrPane) {
         self.agents = agents
@@ -112,52 +173,124 @@ private struct AgentChatView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                if pane.agentStatus == .blocked { AgentPromptBanner(agents: agents, pane: pane) }
-                if pane.agentStatus == .working { WorkingBar(agents: agents, pane: pane) }
-                AgentComposer(agents: agents, pane: pane, placeholder: "Message \(pane.agent?.capitalized ?? "agent")")
+            // Glass that floats over the transcript, as in Alma's own chats.
+            VStack(spacing: 8) {
+                if !model.queued.isEmpty {
+                    AgentQueuedStack(queued: model.queued).transition(.floatUp)
+                }
+                if pane.agentStatus == .blocked {
+                    AgentPromptBanner(agents: agents, pane: pane).transition(.floatUp)
+                }
+                if pane.agentStatus == .working {
+                    WorkingBar(agents: agents, pane: pane, activity: activity).transition(.floatUp)
+                }
+                AgentComposer(agents: agents, pane: pane, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
+                              suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion) {
+                    suggestion = nil
+                    sentCount += 1
+                }
             }
+            .animation(Motion.settle, value: pane.agentStatus)
+            .animation(Motion.settle, value: model.queued.isEmpty)
+            .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
         .task(id: app.connectionGeneration) {
             guard let backend = app.backend else { return }
             await model.run(backend)
         }
+        .task(id: pane.agentStatus) { await readSuggestion() }
     }
 
+    /// Claude Code thinks up its suggestion a moment after a turn ends, so
+    /// the prompt line is read a few times then, and not while it works.
+    private func readSuggestion() async {
+        guard pane.agent == "claude" else { return }
+        guard pane.agentStatus != .working, pane.agentStatus != .blocked else {
+            suggestion = nil
+            return
+        }
+        for delay in [0.3, 1.5, 3.5, 8] {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            if let screen = try? await agents.screen(pane, ansi: true) {
+                let next = ClaudeSuggestion.parse(ansi: screen)
+                if next != suggestion { withAnimation(Motion.snappy) { suggestion = next } }
+                if next != nil { return }
+            }
+        }
+    }
+
+    /// What the agent is doing right now: its last tool call while that
+    /// call runs. The pane's terminal title is the session's name, which
+    /// says nothing about the work.
+    private var activity: String? {
+        guard let tool = model.items.last(where: { $0.kind == .tool })?.tool, !tool.done else { return nil }
+        return [tool.name, tool.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// The newest items stay out of the lazy stack. A lazy stack sizes rows
+    /// it hasn't drawn from estimates, and when the real heights came in
+    /// smaller the end of the conversation sat above a band of blank space,
+    /// and a pin to a marker inside it could land on nothing. Rows of a
+    /// plain stack are measured, and the marker after them always resolves.
+    private static let tailCount = 12
+    private static let bottomSlack: CGFloat = 60
+
     private var transcript: some View {
-        ScrollViewReader { proxy in
+        let split = max(0, model.items.count - Self.tailCount)
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if model.hasOlder {
-                        Button {
-                            guard let backend = app.backend else { return }
-                            Task { await model.loadOlder(backend) }
-                        } label: {
-                            if model.loadingOlder { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
+                VStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        if model.hasOlder {
+                            Button {
+                                guard let backend = app.backend else { return }
+                                Task { await model.loadOlder(backend) }
+                            } label: {
+                                if model.loadingOlder { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        ForEach(model.items[..<split]) { item in
+                            AgentChatItemView(item: item).id(item.id)
+                        }
                     }
-                    ForEach(model.items) { item in
+                    ForEach(model.items[split...]) { item in
                         AgentChatItemView(item: item).id(item.id)
                     }
-                    // Seen means the end of the conversation is on screen.
                     Color.clear.frame(height: 1).id("bottom")
-                        .onAppear { atBottom = true }
-                        .onDisappear { atBottom = false }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.vertical, 12)
+                // Where the end of the conversation sits in the reading area,
+                // on every scroll and every growth.
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("agentChat")).maxY } action: { maxY in
+                    let near = maxY - viewport <= Self.bottomSlack
+                    if near != atBottom { atBottom = near }
+                }
             }
+            .coordinateSpace(.named("agentChat"))
+            // The scroll view's own size is the reading area; the composer's
+            // inset is outside it.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            .chatScrollEdges()
             .onChange(of: model.appendCount) { _, _ in
-                if atBottom { withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) } }
+                if atBottom || followUntil > .now { scrollToEnd(proxy) }
+            }
+            .onChange(of: sentCount) { _, _ in
+                // A message sent is a message the reader wants to see land,
+                // wherever they were reading.
+                followUntil = .now + 8
+                scrollToEnd(proxy)
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom && !model.items.isEmpty {
                     Button {
-                        withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        Haptics.selection()
+                        scrollToEnd(proxy)
                     } label: {
                         Image(systemName: "arrow.down")
                             .font(.body.weight(.semibold))
@@ -167,10 +300,22 @@ private struct AgentChatView: View {
                     }
                     .buttonStyle(.pressable)
                     .padding(16)
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
                     .accessibilityLabel("Scroll to bottom")
                 }
             }
+            .animation(Motion.snappy, value: atBottom)
+        }
+    }
+
+    /// Pins the end, then pins it again once rows that just appeared have
+    /// measured themselves: the first jump lands where the old estimates
+    /// put the end.
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 }
@@ -179,12 +324,22 @@ private struct AgentChatView: View {
 private struct WorkingBar: View {
     let agents: AgentsModel
     let pane: HerdrPane
+    let activity: String?
 
     var body: some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            Text(pane.title ?? "Working…").font(.footnote).foregroundStyle(Theme.Text.secondary).lineLimit(1)
-            Spacer()
+        HStack(spacing: 10) {
+            Image(systemName: "sparkle")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .symbolEffect(.pulse)
+            Text(activity ?? "Working…")
+                .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
+                .contentTransition(.interpolate)
+                .truncationMode(.middle)
+                .animation(Motion.snappy, value: activity)
+            Spacer(minLength: 0)
             Button {
                 Haptics.impact(.light)
                 Task { try? await agents.sendKeys(pane, ["esc"]) }
@@ -192,15 +347,25 @@ private struct WorkingBar: View {
                 Label("Stop", systemImage: "stop.fill")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.Text.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Theme.Surface.composer, in: Capsule())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Theme.Text.primary.opacity(0.08), in: Capsule())
             }
             .buttonStyle(.pressable)
         }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .floatingChrome(Capsule(), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
-        .padding(.vertical, 8)
-        .background(Theme.Surface.background)
+    }
+}
+
+extension AnyTransition {
+    /// Floating chrome arriving from, and leaving toward, the bottom edge.
+    static var floatUp: AnyTransition {
+        .asymmetric(insertion: .offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)),
+                    removal: .offset(y: 12).combined(with: .opacity))
     }
 }
 
@@ -211,44 +376,61 @@ private struct AgentPromptBanner: View {
     @State private var prompt: PendingPrompt?
     @State private var screen = ""
     @State private var showScreen = false
+    /// The choice just sent, ticked until the agent moves on.
+    @State private var chosen: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 AgentStatusDot(status: .blocked)
                 Text(prompt?.question ?? "Waiting for you")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(3)
-                Spacer()
-                Button { showScreen = true } label: { Image(systemName: "rectangle.and.text.magnifyingglass") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .accessibilityLabel("Show screen")
+                    .contentTransition(.interpolate)
+                Spacer(minLength: 0)
+                Button { showScreen = true } label: {
+                    Image(systemName: "rectangle.and.text.magnifyingglass")
+                        .font(.footnote.weight(.semibold))
+                        .frame(width: 30, height: 30)
+                        .background(Theme.Text.primary.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.pressable)
+                .foregroundStyle(Theme.Text.secondary)
+                .accessibilityLabel("Show screen")
             }
             if let prompt {
-                ForEach(prompt.options) { option in
+                ForEach(Array(prompt.options.enumerated()), id: \.element.id) { index, option in
                     Button {
                         Haptics.selection()
+                        withAnimation(Motion.bouncy) { chosen = option.number }
                         Task { try? await agents.sendText(pane, option.number) }
                     } label: {
-                        HStack(alignment: .firstTextBaseline) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
                             Text(option.label).multilineTextAlignment(.leading).foregroundStyle(Theme.Text.primary)
-                            Spacer()
+                            Spacer(minLength: 0)
+                            if chosen == option.number {
+                                Image(systemName: "checkmark")
+                                    .font(.footnote.weight(.bold))
+                                    .foregroundStyle(Theme.accent)
+                                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                            }
                         }
                         .font(.subheadline)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(option.selected ? Theme.Palette.secondary : Theme.Surface.composer,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.vertical, 10)
+                        .background(option.selected || chosen == option.number ? Theme.accent.opacity(0.16) : Theme.Text.primary.opacity(0.06),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.pressable)
+                    .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
             }
         }
         .padding(14)
-        .background(Theme.Surface.background)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.Surface.separator).frame(height: 0.5) }
+        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .sensoryFeedback(trigger: prompt?.question) { _, new in new == nil ? nil : .warning }
         .sheet(isPresented: $showScreen) {
             NavigationStack {
                 ScrollView(.vertical) {
@@ -261,6 +443,7 @@ private struct AgentPromptBanner: View {
             .presentationDetents([.medium, .large])
         }
         .task(id: pane.agentStatus) {
+            chosen = nil
             // The prompt may still be drawing when the status flips; read twice.
             for _ in 0..<2 {
                 if let text = try? await agents.screen(pane, ansi: true) {
@@ -280,6 +463,8 @@ private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane
     var placeholder = "Message"
+    var suggestion: String? = nil
+    var onSent: () -> Void = {}
 
     @State private var text = ""
     @State private var picks: [PhotosPickerItem] = []
@@ -301,7 +486,13 @@ private struct AgentComposer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if showKeys { AgentKeyStrip { keys in Task { try? await agents.sendKeys(pane, keys) } } }
+            if showKeys {
+                AgentKeyStrip { keys in Task { try? await agents.sendKeys(pane, keys) } }
+                    .transition(.floatUp)
+            }
+            if let suggestion, text.isEmpty, attachments.isEmpty {
+                suggestionChip(suggestion).transition(.floatUp)
+            }
             if let error {
                 Text(error).font(.caption).foregroundStyle(Theme.Text.destructive)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.Spacing.gutter)
@@ -314,7 +505,8 @@ private struct AgentComposer: View {
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: 64, height: 64)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .transition(.scale(scale: 0.7).combined(with: .opacity))
                                 .overlay { if a.path == nil { ProgressView() } }
                                 .overlay(alignment: .topTrailing) {
                                     Button { attachments.removeAll { $0.id == a.id } } label: {
@@ -326,47 +518,63 @@ private struct AgentComposer: View {
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.top, 6)
+                    .padding(.vertical, 6)
                 }
             }
-            HStack(alignment: .bottom, spacing: 6) {
+            HStack(alignment: .bottom, spacing: 8) {
                 PhotosPicker(selection: $picks, maxSelectionCount: 6, matching: .images) {
                     Image(systemName: "photo")
                         .font(.body.weight(.medium))
-                        .foregroundStyle(Theme.Text.secondary)
+                        .foregroundStyle(Theme.Text.primary)
                         .frame(width: 36, height: 36)
+                        .contentShape(Circle())
                 }
+                // On the picker, not its label: the label builder isn't on
+                // the main actor.
+                .floatingChrome(Circle())
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Add photos")
                 Button {
-                    withAnimation(Motion.snappy) { showKeys.toggle() }
+                    Haptics.selection()
+                    withAnimation(Motion.settle) { showKeys.toggle() }
                 } label: {
                     Image(systemName: showKeys ? "keyboard.chevron.compact.down" : "command")
                         .font(.body.weight(.medium))
-                        .foregroundStyle(Theme.Text.secondary)
+                        .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
                         .frame(width: 36, height: 36)
+                        .contentShape(Circle())
+                        .floatingChrome(Circle(), tint: showKeys ? Theme.accent : nil)
+                        .contentTransition(.symbolEffect(.replace))
                 }
+                .buttonStyle(.pressable)
                 .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
-                TextField(placeholder, text: $text, axis: .vertical)
-                    .lineLimit(1...8)
+                AgentComposerField(text: $text, placeholder: placeholder) { images in
+                    for image in images.prefix(6) { Task { await attach(image) } }
+                }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+                    .padding(.vertical, 8)
+                    .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
                 Button(action: submit) {
                     Image(systemName: "arrow.up")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.tertiary)
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
                         .frame(width: 36, height: 36)
-                        .background(canSend ? Theme.accent : Theme.Surface.composer, in: Circle())
+                        .contentShape(Circle())
+                        .floatingChrome(Circle(), tint: canSend ? Theme.accent : nil)
                         .symbolEffect(.pulse, isActive: sending)
                 }
                 .buttonStyle(.pressable)
                 .disabled(!canSend)
+                .animation(Motion.snappy, value: canSend)
                 .accessibilityLabel("Send")
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Theme.Spacing.gutter)
         }
-        .padding(.vertical, 8)
-        .background(Theme.Surface.background)
+        .padding(.bottom, 8)
+        .animation(Motion.snappy, value: suggestion)
+        .animation(Motion.snappy, value: text.isEmpty)
+        .animation(Motion.snappy, value: attachments.map(\.id))
+        .animation(Motion.snappy, value: error)
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
             picks = []
@@ -374,14 +582,67 @@ private struct AgentComposer: View {
         }
     }
 
+    /// Claude Code's suggested next prompt: tap to edit it, or send as is.
+    private func suggestionChip(_ suggestion: String) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                Haptics.selection()
+                text = suggestion
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles").foregroundStyle(Theme.accent)
+                    Text(suggestion).foregroundStyle(Theme.Text.primary).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                .font(.subheadline)
+                .padding(.leading, 14)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Suggested: \(suggestion)")
+            .accessibilityHint("Puts it in the message field")
+            Button {
+                send(suggestion)
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title3)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.pressable)
+            .disabled(sending)
+            .accessibilityLabel("Send suggestion")
+        }
+        .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
+        .padding(.horizontal, Theme.Spacing.gutter)
+    }
+
     private func attach(_ item: PhotosPickerItem) async {
         guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
-        let thumb = image.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? image
-        let attachment = Attachment(thumbnail: thumb)
-        attachments.append(attachment)
         // HEIC from the library goes up as JPEG, which every agent can read.
         let (body, mime): (Data, String) = item.supportedContentTypes.contains(.png)
             ? (data, "image/png") : (image.jpegData(compressionQuality: 0.85) ?? data, "image/jpeg")
+        await upload(image, body, mime)
+    }
+
+    /// A pasted image goes up as PNG, so a screenshot's text stays sharp;
+    /// only one too big for that goes as JPEG.
+    private func attach(_ image: UIImage) async {
+        if let data = image.pngData(), data.count < 8_000_000 {
+            await upload(image, data, "image/png")
+        } else if let data = image.jpegData(compressionQuality: 0.85) {
+            await upload(image, data, "image/jpeg")
+        }
+    }
+
+    private func upload(_ image: UIImage, _ body: Data, _ mime: String) async {
+        let thumb = image.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? image
+        let attachment = Attachment(thumbnail: thumb)
+        attachments.append(attachment)
+        Haptics.selection()
         do {
             let path = try await agents.upload(body, mimeType: mime)
             if let i = attachments.firstIndex(where: { $0.id == attachment.id }) { attachments[i].path = path }
@@ -395,7 +656,11 @@ private struct AgentComposer: View {
         let paths = attachments.compactMap(\.path)
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !paths.isEmpty { message = (paths + [message]).filter { !$0.isEmpty }.joined(separator: " ") }
-        guard !message.isEmpty else { return }
+        send(message)
+    }
+
+    private func send(_ message: String) {
+        guard !message.isEmpty, !sending else { return }
         sending = true
         error = nil
         Task {
@@ -405,6 +670,7 @@ private struct AgentComposer: View {
                 text = ""
                 attachments = []
                 Haptics.notify(.success)
+                onSent()
             } catch {
                 self.error = error.localizedDescription
             }

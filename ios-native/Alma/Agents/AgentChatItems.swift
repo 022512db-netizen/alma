@@ -47,8 +47,48 @@ private struct UserBubble: View {
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
                 }
+                if item.queued {
+                    Label("Sent while working", systemImage: "text.line.first.and.arrowtriangle.forward")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .accessibilityLabel("Sent while the agent was working")
+                }
             }
         }
+    }
+}
+
+/// Messages waiting for the agent to finish its turn, stacked above the
+/// composer the way Claude Code shows them under its prompt.
+struct AgentQueuedStack: View {
+    let queued: [HerdrQueuedMessage]
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Label(queued.count == 1 ? "Queued" : "\(queued.count) queued", systemImage: "clock")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.Text.secondary)
+                .contentTransition(.numericText())
+            ForEach(queued) { q in
+                Text(Self.display(q.text))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(3)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .floatingChrome(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: false)
+                    .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity)))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 48)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .animation(Motion.snappy, value: queued)
+    }
+
+    /// A paste goes into the queue wrapped in tags; show what was pasted.
+    static func display(_ text: String) -> String {
+        text.replacing(/<\/?pasted_content[^>]*>/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

@@ -193,6 +193,9 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
     var text: String?
     var images: [HerdrImage]
     var tool: HerdrToolCall?
+    /// A message the user sent while the agent was working, which it took
+    /// in mid-turn rather than as a new turn.
+    var queued: Bool
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string, let kind = j["kind"]?.string.flatMap(Kind.init(rawValue:)) else { return nil }
@@ -201,7 +204,22 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
         text = j["text"]?.string
         images = (j["images"]?.array ?? []).compactMap(HerdrImage.init)
         tool = j["tool"].flatMap(HerdrToolCall.init)
+        queued = j["queued"]?.bool ?? false
     }
+}
+
+/// A message waiting in Claude Code's queue until the agent takes it.
+struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
+    var id: String
+    var text: String
+
+    init?(_ j: JSONValue) {
+        guard let id = j["id"]?.string, let text = j["text"]?.string else { return nil }
+        self.id = id
+        self.text = text
+    }
+
+    static func list(_ j: JSONValue?) -> [HerdrQueuedMessage] { (j?.array ?? []).compactMap(HerdrQueuedMessage.init) }
 }
 
 struct HerdrChatPage: Sendable {
@@ -239,5 +257,23 @@ enum HerdrMedia {
             let p = String(m.output.1)
             return seen.insert(p).inserted ? p : nil
         }
+    }
+}
+
+/// The prompt Claude Code suggests next. It draws it as dim text on an
+/// empty prompt line (`❯ ` then SGR 2), which the transcript never sees.
+enum ClaudeSuggestion {
+    static func parse(ansi: String) -> String? {
+        // A terminal ends its lines with "\r\n", which Swift reads as one
+        // Character, so a split on "\n" alone would never split.
+        for line in ansi.split(whereSeparator: \.isNewline).reversed() {
+            guard line.hasPrefix("❯\u{a0}") || line.hasPrefix("❯ ") else { continue }
+            let rest = line.dropFirst(2)
+            // Only dim text: anything the user typed draws in plain colors.
+            guard let m = rest.wholeMatch(of: /(?:\e\[0m)?\e\[2m([^\e]+)\e\[0m\s*/) else { return nil }
+            let text = String(m.output.1).trimmingCharacters(in: .whitespaces)
+            return text.isEmpty ? nil : text
+        }
+        return nil
     }
 }

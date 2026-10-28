@@ -3,7 +3,8 @@
 // E2E encryption, pairing of several Macs and APNs all come for free. This
 // module is the whole Mac side: herdr's socket API behind /api/herdr/*,
 // live topology on /ws/herdr, Claude Code transcripts as chat pages on
-// /api/herdr/chat and /ws/herdr/chat, and a push when an agent needs you.
+// /api/herdr/chat and /ws/herdr/chat, a pane's screen as it changes on
+// /ws/herdr/screen, and a push when an agent needs you.
 
 import crypto from 'crypto';
 import express, { type Application, type Request, type Response } from 'express';
@@ -13,6 +14,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
+import { HerdrScreenStream } from './screen';
 import { HerdrImageStore, HerdrTranscript, findClaudeTranscript, type HerdrChatItem } from './transcript';
 
 /**
@@ -187,7 +189,9 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
         try {
             const page = found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
-            res.json({ session_id: found.sessionId, page });
+            // Messages the user sent while Claude was working that it has not taken in yet.
+            const queued = found.transcript.pendingQueue();
+            res.json({ session_id: found.sessionId, page, queued });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }
@@ -248,7 +252,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 /**
  * Serves the herdr sockets; returns false for any other path so the caller
  * goes on. `/ws/herdr` carries topology and status; `/ws/herdr/chat`
- * follows one pane's transcript.
+ * follows one pane's transcript; `/ws/herdr/screen` pushes one pane's screen.
  */
 export function handleHerdrSocket(ws: WebSocket, url: URL): boolean {
     if (url.pathname === '/ws/herdr') {
@@ -259,6 +263,11 @@ export function handleHerdrSocket(ws: WebSocket, url: URL): boolean {
     if (url.pathname === '/ws/herdr/chat') {
         if (!service) return closeUnavailable(ws);
         serveChatStream(service, ws, url);
+        return true;
+    }
+    if (url.pathname === '/ws/herdr/screen') {
+        if (!service) return closeUnavailable(ws);
+        serveScreenStream(service, ws, url);
         return true;
     }
     return false;
@@ -327,6 +336,22 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     const send = (message: unknown) => {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
     };
+    // Messages typed while the agent works wait in Claude Code's queue; the
+    // file only changes when one is added or taken, so it is replayed then.
+    let queued = '';
+    let queueChecked = -1;
+    const sendQueue = () => {
+        if (queueChecked === offset) return;
+        queueChecked = offset;
+        try {
+            const next = JSON.stringify(transcript.pendingQueue());
+            if (next === queued) return;
+            queued = next;
+            send({ type: 'queued', queued: JSON.parse(next) });
+        } catch {
+            /* the next change retries */
+        }
+    };
     const timer = setInterval(() => {
         const current = svc.transcriptFor(pane);
         if (!('error' in current) && current.sessionId !== sessionId) {
@@ -340,6 +365,7 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
                 offset = read.offset;
                 send({ type: 'items', items: read.items, end: offset });
             }
+            sendQueue();
         } catch {
             /* the file may be mid-rotation; try again next tick */
         }
@@ -349,6 +375,36 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
         clearInterval(timer);
+        stopPing();
+    });
+}
+
+// Pushes a pane's screen whenever it changes, with the payload pane.read
+// returns, so the phone stops polling it over the relay.
+function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
+    const pane = url.searchParams.get('pane') ?? '';
+    if (!pane) {
+        ws.close(4400, 'pane required');
+        return;
+    }
+    const stream = new HerdrScreenStream(
+        svc.client,
+        pane,
+        message => {
+            // A phone that can't keep up skips frames; the next one is whole.
+            if (ws.readyState !== ws.OPEN || ws.bufferedAmount >= 1024 * 1024) return false;
+            ws.send(JSON.stringify(message));
+            return true;
+        },
+        end => {
+            if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(end));
+            ws.close(4404, end.reason);
+        }
+    );
+    stream.start();
+    const stopPing = keepAlive(ws);
+    ws.on('close', () => {
+        stream.stop();
         stopPing();
     });
 }

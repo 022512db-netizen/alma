@@ -70,6 +70,7 @@ import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
+import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MobilePushService } from './mobile-push';
 import { handleHerdrSocket, registerHerdrRoutes } from './herdr';
@@ -3123,6 +3124,8 @@ export class APIServer {
     };
 
     private mobileRelay: MobileRelayClient | null = null;
+    /** Same E2E tunnel as the relay, served on the LAN so a phone on the same Wi-Fi can skip the relay. */
+    private lanDirect: LanDirectServer | null = null;
     private mobilePresence: MobileClientPresence;
     /** Second tunnel: relay → team host port, so members outside the LAN can join. */
     private teamRelay: MobileRelayClient | null = null;
@@ -31727,9 +31730,19 @@ ${result.logs}
                 this.mobileRelay.stop();
                 this.mobileRelay = null;
             }
+            this.lanDirect?.stop();
+            this.lanDirect = null;
             this.mobileRelayAppliedConfig = key;
             if (!shouldRun) return;
 
+            if (cfg.e2eEncryption) {
+                const lanDirect = new LanDirectServer({ code: cfg.connectCode, localPort: this.port });
+                this.lanDirect = lanDirect;
+                lanDirect.start().catch(error => {
+                    console.error('[LanDirect] Failed to start:', error);
+                    if (this.lanDirect === lanDirect) this.lanDirect = null;
+                });
+            }
             this.mobileRelay = new MobileRelayClient({
                 serverUrl: cfg.serverUrl,
                 connectCode: cfg.connectCode,
@@ -31737,6 +31750,7 @@ ${result.logs}
                 localPort: this.port,
                 deviceName: os.hostname(),
                 e2eEncryption: cfg.e2eEncryption,
+                lan: () => this.lanDirect?.candidates() ?? null,
                 onPushResult: frame => mobilePush?.handleResult(frame),
             });
             this.mobileRelay.start();

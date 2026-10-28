@@ -1,6 +1,8 @@
 // The E2E tunnel: one WebSocket to the relay, a three-message handshake,
 // then AEAD-sealed JSON frames that multiplex HTTP requests and WebSockets
 // to the Mac's local Alma server. Port of src/lib/relayE2E/{session,client}.ts.
+// On the Mac's own network the same WebSocket goes straight to the Mac
+// instead (see LanDirect.swift); everything above the dial is unchanged.
 
 import CryptoKit
 import Foundation
@@ -52,6 +54,8 @@ actor RelayTunnel {
     private var session: URLSession?
     private var receiveLoop: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
+    /// The dial in progress, cancelled by a teardown.
+    private var dialing: Task<Link, Error>?
     private var epoch = 0
     /// When the last big frame was handed to the socket.
     private var lastBulkSend: ContinuousClock.Instant?
@@ -62,7 +66,7 @@ actor RelayTunnel {
     /// protocol-level ping to the edge whenever the tunnel has been quiet.
     /// A dead TCP path after a lock, a Wi-Fi/cellular switch or a long
     /// suspend otherwise stays `.ready` for minutes while every request on
-    /// it hangs.
+    /// it hangs. On the direct road the ping reaches the Mac itself.
     static let heartbeatInterval: Duration = .seconds(20)
     static let pongTimeout: Duration = .seconds(10)
     /// A big frame still draining out (a photo on a slow uplink) queues the
@@ -84,8 +88,32 @@ actor RelayTunnel {
         headTimeout + .seconds(bodyBytes / slowUplinkBytesPerSecond)
     }
     static let slowUplinkBytesPerSecond = 16 * 1024
+    /// The heartbeat only reaches the relay's edge, which answers for itself:
+    /// a tunnel whose far side is gone (the Mac reconnected, so the relay no
+    /// longer routes this socket anywhere) passes it forever while every
+    /// request waits out `headTimeout`. When a request has heard nothing at
+    /// all for this long, a tiny request to the Mac tells slow from gone.
+    static let stallProbeAfter: Duration = .seconds(10)
+    static let probeTimeout: Duration = .seconds(8)
     /// Waits between attempts to open the tunnel (see `connect`).
     static let dialRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(3)]
+    static let relayHandshakeTimeout: Duration = .seconds(20)
+
+    // LAN-direct (see LanDirect.swift)
+
+    /// A Mac on the same network answers a TCP connect in a few ms; one that
+    /// isn't there costs at most this before the relay is dialled.
+    static let lanProbeTimeout: Duration = .milliseconds(700)
+    static let lanHandshakeTimeout: Duration = .seconds(3)
+    /// While on the relay over Wi-Fi, how often to look for the Mac nearby.
+    static let lanUpgradeInterval: Duration = .seconds(60)
+    /// A network where the direct road just failed (the Mac is elsewhere,
+    /// Local Network permission denied) is not tried again on connect for
+    /// this long, so a relay connect never pays the probe twice in a row.
+    static let lanFailureMemory: Duration = .seconds(180)
+    /// How long a planned close reads as "switching" (see `isSwitchingRoute`).
+    static let routeSwitchWindow: Duration = .seconds(8)
+    static let routeSwitchReason = "Switching connection route"
 
     static func dialFailureReason(status: Int?, error: Error) -> String {
         switch status {
@@ -102,10 +130,26 @@ actor RelayTunnel {
     private var readyWaiters: [CheckedContinuation<Void, Error>] = []
     private var stateObservers: [UUID: @Sendable (TunnelState) -> Void] = [:]
 
-    // Handshake
-    private var ephemeral: P256.KeyAgreement.PrivateKey?
-    private var myNonce = Data()
-    private var keys: RelayCrypto.SessionKeys?
+    // Route
+    /// The road the ready tunnel is on; nil while it isn't ready.
+    private(set) var route: TunnelRoute?
+    private var routeObservers: [UUID: @Sendable (TunnelRoute?) -> Void] = [:]
+    private let network = NetworkWatch()
+    private var watchingNetwork = false
+    private var lastNetwork: NetworkSnapshot?
+    /// Network key → when the direct road last failed on it.
+    private var lanFailures: [String: ContinuousClock.Instant] = [:]
+    private var lanUpgrade: Task<Void, Never>?
+    private var tryingDirect = false
+    nonisolated let routeSwitch = RouteSwitchMarker()
+
+    /// The tunnel closed on purpose to change roads (relay ⇄ direct) within
+    /// the last few seconds; its sockets are about to redial onto the new
+    /// one. Readable from the main actor without a hop, so consumers can
+    /// treat the close as a blip rather than an outage.
+    nonisolated var isSwitchingRoute: Bool { routeSwitch.active }
+
+    // Crypto (set when a dial completes its handshake)
     private var sendStream: AeadStream?
     private var recvStream: AeadStream?
 
@@ -114,6 +158,7 @@ actor RelayTunnel {
     private var httpCalls: [String: HTTPCall] = [:]
     private var sockets: [String: TunneledSocket] = [:]
     private var pendingOpens: [String: CheckedContinuation<Void, Error>] = [:]
+    private var probing = false
 
     private struct HTTPCall {
         var head: CheckedContinuation<RelayResponseHead, Error>?
@@ -136,6 +181,17 @@ actor RelayTunnel {
 
     func removeObserver(_ id: UUID) { stateObservers[id] = nil }
 
+    /// Called with the current route now and on every change (nil while
+    /// the tunnel isn't ready).
+    func observeRoute(_ handler: @escaping @Sendable (TunnelRoute?) -> Void) -> UUID {
+        let id = UUID()
+        routeObservers[id] = handler
+        handler(route)
+        return id
+    }
+
+    func removeRouteObserver(_ id: UUID) { routeObservers[id] = nil }
+
     private func setState(_ s: TunnelState) {
         Log.relay.info("tunnel state \(String(describing: s)) (epoch \(self.epoch))")
         state = s
@@ -147,8 +203,18 @@ actor RelayTunnel {
         }
     }
 
+    private func setRoute(_ r: TunnelRoute?) {
+        guard route != r else { return }
+        route = r
+        for h in routeObservers.values { h(r) }
+    }
+
     // MARK: Connect
 
+    /// Straight to the Mac when it is on this network and answers, else the
+    /// relay. The direct attempt costs at most a TCP probe (`lanProbeTimeout`)
+    /// plus a short handshake, and is skipped outright off Wi-Fi/Ethernet,
+    /// without cached candidates, or where it failed a moment ago.
     func connect() async throws {
         switch state {
         case .ready: return
@@ -159,48 +225,53 @@ actor RelayTunnel {
         Log.relay.info("tunnel dialing (epoch \(self.epoch))")
         let myEpoch = epoch
         setState(.connecting)
+        watchNetwork()
 
+        if let link = await dialDirect(epoch: myEpoch) {
+            guard epoch == myEpoch else {
+                link.cancel()
+                throw RelayError.closed("Client disconnected")
+            }
+            install(link)
+            return
+        }
+        guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+        let link = try await dialRelay(epoch: myEpoch)
+        // A teardown that raced the dial's last step loses to the teardown.
+        guard epoch == myEpoch else {
+            link.cancel()
+            throw RelayError.closed("Client disconnected")
+        }
+        install(link)
+    }
+
+    private var relayURL: URL? {
         let token = RelayCrypto.routingToken(code: code)
         var comps = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
         comps.scheme = comps.scheme == "http" ? "ws" : "wss"
         comps.path = "/c/\(token)/__alma_e2e__"
         comps.query = nil
-        guard let url = comps.url else { throw RelayError.invalidPairing }
+        return comps.url
+    }
 
-        // The relay answers the upgrade itself; a 502 means the Mac is not on
-        // the relay right now. A Mac that was asleep or whose connection
-        // just dropped dials back in within seconds, so try again briefly
-        // before giving up. Surfaced raw, a refused upgrade reads as iOS's
-        // "There was a bad response from the server." and says nothing.
+    /// The relay answers the upgrade itself; a 502 means the Mac is not on
+    /// the relay right now. A Mac that was asleep or whose connection just
+    /// dropped dials back in within seconds, so try again briefly before
+    /// giving up. Surfaced raw, a refused upgrade reads as iOS's "There was
+    /// a bad response from the server." and says nothing.
+    private func dialRelay(epoch myEpoch: Int) async throws -> Link {
+        guard let url = relayURL else {
+            fail("Invalid pairing")
+            throw RelayError.invalidPairing
+        }
         var attempt = 0
-        var dialTask: URLSessionWebSocketTask
         while true {
-            let config = URLSessionConfiguration.default
-            config.waitsForConnectivity = false
-            config.timeoutIntervalForRequest = 20
-            let session = URLSession(configuration: config)
-            let task = session.webSocketTask(with: url)
-            dialTask = task
-            task.maximumMessageSize = 64 * 1024 * 1024
-            self.session = session
-            self.task = task
-            task.resume()
-
-            // First frame on the wire is our handshake hello.
-            let eph = P256.KeyAgreement.PrivateKey()
-            ephemeral = eph
-            myNonce = RelayCrypto.randomNonce16()
-            let hi: [String: Any] = ["t": "hi", "epk": Base64URL.encode(eph.publicKey.x963Representation), "n": Base64URL.encode(myNonce)]
             do {
-                try await task.send(.string(Self.json(hi)))
-                break
-            } catch {
-                let status = (task.response as? HTTPURLResponse)?.statusCode
+                return try await dial(url, route: .relay, timeout: Self.relayHandshakeTimeout)
+            } catch DialError.unreachable(let status, let error) {
                 guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
                 if attempt < Self.dialRetryDelays.count {
                     Log.relay.info("tunnel dial failed (status \(status.map(String.init) ?? "none")): \(error.localizedDescription); retrying")
-                    task.cancel(with: .normalClosure, reason: nil)
-                    session.invalidateAndCancel()
                     try? await Task.sleep(for: Self.dialRetryDelays[attempt])
                     attempt += 1
                     guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
@@ -209,40 +280,51 @@ actor RelayTunnel {
                 let reason = Self.dialFailureReason(status: status, error: error)
                 fail(reason)
                 throw RelayError.closed(reason)
+            } catch DialError.failed(let reason) {
+                guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+                fail(reason)
+                throw RelayError.closed(reason)
+            } catch {
+                // Cancelled by a teardown, which already settled the waiters.
+                throw RelayError.closed("Client disconnected")
             }
         }
-        let task = dialTask
-
-        receiveLoop = Task { [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled {
-                do {
-                    let message = try await task.receive()
-                    guard await self.epoch == myEpoch else { return }
-                    await self.noteProgress()
-                    await self.handle(message)
-                } catch {
-                    guard await self.epoch == myEpoch else { return }
-                    Log.relay.error("tunnel receive failed: \(error.localizedDescription)")
-                    await self.fail("Relay tunnel closed")
-                    return
-                }
-            }
-        }
-
-        // 20 s handshake timeout.
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
-            guard let self else { return }
-            await self.timeoutIfStillConnecting(epoch: myEpoch)
-        }
-
-        try await waitReady()
     }
 
-    private func timeoutIfStillConnecting(epoch e: Int) {
-        guard e == epoch, case .connecting = state else { return }
-        fail("Encrypted relay connection timed out")
+    /// One attempt at the direct road, or nil to take the relay. Never throws:
+    /// anything wrong here just means "not now".
+    private func dialDirect(epoch myEpoch: Int) async -> Link? {
+        guard let candidates = LanCandidateStore.load(code: code) else { return nil }
+        guard let net = await network.current(waitingUpTo: .milliseconds(300)), net.local else {
+            Log.relay.info("route: relay (not on Wi-Fi/Ethernet)")
+            return nil
+        }
+        if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
+            Log.relay.info("route: relay (direct failed on this network recently)")
+            return nil
+        }
+        let started = ContinuousClock.now
+        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.lanProbeTimeout) else {
+            Log.relay.info("route: relay (Mac not reachable on the LAN: \(candidates.hosts.joined(separator: ", ")):\(candidates.port))")
+            noteLanFailure(net)
+            return nil
+        }
+        guard epoch == myEpoch, let url = candidates.url(host: host) else { return nil }
+        do {
+            let link = try await dial(url, route: .direct, timeout: Self.lanHandshakeTimeout)
+            lanFailures[net.key] = nil
+            Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started)")
+            return link
+        } catch {
+            guard epoch == myEpoch else { return nil }
+            Log.relay.info("route: relay (direct handshake with \(host) failed: \(Self.describe(error)))")
+            noteLanFailure(net)
+            return nil
+        }
+    }
+
+    private func noteLanFailure(_ net: NetworkSnapshot) {
+        lanFailures[net.key] = .now
     }
 
     private func waitReady() async throws {
@@ -264,21 +346,24 @@ actor RelayTunnel {
 
     private func teardown(reason: String) {
         epoch += 1
+        dialing?.cancel()
+        dialing = nil
         receiveLoop?.cancel()
         receiveLoop = nil
         heartbeat?.cancel()
         heartbeat = nil
+        lanUpgrade?.cancel()
+        lanUpgrade = nil
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
         session?.invalidateAndCancel()
         session = nil
         sendStream = nil
         recvStream = nil
-        keys = nil
-        ephemeral = nil
         let waiters = readyWaiters
         readyWaiters = []
         waiters.forEach { $0.resume(throwing: RelayError.closed(reason)) }
+        Log.relay.info("tunnel teardown: \(reason); dropping \(self.httpCalls.count) requests, \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
         for (_, call) in httpCalls {
             call.head?.resume(throwing: RelayError.closed(reason))
             call.body.finish(throwing: RelayError.closed(reason))
@@ -286,10 +371,309 @@ actor RelayTunnel {
         httpCalls = [:]
         for (_, c) in pendingOpens { c.resume(throwing: RelayError.closed(reason)) }
         pendingOpens = [:]
-        Log.relay.info("tunnel teardown: \(reason); dropping \(self.httpCalls.count) requests, \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
         for (_, s) in sockets { s._finish() }
         sockets = [:]
+        setRoute(nil)
         setState(.closed(reason))
+    }
+
+    // MARK: Dial
+
+    /// A WebSocket that has completed the handshake: the keys are agreed and
+    /// both sides have proven they hold the pairing code.
+    private struct Link: Sendable {
+        let task: URLSessionWebSocketTask
+        let session: URLSession
+        let route: TunnelRoute
+        let send: AeadStream
+        let recv: AeadStream
+
+        func cancel() {
+            task.cancel(with: .normalClosure, reason: nil)
+            session.invalidateAndCancel()
+        }
+    }
+
+    private enum DialError: Error {
+        /// The upgrade never happened (refused, unreachable); worth a retry.
+        case unreachable(status: Int?, Error)
+        /// The socket opened but the handshake did not complete.
+        case failed(String)
+    }
+
+    private static func describe(_ error: Error) -> String {
+        switch error {
+        case DialError.unreachable(let status, let e): "unreachable (status \(status.map(String.init) ?? "none")): \(e.localizedDescription)"
+        case DialError.failed(let m): m
+        default: error.localizedDescription
+        }
+    }
+
+    /// Open `url` and run the handshake over it, relay or direct alike.
+    /// Cancelled by a teardown while in flight.
+    private func dial(_ url: URL, route: TunnelRoute, timeout: Duration) async throws -> Link {
+        let code = code
+        let attempt = Task { try await Self.handshake(url: url, code: code, route: route, timeout: timeout) }
+        dialing = attempt
+        defer { if dialing == attempt { dialing = nil } }
+        return try await attempt.value
+    }
+
+    private nonisolated static func handshake(url: URL, code: String, route: TunnelRoute, timeout: Duration) async throws -> Link {
+        let config = URLSessionConfiguration.default
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = 20
+        // The Mac's LAN address means nothing over cellular.
+        if route == .direct { config.allowsCellularAccess = false }
+        let session = URLSession(configuration: config)
+        let task = session.webSocketTask(with: url)
+        task.maximumMessageSize = 64 * 1024 * 1024
+        let timedOut = Flag()
+        let watchdog = Task {
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            timedOut.set()
+            task.cancel(with: .goingAway, reason: nil)
+        }
+        defer { watchdog.cancel() }
+        let closed = route == .relay ? "Relay tunnel closed" : "Direct connection closed"
+        do {
+            return try await withTaskCancellationHandler {
+                task.resume()
+                // First frame on the wire is our handshake hello.
+                let eph = P256.KeyAgreement.PrivateKey()
+                let myNonce = RelayCrypto.randomNonce16()
+                let hi: [String: Any] = ["t": "hi", "epk": Base64URL.encode(eph.publicKey.x963Representation), "n": Base64URL.encode(myNonce)]
+                do {
+                    try await task.send(.string(json(hi)))
+                } catch {
+                    throw DialError.unreachable(status: (task.response as? HTTPURLResponse)?.statusCode, error)
+                }
+                while true {
+                    let message: URLSessionWebSocketTask.Message
+                    do { message = try await task.receive() } catch {
+                        Log.relay.error("tunnel receive failed during handshake: \(error.localizedDescription)")
+                        throw DialError.failed(closed)
+                    }
+                    // Anything but the handshake before it completes is stray.
+                    guard case .string(let text) = message,
+                          let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+                          let t = obj["t"] as? String else { continue }
+                    switch t {
+                    case "hi":
+                        guard let epk = (obj["epk"] as? String).flatMap(Base64URL.decode),
+                              let n = (obj["n"] as? String).flatMap(Base64URL.decode),
+                              let cr = (obj["cr"] as? String).flatMap(Base64URL.decode) else {
+                            throw DialError.failed("Malformed handshake")
+                        }
+                        let k: RelayCrypto.SessionKeys
+                        do {
+                            k = try RelayCrypto.deriveSessionKeys(
+                                privateKey: eph,
+                                peerPublicKeyRaw: epk,
+                                code: code,
+                                initiatorPublicKeyRaw: eph.publicKey.x963Representation,
+                                responderPublicKeyRaw: epk,
+                                initiatorNonce: myNonce,
+                                responderNonce: n
+                            )
+                        } catch {
+                            throw DialError.failed("Handshake failed: \(error.localizedDescription)")
+                        }
+                        guard RelayCrypto.timingSafeEqual(cr, k.confirmResponder) else {
+                            try? await task.send(.string(json(["t": "err", "message": "auth-failed"])))
+                            throw DialError.failed("Handshake authentication failed (wrong code or man-in-the-middle)")
+                        }
+                        do {
+                            try await task.send(.string(json(["t": "ok", "ci": Base64URL.encode(k.confirmInitiator)])))
+                        } catch {
+                            throw DialError.failed(closed)
+                        }
+                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c))
+                    case "err":
+                        throw DialError.failed("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")")
+                    default:
+                        continue
+                    }
+                }
+            } onCancel: {
+                task.cancel(with: .goingAway, reason: nil)
+            }
+        } catch {
+            task.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+            if timedOut.value {
+                throw DialError.failed(route == .relay ? "Encrypted relay connection timed out" : "Direct connection timed out")
+            }
+            throw error
+        }
+    }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = false
+        var value: Bool { lock.lock(); defer { lock.unlock() }; return stored }
+        func set() { lock.lock(); stored = true; lock.unlock() }
+    }
+
+    /// Put a finished dial to work: from here the tunnel is ready.
+    private func install(_ link: Link) {
+        let myEpoch = epoch
+        task = link.task
+        session = link.session
+        sendStream = link.send
+        recvStream = link.recv
+        lastProgress = .now
+        let task = link.task
+        let closed = link.route == .relay ? "Relay tunnel closed" : "Direct connection closed"
+        receiveLoop = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                do {
+                    let message = try await task.receive()
+                    guard await self.epoch == myEpoch else { return }
+                    await self.noteProgress()
+                    await self.handle(message)
+                } catch {
+                    guard await self.epoch == myEpoch else { return }
+                    Log.relay.error("tunnel receive failed: \(error.localizedDescription)")
+                    await self.fail(closed)
+                    return
+                }
+            }
+        }
+        setRoute(link.route)
+        setState(.ready)
+        startHeartbeat()
+        Task(priority: .utility) { [weak self] in await self?.afterReady(epoch: myEpoch) }
+    }
+
+    // MARK: Route switching
+
+    /// Learn (again) where the Mac listens on its LAN, then, on the relay,
+    /// keep looking for it nearby.
+    private func afterReady(epoch e: Int) async {
+        await refreshLanCandidates()
+        guard epoch == e, route == .relay else { return }
+        // The sockets that just (re)dialled are still opening; let them land
+        // so the first look isn't skipped as busy.
+        for _ in 0..<5 where !isIdle {
+            try? await Task.sleep(for: .seconds(1))
+            guard epoch == e else { return }
+        }
+        await tryDirect(trigger: "ready")
+        guard epoch == e, route == .relay else { return }
+        lanUpgrade?.cancel()
+        lanUpgrade = Task(priority: .utility) { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.lanUpgradeInterval)
+                guard !Task.isCancelled, let self, await self.epoch == e else { return }
+                await self.tryDirect(trigger: "periodic")
+            }
+        }
+    }
+
+    /// GET /__alma_lan__ through the tunnel. An answer without a server
+    /// (`null`, 404, an older Alma's web page) forgets the old candidates;
+    /// a failed request keeps them.
+    private func refreshLanCandidates() async {
+        guard case .ready = state else { return }
+        do {
+            let (head, body) = try await request(method: "GET", path: "/__alma_lan__", headers: [:], body: nil)
+            var data = Data()
+            for try await chunk in body { data.append(chunk) }
+            guard head.status == 200 || head.status == 404 else { return }
+            let json = head.status == 200 ? try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) : nil
+            let candidates = json.flatMap(LanCandidates.init(json:))
+            if candidates != LanCandidateStore.load(code: code) {
+                Log.relay.info("LAN candidates: \(candidates.map { "\($0.hosts.joined(separator: ", ")):\($0.port)" } ?? "none")")
+            }
+            LanCandidateStore.save(candidates, code: code)
+        } catch {
+            Log.relay.debug("LAN candidates fetch failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// On the relay over Wi-Fi/Ethernet: if the Mac answers directly, move
+    /// onto the direct road. Built before the relay is let go, and only
+    /// while nothing is mid-flight, so the switch costs the sockets one
+    /// quick redial and loses no request.
+    private func tryDirect(trigger: String) async {
+        guard case .ready = state, route == .relay, !tryingDirect else { return }
+        guard let net = network.current, net.local, let candidates = LanCandidateStore.load(code: code) else { return }
+        guard isIdle else {
+            Log.relay.debug("direct check (\(trigger)) skipped: requests in flight")
+            return
+        }
+        tryingDirect = true
+        defer { tryingDirect = false }
+        let myEpoch = epoch
+        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.lanProbeTimeout) else {
+            Log.relay.debug("direct check (\(trigger)): Mac not reachable on the LAN")
+            noteLanFailure(net)
+            return
+        }
+        guard epoch == myEpoch, let url = candidates.url(host: host) else { return }
+        let link: Link
+        do {
+            link = try await dial(url, route: .direct, timeout: Self.lanHandshakeTimeout)
+        } catch {
+            guard epoch == myEpoch else { return }
+            Log.relay.info("direct check (\(trigger)): handshake with \(host) failed: \(Self.describe(error))")
+            noteLanFailure(net)
+            return
+        }
+        lanFailures[net.key] = nil
+        guard epoch == myEpoch, case .ready = state, route == .relay, isIdle else {
+            Log.relay.info("direct check (\(trigger)): reachable via \(host), but the tunnel got busy; staying on the relay")
+            link.cancel()
+            return
+        }
+        Log.relay.info("route: relay → direct via \(host):\(candidates.port) (\(trigger))")
+        routeSwitch.mark(for: Self.routeSwitchWindow)
+        teardown(reason: Self.routeSwitchReason)
+        install(link)
+    }
+
+    /// No request waiting on the Mac and no upload draining: a switch now
+    /// fails nothing. Open sockets are fine, they redial.
+    private var isIdle: Bool {
+        httpCalls.isEmpty && pendingOpens.isEmpty && !uploading
+    }
+
+    private func watchNetwork() {
+        guard !watchingNetwork else { return }
+        watchingNetwork = true
+        lastNetwork = network.current
+        network.onChange { [weak self] snap in
+            Task { await self?.networkChanged(snap) }
+        }
+    }
+
+    /// Off the network the direct road ran on, the direct socket is dead
+    /// or about to be: redial now (which picks the relay unless the Mac is
+    /// here too) rather than wait out the heartbeat. Onto Wi-Fi from the
+    /// relay, look for the Mac.
+    private func networkChanged(_ snap: NetworkSnapshot) async {
+        let previous = lastNetwork
+        lastNetwork = snap
+        guard previous != snap else { return }
+        Log.relay.info("network changed: \(previous.map(String.init(describing:)) ?? "unknown") → \(snap)")
+        guard case .ready = state else { return }
+        switch route {
+        case .direct?:
+            Log.relay.info("route: leaving direct (network changed); redialing")
+            routeSwitch.mark(for: Self.routeSwitchWindow)
+            teardown(reason: Self.routeSwitchReason)
+            Task { [weak self] in try? await self?.connect() }
+        case .relay?:
+            guard snap.local else { return }
+            // A just-joined network may still be settling its routes.
+            try? await Task.sleep(for: .seconds(1))
+            await tryDirect(trigger: "network change")
+        case nil:
+            break
+        }
     }
 
     // MARK: Inbound
@@ -297,7 +681,10 @@ actor RelayTunnel {
     private func handle(_ message: URLSessionWebSocketTask.Message) {
         switch message {
         case .string(let text):
-            handleHandshake(text)
+            // After the handshake the only text the peer sends is a refusal.
+            if let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], obj["t"] as? String == "err" {
+                fail("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")")
+            }
         case .data(let data):
             guard var stream = recvStream else { return } // stray data before ready
             do {
@@ -312,63 +699,6 @@ actor RelayTunnel {
         @unknown default:
             break
         }
-    }
-
-    private func handleHandshake(_ text: String) {
-        guard let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
-              let t = obj["t"] as? String else { return }
-        switch t {
-        case "hi":
-            guard case .connecting = state, keys == nil, let eph = ephemeral,
-                  let epk = (obj["epk"] as? String).flatMap(Base64URL.decode),
-                  let n = (obj["n"] as? String).flatMap(Base64URL.decode),
-                  let cr = (obj["cr"] as? String).flatMap(Base64URL.decode) else {
-                fail("Malformed handshake")
-                return
-            }
-            do {
-                let k = try RelayCrypto.deriveSessionKeys(
-                    privateKey: eph,
-                    peerPublicKeyRaw: epk,
-                    code: code,
-                    initiatorPublicKeyRaw: eph.publicKey.x963Representation,
-                    responderPublicKeyRaw: epk,
-                    initiatorNonce: myNonce,
-                    responderNonce: n
-                )
-                guard RelayCrypto.timingSafeEqual(cr, k.confirmResponder) else {
-                    let t = task
-                    Task { try? await t?.send(.string(Self.json(["t": "err", "message": "auth-failed"]))) }
-                    fail("Handshake authentication failed (wrong code or man-in-the-middle)")
-                    return
-                }
-                keys = k
-                sendStream = AeadStream(key: k.c2s)
-                recvStream = AeadStream(key: k.s2c)
-                let ok = Self.json(["t": "ok", "ci": Base64URL.encode(k.confirmInitiator)])
-                let t = task
-                Task { [weak self] in
-                    do {
-                        try await t?.send(.string(ok))
-                        await self?.markReady()
-                    } catch {
-                        await self?.fail("Relay tunnel closed")
-                    }
-                }
-            } catch {
-                fail("Handshake failed: \(error.localizedDescription)")
-            }
-        case "err":
-            fail("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")")
-        default:
-            break
-        }
-    }
-
-    private func markReady() {
-        guard case .connecting = state else { return }
-        setState(.ready)
-        startHeartbeat()
     }
 
     private func startHeartbeat() {
@@ -405,11 +735,51 @@ actor RelayTunnel {
         let pinged = ContinuousClock.now
         let alive = await Self.ping(task, timeout: .seconds(5))
         guard epoch == myEpoch else { return }
-        if alive || isBusy(since: pinged) {
-            Log.relay.info("tunnel alive after resume")
-        } else {
+        if !alive && !isBusy(since: pinged) {
             fail("Relay tunnel unresponsive after resume")
+            return
         }
+        // The edge answered; make sure the Mac still does too.
+        if !uploading, !(await reachesMac(timeout: .seconds(6))) {
+            guard epoch == myEpoch else { return }
+            fail("The Mac stopped answering through the relay")
+            return
+        }
+        Log.relay.info("tunnel alive after resume")
+    }
+
+    /// A big frame went out recently and may still be draining ahead of
+    /// anything sent now (see `sendGrace`).
+    private var uploading: Bool {
+        guard let lastBulkSend else { return false }
+        return ContinuousClock.now - lastBulkSend < Self.sendGrace
+    }
+
+    /// A request has waited `stallProbeAfter` and not one frame has arrived
+    /// since it went out: ask the Mac for /api/health, and redial if even
+    /// that gets no answer.
+    private func probeIfStalled(_ id: String, since sent: ContinuousClock.Instant) async {
+        guard case .ready = state, httpCalls[id]?.head != nil, lastProgress < sent, !uploading, !probing else { return }
+        let myEpoch = epoch
+        Log.relay.info("request \(id) silent for \(Self.stallProbeAfter); probing the Mac")
+        if await reachesMac(timeout: Self.probeTimeout) { return }
+        guard epoch == myEpoch else { return }
+        fail("The Mac stopped answering through the relay")
+    }
+
+    /// True when any frame arrives from the Mac within `timeout` of sending
+    /// it a cheap request. Polled like `ping`, so a dead path can't hang it.
+    private func reachesMac(timeout: Duration) async -> Bool {
+        if probing { return true }
+        probing = true
+        defer { probing = false }
+        let started = ContinuousClock.now
+        Task { [weak self] in _ = try? await self?.request(method: "GET", path: "/api/health", headers: [:], body: nil) }
+        while ContinuousClock.now - started < timeout {
+            if lastProgress >= started { return true }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return lastProgress >= started
     }
 
     private func noteProgress() {
@@ -528,10 +898,15 @@ actor RelayTunnel {
             }
         }
         let encoded = Data(Self.json(frame).utf8)
+        let sent = ContinuousClock.now
         let head: RelayResponseHead = try await withCheckedThrowingContinuation { c in
             httpCalls[id] = HTTPCall(head: c, body: continuation)
             Task { [weak self] in
                 do { try await self?.sendEncoded(encoded) } catch { await self?.failCall(id, error) }
+            }
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.stallProbeAfter)
+                await self?.probeIfStalled(id, since: sent)
             }
             Task { [weak self] in
                 try? await Task.sleep(for: Self.headTimeout(bodyBytes: encoded.count))

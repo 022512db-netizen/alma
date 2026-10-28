@@ -35,6 +35,8 @@ export interface MobileRelayConfig {
      * sees the code or any plaintext. When false, behave as a plain relay.
      */
     e2eEncryption?: boolean;
+    /** LAN-direct candidates, served to the phone at GET /__alma_lan__ inside the E2E tunnel. */
+    lan?: () => { port: number; hosts: string[] } | null;
     /** Fired whenever `getStatus().state` changes — the UI is told, not polled. */
     onStateChange?: (status: MobileRelayStatus) => void;
     /**
@@ -81,6 +83,14 @@ export const REPLACED_MESSAGE = 'Another Alma desktop took over this pairing';
 /** Kept small for the same reason as in relay-e2e-responder.ts: slow links must see frames arrive often. */
 const CHUNK_SIZE = 32 * 1024;
 const BACKPRESSURE_LIMIT = 16 * 1024 * 1024;
+/**
+ * E2E responses share one relay socket, first in first out: a photo queued
+ * whole ahead of a 3 KB snapshot made the snapshot wait for the photo. Body
+ * chunks wait until this little is buffered, so others' frames slip between.
+ */
+const E2E_BACKPRESSURE_LIMIT = 256 * 1024;
+/** Close code for a phone socket this connection does not know (in the 3000–4999 range the relay forwards). */
+const UNKNOWN_TUNNEL_CLOSE = 4404;
 
 export class MobileRelayClient {
     private config: MobileRelayConfig;
@@ -348,8 +358,8 @@ export class MobileRelayClient {
         return true;
     }
 
-    private async waitForDrain(): Promise<void> {
-        while (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount > BACKPRESSURE_LIMIT) {
+    private async waitForDrain(limit = BACKPRESSURE_LIMIT): Promise<void> {
+        while (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount > limit) {
             await new Promise(resolve => setTimeout(resolve, 50));
         }
     }
@@ -406,7 +416,16 @@ export class MobileRelayClient {
                     return;
                 }
                 const socket = this.localSockets.get(id);
-                if (!socket || socket.readyState !== WebSocket.OPEN) return;
+                if (!socket) {
+                    // A phone socket bridged to an earlier connection of ours
+                    // (we reconnected; its responder is gone). Dropping its
+                    // frames left the phone waiting out a 45 s timeout on
+                    // every request while its pings to the edge kept the
+                    // tunnel "alive". Closing it makes the phone redial now.
+                    this.send({ t: 'wclose', id, code: UNKNOWN_TUNNEL_CLOSE, reason: 'Unknown tunnel; reconnect' });
+                    return;
+                }
+                if (socket.readyState !== WebSocket.OPEN) return;
                 if (typeof frame.s === 'string') socket.send(frame.s);
                 else if (typeof frame.b === 'string') socket.send(Buffer.from(frame.b, 'base64'));
                 break;
@@ -445,6 +464,8 @@ export class MobileRelayClient {
                 if (typeof data === 'string') this.send({ t: 'wmsg', id, s: data });
                 else this.send({ t: 'wmsg', id, b: Buffer.from(data).toString('base64') });
             },
+            drain: () => this.waitForDrain(E2E_BACKPRESSURE_LIMIT),
+            lan: this.config.lan,
             onError: message => console.error('[MobileRelay] E2E tunnel error:', message),
         });
         this.e2eResponders.set(id, responder);

@@ -88,7 +88,7 @@ enum RelayCrypto {
 /// One direction of AEAD traffic. Frames are `nonce(12) || ciphertext || tag`,
 /// which is exactly CryptoKit's `combined` layout. Must be driven from one
 /// actor so the counter and frame order stay aligned.
-struct AeadStream {
+struct AeadStream: Sendable {
     private let key: SymmetricKey
     private var counter: UInt64 = 0
 

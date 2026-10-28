@@ -14,7 +14,12 @@ struct SettingsView: View {
 
     private var statusText: Text {
         switch app.status {
-        case .online: Text("Connected").foregroundStyle(Theme.accent)
+        case .online:
+            switch app.route {
+            case .direct?: Text("Connected · Same network").foregroundStyle(Theme.accent)
+            case .relay?: Text("Connected · Via relay").foregroundStyle(Theme.accent)
+            case nil: Text("Connected").foregroundStyle(Theme.accent)
+            }
         case .connecting: Text("Connecting…").foregroundStyle(.secondary)
         case .offline(let m): Text(m).foregroundStyle(.orange)
         case .unpaired: Text("Not paired").foregroundStyle(.secondary)

@@ -64,19 +64,35 @@ final class AgentsModel {
         }
         guard available == true else { return }
         var delay: Double = 1
+        // A socket that just closed redials once straight away before the
+        // page says it lost the Mac: a tunnel moving between the relay and
+        // the LAN closes every socket on purpose and is back within a second.
+        var redialNow = false
         while !Task.isCancelled {
+            var heard = false
             if let s = try? await backend.socket(path: "/ws/herdr") {
                 socket = s
                 for await m in s.messages {
                     guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                     delay = 1
+                    heard = true
                     connected = true
                     apply(json)
                 }
                 socket = nil
             }
-            connected = false
             guard !Task.isCancelled else { return }
+            if heard {
+                redialNow = true
+                try? await Task.sleep(for: .milliseconds(200))
+                continue
+            }
+            if redialNow {
+                redialNow = false
+                try? await Task.sleep(for: .milliseconds(300))
+                continue
+            }
+            connected = false
             try? await Task.sleep(for: .seconds(delay))
             delay = min(delay * 2, 8)
         }
@@ -126,15 +142,39 @@ final class AgentsModel {
         return res["read"]?["text"]?.string ?? ""
     }
 
-    /// Opens a tab in the workspace and starts Claude Code in it.
-    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?) async throws {
+    /// Opens a tab in the workspace, starts Claude Code in it and returns
+    /// its pane once the snapshot shows it, so a page can open on it.
+    @discardableResult
+    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?) async throws -> String? {
         var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
         if let cwd { params["cwd"] = .string(cwd) }
         let res = try await rpc("tab.create", params)
-        if let paneID = Self.first("pane_id", in: res) {
+        guard let paneID = Self.first("pane_id", in: res) else { return nil }
+        try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": "claude"])
+        try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+        for _ in 0..<40 where snapshot.pane(paneID) == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return paneID
+    }
+
+    /// Opens a workspace in `cwd` and, when asked, starts Claude Code in its
+    /// first pane. Returns that pane once the snapshot shows it.
+    @discardableResult
+    func newWorkspace(label: String?, cwd: String?, startClaude: Bool) async throws -> String? {
+        var params: [String: JSONValue] = ["focus": false]
+        if let label, !label.isEmpty { params["label"] = .string(label) }
+        if let cwd, !cwd.isEmpty { params["cwd"] = .string(cwd) }
+        let res = try await rpc("workspace.create", params)
+        guard let paneID = Self.first("pane_id", in: res) else { return nil }
+        if startClaude {
             try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": "claude"])
             try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
         }
+        for _ in 0..<40 where snapshot.pane(paneID) == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return paneID
     }
 
     func rename(_ tab: HerdrTab, to label: String) async throws {
@@ -189,6 +229,8 @@ final class AgentChatModel {
     private(set) var loadingOlder = false
     /// Bumped when new items arrive at the bottom, so the view can follow.
     private(set) var appendCount = 0
+    /// Sent while the agent works, not taken in yet.
+    private(set) var queued: [HerdrQueuedMessage] = []
 
     private var start: Int64 = 0
     private var end: Int64 = 0
@@ -228,6 +270,7 @@ final class AgentChatModel {
                 return
             }
             replace(with: page.items)
+            setQueued(HerdrQueuedMessage.list(json?["queued"]))
             start = page.start
             end = page.end
             phase = .ready
@@ -253,6 +296,8 @@ final class AgentChatModel {
                 for item in fresh { upsert(item) }
                 if let e = j["end"]?.double { end = Int64(e) }
                 if !fresh.isEmpty { appendCount += 1 }
+            case "queued":
+                setQueued(HerdrQueuedMessage.list(j["queued"]))
             case "session_changed":
                 return true
             default:
@@ -270,6 +315,10 @@ final class AgentChatModel {
         let fresh = page.items.filter { index[$0.id] == nil }
         replace(with: fresh + items)
         start = page.start
+    }
+
+    private func setQueued(_ list: [HerdrQueuedMessage]) {
+        if list != queued { queued = list }
     }
 
     private func replace(with list: [HerdrChatItem]) {

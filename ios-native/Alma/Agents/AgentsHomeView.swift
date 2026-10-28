@@ -33,93 +33,159 @@ struct AgentsHomeView: View {
     @State private var renaming: HerdrTab?
     @State private var newLabel = ""
     @State private var closing: HerdrTab?
+    /// The workspace a new Claude tab is starting in.
+    @State private var starting: String?
+    @State private var startError: String?
     /// The one workspace shown, or empty for all of them.
     @AppStorage("agents.workspace") private var selected = ""
+    @State private var creatingWorkspace = false
 
     var body: some View {
         let agents = app.agents
         let snapshot = agents?.snapshot ?? .empty
-        List {
-            if let agents, !agents.herdrOnline {
-                Label("herdr isn't running on this Mac", systemImage: "exclamationmark.triangle")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Text.secondary)
+        // Every question, but only a few finished agents: the rest are in
+        // their workspace below, and a long pile of ticks hides the list.
+        let mine = snapshot.needsYou.filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
+        let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }.prefix(3)
+        List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
+        .listStyle(.insetGrouped)
+        .animation(Motion.snappy, value: snapshot)
+        .animation(Motion.snappy, value: starting)
+        .animation(Motion.snappy, value: selected)
+        .sensoryFeedback(trigger: snapshot.needsYou.map(\.id)) { old, new in
+            Set(new).isSubset(of: Set(old)) ? nil : .warning
+        }
+        .navigationTitle(current(snapshot)?.label ?? "Agents")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbarTitleMenu { workspacePicker(snapshot) }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
+                    .disabled(agents?.connected != true || agents?.herdrOnline == false)
             }
-            if snapshot.workspaces.count > 1 {
-                WorkspaceBar(snapshot: snapshot, selected: $selected)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            }
-            let urgent = snapshot.needsYou.filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
-            if !urgent.isEmpty {
-                Section("Needs you") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(urgent) { pane in
-                                NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
-                                    .buttonStyle(.pressable)
-                            }
-                        }
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .padding(.vertical, 4)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-            }
-            ForEach(shown(snapshot)) { ws in
-                Section {
-                    ForEach(snapshot.tabs(in: ws)) { tab in
-                        NavigationLink(value: route(for: tab, in: snapshot)) { TabRow(snapshot: snapshot, tab: tab) }
-                            .contextMenu {
-                                Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
-                                Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
-                            }
-                    }
-                } header: {
-                    HStack {
-                        Text(ws.label)
-                        Spacer()
-                        Menu {
-                            Button("New Claude tab", systemImage: "plus.bubble") {
-                                let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
-                                Task { try? await agents?.newAgentTab(in: ws, cwd: cwd) }
-                            }
-                        } label: {
-                            Image(systemName: "plus.circle")
-                        }
-                        .accessibilityLabel("New tab in \(ws.label)")
-                    }
+            ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
+        }
+        .sheet(isPresented: $creatingWorkspace) {
+            if let agents {
+                NewWorkspaceSheet(agents: agents, folders: folders(snapshot)) { ws, pane in
+                    selected = ws ?? selected
+                    if let pane { app.requestedThreadId = AgentRoute.pane(pane) }
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Surface.background.ignoresSafeArea())
-        .navigationTitle(current(snapshot)?.label ?? "Agents")
-        .navigationBarTitleDisplayMode(.inline)
         .refreshable { agents?.kick() }
         .overlay {
             if agents?.connected != true, snapshot.workspaces.isEmpty {
                 ProgressView()
             } else if snapshot.workspaces.isEmpty, agents?.herdrOnline == true {
-                ContentUnavailableView("No workspaces", systemImage: "square.stack.3d.up.slash", description: Text("Open herdr on your Mac to start."))
+                ContentUnavailableView {
+                    Label("No workspaces", systemImage: "square.stack.3d.up.slash")
+                } description: {
+                    Text("Open a folder on your Mac to start an agent in it.")
+                } actions: {
+                    Button("New Workspace") { creatingWorkspace = true }.buttonStyle(.borderedProminent)
+                }
             }
         }
-        .alert("Rename tab", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $newLabel)
-            Button("Cancel", role: .cancel) {}
-            Button("Rename") {
-                if let tab = renaming { Task { try? await agents?.rename(tab, to: newLabel) } }
+        .modifier(TabDialogs(agents: agents, renaming: $renaming, newLabel: $newLabel, closing: $closing, startError: $startError))
+    }
+
+    @ViewBuilder
+    private func workspacePicker(_ snapshot: HerdrSnapshot) -> some View {
+        if snapshot.workspaces.count > 1 {
+            Picker("Workspace", selection: $selected.animation(Motion.snappy)) {
+                Label("All Workspaces", systemImage: "square.stack.3d.up").tag("")
+                ForEach(snapshot.workspaces) { ws in
+                    let blocked = snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked }
+                    Label(ws.label, systemImage: blocked ? "exclamationmark.circle.fill" : "folder").tag(ws.id)
+                }
             }
         }
-        .confirmationDialog("Close “\(closing?.label ?? "")”?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }), titleVisibility: .visible) {
-            Button("Close Tab", role: .destructive) {
-                if let tab = closing { Task { try? await agents?.close(tab) } }
-            }
-        } message: {
-            Text("Everything running in this tab on your Mac stops.")
+    }
+
+    @ViewBuilder
+    private func rows(online: Bool, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
+        if !online {
+            Label("herdr isn't running on this Mac", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
         }
+        if !urgent.isEmpty {
+            Section("Needs You") {
+                ForEach(urgent) { pane in
+                    NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouRow(snapshot: snapshot, pane: pane) }
+                }
+            }
+        }
+        ForEach(shown(snapshot)) { ws in
+            Section {
+                ForEach(snapshot.tabs(in: ws)) { tab in tabRow(tab, snapshot: snapshot) }
+                if starting == ws.id { StartingRow().transition(.opacity.combined(with: .offset(y: -6))) }
+            } header: {
+                // A lone workspace is already the title.
+                if current(snapshot) == nil { Text(ws.label) }
+            }
+        }
+    }
+
+    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
+        NavigationLink(value: route(for: tab, in: snapshot)) { TabRow(snapshot: snapshot, tab: tab) }
+            .swipeActions(edge: .trailing) {
+                Button("Close", systemImage: "xmark", role: .destructive) { closing = tab }
+            }
+            .swipeActions(edge: .leading) {
+                Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }.tint(.indigo)
+            }
+            .contextMenu {
+                Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
+                Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
+            }
+    }
+
+    /// New Claude tab: straight into the shown workspace, or a menu of
+    /// them. A spinner while the Mac opens it.
+    @ViewBuilder
+    private func newTabButton(_ snapshot: HerdrSnapshot) -> some View {
+        if starting != nil {
+            ProgressView()
+        } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
+            Button("New Claude Tab", systemImage: "plus") { startClaude(in: ws, snapshot: snapshot) }
+        } else {
+            Menu("New Claude Tab", systemImage: "plus") {
+                Section("New Claude Tab in") {
+                    ForEach(snapshot.workspaces) { ws in
+                        Button(ws.label, systemImage: "folder") { startClaude(in: ws, snapshot: snapshot) }
+                    }
+                }
+            }
+            .disabled(snapshot.workspaces.isEmpty)
+        }
+    }
+
+    /// Starts Claude in a new tab, in the folder of the workspace's first
+    /// tab, then opens it as soon as the Mac reports the pane.
+    private func startClaude(in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
+        guard let agents = app.agents, starting == nil else { return }
+        let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
+        Haptics.impact(.light)
+        starting = ws.id
+        Task {
+            defer { starting = nil }
+            do {
+                if let pane = try await agents.newAgentTab(in: ws, cwd: cwd) {
+                    app.requestedThreadId = AgentRoute.pane(pane)
+                }
+            } catch {
+                startError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Folders the Mac's panes are in, most used first: where a new
+    /// workspace most likely belongs.
+    private func folders(_ snapshot: HerdrSnapshot) -> [String] {
+        var counts: [String: Int] = [:]
+        for pane in snapshot.panes { if let cwd = pane.cwd, !cwd.isEmpty { counts[cwd, default: 0] += 1 } }
+        return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
     }
 
     /// The chosen workspace while it still exists.
@@ -134,46 +200,35 @@ struct AgentsHomeView: View {
     }
 }
 
-/// One tap to show a single workspace. A dot marks one with an agent
-/// waiting on you.
-private struct WorkspaceBar: View {
-    let snapshot: HerdrSnapshot
-    @Binding var selected: String
+/// The rename, close and start-failure dialogs of the agents list.
+private struct TabDialogs: ViewModifier {
+    let agents: AgentsModel?
+    @Binding var renaming: HerdrTab?
+    @Binding var newLabel: String
+    @Binding var closing: HerdrTab?
+    @Binding var startError: String?
 
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    chip("All", id: "", waiting: false)
-                    ForEach(snapshot.workspaces) { ws in
-                        chip(ws.label, id: ws.id, waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
-                    }
+    func body(content: Content) -> some View {
+        content
+            .alert("Couldn't start Claude", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(startError ?? "")
+            }
+            .alert("Rename tab", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Name", text: $newLabel)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") {
+                    if let tab = renaming { Task { try? await agents?.rename(tab, to: newLabel) } }
                 }
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .padding(.vertical, 2)
             }
-            .onAppear { proxy.scrollTo(selected, anchor: .center) }
-        }
-    }
-
-    private func chip(_ title: String, id: String, waiting: Bool) -> some View {
-        let on = selected == id
-        return Button {
-            Haptics.selection()
-            withAnimation(Motion.snappy) { selected = id }
-        } label: {
-            HStack(spacing: 6) {
-                if waiting { AgentStatusDot(status: .blocked) }
-                Text(title).lineLimit(1)
+            .confirmationDialog("Close “\(closing?.displayName ?? "")”?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }), titleVisibility: .visible) {
+                Button("Close Tab", role: .destructive) {
+                    if let tab = closing { Task { try? await agents?.close(tab) } }
+                }
+            } message: {
+                Text("Everything running in this tab on your Mac stops.")
             }
-            .font(.subheadline.weight(on ? .semibold : .regular))
-            .foregroundStyle(on ? Theme.Surface.background : Theme.Text.primary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(on ? Theme.Text.primary : Theme.Surface.composer, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .id(id)
     }
 }
 
@@ -185,21 +240,24 @@ private struct TabRow: View {
         let panes = snapshot.panes(in: tab)
         let lead = panes.first { $0.agent != nil } ?? panes.first
         HStack(spacing: 12) {
-            AgentAvatar(pane: lead, status: tab.agentStatus)
+            AgentIcon(isAgent: lead?.agent != nil, status: tab.agentStatus)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tab.displayName)
-                    .font(.body.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
                 Text(subtitle(lead, count: panes.count))
-                    .font(.caption)
-                    .foregroundStyle(Theme.Text.secondary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if lead?.agent != nil { StatusAccessory(status: tab.agentStatus) }
+            if lead?.agent != nil {
+                StatusAccessory(status: tab.agentStatus)
+                    .id(tab.agentStatus)
+                    .transition(.blurReplace)
+            }
         }
-        .padding(.vertical, 2)
+        .animation(Motion.snappy, value: tab.agentStatus)
     }
 
     private func subtitle(_ pane: HerdrPane?, count: Int) -> String {
@@ -208,6 +266,25 @@ private struct TabRow: View {
         if let cwd = pane?.shortCwd { parts.append(cwd) }
         if count > 1 { parts.append("\(count) panes") }
         return parts.joined(separator: " · ")
+    }
+}
+
+private struct NeedsYouRow: View {
+    let snapshot: HerdrSnapshot
+    let pane: HerdrPane
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AgentIcon(isAgent: true, status: pane.agentStatus)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(snapshot.name(of: pane)).foregroundStyle(Theme.Text.primary).lineLimit(1)
+                Text([snapshot.workspace(pane.workspaceID)?.label, pane.agentStatus == .blocked ? "Waiting for your answer" : "Finished"]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
     }
 }
 
@@ -233,49 +310,43 @@ private struct StatusAccessory: View {
     }
 }
 
-private struct AgentAvatar: View {
-    let pane: HerdrPane?
+/// A Settings-style icon: a white glyph on a tile in the status colour.
+struct AgentIcon: View {
+    let isAgent: Bool
     let status: AgentStatus
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(Theme.Surface.composer)
-            .frame(width: 36, height: 36)
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(status.tileColor.gradient)
+            .frame(width: 30, height: 30)
             .overlay {
-                Image(systemName: pane?.agent == nil ? "terminal" : "sparkle")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.Text.secondary)
+                Image(systemName: isAgent ? status.glyph : "terminal.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
                     .symbolEffect(.pulse, isActive: status == .working)
+                    .contentTransition(.symbolEffect(.replace))
             }
+            .animation(Motion.snappy, value: status)
     }
 }
 
-private struct NeedsYouCard: View {
-    let snapshot: HerdrSnapshot
-    let pane: HerdrPane
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                AgentStatusDot(status: pane.agentStatus)
-                Text(pane.agentStatus == .blocked ? "Needs input" : pane.agentStatus.label)
-            }
-            .font(.caption)
-            .foregroundStyle(Theme.Text.secondary)
-            Text(snapshot.name(of: pane))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Text.primary)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            Text(snapshot.workspace(pane.workspaceID)?.label ?? "")
-                .font(.caption2)
-                .foregroundStyle(Theme.Text.secondary)
-                .lineLimit(1)
+extension AgentStatus {
+    var tileColor: Color {
+        switch self {
+        case .blocked: .orange
+        case .working: .blue
+        case .done: .green
+        case .idle, .unknown: .gray
         }
-        .padding(12)
-        .frame(width: 180, height: 104, alignment: .topLeading)
-        .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    var glyph: String {
+        switch self {
+        case .blocked: "hand.raised.fill"
+        case .working: "sparkle"
+        case .done: "checkmark"
+        case .idle, .unknown: "sparkle"
+        }
     }
 }
 
@@ -290,7 +361,7 @@ struct AgentTabView: View {
         List(tab.map { snapshot.panes(in: $0) } ?? []) { pane in
             NavigationLink(value: AgentRoute.pane(pane.id)) {
                 HStack(spacing: 12) {
-                    AgentAvatar(pane: pane, status: pane.agentStatus)
+                    AgentIcon(isAgent: pane.agent != nil, status: pane.agentStatus)
                     VStack(alignment: .leading) {
                         Text(pane.displayName).foregroundStyle(Theme.Text.primary).lineLimit(1)
                         Text(pane.shortCwd ?? "").font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(1)
@@ -307,6 +378,133 @@ struct AgentTabView: View {
         .overlay {
             if tab == nil, app.agents?.connected == true {
                 ContentUnavailableView("Tab closed", systemImage: "rectangle.slash")
+            }
+        }
+    }
+}
+
+/// Where a new Claude tab will appear, while the Mac opens it.
+private struct StartingRow: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Theme.Surface.composer)
+                .frame(width: 36, height: 36)
+                .overlay { ProgressView().controlSize(.small) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Starting Claude…").font(.body.weight(.medium)).foregroundStyle(Theme.Text.primary)
+                Text("Opening a tab on your Mac").font(.caption).foregroundStyle(Theme.Text.secondary)
+            }
+            .phaseAnimator([1.0, 0.5]) { view, opacity in view.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.9) }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// A new herdr workspace: a name, a folder on the Mac, and whether Claude
+/// starts in it right away.
+private struct NewWorkspaceSheet: View {
+    let agents: AgentsModel
+    let folders: [String]
+    /// The new workspace (to show it) and its pane (to open it).
+    let done: (String?, String?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var folder = ""
+    @State private var startClaude = true
+    @State private var creating = false
+    @State private var error: String?
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name, prompt: Text(defaultName.isEmpty ? "Name" : defaultName))
+                        .focused($nameFocused)
+                        .submitLabel(.done)
+                    TextField("Folder", text: $folder, prompt: Text("~/projects/app"))
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } footer: {
+                    Text("A folder on your Mac. Leave it empty for your home folder.")
+                }
+                if !folders.isEmpty {
+                    Section("Recent Folders") {
+                        ForEach(folders.prefix(8), id: \.self) { f in
+                            Button {
+                                Haptics.selection()
+                                withAnimation(Motion.snappy) { folder = f }
+                            } label: {
+                                HStack {
+                                    Label(Self.short(f), systemImage: "folder")
+                                        .foregroundStyle(Theme.Text.primary)
+                                        .lineLimit(1)
+                                        .truncationMode(.head)
+                                    Spacer()
+                                    if folder == f {
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.accent).transition(.scale.combined(with: .opacity))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Toggle("Start Claude Code", isOn: $startClaude)
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(Theme.Text.destructive) }
+                }
+            }
+            .navigationTitle("New Workspace")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if creating {
+                        ProgressView()
+                    } else {
+                        Button("Create", action: create).fontWeight(.semibold)
+                    }
+                }
+            }
+            .interactiveDismissDisabled(creating)
+            .onAppear { nameFocused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// The folder's last component, the name herdr would show anyway.
+    private var defaultName: String {
+        let f = folder.trimmingCharacters(in: .whitespaces)
+        return f.isEmpty ? "" : (f as NSString).lastPathComponent
+    }
+
+    private static func short(_ path: String) -> String {
+        path.replacing(/^\/Users\/[^\/]+/, with: "~")
+    }
+
+    private func create() {
+        let label = name.trimmingCharacters(in: .whitespaces)
+        let cwd = folder.trimmingCharacters(in: .whitespaces)
+        creating = true
+        error = nil
+        Task {
+            defer { creating = false }
+            do {
+                let before = Set(agents.snapshot.workspaces.map(\.id))
+                let pane = try await agents.newWorkspace(label: label.isEmpty ? nil : label, cwd: cwd.isEmpty ? nil : cwd, startClaude: startClaude)
+                let ws = pane.flatMap { agents.snapshot.pane($0)?.workspaceID } ?? agents.snapshot.workspaces.first { !before.contains($0.id) }?.id
+                Haptics.notify(.success)
+                dismiss()
+                done(ws, startClaude ? pane : nil)
+            } catch {
+                Haptics.notify(.error)
+                withAnimation(Motion.snappy) { self.error = error.localizedDescription }
             }
         }
     }

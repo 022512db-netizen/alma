@@ -11,6 +11,8 @@ export interface HerdrChatItem {
     text?: string;
     images?: HerdrChatImage[];
     tool?: HerdrChatTool;
+    /** A user message Claude Code took in while it was working (a queued message absorbed mid-turn). */
+    queued?: boolean;
 }
 
 export interface HerdrChatTool {
@@ -36,6 +38,12 @@ export interface HerdrChatPage {
     end: number;
 }
 
+/** A message the user sent while Claude was busy that Claude Code has not taken in yet. */
+export interface HerdrQueuedMessage {
+    id: string;
+    text: string;
+}
+
 interface ContentBlock {
     type?: string;
     text?: string;
@@ -53,6 +61,8 @@ export const HERDR_IMAGE_PREFIX = '/api/herdr/image/';
 
 const MB = 1 << 20;
 const NEWLINE = 0x0a;
+/** How much of the file's end `pendingQueue` replays; queued messages are taken in within seconds or minutes. */
+const QUEUE_TAIL = 512 * 1024;
 
 /**
  * Reads one Claude Code session file. Files grow to hundreds of megabytes, so
@@ -117,6 +127,28 @@ export class HerdrTranscript {
     }
 
     /**
+     * The messages still waiting in Claude Code's queue, oldest first, from
+     * replaying the queue-operation lines near the end of the file. Only the
+     * user's own messages are returned, not task notifications.
+     */
+    pendingQueue(tail = QUEUE_TAIL): HerdrQueuedMessage[] {
+        const fd = fs.openSync(this.path, 'r');
+        let buf: Buffer;
+        try {
+            const size = fs.fstatSync(fd).size;
+            const start = Math.max(0, size - tail);
+            buf = readAt(fd, start, size - start);
+            if (start > 0) {
+                const i = buf.indexOf(NEWLINE);
+                buf = i < 0 ? Buffer.alloc(0) : buf.subarray(i + 1);
+            }
+        } finally {
+            fs.closeSync(fd);
+        }
+        return replayQueue(buf);
+    }
+
+    /**
      * Turns transcript lines into items. A tool result updates its call's item
      * in place; when the call is in `tools` (from an earlier read) the updated
      * call is emitted again with the same ID.
@@ -131,21 +163,37 @@ export class HerdrTranscript {
             if (nl < 0) nl = buf.length;
             const line = buf.subarray(pos, nl);
             pos = nl + 1;
-            if (line.indexOf('"message"') < 0) continue;
+            const queued = line.indexOf('"queued_command"') >= 0;
+            if (!queued && line.indexOf('"message"') < 0) continue;
             let e: {
                 type?: string;
                 uuid?: string;
                 timestamp?: string;
                 isSidechain?: boolean;
                 isMeta?: boolean;
+                isCompactSummary?: boolean;
+                isVisibleInTranscriptOnly?: boolean;
                 message?: { content?: unknown };
+                attachment?: QueuedCommand;
             };
             try {
                 e = JSON.parse(line.toString('utf8'));
             } catch {
                 continue;
             }
+            if (queued && e?.type === 'attachment' && !e.isSidechain) {
+                const item = this.queuedItem(e.uuid ?? '', e.timestamp || undefined, e.attachment);
+                if (item) out.push(item);
+                continue;
+            }
             if (!e || e.isSidechain || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) continue;
+            // The summary Claude Code writes when it compacts the context is a
+            // user message to the model, not something the user said.
+            if (e.isCompactSummary) {
+                out.push({ id: e.uuid ?? '', kind: 'notice', time: e.timestamp || undefined, text: 'Context compacted' });
+                continue;
+            }
+            if (e.isVisibleInTranscriptOnly) continue;
             const content = e.message?.content;
             const blocks: ContentBlock[] =
                 typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? (content as ContentBlock[]) : [];
@@ -206,6 +254,33 @@ export class HerdrTranscript {
         return out.map(item => (item.tool ? { ...item, tool: { ...item.tool } } : { ...item }));
     }
 
+    /**
+     * A message the user sent while Claude was working, which Claude Code
+     * absorbed mid-turn. It is recorded only as this attachment, never as a
+     * user line. Task notifications and agent hand-backs arrive the same way
+     * and are skipped.
+     */
+    private queuedItem(id: string, time: string | undefined, a: QueuedCommand | undefined): HerdrChatItem | null {
+        if (!a || a.type !== 'queued_command') return null;
+        if (a.origin && a.origin.kind !== 'human') return null;
+        if (a.commandMode && a.commandMode !== 'prompt') return null;
+        const blocks: ContentBlock[] = typeof a.prompt === 'string' ? [{ type: 'text', text: a.prompt }] : Array.isArray(a.prompt) ? a.prompt : [];
+        const texts: string[] = [];
+        const images: HerdrChatImage[] = [];
+        for (const b of blocks) {
+            if (b?.type === 'text') texts.push(b.text ?? '');
+            else if (b?.type === 'image') {
+                const img = this.storeImage(b);
+                if (img) images.push(img);
+            }
+        }
+        const text = texts.join('\n');
+        if (isMachineMessage(text)) return null;
+        const item = userItem(id, time, text, images);
+        if (item?.kind === 'user') item.queued = true;
+        return item;
+    }
+
     private resultContent(raw: unknown): { text: string; images: HerdrChatImage[] } {
         if (typeof raw === 'string') return { text: raw, images: [] };
         if (!Array.isArray(raw)) return { text: '', images: [] };
@@ -252,6 +327,66 @@ function completeLinesEnd(fd: number, end: number): number {
         hi = lo;
     }
     return end;
+}
+
+interface QueuedCommand {
+    type?: string;
+    prompt?: string | ContentBlock[];
+    commandMode?: string;
+    origin?: { kind?: string };
+}
+
+/**
+ * Replays queue-operation lines: `enqueue` adds a message, `remove` takes out
+ * the oldest one with the same content, and `dequeue` takes the next one.
+ * Claude Code runs the user's messages before task notifications, so
+ * `dequeue` takes the oldest of the user's messages when there is one. Other
+ * operations are ignored. When the window starts after an enqueue its
+ * dequeue can take a later message, so a mistake hides a message rather than
+ * leaving a stale one.
+ */
+export function replayQueue(buf: Buffer): HerdrQueuedMessage[] {
+    const queue: { time: string; content: string; human: boolean }[] = [];
+    let pos = 0;
+    for (;;) {
+        const at = buf.indexOf('"queue-operation"', pos);
+        if (at < 0) break;
+        const lineStart = buf.lastIndexOf(NEWLINE, at) + 1;
+        const nl = buf.indexOf(NEWLINE, at);
+        if (nl < 0) break; // still being written
+        pos = nl + 1;
+        let e: { type?: string; operation?: string; timestamp?: string; content?: unknown };
+        try {
+            e = JSON.parse(buf.subarray(lineStart, nl).toString('utf8'));
+        } catch {
+            continue;
+        }
+        if (e?.type !== 'queue-operation') continue;
+        const content = typeof e.content === 'string' ? e.content : '';
+        if (e.operation === 'enqueue') {
+            queue.push({ time: e.timestamp ?? '', content, human: !isMachineMessage(content) && userItem('', undefined, content, [])?.kind === 'user' });
+        } else if (e.operation === 'dequeue') {
+            const i = queue.findIndex(q => q.human);
+            queue.splice(i < 0 ? 0 : i, 1);
+        } else if (e.operation === 'remove') {
+            const i = queue.findIndex(q => q.content === content);
+            if (i >= 0) queue.splice(i, 1);
+        }
+    }
+    return queue
+        .filter(q => q.human)
+        .map(q => ({
+            id: crypto.createHash('sha1').update(q.time).update('\0').update(q.content).digest('hex').slice(0, 16),
+            text: q.content.replace(RE_SYSTEM_REMINDER, '').trim(),
+        }));
+}
+
+const RE_LEADING_TAG = /^\s*<([a-z][a-z0-9_-]*)[\s>]/;
+
+/** Harness records that open with a tag, such as `<task-notification>` or `<agent-message from="…">`; a paste the user made is theirs. */
+function isMachineMessage(text: string): boolean {
+    const m = RE_LEADING_TAG.exec(text);
+    return !!m && m[1] !== 'pasted_content' && text.includes(`</${m[1]}>`);
 }
 
 const RE_SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;

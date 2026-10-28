@@ -92,6 +92,63 @@ describe('HerdrTranscript', () => {
         expect(prev.items.length + page.items.length).toBe(30);
     });
 
+    it('shows a message absorbed mid-turn as a queued user message', () => {
+        const { transcript } = writeTranscript(
+            `{"type":"user","uuid":"u1","message":{"role":"user","content":"build it"}}`,
+            `{"type":"attachment","uuid":"q1","isSidechain":false,"timestamp":"2026-10-27T22:58:21.691Z","attachment":{"type":"queued_command","prompt":"use the gui<system-reminder>x</system-reminder>","commandMode":"prompt","origin":{"kind":"human"},"humanTurn":true}}`,
+            `{"type":"attachment","uuid":"q2","attachment":{"type":"queued_command","prompt":"<task-notification>\\n<task-id>b1</task-id>\\n<summary>done</summary>\\n</task-notification>","commandMode":"task-notification","origin":{"kind":"task-notification"}}}`,
+            `{"type":"attachment","uuid":"q3","attachment":{"type":"queued_command","prompt":"<task-notification>\\n<summary>done</summary>\\n</task-notification>","commandMode":"prompt"}}`,
+            `{"type":"attachment","uuid":"q4","attachment":{"type":"queued_command","prompt":"report","origin":{"kind":"peer"}}}`,
+            `{"type":"attachment","uuid":"q5","attachment":{"type":"queued_command","prompt":[{"type":"text","text":"[Image #1]"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"${PIXEL}"}}],"commandMode":"prompt","origin":{"kind":"human"}}}`
+        );
+        const items = transcript.readBefore(-1, 100).items;
+        expect(items.map(i => i.id)).toEqual(['u1', 'q1', 'q5']);
+        expect(items[0].queued).toBeUndefined();
+        expect(items[1]).toEqual({ id: 'q1', kind: 'user', time: '2026-10-27T22:58:21.691Z', text: 'use the gui', queued: true });
+        expect(items[2].queued).toBe(true);
+        expect(items[2].images).toHaveLength(1);
+    });
+
+    it('replays queue operations to find the messages still waiting', () => {
+        const op = (operation: string, timestamp: string, content?: string, reason?: string) =>
+            JSON.stringify({ type: 'queue-operation', operation, timestamp, sessionId: 's', content, reason });
+        const note = '<task-notification>\n<task-id>b1</task-id>\n</task-notification>';
+        const { transcript } = writeTranscript(
+            op('enqueue', 't1', note),
+            op('enqueue', 't2', 'first'),
+            op('enqueue', 't3', 'second'),
+            op('enqueue', 't4', 'third'),
+            op('enqueue', 't5', note),
+            // The user's messages go before task notifications.
+            op('dequeue', 't6'),
+            op('remove', 't7', 'third', 'absorbed_mid_turn'),
+            op('enqueue', 't8', 'fourth'),
+            op('enqueue', 't9', '<agent-message from="a1">\nreport\n</agent-message>'),
+            op('enqueue', 't10', '<pasted_content id="1">\nlog\n</pasted_content>'),
+            op('compact', 't11'),
+            op('remove', 't12', 'never queued', 'absorbed_mid_turn'),
+            `{"type":"user","uuid":"u1","message":{"role":"user","content":"first"}}`
+        );
+        const queued = transcript.pendingQueue();
+        expect(queued.map(q => q.text)).toEqual(['second', 'fourth', '<pasted_content id="1">\nlog\n</pasted_content>']);
+        expect(new Set(queued.map(q => q.id)).size).toBe(3);
+        expect(transcript.pendingQueue()).toEqual(queued);
+
+        fs.appendFileSync(transcript.path, op('dequeue', 't13') + '\n' + op('dequeue', 't14') + '\n' + op('dequeue', 't15') + '\n');
+        expect(transcript.pendingQueue()).toEqual([]);
+    });
+
+    it('shows a context compaction as a notice, not the summary the model reads', () => {
+        const { transcript } = writeTranscript(
+            `{"type":"user","uuid":"u1","message":{"role":"user","content":"hi"}}`,
+            `{"type":"user","uuid":"c1","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context."}}`,
+            `{"type":"user","uuid":"c2","isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"internal"}}`,
+            `{"type":"user","uuid":"u2","message":{"role":"user","content":"next"}}`
+        );
+        const items = transcript.readBefore(-1, 100).items;
+        expect(items.map(i => `${i.kind}:${i.text}`)).toEqual(['user:hi', 'notice:Context compacted', 'user:next']);
+    });
+
     it('rejects session ids that could escape the projects folder', () => {
         expect(validSessionId('../../etc')).toBe(false);
         expect(validSessionId('2a184e99-29cd-41e0-9adf-62910c2de46b')).toBe(true);

@@ -73,7 +73,6 @@ function b64decode(text) {
     return bytes;
 }
 
-
 // ---------------------------------------------------------------------------
 // TURN credentials for the phone<->desktop WebRTC browser stream. The relay
 // only mints them (TURN REST API: username "<expiry>:<id>", credential =
@@ -105,7 +104,6 @@ export default {
             return json(200, { ok: true, edition: 'cloudflare' });
         }
 
-
         if (url.pathname === '/turn') {
             if (request.method !== 'POST' && request.method !== 'GET') return json(405, { error: 'Method not allowed' });
             const bearer = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
@@ -130,7 +128,7 @@ export default {
             if (!/^[a-f0-9]{64}$/.test(th)) {
                 return json(400, { error: 'Missing or invalid token hash (th)' });
             }
-            const stub = env.TUNNEL.getByName(th);
+            const stub = tunnelFor(env, th);
             const fwd = new Request('https://tunnel/agent', request);
             fwd.headers.set('x-alma-tunnel-role', 'agent');
             return stub.fetch(fwd);
@@ -139,12 +137,37 @@ export default {
         const m = /^\/c\/([A-Za-z0-9_-]{16,128})(\/.*)?$/.exec(url.pathname);
         if (!m) return json(404, { error: 'Not found' });
 
-        const stub = env.TUNNEL.getByName(await sha256hex(m[1]));
-        const fwd = new Request(`https://tunnel${m[2] || '/'}${url.search}`, request);
-        fwd.headers.set('x-alma-tunnel-role', 'client');
-        return stub.fetch(fwd);
+        const th = await sha256hex(m[1]);
+        const forward = req => {
+            const fwd = new Request(`https://tunnel${m[2] || '/'}${url.search}`, req);
+            fwd.headers.set('x-alma-tunnel-role', 'client');
+            return fwd;
+        };
+        // A desktop that has not redialled since the move to Asia-Pacific is
+        // still on its old tunnel (hibernated sockets survive a deploy), so
+        // a tunnel with no desktop falls back to the old one. Desktops move
+        // over by themselves the next time they reconnect.
+        const fallback = request.clone();
+        const response = await tunnelFor(env, th).fetch(forward(request));
+        if (response.status !== 502) return response;
+        return legacyTunnelFor(env, th).fetch(forward(fallback));
     },
 };
+
+/**
+ * A Durable Object stays in the region it was first created in. The original
+ * ones were created wherever the desktop first dialled in from, which behind a
+ * proxy put a phone in Asia on the far side of the world for every request.
+ * Tunnels hold no storage, so they are simply renamed into a new set placed in
+ * Asia-Pacific, where the phones are.
+ */
+function tunnelFor(env, th) {
+    return env.TUNNEL.get(env.TUNNEL.idFromName(`apac:${th}`), { locationHint: 'apac' });
+}
+
+function legacyTunnelFor(env, th) {
+    return env.TUNNEL.getByName(th);
+}
 
 export class TunnelDO extends DurableObject {
     constructor(ctx, env) {
@@ -418,8 +441,19 @@ export class TunnelDO extends DurableObject {
                 ws.close(4002, 'Token hash mismatch');
                 return;
             }
+            let replaced = false;
             for (const other of this.ctx.getWebSockets('agent')) {
                 if (other !== ws) {
+                    replaced = true;
+                    // Unregister first: if the old socket is half-open (the
+                    // desktop's heartbeat already gave up on it), its close
+                    // event may arrive minutes later or never, and must not
+                    // then tear down tunnels that belong to this new agent.
+                    try {
+                        other.serializeAttachment({ role: 'agent', registered: false, replaced: true });
+                    } catch {
+                        /* ignore */
+                    }
                     try {
                         other.close(4000, 'Replaced by a newer connection');
                     } catch {
@@ -427,6 +461,12 @@ export class TunnelDO extends DurableObject {
                     }
                 }
             }
+            // Every bridged phone socket was paired with a responder on the
+            // previous agent connection, which the desktop has torn down. Left
+            // open, the phone keeps sending into a socket id the new agent has
+            // never heard of: the edge still answers its pings, so it never
+            // redials, and every request times out (Node edition: Agent.destroy).
+            if (replaced) this.dropTunnels('Desktop reconnected');
             ws.serializeAttachment({ role: 'agent', registered: true, account });
             ws.send(JSON.stringify({ t: 'registered' }));
             if (account) console.log(`[relay] agent registered for account ${account}`);
@@ -522,23 +562,28 @@ export class TunnelDO extends DurableObject {
         const attachment = ws.deserializeAttachment() || {};
         if (attachment.role === 'agent' && attachment.registered) {
             // Desktop went away: fail in-flight requests, drop bridged sockets.
-            for (const [id, entry] of this.pending) {
-                clearTimeout(entry.timer);
-                if (!entry.headersSent) entry.headResolve?.({ status: 502, headers: { 'content-type': 'application/json' }, error: true });
-                else entry.fail?.('Desktop disconnected from relay');
-                this.pending.delete(id);
-            }
-            this.preOpenQueues.clear();
-            for (const client of this.ctx.getWebSockets('client')) {
-                try {
-                    client.close(1012, 'Desktop disconnected');
-                } catch {
-                    /* ignore */
-                }
-            }
+            this.dropTunnels('Desktop disconnected');
         } else if (attachment.role === 'client') {
             this.preOpenQueues.delete(attachment.id);
             this.sendToAgent({ t: 'wclose', id: attachment.id, code: 1000 });
+        }
+    }
+
+    /** Fail in-flight requests and close every bridged phone socket. */
+    dropTunnels(reason) {
+        for (const [id, entry] of this.pending) {
+            clearTimeout(entry.timer);
+            if (!entry.headersSent) entry.headResolve?.({ status: 502, headers: { 'content-type': 'application/json' }, error: true });
+            else entry.fail?.('Desktop disconnected from relay');
+            this.pending.delete(id);
+        }
+        this.preOpenQueues.clear();
+        for (const client of this.ctx.getWebSockets('client')) {
+            try {
+                client.close(1012, reason);
+            } catch {
+                /* ignore */
+            }
         }
     }
 

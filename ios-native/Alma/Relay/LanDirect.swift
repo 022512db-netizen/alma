@@ -1,0 +1,212 @@
+// LAN-direct: when the phone shares a network with the Mac, the tunnel skips
+// the relay and dials the Mac's own E2E WebSocket (ws://host:port/__alma_e2e__).
+// Same handshake, same frames; the pairing code still authenticates, so a
+// wrong host simply fails the handshake. The Mac says where it listens via
+// GET /__alma_lan__ over any tunnel, and the phone keeps the last answer.
+
+import CryptoKit
+import Foundation
+import Network
+
+/// Which road the tunnel is on.
+enum TunnelRoute: String, Sendable {
+    /// Straight to the Mac on the local network.
+    case direct
+    /// Through the relay server.
+    case relay
+}
+
+/// Where the Mac's LAN server listens: `<hostname>.local` first, then its
+/// private IPv4 addresses.
+struct LanCandidates: Codable, Sendable, Equatable {
+    let port: Int
+    let hosts: [String]
+
+    /// The body of GET /__alma_lan__: an object, or `null` when the Mac has
+    /// no LAN server.
+    init?(json: Any) {
+        guard let obj = json as? [String: Any],
+              let port = obj["port"] as? Int, (1...65535).contains(port),
+              let hosts = obj["hosts"] as? [String] else { return nil }
+        let clean = hosts.filter { !$0.isEmpty }
+        guard !clean.isEmpty else { return nil }
+        self.port = port
+        self.hosts = clean
+    }
+
+    func url(host: String) -> URL? {
+        var comps = URLComponents()
+        comps.scheme = "ws"
+        comps.host = host
+        comps.port = port
+        comps.path = "/__alma_e2e__"
+        return comps.url
+    }
+}
+
+/// The last candidates each pairing's Mac reported, keyed by a hash of its
+/// routing token so the defaults never hold anything derived 1:1 from the code.
+enum LanCandidateStore {
+    private static func key(code: String) -> String {
+        let token = RelayCrypto.routingToken(code: code)
+        let digest = SHA256.hash(data: Data(token.utf8))
+        return "relay.lan." + digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func load(code: String) -> LanCandidates? {
+        guard let data = UserDefaults.standard.data(forKey: key(code: code)) else { return nil }
+        return try? JSONDecoder().decode(LanCandidates.self, from: data)
+    }
+
+    static func save(_ c: LanCandidates?, code: String) {
+        if let c, let data = try? JSONEncoder().encode(c) {
+            UserDefaults.standard.set(data, forKey: key(code: code))
+        } else {
+            UserDefaults.standard.removeObject(forKey: key(code: code))
+        }
+    }
+}
+
+/// The phone's current network, as far as LAN-direct cares.
+struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
+    /// The path runs over Wi-Fi or wired Ethernet, where the Mac may be.
+    let local: Bool
+    /// Tells one network from another: the local interfaces and their
+    /// gateways. SSIDs need an entitlement; a gateway change is close enough.
+    let key: String
+
+    init(_ path: NWPath) {
+        let satisfied = path.status == .satisfied
+        local = satisfied && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
+        let interfaces = path.availableInterfaces
+            .filter { $0.type == .wifi || $0.type == .wiredEthernet }
+            .map(\.name)
+        let gateways = path.gateways.map { "\($0)" }.sorted()
+        key = satisfied ? (interfaces + ["gw"] + gateways).joined(separator: ",") : "offline"
+    }
+
+    var description: String { "\(local ? "local" : "not local") [\(key)]" }
+}
+
+/// NWPathMonitor behind a lock: the latest snapshot is readable from any
+/// actor, and changes go to one handler.
+final class NetworkWatch: @unchecked Sendable {
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var latest: NetworkSnapshot?
+    private var handler: (@Sendable (NetworkSnapshot) -> Void)?
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in self?.update(NetworkSnapshot(path)) }
+        monitor.start(queue: DispatchQueue(label: "alma.network-watch", qos: .utility))
+    }
+
+    deinit { monitor.cancel() }
+
+    func onChange(_ h: @escaping @Sendable (NetworkSnapshot) -> Void) {
+        lock.lock(); handler = h; lock.unlock()
+    }
+
+    var current: NetworkSnapshot? { lock.lock(); defer { lock.unlock() }; return latest }
+
+    /// The monitor's first answer lands a few milliseconds after start; a
+    /// connect right at launch waits that long rather than guessing.
+    func current(waitingUpTo limit: Duration) async -> NetworkSnapshot? {
+        let deadline = ContinuousClock.now + limit
+        while ContinuousClock.now < deadline {
+            if let s = current { return s }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return current
+    }
+
+    private func update(_ s: NetworkSnapshot) {
+        lock.lock()
+        let changed = latest != s
+        latest = s
+        let h = handler
+        lock.unlock()
+        if changed { h?(s) }
+    }
+}
+
+enum LanProbe {
+    /// The first candidate host that accepts a TCP connection within
+    /// `timeout`, all tried at once. A host on another network, a Mac that
+    /// is off and a denied Local Network permission all come back nil.
+    static func firstReachable(_ c: LanCandidates, timeout: Duration) async -> String? {
+        await withTaskGroup(of: String?.self) { group in
+            for host in c.hosts {
+                group.addTask { await reachable(host: host, port: c.port, timeout: timeout) ? host : nil }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
+            return nil
+        }
+    }
+
+    private static func reachable(host: String, port: Int, timeout: Duration) async -> Bool {
+        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return false }
+        let params = NWParameters.tcp
+        // A private address must never wander out over cellular.
+        params.prohibitedInterfaceTypes = [.cellular]
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
+        let once = Once()
+        let queue = DispatchQueue(label: "alma.lan-probe", qos: .userInitiated)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                let finish: @Sendable (Bool) -> Void = { ok in
+                    guard once.claim() else { return }
+                    connection.cancel()
+                    c.resume(returning: ok)
+                }
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready: finish(true)
+                    // `.waiting` is the stack retrying something already
+                    // refused (no route, denied permission): not reachable now.
+                    case .waiting, .failed, .cancelled: finish(false)
+                    default: break
+                    }
+                }
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeout / .milliseconds(1)))) { finish(false) }
+            }
+        } onCancel: {
+            connection.cancel()
+        }
+    }
+
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func claim() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if done { return false }
+            done = true
+            return true
+        }
+    }
+}
+
+/// A window during which a tunnel close is the tunnel changing roads on
+/// purpose, readable synchronously from the main actor so a socket that ends
+/// in that window doesn't flash a "Reconnecting…" banner.
+final class RouteSwitchMarker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var until: ContinuousClock.Instant?
+
+    func mark(for d: Duration) {
+        lock.lock(); until = .now + d; lock.unlock()
+    }
+
+    var active: Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let until else { return false }
+        return ContinuousClock.now < until
+    }
+}

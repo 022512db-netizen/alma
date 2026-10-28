@@ -32,6 +32,9 @@ final class AppModel {
     /// Questions the Mac is blocked on right now, newest last.
     private(set) var pendingQuestions: [PendingQuestion] = []
     private(set) var status: ConnectionStatus = .unpaired
+    /// Which road a relay pairing's tunnel is on right now: straight to the
+    /// Mac on this network, or through the relay. Nil while not connected.
+    private(set) var route: TunnelRoute?
     /// Bumped each time a backend is stood up. A chat page on screen
     /// re-attaches and reloads on the change, so a page opened across a
     /// re-pair never keeps a spinner or an empty list from the old link.
@@ -173,6 +176,14 @@ final class AppModel {
             ? RelayBackend(origin: pairing.link.target, code: pairing.link.code)
             : DirectBackend(base: pairing.link.target)
         backend = b
+        route = nil
+        if let relay = b as? RelayBackend {
+            let onRoute: @Sendable (TunnelRoute?) -> Void = { [weak self] r in
+                guard let model = self else { return }
+                Task { @MainActor in if model.backend === relay { model.route = r } }
+            }
+            Task { _ = await relay.tunnel.observeRoute(onRoute) }
+        }
         let api = AlmaAPI(backend: b)
         self.api = api
         let socket = ThreadSocket(backend: b)
@@ -222,6 +233,7 @@ final class AppModel {
         questionSocket = nil
         pendingQuestions = []
         backend = nil
+        route = nil
         api = nil
         threadModels = [:]
     }
@@ -563,6 +575,16 @@ final class AppModel {
         }
     }
 
+    private func holdBannerThroughRouteSwitch(_ relay: RelayBackend) {
+        Log.app.info("sync_disconnected during a route switch; holding the banner")
+        Task { [weak self] in
+            try? await Task.sleep(for: RelayTunnel.routeSwitchWindow)
+            guard let self, self.backend === relay, self.status == .online, let socket = self.socket else { return }
+            if await socket.isConnected { return }
+            self.status = .offline("Reconnecting…")
+        }
+    }
+
     // MARK: Events
 
     private func handle(_ e: ThreadEvent) {
@@ -578,7 +600,15 @@ final class AppModel {
             Task { if threadsLoaded { await refreshThreads() } else { await bootstrap() } }
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
-            if status == .online { status = .offline("Reconnecting…") }
+            if status == .online {
+                if let relay = backend as? RelayBackend, relay.tunnel.isSwitchingRoute {
+                    // The tunnel moved between relay and direct on purpose;
+                    // the socket is back in a second. Only say so if not.
+                    holdBannerThroughRouteSwitch(relay)
+                } else {
+                    status = .offline("Reconnecting…")
+                }
+            }
         case "generating_snapshot":
             generatingIds = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])
             for i in threads.indices { threads[i].isGenerating = generatingIds.contains(threads[i].id) }

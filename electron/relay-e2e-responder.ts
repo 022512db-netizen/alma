@@ -27,6 +27,8 @@ import { subscribeUserQuestions } from './user-question';
  * thread's history (Discord report). Small frames keep proving progress.
  */
 const CHUNK_SIZE = 32 * 1024;
+/** Answered here, not proxied: the LAN-direct candidates ({ port, hosts } or null). See lan-direct-server.ts. */
+const LAN_INFO_PATH = '/__alma_lan__';
 
 export class RelayE2EResponder {
     private session: E2ESession;
@@ -35,9 +37,22 @@ export class RelayE2EResponder {
     private localSockets = new Map<string, WebSocket>();
     private approvalSockets = new Map<string, () => void>();
     private destroyed = false;
+    private drain: () => Promise<void>;
+    private lan: (() => { port: number; hosts: string[] } | null) | undefined;
 
-    constructor(opts: { code: string; localPort: number; send: (data: Uint8Array | string) => void; onError?: (message: string) => void }) {
+    constructor(opts: {
+        code: string;
+        localPort: number;
+        send: (data: Uint8Array | string) => void;
+        /** Resolves once the relay socket has room; body chunks wait on it. */
+        drain?: () => Promise<void>;
+        onError?: (message: string) => void;
+        /** Where the phone can reach this desktop directly on the LAN (served at GET /__alma_lan__). */
+        lan?: () => { port: number; hosts: string[] } | null;
+    }) {
         this.localPort = opts.localPort;
+        this.drain = opts.drain ?? (() => Promise.resolve());
+        this.lan = opts.lan;
         this.session = new E2ESession({
             role: 'responder',
             code: opts.code,
@@ -135,7 +150,9 @@ export class RelayE2EResponder {
             const method = (req.method || 'GET').toUpperCase();
             const body = req.b && method !== 'GET' && method !== 'HEAD' ? Buffer.from(req.b, 'base64') : undefined;
 
+            const isLanQuery = method === 'GET' && (req.path || '').split('?')[0] === LAN_INFO_PATH;
             const response =
+                (isLanQuery ? new Response(JSON.stringify(this.lan?.() ?? null), { headers: { 'content-type': 'application/json' } }) : undefined) ??
                 handleHandoffApprovalRequest(req.path, method, body) ??
                 handleHandoffQuestionRequest(req.path, method, body) ??
                 (await fetch(`http://127.0.0.1:${this.localPort}${req.path}`, {
@@ -161,7 +178,13 @@ export class RelayE2EResponder {
                     if (done) break;
                     if (!this.httpAborts.has(id)) return;
                     for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
-                        this.send({ t: 'hchunk', id, b: Buffer.from(value.subarray(offset, offset + CHUNK_SIZE)).toString('base64') });
+                        // Wait for room before each chunk: the sealed frames
+                        // of other responses (a snapshot, a screen read) then
+                        // queue behind at most a few chunks of this body, not
+                        // all of it, and a slow uplink can't buffer megabytes.
+                        await this.drain();
+                        if (this.destroyed || !this.httpAborts.has(id)) return;
+                        await this.session.sendFrame({ t: 'hchunk', id, b: Buffer.from(value.subarray(offset, offset + CHUNK_SIZE)).toString('base64') });
                     }
                 }
             }

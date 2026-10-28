@@ -16,7 +16,9 @@ enum ANSIText {
         var inverse = false
     }
 
-    static func parse(_ input: String) -> AttributedString {
+    /// `kern`, when given, returns the extra advance a character needs so it
+    /// takes exactly its terminal cells (see `TerminalCells`).
+    static func parse(_ input: String, kern: ((Character) -> CGFloat)? = nil) -> AttributedString {
         var out = AttributedString()
         var style = Style()
         var run = ""
@@ -25,7 +27,7 @@ enum ANSIText {
 
         func flush() {
             guard !run.isEmpty else { return }
-            var piece = AttributedString(run)
+            var piece = kern.map { cellAligned(run, kern: $0) } ?? AttributedString(run)
             var fg = style.fg
             var bg = style.bg
             if style.inverse { (fg, bg) = (bg ?? Theme.Surface.background, fg ?? Theme.Text.primary) }
@@ -76,6 +78,26 @@ enum ANSIText {
 
     /// The text without any escape sequences.
     static func strip(_ input: String) -> String { String(parse(input).characters) }
+
+    /// A run split so each character that is wider or narrower in the font
+    /// than its cells carries the kerning that makes up the difference.
+    private static func cellAligned(_ run: String, kern: (Character) -> CGFloat) -> AttributedString {
+        var out = AttributedString()
+        var plain = ""
+        for ch in run {
+            let k = ch.isASCII ? 0 : kern(ch)
+            if abs(k) < 0.01 {
+                plain.append(ch)
+                continue
+            }
+            if !plain.isEmpty { out += AttributedString(plain); plain = "" }
+            var piece = AttributedString(String(ch))
+            piece.swiftUI.kern = k
+            out += piece
+        }
+        if !plain.isEmpty { out += AttributedString(plain) }
+        return out
+    }
 
     private static func apply(_ params: String, to s: inout Style) {
         let codes = params.isEmpty ? [0] : params.split(separator: ";", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
@@ -248,40 +270,312 @@ extension Font {
     static func terminalFace(size: CGFloat) -> Font { Font(TerminalFont.current.uiFont(size: size)) }
 }
 
-/// What a pane shows, refreshed while on screen. For shells and agents
-/// without a transcript.
+/// How many cells a character takes in a terminal, and the kerning that
+/// makes the phone's font agree. The terminal face is monospaced, but CJK
+/// text and emoji fall back to fonts whose glyphs are not two cells wide,
+/// which would push the rest of the line (box edges, columns) out of place.
+@MainActor
+enum TerminalCells {
+    /// 2 for East Asian wide characters and emoji, otherwise 1.
+    nonisolated static func width(of ch: Character) -> Int {
+        guard let first = ch.unicodeScalars.first, !ch.isASCII else { return 1 }
+        if ch.unicodeScalars.contains("\u{FE0F}") || first.properties.isEmojiPresentation { return 2 }
+        switch first.value {
+        case 0x1100...0x115F, 0x2E80...0x303E, 0x3041...0x33FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xA000...0xA4CF,
+             0xAC00...0xD7A3, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFF60, 0xFFE0...0xFFE6, 0x20000...0x3FFFD:
+            return 2
+        default:
+            return 1
+        }
+    }
+
+    nonisolated static func width(of line: String) -> Int { line.reduce(0) { $0 + width(of: $1) } }
+
+    /// Advances at 100 pt, per font, measured once. They scale linearly.
+    private static var advances: [String: [Character: CGFloat]] = [:]
+
+    private static func advance(_ ch: Character, in font: UIFont) -> CGFloat {
+        if let w = advances[font.fontName]?[ch] { return w * font.pointSize / 100 }
+        let w = (String(ch) as NSString).size(withAttributes: [.font: font.withSize(100)]).width
+        advances[font.fontName, default: [:]][ch] = w
+        return w * font.pointSize / 100
+    }
+
+    /// The width of one cell.
+    static func cell(_ font: UIFont) -> CGFloat { advance("0", in: font) }
+
+    /// Styled terminal text in which every character spans exactly its cells.
+    static func aligned(_ raw: String, font: UIFont) -> AttributedString {
+        let cell = cell(font)
+        return ANSIText.parse(raw) { ch in CGFloat(width(of: ch)) * cell - advance(ch, in: font) }
+    }
+}
+
+/// How the screen fits the pane's columns onto the phone.
+enum TerminalWidthMode: String, CaseIterable, Identifiable {
+    /// The pane's real width at a size you pinch; scrolls both ways.
+    case original
+    /// The font shrinks until every column fits the phone's width.
+    case fit
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .original: "Original Width"
+        case .fit: "Fit Width"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .original: "arrow.left.and.right"
+        case .fit: "arrow.right.and.line.vertical.and.arrow.left"
+        }
+    }
+}
+
+/// Terminal output on a fixed grid: lines never wrap, and every character
+/// keeps its column, so boxes and TUIs look as they do on the Mac.
+struct TerminalGrid: View {
+    let raw: String
+    let fontSize: CGFloat
+    let columns: Int
+
+    var body: some View {
+        let font = TerminalFont.current.uiFont(size: fontSize)
+        Text(TerminalCells.aligned(raw, font: font))
+            .font(Font(font))
+            .lineLimit(nil)
+            .fixedSize(horizontal: true, vertical: true)
+            .frame(minWidth: CGFloat(columns) * TerminalCells.cell(font), alignment: .leading)
+            .textSelection(.enabled)
+    }
+}
+
+/// A pane's screen as the Mac pushes it over /ws/herdr/screen, or, from an
+/// Alma that has no such socket, read every second or so.
+@MainActor
+@Observable
+final class AgentScreenFeed {
+    private(set) var text = ""
+    /// The pane's size in cells, once known.
+    private(set) var cols: Int?
+    private(set) var rows: Int?
+    /// The widest line, in cells, and how many lines there are.
+    private(set) var widest = 0
+    private(set) var lineCount = 0
+
+    private enum FollowEnd { case gone, dropped, unsupported }
+
+    /// Whether the socket has spoken yet; read by its watchdog.
+    @MainActor private final class Heard { var value = false }
+
+    func run(_ agents: AgentsModel, paneID: String) async {
+        // Something on screen right away, whichever way the rest arrives.
+        await poll(agents, paneID: paneID, size: true)
+        var pushRetry = ContinuousClock.now
+        var polls = 0
+        while !Task.isCancelled {
+            if ContinuousClock.now >= pushRetry {
+                switch await follow(agents.backend, paneID: paneID) {
+                case .gone:
+                    return
+                case .dropped:
+                    try? await Task.sleep(for: .milliseconds(500))
+                    continue
+                case .unsupported:
+                    // An older Alma, or no link right now. Poll, and try
+                    // the socket again in a while.
+                    pushRetry = .now + .seconds(30)
+                }
+            }
+            polls += 1
+            await poll(agents, paneID: paneID, size: polls % 10 == 0)
+            try? await Task.sleep(for: .milliseconds(agents.snapshot.pane(paneID)?.agentStatus == .working ? 700 : 1400))
+        }
+    }
+
+    private func poll(_ agents: AgentsModel, paneID: String, size: Bool) async {
+        if size, let res = try? await agents.rpc("pane.layout", ["pane_id": .string(paneID)]),
+           let rect = res["layout"]?["panes"]?.array?.first(where: { $0["pane_id"]?.string == paneID })?["rect"] {
+            apply(cols: rect["width"]?.double, rows: rect["height"]?.double)
+        }
+        let res = try? await agents.rpc("pane.read", ["pane_id": .string(paneID), "source": "visible", "format": "ansi"])
+        if let raw = res?["read"]?["text"]?.string { apply(raw) }
+    }
+
+    /// Follows the pushed screen until the socket closes.
+    private func follow(_ backend: any Backend, paneID: String) async -> FollowEnd {
+        var c = URLComponents()
+        c.path = "/ws/herdr/screen"
+        c.queryItems = [URLQueryItem(name: "pane", value: paneID)]
+        guard let s = try? await backend.socket(path: c.string ?? c.path) else { return .unsupported }
+        // The Mac sends the screen as soon as the socket opens. An Alma that
+        // doesn't know the path may leave it open and silent.
+        let heard = Heard()
+        let watchdog = Task {
+            try? await Task.sleep(for: .seconds(6))
+            if !heard.value { await s.close() }
+        }
+        defer {
+            watchdog.cancel()
+            Task { await s.close() }
+        }
+        var seq = 0.0
+        for await m in s.messages {
+            if Task.isCancelled { break }
+            guard case .text(let t) = m, let j = JSONValue.parse(t) else { continue }
+            switch j["type"]?.string {
+            case "screen":
+                heard.value = true
+                let n = j["seq"]?.double ?? seq + 1
+                guard n > seq else { continue }
+                seq = n
+                apply(cols: j["cols"]?.double, rows: j["rows"]?.double)
+                apply(j["read"]?["text"]?.string ?? "")
+            case "closed":
+                return .gone
+            default:
+                break
+            }
+        }
+        return heard.value ? .dropped : .unsupported
+    }
+
+    private func apply(cols: Double?, rows: Double?) {
+        if let cols, Int(cols) != self.cols { self.cols = Int(cols) }
+        if let rows, Int(rows) != self.rows { self.rows = Int(rows) }
+    }
+
+    private func apply(_ raw: String) {
+        let trimmed = raw.trimmingTrailingBlankLines()
+        guard trimmed != text else { return }
+        text = trimmed
+        let lines = ANSIText.strip(trimmed).components(separatedBy: "\n")
+        lineCount = lines.count
+        widest = lines.map(TerminalCells.width(of:)).max() ?? 0
+    }
+}
+
+/// What a pane shows, live while on screen. For shells and agents without a
+/// transcript.
 struct AgentScreenView: View {
     let agents: AgentsModel
     let pane: HerdrPane
-    @State private var text = ""
-    @State private var fontSize: CGFloat = 12
-    @State private var pinchBase: CGFloat?
+    @AppStorage("agents.screen.widthMode") private var widthMode: TerminalWidthMode = .original
+    @AppStorage("agents.screen.fontSize") private var fontSize: Double = 12
+    @State private var feed = AgentScreenFeed()
+    @State private var pinchBase: Double?
+    @State private var viewport: CGSize = .zero
     @State private var line = ""
+    @State private var showKeys = true
+
+    private static let inset: CGFloat = 10
+
+    /// Columns the grid spans: the pane's own, or its widest line before
+    /// the size is known.
+    private var columns: Int { max(feed.cols ?? 0, feed.widest, 1) }
+
+    /// The size at which `columns` fill the phone's width exactly.
+    private var fitSize: CGFloat {
+        let perPoint = TerminalCells.cell(TerminalFont.current.uiFont(size: 100)) / 100
+        guard viewport.width > 0, perPoint > 0 else { return CGFloat(fontSize) }
+        return max(1, (viewport.width - Self.inset * 2) / (CGFloat(columns) * perPoint))
+    }
+
+    private var shownSize: CGFloat { widthMode == .fit ? fitSize : CGFloat(fontSize) }
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                TerminalText(raw: text, fontSize: fontSize)
-                    .padding(12)
-                Color.clear.frame(height: 1).id("end")
+            ScrollView(widthMode == .fit ? .vertical : [.horizontal, .vertical]) {
+                VStack(alignment: .leading, spacing: 0) {
+                    TerminalGrid(raw: feed.text, fontSize: shownSize, columns: columns)
+                    Color.clear.frame(width: 1, height: 1).id("end")
+                }
+                .padding(Self.inset)
+                .frame(minWidth: viewport.width, alignment: .leading)
             }
-            .defaultScrollAnchor(.bottom)
-            .onChange(of: text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            .defaultScrollAnchor(.bottomLeading)
+            .onChange(of: feed.lineCount) { _, _ in proxy.scrollTo("end", anchor: .bottomLeading) }
+            .softScrollEdges()
             .background(Theme.Surface.background)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
             .gesture(
                 MagnifyGesture()
                     .onChanged { value in
+                        // Pinching a fitted screen goes back to the pane's
+                        // width, starting from the size it had.
+                        if pinchBase == nil, widthMode == .fit {
+                            fontSize = Double(fitSize)
+                            widthMode = .original
+                        }
                         let base = pinchBase ?? fontSize
                         pinchBase = base
-                        fontSize = min(22, max(7, base * value.magnification))
+                        fontSize = min(22, max(4, base * value.magnification))
                     }
                     .onEnded { _ in pinchBase = nil }
             )
         }
+        .overlay(alignment: .top) {
+            // The size while pinching, gone when the fingers lift.
+            if pinchBase != nil {
+                Text("\(Int(fontSize.rounded())) pt")
+                    .font(.footnote.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
+                    .contentTransition(.numericText(value: fontSize.rounded()))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .floatingChrome(Capsule(), interactive: false)
+                    .padding(.top, 10)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.snappy, value: pinchBase == nil)
+        .animation(Motion.snappy, value: fontSize.rounded())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Width", selection: Binding(get: { widthMode }, set: { mode in
+                        Haptics.selection()
+                        withAnimation(Motion.snappy) { widthMode = mode }
+                    })) {
+                        ForEach(TerminalWidthMode.allCases) { mode in
+                            Label(mode.title, systemImage: mode.symbol).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    if let cols = feed.cols, let rows = feed.rows {
+                        Text("Pane is \(cols) × \(rows)")
+                    }
+                } label: {
+                    Image(systemName: widthMode.symbol)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .accessibilityLabel("Screen width")
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
-                AgentKeyStrip { keys in Task { try? await agents.sendKeys(pane, keys) } }
-                HStack(spacing: 8) {
+                if showKeys {
+                    AgentKeyStrip { keys in Task { try? await agents.sendKeys(pane, keys) } }
+                        .transition(.floatUp)
+                }
+                HStack(alignment: .bottom, spacing: 8) {
+                    Button {
+                        Haptics.selection()
+                        withAnimation(Motion.settle) { showKeys.toggle() }
+                    } label: {
+                        Image(systemName: showKeys ? "keyboard.chevron.compact.down" : "command")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                            .floatingChrome(Circle(), tint: showKeys ? Theme.accent : nil)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
                     TextField("Type a command", text: $line)
                         .font(.body.monospaced())
                         .textInputAutocapitalization(.never)
@@ -289,38 +583,32 @@ struct AgentScreenView: View {
                         .submitLabel(.send)
                         .onSubmit(send)
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 36)
+                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
                     Button(action: send) {
                         Image(systemName: "return")
-                            .font(.body.weight(.semibold))
+                            .font(.body.weight(.bold))
                             .foregroundStyle(Theme.Palette.primaryForeground)
                             .frame(width: 36, height: 36)
-                            .background(Theme.accent, in: Circle())
+                            .contentShape(Circle())
+                            .floatingChrome(Circle(), tint: Theme.accent)
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel("Send")
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, Theme.Spacing.gutter)
             }
-            .padding(.vertical, 8)
-            .background(Theme.Surface.background)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.Surface.separator).frame(height: 0.5) }
+            .padding(.bottom, 8)
+            .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
-        .task(id: pane.id) {
-            while !Task.isCancelled {
-                if let raw = try? await agents.screen(pane, ansi: true) {
-                    let trimmed = raw.trimmingTrailingBlankLines()
-                    if trimmed != text { text = trimmed }
-                }
-                try? await Task.sleep(for: .milliseconds(agents.snapshot.pane(pane.id)?.agentStatus == .working ? 700 : 1400))
-            }
-        }
+        .task(id: pane.id) { await feed.run(agents, paneID: pane.id) }
     }
 
     private func send() {
         let typed = line
         line = ""
+        Haptics.impact(.light)
         Task {
             if !typed.isEmpty { try? await agents.sendText(pane, typed) }
             try? await agents.sendKeys(pane, ["enter"])
@@ -348,14 +636,18 @@ struct AgentKeyStrip: View {
                         Text(key.label)
                             .font(.footnote.monospaced().weight(.medium))
                             .foregroundStyle(Theme.Text.primary)
+                            .frame(minWidth: 22)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Theme.Surface.composer, in: Capsule())
+                            .padding(.vertical, 8)
+                            .contentShape(Capsule())
+                            .floatingChrome(Capsule())
                     }
                     .buttonStyle(.pressable)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .padding(.vertical, 2)
         }
+        .scrollClipDisabled()
     }
 }
