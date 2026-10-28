@@ -158,6 +158,7 @@ extension AgentStatus {
 
 private struct AgentChatView: View {
     @Environment(AppModel.self) private var app
+    @Environment(Lightbox.self) private var lightbox
     let agents: AgentsModel
     let pane: HerdrPane
     @State private var model: AgentChatModel
@@ -227,6 +228,7 @@ private struct AgentChatView: View {
             await model.run(backend)
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
+        .onAppear { [model] in lightbox.gallery = { model.items.flatMap(\.imageURLs) } }
     }
 
     /// Claude Code thinks up its suggestion a moment after a turn ends, so

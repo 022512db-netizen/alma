@@ -17,6 +17,20 @@ struct AgentChatItemView: View {
     }
 }
 
+extension HerdrChatItem {
+    /// The row's images in the order it shows them, for paging in the lightbox.
+    var imageURLs: [String] {
+        let paths: [String]
+        switch kind {
+        case .user: paths = images.map(\.url) + HerdrMedia.imagePaths(in: text ?? "")
+        case .assistant: paths = HerdrMedia.imagePaths(in: text ?? "")
+        case .tool: paths = tool?.resultImages.map(\.url) ?? []
+        case .thinking, .notice: paths = []
+        }
+        return paths.map(HerdrMedia.url(for:))
+    }
+}
+
 private struct AssistantText: View {
     let text: String
 

@@ -1,5 +1,6 @@
 // Full-screen image viewer. Pinch and double-tap to zoom, drag to pan
-// when zoomed, pull down to dismiss when not. Share and Save to Photos
+// when zoomed, pull down to dismiss when not, swipe sideways to the
+// conversation's other images. Share and Save to Photos
 // live in the chrome, which fades out while the reader is zooming.
 
 import Photos
@@ -15,12 +16,17 @@ final class Lightbox {
         let url: String
         /// Open straight into Annotate & Edit (screenshot runs).
         var startAnnotating = false
+        /// The images a swipe pages through, `url` among them.
+        var urls: [String] = []
     }
     var item: Item?
+    /// The conversation's images in reading order, asked for when one opens.
+    @ObservationIgnored var gallery: @MainActor () -> [String] = { [] }
 
     func show(_ image: UIImage, url: String, annotating: Bool = false) {
         Haptics.selection()
-        item = Item(image: image, url: url, startAnnotating: annotating)
+        let urls = gallery()
+        item = Item(image: image, url: url, startAnnotating: annotating, urls: urls.contains(url) ? urls : [url])
     }
 }
 
@@ -37,10 +43,28 @@ struct ImageLightboxView: View {
     @State private var zoomed = false
     @State private var savedFlash = false
     @State private var saveError: String?
+    @State private var index = 0
+    @State private var images: [String: UIImage] = [:]
+    /// How far the pages have moved under a sideways swipe.
+    @State private var pageOffset: CGFloat = 0
+    @State private var pageWidth: CGFloat = 0
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(item: Lightbox.Item, dismiss: @escaping () -> Void, onEdit: (@MainActor (ImageAnnotation.Result) async throws -> Void)? = nil) {
+        self.item = item
+        self.dismiss = dismiss
+        self.onEdit = onEdit
+        let urls = item.urls.isEmpty ? [item.url] : item.urls
+        _index = State(initialValue: urls.firstIndex(of: item.url) ?? 0)
+        _images = State(initialValue: [item.url: item.image])
+    }
 
     /// Backdrop and image fade as the pull-down progresses.
     private var pullProgress: CGFloat { min(1, abs(dragOffset.height) / 260) }
+    private var urls: [String] { item.urls.isEmpty ? [item.url] : item.urls }
+    private var current: UIImage? { images[urls[index]] }
+    private static let pageGap: CGFloat = 24
 
     var body: some View {
         ZStack {
@@ -49,19 +73,14 @@ struct ImageLightboxView: View {
                 .ignoresSafeArea()
                 .onTapGesture { withAnimation(Motion.snappy) { chromeHidden.toggle() } }
 
-            if annotating, let onEdit {
-                ImageAnnotateView(image: item.image, onCancel: {
+            if annotating, let onEdit, let current {
+                ImageAnnotateView(image: current, onCancel: {
                     withAnimation(Motion.snappy) { annotating = false }
                 }, onApply: onEdit)
                 .transition(.opacity)
                 .zIndex(1)
             } else {
-                ZoomableImage(image: item.image, zoomed: $zoomed, dragOffset: $dragOffset) {
-                    dismiss()
-                }
-                .scaleEffect(1 - pullProgress * 0.18)
-                .offset(dragOffset)
-                .ignoresSafeArea()
+                pager.ignoresSafeArea()
 
                 chrome
                     .opacity(chromeHidden || zoomed || pullProgress > 0.05 ? 0 : 1)
@@ -76,24 +95,110 @@ struct ImageLightboxView: View {
         } message: { Text(saveError ?? "") }
     }
 
+    /// The open image with its neighbours on either side, a swipe away.
+    private var pager: some View {
+        GeometryReader { geo in
+            let step = geo.size.width + Self.pageGap
+            ZStack {
+                ForEach(neighbours, id: \.self) { i in
+                    page(i)
+                        .offset(x: CGFloat(i - index) * step + pageOffset)
+                        .task(id: urls[i]) { await load(urls[i]) }
+                }
+            }
+            .onAppear { pageWidth = geo.size.width }
+            .onChange(of: geo.size.width) { _, w in pageWidth = w }
+        }
+    }
+
+    private var neighbours: [Int] { Array(max(0, index - 1)...min(urls.count - 1, index + 1)) }
+
+    @ViewBuilder private func page(_ i: Int) -> some View {
+        if let image = images[urls[i]] {
+            if i == index {
+                ZoomableImage(image: image, zoomed: $zoomed, dragOffset: $dragOffset,
+                              onPageDrag: urls.count > 1 ? { pageDrag($0) } : nil, onPageEnd: { pageEnd($0, $1) }) {
+                    dismiss()
+                }
+                .scaleEffect(1 - pullProgress * 0.18)
+                .offset(dragOffset)
+                .id(urls[i])
+            } else {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+            }
+        } else {
+            ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func load(_ url: String) async {
+        guard images[url] == nil, let image = await ImageCache.shared.image(for: url, api: app?.api) else { return }
+        images[url] = image
+    }
+
+    /// Follows the finger, with resistance past the first and last image.
+    private func pageDrag(_ dx: CGFloat) {
+        let edge = (dx > 0 && index == 0) || (dx < 0 && index == urls.count - 1)
+        pageOffset = edge ? dx * 0.3 : dx
+    }
+
+    /// A quarter of the way across, or a flick, turns the page.
+    private func pageEnd(_ dx: CGFloat, _ projected: CGFloat) {
+        let width = max(pageWidth, 1)
+        var dir = 0
+        if dx < -width / 4 || projected < -width / 2 { dir = 1 }
+        if dx > width / 4 || projected > width / 2 { dir = -1 }
+        guard dir != 0, urls.indices.contains(index + dir) else {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Motion.bouncy) { pageOffset = 0 }
+            return
+        }
+        Haptics.selection()
+        withAnimation(Motion.snappy) {
+            pageOffset = -CGFloat(dir) * (width + Self.pageGap)
+        } completion: {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) {
+                index += dir
+                pageOffset = 0
+            }
+        }
+    }
+
     private var chrome: some View {
         VStack {
             HStack {
                 circleButton("xmark") { dismiss() }
                 Spacer()
-                if onEdit != nil {
+                if onEdit != nil, current != nil {
                     circleButton("pencil.and.outline") {
                         Haptics.selection()
                         withAnimation(Motion.snappy) { annotating = true }
                     }
                     .accessibilityLabel("Annotate and edit")
                 }
-                ShareLink(item: Image(uiImage: item.image), preview: SharePreview("Image", image: Image(uiImage: item.image))) {
-                    chromeGlyph("square.and.arrow.up")
+                if let current {
+                    ShareLink(item: Image(uiImage: current), preview: SharePreview("Image", image: Image(uiImage: current))) {
+                        chromeGlyph("square.and.arrow.up")
+                    }
+                    .buttonStyle(.pressable)
+                    circleButton(savedFlash ? "checkmark" : "arrow.down.to.line") { save(current) }
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(.pressable)
-                circleButton(savedFlash ? "checkmark" : "arrow.down.to.line") { save() }
-                    .contentTransition(.symbolEffect(.replace))
+            }
+            .overlay {
+                if urls.count > 1 {
+                    Text("\(index + 1) / \(urls.count)")
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText())
+                        .animation(Motion.snappy, value: index)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .floatingChrome(Capsule())
+                        .environment(\.colorScheme, .dark)
+                        .accessibilityLabel("Image \(index + 1) of \(urls.count)")
+                }
             }
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.top, 4)
@@ -116,8 +221,7 @@ struct ImageLightboxView: View {
             .environment(\.colorScheme, .dark)
     }
 
-    private func save() {
-        let image = item.image
+    private func save(_ image: UIImage) {
         Task {
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else {
@@ -159,6 +263,10 @@ private struct ZoomableImage: View {
     let image: UIImage
     @Binding var zoomed: Bool
     @Binding var dragOffset: CGSize
+    /// A sideways swipe at rest pages instead of pulling: its translation
+    /// while it moves, then its translation and projected end.
+    var onPageDrag: ((CGFloat) -> Void)? = nil
+    var onPageEnd: ((CGFloat, CGFloat) -> Void)? = nil
     let dismiss: () -> Void
 
     @State private var scale: CGFloat = 1
@@ -166,6 +274,8 @@ private struct ZoomableImage: View {
     @State private var pan: CGSize = .zero
     @State private var lastPan: CGSize = .zero
     @State private var anchor: UnitPoint = .center
+    /// Whether the drag under way pages sideways, decided by its first move.
+    @State private var paging: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let minScale: CGFloat = 1
@@ -226,15 +336,20 @@ private struct ZoomableImage: View {
             .onChanged { value in
                 if scale > 1 {
                     pan = CGSize(width: lastPan.width + value.translation.width, height: lastPan.height + value.translation.height)
+                } else if paging ?? startPaging(value.translation), let onPageDrag {
+                    onPageDrag(value.translation.width)
                 } else {
                     // Pull-down: the image follows the finger, the backdrop thins.
                     dragOffset = CGSize(width: value.translation.width * 0.4, height: value.translation.height)
                 }
             }
             .onEnded { value in
+                defer { paging = nil }
                 if scale > 1 {
                     withAnimation(Motion.settle) { pan = clampedPan(pan, in: bounds, fitted: fitted) }
                     lastPan = pan
+                } else if paging == true {
+                    onPageEnd?(value.translation.width, value.predictedEndTranslation.width)
                 } else {
                     // Where the finger is heading matters more than where it is.
                     let projected = value.predictedEndTranslation.height
@@ -246,6 +361,12 @@ private struct ZoomableImage: View {
                     }
                 }
             }
+    }
+
+    private func startPaging(_ t: CGSize) -> Bool {
+        let sideways = onPageDrag != nil && abs(t.width) > abs(t.height)
+        paging = sideways
+        return sideways
     }
 
     private func doubleTap(at location: CGPoint, in bounds: CGSize, fitted: CGSize) {

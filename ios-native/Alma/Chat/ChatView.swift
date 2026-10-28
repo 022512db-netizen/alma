@@ -579,6 +579,13 @@ struct ChatView: View {
         }
         #endif
         .environment(lightbox)
+        .onAppear { [model] in
+            lightbox.gallery = {
+                model.messages.flatMap { $0.parts }
+                    .filter { $0.kind == .file && ($0.mediaType ?? "").hasPrefix("image/") }
+                    .compactMap(\.url)
+            }
+        }
         .environment(model)
         .environment(model.workspace)
         .fullScreenCover(isPresented: $showScreenFull) {
