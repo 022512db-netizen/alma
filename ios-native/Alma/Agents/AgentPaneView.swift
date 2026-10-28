@@ -22,8 +22,8 @@ struct AgentPaneView: View {
             let current = mode ?? (pane.hasChat ? .chat : .screen)
             Group {
                 switch current {
-                case .chat: AgentChatView(agents: agents, pane: pane).transition(.blurReplace)
-                case .screen: AgentScreenView(agents: agents, pane: pane).transition(.blurReplace)
+                case .chat: AgentChatView(agents: agents, pane: pane).id(pane.id).transition(.blurReplace)
+                case .screen: AgentScreenView(agents: agents, pane: pane).id(pane.id).transition(.blurReplace)
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
@@ -143,9 +143,11 @@ private struct AgentChatView: View {
     @State private var viewport: CGFloat = 0
     /// Bumped by the composer on each send.
     @State private var sentCount = 0
-    /// Follow new items until then, even when the reader is scrolled up:
-    /// the message just sent is still on its way back from the Mac.
-    @State private var followUntil = Date.distantPast
+    /// Whether new items keep the end in view. Only the reader changes it:
+    /// a drag stops following, and coming to rest at the end, sending, or
+    /// the arrow resumes it. Growth alone never does, since rows that just
+    /// arrived briefly push the end out of view.
+    @State private var following = true
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
 
@@ -267,55 +269,66 @@ private struct AgentChatView: View {
                 // on every scroll and every growth.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("agentChat")).maxY } action: { maxY in
                     let near = maxY - viewport <= Self.bottomSlack
-                    if near != atBottom { atBottom = near }
+                    if near != atBottom {
+                        atBottom = near
+                        // Without scroll phases, being at the end is all there is to go on.
+                        if #unavailable(iOS 18) { following = near }
+                    }
                 }
             }
             .coordinateSpace(.named("agentChat"))
             // The scroll view's own size is the reading area; the composer's
             // inset is outside it.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
-            .defaultScrollAnchor(.bottom)
+            .chatScrollAnchor(following: following)
+            .onScrollDrag { dragging in following = dragging ? false : atBottom }
             .scrollDismissesKeyboard(.interactively)
             .chatScrollEdges()
             .onChange(of: model.appendCount) { _, _ in
-                if atBottom || followUntil > .now { scrollToEnd(proxy) }
+                // A jump, not an animation: items stream in every second
+                // while the agent works, and animations would never settle.
+                if following { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,
                 // wherever they were reading.
-                followUntil = .now + 8
+                following = true
                 scrollToEnd(proxy)
             }
             .overlay(alignment: .bottomTrailing) {
-                if !atBottom && !model.items.isEmpty {
-                    Button {
-                        Haptics.selection()
-                        scrollToEnd(proxy)
-                    } label: {
-                        Image(systemName: "arrow.down")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Theme.Text.primary)
-                            .frame(width: 38, height: 38)
-                            .floatingChrome(Circle())
+                // Only the arrow animates: on the whole scroll view this animated
+                // every row's layout each time the end came in or out of view.
+                ZStack {
+                    if !atBottom && !model.items.isEmpty {
+                        Button {
+                            Haptics.selection()
+                            following = true
+                            scrollToEnd(proxy)
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.Text.primary)
+                                .frame(width: 38, height: 38)
+                                .floatingChrome(Circle())
+                        }
+                        .buttonStyle(.pressable)
+                        .padding(16)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .accessibilityLabel("Scroll to bottom")
                     }
-                    .buttonStyle(.pressable)
-                    .padding(16)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    .accessibilityLabel("Scroll to bottom")
                 }
+                .animation(Motion.snappy, value: atBottom || model.items.isEmpty)
             }
-            .animation(Motion.snappy, value: atBottom)
         }
     }
 
-    /// Pins the end, then pins it again once rows that just appeared have
-    /// measured themselves: the first jump lands where the old estimates
-    /// put the end.
+    /// Pins the end, then once more without animation if rows that just
+    /// appeared measured taller than estimated and the end slipped away.
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
         withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+            try? await Task.sleep(for: .milliseconds(350))
+            if following && !atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 }

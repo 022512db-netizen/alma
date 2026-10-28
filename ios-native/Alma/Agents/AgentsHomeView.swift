@@ -10,25 +10,39 @@ enum AgentRoute {
     static let home = "herdr"
     static let panePrefix = "herdr:"
     static let tabPrefix = "herdr-tab:"
+    static let spaces = "herdr-spaces"
+    static let allAgents = "herdr-agents"
+    static let workspacePrefix = "herdr-ws:"
 
     static func pane(_ id: String) -> String { panePrefix + id }
     static func tab(_ id: String) -> String { tabPrefix + id }
+    static func workspace(_ id: String) -> String { workspacePrefix + id }
 
-    static func isAgentPage(_ id: String) -> Bool { id == home || id.hasPrefix(panePrefix) || id.hasPrefix(tabPrefix) }
+    static func isAgentPage(_ id: String) -> Bool {
+        id == home || id == spaces || id == allAgents || [panePrefix, tabPrefix, workspacePrefix].contains { id.hasPrefix($0) }
+    }
 
     @MainActor @ViewBuilder
     static func page(for id: String) -> some View {
         if id == home {
             AgentsHomeView()
+        } else if id == spaces {
+            SpacesView()
+        } else if id == allAgents {
+            AllAgentsView()
+        } else if id.hasPrefix(workspacePrefix) {
+            AgentsHomeView(workspaceID: String(id.dropFirst(workspacePrefix.count))).id(id)
         } else if id.hasPrefix(panePrefix) {
-            AgentPaneView(paneID: String(id.dropFirst(panePrefix.count)))
+            AgentPaneView(paneID: String(id.dropFirst(panePrefix.count))).id(id)
         } else {
-            AgentTabView(tabID: String(id.dropFirst(tabPrefix.count)))
+            AgentTabView(tabID: String(id.dropFirst(tabPrefix.count))).id(id)
         }
     }
 }
 
 struct AgentsHomeView: View {
+    /// Pins the page to one workspace: the page a space opens.
+    var workspaceID: String? = nil
     @Environment(AppModel.self) private var app
     @State private var renaming: HerdrTab?
     @State private var newLabel = ""
@@ -96,7 +110,7 @@ struct AgentsHomeView: View {
             Label("herdr isn't running on this Mac", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
         }
-        if snapshot.workspaces.count > 1 {
+        if workspaceID == nil, snapshot.workspaces.count > 1 {
             WorkspaceBar(snapshot: snapshot, selected: $selected)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -107,7 +121,7 @@ struct AgentsHomeView: View {
                     HStack(spacing: 10) {
                         ForEach(urgent) { pane in
                             NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
-                                .buttonStyle(.pressable)
+                                .buttonStyle(.jelly)
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.gutter)
@@ -115,6 +129,16 @@ struct AgentsHomeView: View {
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+            }
+        }
+        if workspaceID == nil, !snapshot.workspaces.isEmpty {
+            Section {
+                NavigationLink(value: AgentRoute.spaces) {
+                    ListLinkRow(title: "Spaces", systemImage: "square.stack", count: snapshot.workspaces.count)
+                }
+                NavigationLink(value: AgentRoute.allAgents) {
+                    ListLinkRow(title: "Agents", systemImage: "sparkle", count: snapshot.panes.filter { $0.agent != nil }.count)
+                }
             }
         }
         ForEach(shown(snapshot)) { ws in
@@ -190,7 +214,7 @@ struct AgentsHomeView: View {
     }
 
     /// The chosen workspace while it still exists.
-    private func current(_ snapshot: HerdrSnapshot) -> HerdrWorkspace? { snapshot.workspaces.first { $0.id == selected } }
+    private func current(_ snapshot: HerdrSnapshot) -> HerdrWorkspace? { snapshot.workspaces.first { $0.id == (workspaceID ?? selected) } }
 
     private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces }
 
@@ -336,15 +360,48 @@ private struct NeedsYouCard: View {
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
         }
-        .padding(12)
-        .frame(width: 180, height: 104, alignment: .topLeading)
-        .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(14)
+        .frame(width: 184, height: 112, alignment: .topLeading)
+        .background(Theme.Surface.composer, in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.Text.primary.opacity(0.05), lineWidth: 0.5))
+    }
+}
+
+/// A row that opens another list: a quiet tile, a title and how many.
+struct ListLinkRow: View {
+    let title: String
+    let systemImage: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ListLinkTile(systemImage: systemImage)
+            Text(title).foregroundStyle(Theme.Text.primary)
+            Spacer(minLength: 0)
+            Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+}
+
+/// The quiet tile at the head of a list row.
+struct ListLinkTile: View {
+    let systemImage: String
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .fill(Theme.Surface.composer)
+            .frame(width: 36, height: 36)
+            .overlay {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.Text.secondary)
+            }
     }
 }
 
 /// The trailing edge of a row: a quiet word for an agent waiting on you, a
 /// spinner while it works, a dot when it finished.
-private struct StatusAccessory: View {
+struct StatusAccessory: View {
     let status: AgentStatus
 
     var body: some View {

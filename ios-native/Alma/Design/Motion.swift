@@ -29,6 +29,26 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
+/// A soft, jelly-like press for cards: the card squashes a little
+/// wider than tall on touch-down and wobbles back on release.
+struct JellyStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && !reduceMotion
+        configuration.label
+            .scaleEffect(x: pressed ? 0.97 : 1, y: pressed ? 0.93 : 1, anchor: .bottom)
+            .animation(
+                pressed ? .spring(response: 0.18, dampingFraction: 0.7) : .spring(response: 0.45, dampingFraction: 0.45),
+                value: configuration.isPressed
+            )
+    }
+}
+
+extension ButtonStyle where Self == JellyStyle {
+    static var jelly: JellyStyle { JellyStyle() }
+}
+
 extension ButtonStyle where Self == PressableStyle {
     static var pressable: PressableStyle { PressableStyle() }
     /// For rows and cells: no scale, just a quiet dim.
@@ -84,6 +104,37 @@ extension View {
             self.onScrollPhaseChange { _, phase in action(phase != .idle) }
         } else {
             self
+        }
+    }
+
+    /// Reports a finger taking hold of the scroll view (true) and the
+    /// scroll coming to rest after it (false). Nothing before iOS 18.
+    @ViewBuilder
+    func onScrollDrag(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollPhaseChange { old, new in
+                if new == .interacting {
+                    action(true)
+                } else if new == .idle, old == .interacting || old == .decelerating {
+                    action(false)
+                }
+            }
+        } else {
+            self
+        }
+    }
+
+    /// A conversation opens at its end and sits at the bottom when short.
+    /// When rows grow it keeps the end in place only while following, so
+    /// a reader scrolled up stays on what they are reading.
+    @ViewBuilder
+    func chatScrollAnchor(following: Bool) -> some View {
+        if #available(iOS 18, *) {
+            self.defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .alignment)
+                .defaultScrollAnchor(following ? .bottom : .top, for: .sizeChanges)
+        } else {
+            self.defaultScrollAnchor(.bottom)
         }
     }
 

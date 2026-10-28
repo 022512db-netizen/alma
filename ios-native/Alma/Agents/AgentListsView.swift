@@ -1,0 +1,135 @@
+// The two indexes behind the agents home: every workspace on the Mac, and
+// every agent across them, sorted by what it needs from you.
+
+import SwiftUI
+
+/// Every workspace, with how many tabs and agents it holds and the most
+/// pressing state among them. A tap opens the workspace's tabs.
+struct SpacesView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let snapshot = app.agents?.snapshot ?? .empty
+        List {
+            ForEach(snapshot.workspaces) { ws in
+                NavigationLink(value: AgentRoute.workspace(ws.id)) { SpaceRow(snapshot: snapshot, workspace: ws) }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.Surface.background.ignoresSafeArea())
+        .animation(Motion.snappy, value: snapshot)
+        .navigationTitle("Spaces")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { app.agents?.kick() }
+        .overlay {
+            if snapshot.workspaces.isEmpty {
+                ContentUnavailableView("No workspaces", systemImage: "square.stack", description: Text("Open a folder on your Mac to start an agent in it."))
+            }
+        }
+    }
+}
+
+private struct SpaceRow: View {
+    let snapshot: HerdrSnapshot
+    let workspace: HerdrWorkspace
+
+    var body: some View {
+        let panes = snapshot.panes.filter { $0.workspaceID == workspace.id }
+        let agents = panes.filter { $0.agent != nil }
+        // The state that most needs a look: an agent waiting beats one at work.
+        let top = agents.map(\.agentStatus).min()
+        HStack(spacing: 12) {
+            ListLinkTile(systemImage: "folder")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(workspace.label)
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                Text(summary(tabs: snapshot.tabs(in: workspace).count, agents: agents.count, folder: panes.first?.shortCwd))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if let top, top != .unknown, top != .idle {
+                StatusAccessory(status: top)
+                    .id(top)
+                    .transition(.blurReplace)
+            }
+        }
+    }
+
+    private func summary(tabs: Int, agents: Int, folder: String?) -> String {
+        var parts = [tabs == 1 ? "1 tab" : "\(tabs) tabs"]
+        if agents > 0 { parts.append(agents == 1 ? "1 agent" : "\(agents) agents") }
+        if let folder { parts.append(folder) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Every agent on the Mac, grouped by what it needs: waiting on you first,
+/// then at work, finished, and idle.
+struct AllAgentsView: View {
+    @Environment(AppModel.self) private var app
+
+    private static let groups: [(AgentStatus, String)] = [
+        (.blocked, "Needs Input"),
+        (.working, "Working"),
+        (.done, "Done"),
+        (.idle, "Idle"),
+        (.unknown, "Other"),
+    ]
+
+    var body: some View {
+        let snapshot = app.agents?.snapshot ?? .empty
+        let agents = snapshot.panes.filter { $0.agent != nil }
+        List {
+            ForEach(Self.groups, id: \.0) { status, title in
+                let members = agents.filter { $0.agentStatus == status }
+                if !members.isEmpty {
+                    Section(title) {
+                        ForEach(members) { pane in
+                            NavigationLink(value: AgentRoute.pane(pane.id)) { AgentRow(snapshot: snapshot, pane: pane) }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.Surface.background.ignoresSafeArea())
+        .animation(Motion.snappy, value: snapshot)
+        .navigationTitle("Agents")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { app.agents?.kick() }
+        .overlay {
+            if agents.isEmpty {
+                ContentUnavailableView("No agents", systemImage: "sparkle", description: Text("Agents running in herdr on your Mac show up here."))
+            }
+        }
+    }
+}
+
+private struct AgentRow: View {
+    let snapshot: HerdrSnapshot
+    let pane: HerdrPane
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AgentIcon(isAgent: true, status: pane.agentStatus)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(snapshot.name(of: pane))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                Text([snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            StatusAccessory(status: pane.agentStatus)
+                .id(pane.agentStatus)
+                .transition(.blurReplace)
+        }
+    }
+}
