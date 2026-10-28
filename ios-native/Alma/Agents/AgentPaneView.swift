@@ -195,7 +195,12 @@ private struct AgentChatView: View {
                 ContentUnavailableView {
                     Label("No conversation yet", systemImage: "bubble.left.and.text.bubble.right")
                 } description: {
-                    Text(code == "transcript_not_found" ? "The agent hasn't written anything in this session yet." : "This pane's agent doesn't share a transcript. Use the screen view instead.")
+                    switch code {
+                    case "transcript_not_found": Text("The agent hasn't written anything in this session yet.")
+                    // An Alma on the Mac older than this agent's support.
+                    case "unsupported_agent" where pane.agent == "pi": Text("Update Alma on your Mac to read pi's chats here. Use the screen view until then.")
+                    default: Text("This pane's agent doesn't share a transcript. Use the screen view instead.")
+                    }
                 }
             case .failed(let message) where model.items.isEmpty:
                 ContentUnavailableView("Couldn't load the chat", systemImage: "wifi.exclamationmark", description: Text(message))

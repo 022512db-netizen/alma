@@ -158,17 +158,17 @@ final class AgentsModel {
         return paneID
     }
 
-    /// Opens a workspace in `cwd` and, when asked, starts Claude Code in its
+    /// Opens a workspace in `cwd` and, when asked, starts an agent in its
     /// first pane. Returns that pane once the snapshot shows it.
     @discardableResult
-    func newWorkspace(label: String?, cwd: String?, startClaude: Bool) async throws -> String? {
+    func newWorkspace(label: String?, cwd: String?, agent: AgentKind?) async throws -> String? {
         var params: [String: JSONValue] = ["focus": false]
         if let label, !label.isEmpty { params["label"] = .string(label) }
         if let cwd, !cwd.isEmpty { params["cwd"] = .string(cwd) }
         let res = try await rpc("workspace.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
-        if startClaude {
-            try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": "claude"])
+        if let agent {
+            try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
             try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
         }
         for _ in 0..<40 where snapshot.pane(paneID) == nil {

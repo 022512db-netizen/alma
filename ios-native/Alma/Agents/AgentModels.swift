@@ -279,9 +279,18 @@ enum ClaudeSuggestion {
 }
 
 /// An agent the phone can start in a new tab; the raw value is its command.
-enum AgentKind: String {
+enum AgentKind: String, CaseIterable, Identifiable {
     case claude
     case pi
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .pi: "pi"
+        }
+    }
 }
 
 /// How the home page lists chats and spaces.

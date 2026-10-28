@@ -129,15 +129,43 @@ private struct AgentRow: View {
                 Text(snapshot.name(of: pane))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
-                Text([snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    AgentGlyph(agent: pane.agent)
+                    Text([snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
+                        .lineLimit(1)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             StatusAccessory(status: pane.agentStatus)
                 .id(pane.agentStatus)
                 .transition(.blurReplace)
+        }
+    }
+}
+
+/// A small monochrome mark for the agent in a pane, set before a row's
+/// subtitle in the subtitle's own colour. Nothing for agents without one.
+struct AgentGlyph: View {
+    let agent: String?
+    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 11
+
+    var body: some View {
+        switch agent {
+        case "claude":
+            Image("AgentClaude")
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityLabel("Claude Code")
+        case "pi":
+            Text("π")
+                .font(.system(size: size + 2, weight: .semibold, design: .serif))
+                .frame(width: size, height: size)
+                .accessibilityLabel("pi")
+        default:
+            EmptyView()
         }
     }
 }

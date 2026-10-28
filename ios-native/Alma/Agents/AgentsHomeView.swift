@@ -224,31 +224,31 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// New Claude tab: straight into the shown workspace, or a menu of
-    /// them; pi from the same menu. A spinner while the Mac opens it.
+    /// New tab: a menu of the agents to start, in the shown workspace or
+    /// one picked from them. A spinner while the Mac opens it.
     @ViewBuilder
     private func newTabButton(_ snapshot: HerdrSnapshot) -> some View {
         if starting != nil {
             ProgressView()
         } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
-            Menu {
-                Button("New Claude Tab", systemImage: "plus") { start(.claude, in: ws, snapshot: snapshot) }
-                Button("New pi Tab", systemImage: "plus") { start(.pi, in: ws, snapshot: snapshot) }
-            } label: {
-                Label("New Claude Tab", systemImage: "plus")
-            } primaryAction: {
-                start(.claude, in: ws, snapshot: snapshot)
-            }
-        } else {
-            Menu("New Claude Tab", systemImage: "plus") {
-                Section("New Claude Tab in") {
-                    ForEach(snapshot.workspaces) { ws in
-                        Button(ws.label, systemImage: "folder") { start(.claude, in: ws, snapshot: snapshot) }
+            Menu("New Tab", systemImage: "plus") {
+                Section("New Tab in \(ws.label)") {
+                    ForEach(AgentKind.allCases) { agent in
+                        Button(agent.title) { start(agent, in: ws, snapshot: snapshot) }
                     }
                 }
-                Menu("New pi Tab in") {
-                    ForEach(snapshot.workspaces) { ws in
-                        Button(ws.label, systemImage: "folder") { start(.pi, in: ws, snapshot: snapshot) }
+            }
+        } else {
+            Menu("New Tab", systemImage: "plus") {
+                Section("New Tab") {
+                    ForEach(AgentKind.allCases) { agent in
+                        Menu(agent.title) {
+                            Section("Start \(agent.title) in") {
+                                ForEach(snapshot.workspaces) { ws in
+                                    Button(ws.label, systemImage: "folder") { start(agent, in: ws, snapshot: snapshot) }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -313,7 +313,7 @@ private struct TabDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Couldn't start Claude", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
+            .alert("Couldn't start the agent", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(startError ?? "")
@@ -352,10 +352,12 @@ private struct TabRow: View {
                 Text(tab.displayName)
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
-                Text(subtitle(lead, count: panes.count))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    AgentGlyph(agent: lead?.agent)
+                    Text(subtitle(lead, count: panes.count)).lineLimit(1)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if lead?.agent != nil {
@@ -595,7 +597,7 @@ private struct NewWorkspaceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var folder = ""
-    @State private var startClaude = true
+    @State private var agent: AgentKind? = .claude
     @State private var creating = false
     @State private var error: String?
     @FocusState private var nameFocused: Bool
@@ -636,7 +638,10 @@ private struct NewWorkspaceSheet: View {
                     }
                 }
                 Section {
-                    Toggle("Start Claude Code", isOn: $startClaude)
+                    Picker("Start", selection: $agent) {
+                        Text("Nothing").tag(AgentKind?.none)
+                        ForEach(AgentKind.allCases) { Text($0.title).tag(Optional($0)) }
+                    }
                 }
                 if let error {
                     Section { Text(error).foregroundStyle(Theme.Text.destructive) }
@@ -679,11 +684,11 @@ private struct NewWorkspaceSheet: View {
             defer { creating = false }
             do {
                 let before = Set(agents.snapshot.workspaces.map(\.id))
-                let pane = try await agents.newWorkspace(label: label.isEmpty ? nil : label, cwd: cwd.isEmpty ? nil : cwd, startClaude: startClaude)
+                let pane = try await agents.newWorkspace(label: label.isEmpty ? nil : label, cwd: cwd.isEmpty ? nil : cwd, agent: agent)
                 let ws = pane.flatMap { agents.snapshot.pane($0)?.workspaceID } ?? agents.snapshot.workspaces.first { !before.contains($0.id) }?.id
                 Haptics.notify(.success)
                 dismiss()
-                done(ws, startClaude ? pane : nil)
+                done(ws, agent != nil ? pane : nil)
             } catch {
                 Haptics.notify(.error)
                 withAnimation(Motion.snappy) { self.error = error.localizedDescription }
