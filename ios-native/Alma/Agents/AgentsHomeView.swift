@@ -70,11 +70,11 @@ struct AgentsHomeView: View {
         .sensoryFeedback(trigger: snapshot.needsYou.map(\.id)) { old, new in
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
-        .navigationTitle(current(snapshot)?.label ?? "Agents")
-        .navigationBarTitleDisplayMode(.inline)
-        .routeSubtitle()
         // The title switches the space, so one far along the bar is a tap away.
-        .toolbarTitleMenu { spaceMenu(snapshot) }
+        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1) {
+            spaceMenu(snapshot)
+        }
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 // The indexes and the rarer action live here, out of the
@@ -188,17 +188,14 @@ struct AgentsHomeView: View {
             }
     }
 
-    @ViewBuilder
     private func spaceMenu(_ snapshot: HerdrSnapshot) -> some View {
-        if workspaceID == nil, snapshot.workspaces.count > 1 {
-            Picker("Space", selection: Binding(get: { current(snapshot)?.id ?? "" }, set: { id in
-                withAnimation(Motion.snappy) { selected = id }
-            })) {
-                Text("All").tag("")
-                ForEach(snapshot.workspaces) { ws in
-                    spaceRow(ws, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count)
-                        .tag(ws.id)
-                }
+        Picker("Space", selection: Binding(get: { current(snapshot)?.id ?? "" }, set: { id in
+            withAnimation(Motion.snappy) { selected = id }
+        })) {
+            Text("All").tag("")
+            ForEach(snapshot.workspaces) { ws in
+                spaceRow(ws, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count)
+                    .tag(ws.id)
             }
         }
     }

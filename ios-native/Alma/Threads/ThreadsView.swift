@@ -206,9 +206,8 @@ struct ThreadsView: View {
             }
             .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-            .navigationTitle("Alma")
+            .routeTitle("Alma")
             .navigationBarTitleDisplayMode(.inline)
-            .routeSubtitle()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
