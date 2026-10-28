@@ -16,7 +16,7 @@ import SwiftUI
 import WebRTC
 
 @MainActor @Observable
-final class ScreenLiveModel {
+final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
 
     /// The last JPEG frame of the display (dropped once video draws).

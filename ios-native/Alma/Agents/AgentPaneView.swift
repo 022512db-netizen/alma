@@ -11,9 +11,11 @@ struct AgentPaneView: View {
     /// Images in the chat open here, full screen, to zoom and pan.
     @State private var lightbox = Lightbox()
     /// The Mac's whole desktop, driven from the phone, as in Alma's own
-    /// workspace sheet. Made on first use; it holds a socket only while shown.
+    /// workspace sheet. Set while the sheet is up; it holds a socket only
+    /// while shown. The sheet is keyed on it (`sheet(item:)`): a sheet that
+    /// is only told to show, and unwraps the model inside, can come up
+    /// before it sees the model and stay empty.
     @State private var desktop: ScreenLiveModel?
-    @State private var showDesktop = false
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
     @State private var lastPane: HerdrPane?
@@ -63,8 +65,7 @@ struct AgentPaneView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Haptics.selection()
-                        if desktop == nil { desktop = ScreenLiveModel(app: app) }
-                        showDesktop = true
+                        desktop = ScreenLiveModel(app: app)
                     } label: {
                         Image(systemName: "display")
                     }
@@ -92,24 +93,21 @@ struct AgentPaneView: View {
                 // The desktop sheet for a simulator run: ALMA_DEV_SCREEN=desktop.
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "desktop", desktop == nil {
                     desktop = ScreenLiveModel(app: app)
-                    showDesktop = true
                 }
             }
             #endif
-            .sheet(isPresented: $showDesktop) {
-                if let desktop {
-                    NavigationStack {
-                        ScreenLiveView(live: desktop)
-                            .navigationTitle("Mac")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    Button("Done") { showDesktop = false }
-                                }
+            .sheet(item: $desktop) { desktop in
+                NavigationStack {
+                    ScreenLiveView(live: desktop)
+                        .navigationTitle("Mac")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { self.desktop = nil }
                             }
-                    }
-                    .presentationDragIndicator(.visible)
+                        }
                 }
+                .presentationDragIndicator(.visible)
             }
         } else if app.agents?.connected == false || app.agents == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -344,7 +342,9 @@ private struct AgentChatView: View {
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Theme.Text.primary)
                                 .frame(width: 38, height: 38)
-                                .floatingChrome(Circle())
+                                // Interactive glass would take the tap.
+                                .floatingChrome(Circle(), interactive: false)
+                                .contentShape(Circle())
                         }
                         .buttonStyle(.pressable)
                         .padding(16)

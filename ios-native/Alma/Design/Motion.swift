@@ -86,6 +86,17 @@ extension View {
         modifier(FloatingChrome(shape: shape, tint: tint, interactive: interactive))
     }
 
+    /// No edge effect: a strip that scrolls sideways inside a page would
+    /// otherwise draw its own frosted band behind what it holds.
+    @ViewBuilder
+    func noScrollEdges() -> some View {
+        if #available(iOS 26, *) {
+            self.scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            self
+        }
+    }
+
     /// Soft scroll-edge fade under floating chrome instead of a hard line.
     @ViewBuilder
     func softScrollEdges() -> some View {

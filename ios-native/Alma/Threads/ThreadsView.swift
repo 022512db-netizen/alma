@@ -24,7 +24,9 @@ struct ThreadsView: View {
         app.requestedThreadId = nil
         showSettings = false
         // An agent's notification opens it over the agents list.
-        let target = id.hasPrefix(AgentRoute.panePrefix) ? [AgentRoute.home, id] : [id]
+        // The agents' indexes, opened from the agents page's menu, too.
+        let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents
+        let target = overAgents ? [AgentRoute.home, id] : [id]
         if path != target { path = target }
     }
     @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents

@@ -74,8 +74,17 @@ struct AgentsHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
-                    .disabled(agents?.connected != true || agents?.herdrOnline == false)
+                // The indexes and the rarer action live here, out of the
+                // way of the conversations.
+                Menu("More", systemImage: "ellipsis") {
+                    if workspaceID == nil, !snapshot.workspaces.isEmpty {
+                        Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
+                        Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
+                        Divider()
+                    }
+                    Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
+                        .disabled(agents?.connected != true || agents?.herdrOnline == false)
+                }
             }
             ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
         }
@@ -110,35 +119,45 @@ struct AgentsHomeView: View {
             Label("herdr isn't running on this Mac", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
         }
-        if workspaceID == nil, snapshot.workspaces.count > 1 {
-            WorkspaceBar(snapshot: snapshot, selected: $selected)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-        }
-        if !urgent.isEmpty {
-            Section("Needs You") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(urgent) { pane in
-                            NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
-                                .buttonStyle(.jelly)
+        // The workspace bar and the Needs-you cards sit in a header, never a
+        // row: a cell masks its content to its rounded box, which clipped
+        // the glass's soft edge into a grey slab. The strips don't clip
+        // either, so the glass ends at its own shapes. The conversation
+        // list starts right below.
+        if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty {
+            Section {
+            } header: {
+                VStack(alignment: .leading, spacing: 14) {
+                    if workspaceID == nil, snapshot.workspaces.count > 1 {
+                        WorkspaceBar(snapshot: snapshot, selected: $selected)
+                    }
+                    if !urgent.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Needs You")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.Text.secondary)
+                                .padding(.horizontal, Theme.Spacing.gutter)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                // Separate glass, not one container: a container
+                                // melts shapes this close into a single sheet.
+                                HStack(spacing: 8) {
+                                    ForEach(urgent) { pane in
+                                        NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
+                                            .buttonStyle(.jelly)
+                                    }
+                                }
+                                .padding(.horizontal, Theme.Spacing.gutter)
+                                .padding(.vertical, 2)
+                            }
+                            .noScrollEdges()
+                            .scrollClipDisabled()
                         }
                     }
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.vertical, 4)
                 }
+                .textCase(nil)
+                .foregroundStyle(Theme.Text.primary)
                 .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            }
-        }
-        if workspaceID == nil, !snapshot.workspaces.isEmpty {
-            Section {
-                NavigationLink(value: AgentRoute.spaces) {
-                    ListLinkRow(title: "Spaces", systemImage: "square.stack", count: snapshot.workspaces.count)
-                }
-                NavigationLink(value: AgentRoute.allAgents) {
-                    ListLinkRow(title: "Agents", systemImage: "sparkle", count: snapshot.panes.filter { $0.agent != nil }.count)
-                }
+                .padding(.bottom, 4)
             }
         }
         ForEach(shown(snapshot)) { ws in
@@ -312,6 +331,8 @@ private struct WorkspaceBar: View {
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.vertical, 2)
             }
+            .noScrollEdges()
+            .scrollClipDisabled()
             .onAppear { proxy.scrollTo(selected, anchor: .center) }
         }
     }
@@ -330,7 +351,9 @@ private struct WorkspaceBar: View {
             .foregroundStyle(on ? Theme.Surface.background : Theme.Text.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(on ? Theme.Text.primary : Theme.Surface.composer, in: Capsule())
+            // Glass, the selected one tinted with the text colour.
+            .floatingChrome(Capsule(), tint: on ? Theme.Text.primary : nil, interactive: false)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .id(id)
@@ -342,7 +365,7 @@ private struct NeedsYouCard: View {
     let pane: HerdrPane
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 AgentStatusDot(status: pane.agentStatus)
                 Text(pane.agentStatus == .blocked ? "Needs input" : pane.agentStatus.label)
@@ -352,7 +375,7 @@ private struct NeedsYouCard: View {
             Text(snapshot.name(of: pane))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.Text.primary)
-                .lineLimit(2)
+                .lineLimit(1)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             Text(snapshot.workspace(pane.workspaceID)?.label ?? "")
@@ -360,10 +383,13 @@ private struct NeedsYouCard: View {
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
         }
-        .padding(14)
-        .frame(width: 184, height: 112, alignment: .topLeading)
-        .background(Theme.Surface.composer, in: .rect(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.Text.primary.opacity(0.05), lineWidth: 0.5))
+        .padding(12)
+        .frame(width: 156, height: 92, alignment: .topLeading)
+        // Liquid Glass and nothing else: no fill, rim or shadow of our own.
+        // Not interactive: the link under it must get the tap; the press
+        // feedback is the button style's.
+        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
+        .contentShape(.rect(cornerRadius: 18, style: .continuous))
     }
 }
 
