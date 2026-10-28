@@ -186,9 +186,15 @@ final class AgentsModel {
     }
 
     /// Stores an image on the Mac and returns its path there.
-    func upload(_ data: Data, mimeType: String) async throws -> String {
-        let r = try await backend.request("POST", "/api/herdr/upload", headers: ["content-type": mimeType], body: data)
+    /// Puts an image, or any file under `name`, on the Mac; returns its path there.
+    func upload(_ data: Data, mimeType: String, name: String? = nil) async throws -> String {
+        var c = URLComponents()
+        c.path = "/api/herdr/upload"
+        if let name { c.queryItems = [URLQueryItem(name: "name", value: name)] }
+        let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": mimeType], body: data)
         guard r.isOK, let path = r.json?["path"]?.string else {
+            // An older Alma on the Mac takes images only.
+            if r.status == 415, name != nil { throw AgentError(message: "Update Alma on your Mac to send files.") }
             throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
         }
         return path

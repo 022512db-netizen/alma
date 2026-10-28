@@ -3,6 +3,7 @@
 
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AgentPaneView: View {
     @Environment(AppModel.self) private var app
@@ -642,6 +643,8 @@ private struct AgentComposer: View {
 
     @State private var text = ""
     @State private var picks: [PhotosPickerItem] = []
+    @State private var choosingPhotos = false
+    @State private var choosingFiles = false
     @State private var attachments: [Attachment] = []
     @State private var sending = false
     @State private var error: String?
@@ -649,7 +652,9 @@ private struct AgentComposer: View {
 
     struct Attachment: Identifiable {
         let id = UUID()
-        var thumbnail: UIImage
+        /// A photo's thumbnail; a file shows its name instead.
+        var thumbnail: UIImage?
+        var name: String?
         var path: String?
     }
 
@@ -675,11 +680,7 @@ private struct AgentComposer: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(attachments) { a in
-                            Image(uiImage: a.thumbnail)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 64, height: 64)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            preview(a)
                                 .transition(.scale(scale: 0.7).combined(with: .opacity))
                                 .overlay { if a.path == nil { ProgressView() } }
                                 .overlay(alignment: .topTrailing) {
@@ -687,7 +688,7 @@ private struct AgentComposer: View {
                                         Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                                     }
                                     .offset(x: 6, y: -6)
-                                    .accessibilityLabel("Remove photo")
+                                    .accessibilityLabel(a.thumbnail == nil ? "Remove file" : "Remove photo")
                                 }
                         }
                     }
@@ -696,18 +697,19 @@ private struct AgentComposer: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
-                PhotosPicker(selection: $picks, maxSelectionCount: 6, matching: .images) {
-                    Image(systemName: "photo")
+                Menu {
+                    Button("Photos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                    Button("Files", systemImage: "folder") { choosingFiles = true }
+                } label: {
+                    Image(systemName: "plus")
                         .font(.body.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
                         .frame(width: 36, height: 36)
                         .contentShape(Circle())
                 }
-                // On the picker, not its label: the label builder isn't on
-                // the main actor.
                 .floatingChrome(Circle())
                 .buttonStyle(.pressable)
-                .accessibilityLabel("Add photos")
+                .accessibilityLabel("Attach")
                 Button {
                     Haptics.selection()
                     withAnimation(Motion.settle) { showKeys.toggle() }
@@ -749,6 +751,11 @@ private struct AgentComposer: View {
         .animation(Motion.snappy, value: text.isEmpty)
         .animation(Motion.snappy, value: attachments.map(\.id))
         .animation(Motion.snappy, value: error)
+        .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: 6, matching: .images)
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            for url in urls.prefix(6) { Task { await attach(file: url) } }
+        }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
             picks = []
@@ -812,13 +819,52 @@ private struct AgentComposer: View {
         }
     }
 
-    private func upload(_ image: UIImage, _ body: Data, _ mime: String) async {
-        let thumb = image.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? image
-        let attachment = Attachment(thumbnail: thumb)
+    /// A file from Files goes up under its own name, which the agent sees.
+    private func attach(file url: URL) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            error = "Couldn't read \(url.lastPathComponent)."
+            return
+        }
+        guard data.count <= 30_000_000 else {
+            error = "\(url.lastPathComponent) is over 30 MB."
+            return
+        }
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        await upload(nil, data, mime, name: url.lastPathComponent)
+    }
+
+    @ViewBuilder private func preview(_ a: Attachment) -> some View {
+        if let thumbnail = a.thumbnail {
+            Image(uiImage: thumbnail)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            VStack(spacing: 4) {
+                Image(systemName: "doc").font(.title3).foregroundStyle(Theme.Text.secondary)
+                Text(a.name ?? "File")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .truncationMode(.middle)
+            }
+            .padding(6)
+            .frame(width: 88, height: 64)
+            .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func upload(_ image: UIImage?, _ body: Data, _ mime: String, name: String? = nil) async {
+        let thumb = image.map { $0.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? $0 }
+        let attachment = Attachment(thumbnail: thumb, name: name)
         attachments.append(attachment)
         Haptics.selection()
         do {
-            let path = try await agents.upload(body, mimeType: mime)
+            let path = try await agents.upload(body, mimeType: mime, name: name)
             if let i = attachments.firstIndex(where: { $0.id == attachment.id }) { attachments[i].path = path }
         } catch {
             attachments.removeAll { $0.id == attachment.id }
@@ -827,7 +873,8 @@ private struct AgentComposer: View {
     }
 
     private func submit() {
-        let paths = attachments.compactMap(\.path)
+        // A path with a space in it is quoted, so it stays one path.
+        let paths = attachments.compactMap(\.path).map { $0.contains(" ") ? "\"\($0)\"" : $0 }
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !paths.isEmpty { message = (paths + [message]).filter { !$0.isEmpty }.joined(separator: " ") }
         send(message)

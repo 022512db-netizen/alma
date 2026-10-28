@@ -40,6 +40,18 @@ const UPLOAD_TYPES: Record<string, string> = {
     'image/webp': '.webp',
 };
 
+/** A file name from the phone, made safe to write: no folders, no leading dot. */
+export function uploadName(value: unknown): string | undefined {
+    if (typeof value !== 'string') return undefined;
+    const name = path
+        .basename(value.replace(/\\/g, '/'))
+        .replace(/[\u0000-\u001f<>:"|?*]/g, '_')
+        .replace(/^\.+/, '')
+        .trim()
+        .slice(0, 120);
+    return name || undefined;
+}
+
 const FILE_TYPES: Record<string, string> = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
@@ -240,20 +252,23 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         fs.createReadStream(p).pipe(res);
     });
 
-    // An image from the phone. Its path goes into the prompt; Claude Code
-    // attaches image paths it is given.
+    // An image or file from the phone. Its path goes into the prompt; Claude
+    // Code attaches image paths it is given and reads any other file. A file
+    // keeps its name (`?name=`), in a folder of its own.
     app.post('/api/herdr/upload', express.raw({ type: () => true, limit: '30mb' }), (req: Request, res: Response) => {
+        const name = uploadName(req.query.name);
         const ext =
             UPLOAD_TYPES[
                 String(req.headers['content-type'] ?? '')
                     .split(';')[0]
                     .trim()
             ];
-        if (!ext) return res.status(415).send('unsupported image type');
+        if (!ext && !name) return res.status(415).send('unsupported image type');
         if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).send('empty upload');
-        const dir = path.join(options.dataDir, 'uploads');
         const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-        const file = path.join(dir, `${stamp}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+        const base = `${stamp}-${crypto.randomBytes(4).toString('hex')}`;
+        const dir = name ? path.join(options.dataDir, 'uploads', base) : path.join(options.dataDir, 'uploads');
+        const file = path.join(dir, name ?? `${base}${ext}`);
         try {
             fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
             fs.writeFileSync(file, req.body, { mode: 0o600, flag: 'wx' });
