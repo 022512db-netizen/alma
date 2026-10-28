@@ -314,7 +314,10 @@ private struct AgentChatView: View {
             // the arrow's slack, a short pull up was snapped straight back.
             .onScrollDrag { dragging in following = dragging ? false : endGap.value <= 2 }
             .scrollDismissesKeyboard(.interactively)
+            // A tap on the conversation puts the keyboard away, as in Alma's own chats.
+            .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .chatScrollEdges()
+            .environment(\.herdrPaneID, model.paneID)
             .onChange(of: model.appendCount) { _, _ in
                 // The scroll anchor keeps the end in view while following
                 // (iOS 18+); pinning as well made the two fight. Before

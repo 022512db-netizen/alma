@@ -15,7 +15,7 @@ import type { WebSocket } from 'ws';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrScreenStream } from './screen';
-import { HerdrImageStore, HerdrTranscript, findClaudeTranscript, type HerdrChatItem } from './transcript';
+import { HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, type HerdrChatItem } from './transcript';
 
 /**
  * Methods the phone may not call: they stop or replace the herdr server,
@@ -192,6 +192,21 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
             res.json({ session_id: found.sessionId, page, queued });
+        } catch (err) {
+            res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // The transcript of a subagent (an Agent/Task tool call) in a pane's session.
+    app.get('/api/herdr/subagent', (req: Request, res: Response) => {
+        const found = svc.transcriptFor(String(req.query.pane ?? ''));
+        if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
+        const agent = findClaudeSubagent(found.transcript.path, String(req.query.tool ?? ''));
+        if (!agent) return res.json({ error: { code: 'subagent_not_found', message: 'no transcript for this subagent' } });
+        const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
+        try {
+            const page = new HerdrTranscript(agent.file, svc.images, true).readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 200, 1, 400));
+            res.json({ agent: { type: agent.agentType, description: agent.description, finished: agent.finished }, page });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }

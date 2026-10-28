@@ -72,7 +72,9 @@ const QUEUE_TAIL = 512 * 1024;
 export class HerdrTranscript {
     constructor(
         readonly path: string,
-        private readonly images: HerdrImageStore | null
+        private readonly images: HerdrImageStore | null,
+        /** A subagent's own file, where every line is a sidechain line. */
+        private readonly sidechain = false
     ) {}
 
     /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
@@ -186,7 +188,7 @@ export class HerdrTranscript {
                 if (item) out.push(item);
                 continue;
             }
-            if (!e || e.isSidechain || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) continue;
+            if (!e || (e.isSidechain && !this.sidechain) || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) continue;
             // The summary Claude Code writes when it compacts the context is a
             // user message to the model, not something the user said.
             if (e.isCompactSummary) {
@@ -550,6 +552,44 @@ export function findClaudeTranscript(id: string, cwd: string | undefined, home =
     for (const dir of dirs) {
         const p = path.join(root, dir, id + '.jsonl');
         if (fs.existsSync(p)) return p;
+    }
+    return null;
+}
+
+/** A subagent Claude Code ran for one Agent/Task tool call, from the meta file it writes beside the transcript. */
+export interface ClaudeSubagent {
+    file: string;
+    agentType?: string;
+    description?: string;
+    finished: boolean;
+}
+
+/**
+ * The transcript of the subagent started by tool call `toolUseId` in the
+ * session `sessionFile`. Claude Code writes `<session>/subagents/agent-<id>.jsonl`
+ * with a `.meta.json` naming the tool call.
+ */
+export function findClaudeSubagent(sessionFile: string, toolUseId: string): ClaudeSubagent | null {
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(toolUseId)) return null;
+    const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir);
+    } catch {
+        return null;
+    }
+    for (const name of names) {
+        if (!name.endsWith('.meta.json')) continue;
+        let meta: { toolUseId?: string; agentType?: string; description?: string; finished?: boolean };
+        try {
+            meta = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+        } catch {
+            continue;
+        }
+        if (meta?.toolUseId !== toolUseId) continue;
+        const file = path.join(dir, name.replace(/\.meta\.json$/, '.jsonl'));
+        if (!fs.existsSync(file)) return null;
+        return { file, agentType: meta.agentType || undefined, description: meta.description || undefined, finished: meta.finished === true };
     }
     return null;
 }

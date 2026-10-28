@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HERDR_IMAGE_PREFIX, HerdrImageStore, HerdrTranscript, findClaudeTranscript, validSessionId, type HerdrChatItem } from './transcript';
+import { HERDR_IMAGE_PREFIX, HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, validSessionId, type HerdrChatItem } from './transcript';
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -165,5 +165,31 @@ describe('HerdrTranscript', () => {
         expect(findClaudeTranscript(id, '/Users/me/my_app', home)).toBe(path.join(project, id + '.jsonl'));
         expect(findClaudeTranscript(id, '/elsewhere', home)).toBe(path.join(project, id + '.jsonl'));
         expect(findClaudeTranscript('ffff', '/elsewhere', home)).toBeNull();
+    });
+});
+
+describe('findClaudeSubagent', () => {
+    it('finds the subagent a tool call started and reads its sidechain lines', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-subagent-'));
+        dirs.push(dir);
+        const session = path.join(dir, 's.jsonl');
+        fs.writeFileSync(session, '');
+        const sub = path.join(dir, 's', 'subagents');
+        fs.mkdirSync(sub, { recursive: true });
+        fs.writeFileSync(path.join(sub, 'agent-a1.meta.json'), '{"agentType":"Explore","description":"Find it","toolUseId":"toolu_1","finished":true}');
+        fs.writeFileSync(
+            path.join(sub, 'agent-a1.jsonl'),
+            [
+                `{"type":"user","uuid":"u1","isSidechain":true,"message":{"role":"user","content":"look for x"}}`,
+                `{"type":"assistant","uuid":"a1","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"found x"}]}}`,
+            ].join('\n') + '\n'
+        );
+        expect(findClaudeSubagent(session, 'toolu_2')).toBeNull();
+        expect(findClaudeSubagent(session, '../x')).toBeNull();
+        const agent = findClaudeSubagent(session, 'toolu_1')!;
+        expect(agent).toMatchObject({ agentType: 'Explore', description: 'Find it', finished: true });
+        const items = new HerdrTranscript(agent.file, null, true).readBefore(-1, 10).items;
+        expect(items.map(i => i.kind).join(',')).toBe('user,assistant');
+        expect(new HerdrTranscript(agent.file, null).readBefore(-1, 10).items).toHaveLength(0);
     });
 });

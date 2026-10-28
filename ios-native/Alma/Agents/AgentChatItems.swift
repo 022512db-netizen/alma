@@ -145,12 +145,21 @@ private struct NoticeView: View {
 /// A tool call and its result, folded to one line until tapped.
 struct AgentToolCard: View {
     let tool: HerdrToolCall
+    @Environment(\.herdrPaneID) private var paneID
     @State private var open = false
+    @State private var showSubagent = false
+
+    /// A subagent opens its own transcript rather than unfolding its prompt.
+    private var subagentPane: String? { tool.name == "Agent" || tool.name == "Task" ? paneID : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(Motion.snappy) { open.toggle() }
+                if subagentPane != nil {
+                    showSubagent = true
+                } else {
+                    withAnimation(Motion.snappy) { open.toggle() }
+                }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: icon)
@@ -193,6 +202,9 @@ struct AgentToolCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous)
                 .strokeBorder(tool.isError ? Theme.Text.destructive.opacity(0.35) : Theme.Surface.separator, lineWidth: 0.5)
+        }
+        .sheet(isPresented: $showSubagent) {
+            if let subagentPane { AgentSubagentSheet(paneID: subagentPane, tool: tool) }
         }
     }
 
