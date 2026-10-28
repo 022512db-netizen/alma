@@ -26,8 +26,8 @@ private struct RouteSubtitle: ViewModifier {
     /// Empty rather than absent, so a change of road only swaps the words.
     private var text: Text {
         switch route {
-        case .direct?: Text("\(Image(systemName: "wifi")) Local network")
-        case .relay?: Text("\(Image(systemName: "globe")) Via relay")
+        case .direct?: Text("Local network")
+        case .relay?: Text("Via relay")
         case nil: Text(verbatim: "")
         }
     }
