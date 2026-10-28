@@ -98,6 +98,24 @@ final class PendingPromptTests: XCTestCase {
         let b = try XCTUnwrap(PendingPrompt.parse(screen.replacingOccurrences(of: "[ ] A", with: "[✔] A")))
         XCTAssertFalse(a.isSameQuestion(as: b))
     }
+
+    // Allow / Deny on a notification.
+
+    func testNotificationKeys() throws {
+        let seen = try XCTUnwrap(PendingPrompt.parse(permission))
+        XCTAssertEqual(AgentsModel.notificationKeys(allow: true, seen: seen, now: seen), ["enter"])
+        XCTAssertEqual(AgentsModel.notificationKeys(allow: false, seen: seen, now: seen), ["down", "down", "enter"])
+        // The cursor moved on the Mac: the keys follow it.
+        let moved = try XCTUnwrap(PendingPrompt.parse(permission.replacingOccurrences(of: "❯ 1. Yes ", with: "  1. Yes ")
+            .replacingOccurrences(of: "  3. No,", with: "❯ 3. No,")))
+        XCTAssertEqual(AgentsModel.notificationKeys(allow: true, seen: seen, now: moved), ["up", "up", "enter"])
+    }
+
+    func testNotificationKeysOnlyForTheSameQuestion() throws {
+        let seen = try XCTUnwrap(PendingPrompt.parse(permission))
+        let other = try XCTUnwrap(PendingPrompt.parse(permission.replacingOccurrences(of: "rm -rf build", with: "rm -rf /").replacingOccurrences(of: "rm commands", with: "git commands")))
+        XCTAssertNil(AgentsModel.notificationKeys(allow: true, seen: seen, now: other))
+    }
 }
 
 final class ClaudeSuggestionTests: XCTestCase {

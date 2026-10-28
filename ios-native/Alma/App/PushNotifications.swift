@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = PushCenter.shared
+        UNUserNotificationCenter.current().setNotificationCategories(AgentNotificationAction.categories)
         return true
     }
 
@@ -43,12 +44,17 @@ struct PushInfo: Sendable {
     let kind: String
     /// Which paired Mac sent it (`Pairing.pushKey`); absent from older Macs.
     let mac: String?
+    /// An agent's pane, and the screen its question was read from.
+    let paneId: String?
+    let screen: String?
 
     init?(_ userInfo: [AnyHashable: Any]) {
         guard let alma = userInfo["alma"] as? [String: Any], let threadId = alma["threadId"] as? String, !threadId.isEmpty else { return nil }
         self.threadId = threadId
         kind = alma["kind"] as? String ?? "reply"
         mac = alma["mac"] as? String
+        paneId = alma["paneId"] as? String
+        screen = alma["screen"] as? String
     }
 }
 
@@ -114,8 +120,23 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping @Sendable () -> Void
     ) {
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        let action = AgentNotificationAction(rawValue: response.actionIdentifier)
+        let text = (response as? UNTextInputNotificationResponse)?.userText
         let info = PushInfo(response.notification.request.content.userInfo)
         DispatchQueue.main.async {
+            if let action, let info {
+                MainActor.assumeIsolated {
+                    // Done when the Mac has it; iOS gives a background action
+                    // about 30 seconds, the background task asks for the rest.
+                    let task = UIApplication.shared.beginBackgroundTask()
+                    Task {
+                        await AppDelegate.app?.perform(action, on: info, text: text)
+                        completionHandler()
+                        UIApplication.shared.endBackgroundTask(task)
+                    }
+                }
+                return
+            }
             if tapped, let info {
                 MainActor.assumeIsolated {
                     Log.app.info("notification tapped → thread \(info.threadId)")
@@ -126,4 +147,3 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 }
-

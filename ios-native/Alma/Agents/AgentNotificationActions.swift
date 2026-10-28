@@ -1,0 +1,107 @@
+// Answering an agent from its notification, without opening the app. The
+// Mac sends a yes/no question with the screen it read it from; Allow and
+// Deny go only to that question, read off the screen again first, the
+// same rule as a tap on the question card. A finished agent takes a reply.
+
+import Foundation
+import UserNotifications
+
+enum AgentNotificationAction: String, CaseIterable {
+    case allow = "herdr.allow"
+    case deny = "herdr.deny"
+    case reply = "herdr.reply"
+
+    static let blockedCategory = "herdr.blocked"
+    static let doneCategory = "herdr.done"
+
+    /// Allow and Reply act on the Mac, so they want the phone unlocked;
+    /// Deny only stops something.
+    static var categories: Set<UNNotificationCategory> {
+        let allow = UNNotificationAction(identifier: Self.allow.rawValue, title: "Allow", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: Self.deny.rawValue, title: "Deny", options: [.destructive])
+        let reply = UNTextInputNotificationAction(
+            identifier: Self.reply.rawValue, title: "Reply", options: [.authenticationRequired],
+            textInputButtonTitle: "Send", textInputPlaceholder: "Message"
+        )
+        return [
+            UNNotificationCategory(identifier: blockedCategory, actions: [allow, deny], intentIdentifiers: []),
+            UNNotificationCategory(identifier: doneCategory, actions: [reply], intentIdentifiers: []),
+        ]
+    }
+}
+
+extension AgentsModel {
+    /// The keys that pick `allow`'s option on `now`, when `now` is still
+    /// the question the notification showed (`seen`); nil otherwise.
+    nonisolated static func notificationKeys(allow: Bool, seen: PendingPrompt, now: PendingPrompt) -> [String]? {
+        guard now.isSameQuestion(as: seen) else { return nil }
+        let index = allow
+            ? now.options.firstIndex { $0.number == "1" && $0.label.hasPrefix("Yes") }
+            : now.options.firstIndex { $0.label.hasPrefix("No") }
+        guard let index else { return nil }
+        guard let steps = now.steps(to: now.row(ofOption: index)) else { return nil }
+        return Array(repeating: steps < 0 ? "up" : "down", count: abs(steps)) + ["enter"]
+    }
+
+    /// Allow or Deny the question shown on `screen`. False when it is no
+    /// longer on the agent's screen (answered on the Mac, or another one).
+    func answer(paneID: String, allow: Bool, screen: String) async throws -> Bool {
+        guard let seen = PendingPrompt.parse(screen) else { return false }
+        let res = try await rpc("pane.read", ["pane_id": .string(paneID), "source": "visible", "format": "text"])
+        guard let now = PendingPrompt.parse(res["read"]?["text"]?.string ?? ""),
+              let keys = Self.notificationKeys(allow: allow, seen: seen, now: now) else { return false }
+        try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": .array(keys.map { .string($0) })])
+        return true
+    }
+
+    func reply(paneID: String, _ text: String) async throws {
+        try await rpc("agent.prompt", ["target": .string(paneID), "text": .string(text)])
+    }
+}
+
+extension AppModel {
+    /// A button on an agent's notification. Whatever stops it from going
+    /// through comes back as a notification of its own; a tap on it opens
+    /// the agent.
+    func perform(_ action: AgentNotificationAction, on info: PushInfo, text: String?) async {
+        guard let paneID = info.paneId else { return }
+        Log.app.info("notification action \(action.rawValue) → pane \(paneID)")
+        // Another paired Mac's agent: not switched to from the background.
+        if let mac = info.mac, let key = pairing?.pushKey, key != mac {
+            return Self.couldNotAnswer(info, "It's on another Mac. Open Alma to answer.")
+        }
+        resume()
+        guard let agents else { return Self.couldNotAnswer(info, "Alma isn't paired with this Mac.") }
+        // The tunnel may have died while the phone slept: one more go.
+        for attempt in 0..<2 {
+            do {
+                switch action {
+                case .allow, .deny:
+                    guard let screen = info.screen else { return Self.couldNotAnswer(info, "Open Alma to answer.") }
+                    if try await !agents.answer(paneID: paneID, allow: action == .allow, screen: screen) {
+                        return Self.couldNotAnswer(info, "The question changed. Open Alma to see it.")
+                    }
+                case .reply:
+                    guard let words = text?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return }
+                    try await agents.reply(paneID: paneID, words)
+                }
+                return
+            } catch {
+                if attempt == 0 { try? await Task.sleep(for: .seconds(1)); continue }
+                return Self.couldNotAnswer(info, (error as? AgentError)?.message ?? error.localizedDescription)
+            }
+        }
+    }
+
+    private static func couldNotAnswer(_ info: PushInfo, _ why: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Couldn't answer the agent"
+        content.body = why
+        content.threadIdentifier = info.threadId
+        var alma: [String: String] = ["threadId": info.threadId, "kind": "agent"]
+        alma["mac"] = info.mac
+        alma["paneId"] = info.paneId
+        content.userInfo = ["alma": alma]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+}
