@@ -374,7 +374,7 @@ private struct TabRow: View {
 
     private func subtitle(_ pane: HerdrPane?, count: Int) -> String {
         var parts: [String] = []
-        if let title = pane?.title, !title.isEmpty, title != tab.label { parts.append(title) }
+        if let pane, let title = pane.title, !title.isEmpty, title != tab.label, !pane.titleIsAgentName { parts.append(title) }
         if let cwd = pane?.shortCwd { parts.append(cwd) }
         if count > 1 { parts.append("\(count) panes") }
         return parts.joined(separator: " · ")

@@ -279,6 +279,12 @@ final class AgentChatModel {
     func run(_ backend: any Backend) async {
         while !Task.isCancelled {
             await loadLatest(backend)
+            // A new chat has no transcript until its first message: keep
+            // asking, so what is sent next shows without leaving the chat.
+            if case .unavailable = phase {
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
             guard phase == .ready else { return }
             let changed = await follow(backend)
             if changed { mustReplace = true } else { try? await Task.sleep(for: .seconds(1)) }

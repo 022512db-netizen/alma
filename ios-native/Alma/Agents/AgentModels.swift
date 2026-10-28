@@ -95,6 +95,17 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// Whether the pane can be shown as a chat rather than a screen.
     var hasChat: Bool { (sessionAgent == "claude" && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil) }
 
+    /// Whether the terminal title only names the agent ("Claude Code",
+    /// pi's "π - folder"), which a row's agent mark already says.
+    var titleIsAgentName: Bool {
+        guard let title else { return false }
+        switch agent {
+        case "claude": return title == "Claude Code"
+        case "pi": return title == "π" || title.hasPrefix("π - ")
+        default: return false
+        }
+    }
+
     var displayName: String {
         if let title, !title.isEmpty { return title }
         if let agent { return agent.capitalized }
