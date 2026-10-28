@@ -141,3 +141,12 @@ final class AgentListMoveTests: XCTestCase {
         XCTAssertEqual(move("z", to: 0, in: ["a", "b"]), ["a", "b"])
     }
 }
+
+final class AgentStartTests: XCTestCase {
+    func testFallsBackOnlyWithoutTheMethod() {
+        XCTAssertTrue(AgentsModel.lacksMethod(AgentError(message: "invalid request: unknown variant `agent.start`, expected one of `ping`")))
+        XCTAssertTrue(AgentsModel.lacksMethod(AgentError(message: "agent.start is not available from the phone")))
+        // A start that timed out may already have typed the command.
+        XCTAssertFalse(AgentsModel.lacksMethod(AgentError(message: "agent did not become ready")))
+    }
+}

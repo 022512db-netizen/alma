@@ -4,6 +4,7 @@
 
 import Foundation
 import Observation
+import UserNotifications
 
 struct AgentError: LocalizedError {
     let message: String
@@ -103,6 +104,7 @@ final class AgentsModel {
         case "snapshot":
             let snap = HerdrSnapshot(j["snapshot"] ?? .null)
             if snap != snapshot { snapshot = snap }
+            clearSettledNotifications()
         case "herdr":
             herdrOnline = j["online"]?.bool ?? true
             if !herdrOnline { snapshot = .empty }
@@ -110,6 +112,20 @@ final class AgentsModel {
             // Status changes reach the phone as push notifications.
             break
         }
+    }
+
+    /// Panes that needed the user at the last snapshot.
+    private var waiting: Set<String>?
+
+    /// An agent answered on the Mac, or back at work, no longer needs the
+    /// user: its notification comes off the lock screen. Only panes the
+    /// snapshot shows count; herdr going away says nothing about them.
+    private func clearSettledNotifications() {
+        let now = Set(snapshot.needsYou.map(\.id))
+        guard now != waiting else { return }
+        waiting = now
+        let settled = Set(snapshot.panes.map(\.id)).subtracting(now)
+        AgentNotifications.remove(panes: settled)
     }
 
     // MARK: Actions
@@ -150,8 +166,7 @@ final class AgentsModel {
         if let cwd { params["cwd"] = .string(cwd) }
         let res = try await rpc("tab.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
-        try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
-        try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+        start(agent, in: paneID)
         for _ in 0..<40 where snapshot.pane(paneID) == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -167,14 +182,33 @@ final class AgentsModel {
         if let cwd, !cwd.isEmpty { params["cwd"] = .string(cwd) }
         let res = try await rpc("workspace.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
-        if let agent {
-            try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
-            try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
-        }
+        if let agent { start(agent, in: paneID) }
         for _ in 0..<40 where snapshot.pane(paneID) == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
         return paneID
+    }
+
+    /// Starts the agent in a fresh pane. herdr's `agent.start` waits for
+    /// the shell prompt before it types, so a slow shell rc no longer eats
+    /// the command; it can take seconds, so the page opens meanwhile. A
+    /// herdr or Mac without it gets the command typed as before.
+    private func start(_ agent: AgentKind, in paneID: String) {
+        Task {
+            do {
+                let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
+                try await rpc("agent.start", ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)])
+            } catch let e as AgentError where Self.lacksMethod(e) {
+                try? await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
+                try? await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+            } catch {}
+        }
+    }
+
+    /// herdr's answer to a method it doesn't know, or an older Mac's to one
+    /// it doesn't let the phone call.
+    nonisolated static func lacksMethod(_ e: AgentError) -> Bool {
+        e.message.contains("unknown variant") || e.message.contains("not available from the phone")
     }
 
     func rename(_ tab: HerdrTab, to label: String) async throws {
@@ -385,6 +419,19 @@ final class AgentChatModel {
         } else {
             index[item.id] = items.count
             items.append(item)
+        }
+    }
+}
+
+/// The notifications herdr agents put on the phone, one thread per pane.
+enum AgentNotifications {
+    /// Takes the delivered notifications of these panes off the phone.
+    nonisolated static func remove(panes: Set<String>) {
+        guard !panes.isEmpty else { return }
+        let threads = Set(panes.map(AgentRoute.pane))
+        UNUserNotificationCenter.current().getDeliveredNotifications { notes in
+            let ids = notes.filter { threads.contains($0.request.content.threadIdentifier) }.map(\.request.identifier)
+            if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
         }
     }
 }
