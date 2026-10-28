@@ -160,8 +160,9 @@ struct AgentGlyph: View {
                 .frame(width: size, height: size)
                 .accessibilityLabel("Claude Code")
         case "pi":
-            Text("π")
-                .font(.system(size: size + 2, weight: .semibold, design: .serif))
+            Image("AgentPi")
+                .resizable()
+                .scaledToFit()
                 .frame(width: size, height: size)
                 .accessibilityLabel("pi")
         case nil:

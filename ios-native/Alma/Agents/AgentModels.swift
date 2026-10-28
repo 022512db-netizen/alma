@@ -302,6 +302,14 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .pi: "pi"
         }
     }
+
+    /// The agent's monochrome mark in the asset catalog.
+    var image: String {
+        switch self {
+        case .claude: "AgentClaude"
+        case .pi: "AgentPi"
+        }
+    }
 }
 
 /// How the home page lists chats and spaces.
