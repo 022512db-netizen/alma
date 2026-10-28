@@ -187,7 +187,7 @@ private struct TabRow: View {
         HStack(spacing: 12) {
             AgentAvatar(pane: lead, status: tab.agentStatus)
             VStack(alignment: .leading, spacing: 2) {
-                Text(tab.label.isEmpty ? "Tab \(tab.number)" : tab.label)
+                Text(tab.displayName)
                     .font(.body.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
@@ -262,13 +262,13 @@ private struct NeedsYouCard: View {
             }
             .font(.caption)
             .foregroundStyle(Theme.Text.secondary)
-            Text(pane.displayName)
+            Text(snapshot.name(of: pane))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            Text([snapshot.workspace(pane.workspaceID)?.label, snapshot.tab(pane.tabID)?.label].compactMap { $0 }.joined(separator: " › "))
+            Text(snapshot.workspace(pane.workspaceID)?.label ?? "")
                 .font(.caption2)
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
@@ -302,7 +302,7 @@ struct AgentTabView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
-        .navigationTitle(tab?.label ?? "Tab")
+        .navigationTitle(tab?.displayName ?? "Tab")
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
             if tab == nil, app.agents?.connected == true {

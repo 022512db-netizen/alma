@@ -64,6 +64,8 @@ struct HerdrTab: Identifiable, Hashable, Sendable {
         label = j["label"]?.string ?? ""
         agentStatus = AgentStatus(j["agent_status"])
     }
+
+    var displayName: String { label.isEmpty ? "Tab \(number)" : label }
 }
 
 struct HerdrPane: Identifiable, Hashable, Sendable {
@@ -133,6 +135,10 @@ struct HerdrSnapshot: Equatable, Sendable {
     func pane(_ id: String) -> HerdrPane? { panes.first { $0.id == id } }
     func tab(_ id: String) -> HerdrTab? { tabs.first { $0.id == id } }
     func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id } }
+
+    /// What to call a pane: its tab's name, as the tab list shows it. The
+    /// pane's own terminal title is the agent's session name.
+    func name(of pane: HerdrPane) -> String { tab(pane.tabID)?.displayName ?? pane.displayName }
 
     /// Agents waiting on the user, most urgent first.
     var needsYou: [HerdrPane] {

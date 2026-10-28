@@ -153,6 +153,45 @@ extension String {
         while let last = lines.last, ANSIText.strip(last).trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
         return lines.joined(separator: "\n")
     }
+
+    /// Shortens runs of rule characters (───) so no line is wider than
+    /// `columns`. A separator drawn across the Mac's pane would otherwise
+    /// wrap onto a second line on the phone.
+    func fittingRules(to columns: Int) -> String {
+        components(separatedBy: "\n").map { line in
+            var excess = ANSIText.strip(line).count - columns
+            guard excess > 0 else { return line }
+            var out = line
+            for run in out.matches(of: /[─━═]{4,}/).reversed() where excess > 0 {
+                let cut = min(excess, run.output.count - 1)
+                out.replaceSubrange(run.range, with: String(repeating: run.output.first!, count: run.output.count - cut))
+                excess -= cut
+            }
+            return out
+        }.joined(separator: "\n")
+    }
+}
+
+/// Terminal output laid out at the phone's width: long lines wrap instead
+/// of scrolling sideways, and it reflows on rotation and pinch-to-zoom. The
+/// pane on the Mac keeps its own width, so a TUI's own layout can't change.
+struct TerminalText: View {
+    let raw: String
+    var fontSize: CGFloat = 12
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        Text(ANSIText.parse(width > 0 ? raw.fittingRules(to: columns) : raw))
+            .font(.terminalFace(size: fontSize))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private var columns: Int {
+        let advance = ("0" as NSString).size(withAttributes: [.font: TerminalFont.current.uiFont(size: fontSize)]).width
+        return max(1, Int(width / max(advance, 1)))
+    }
 }
 
 /// The choices a blocked agent offers on screen, such as Claude Code's
@@ -214,26 +253,30 @@ extension Font {
 struct AgentScreenView: View {
     let agents: AgentsModel
     let pane: HerdrPane
-    @State private var text = AttributedString()
+    @State private var text = ""
     @State private var fontSize: CGFloat = 12
+    @State private var pinchBase: CGFloat?
     @State private var line = ""
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Text(text)
-                        .font(.terminalFace(size: fontSize))
-                        .textSelection(.enabled)
-                        .fixedSize()
-                        .padding(12)
-                }
+                TerminalText(raw: text, fontSize: fontSize)
+                    .padding(12)
                 Color.clear.frame(height: 1).id("end")
             }
             .defaultScrollAnchor(.bottom)
             .onChange(of: text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             .background(Theme.Surface.background)
-            .gesture(MagnifyGesture().onChanged { fontSize = min(22, max(8, 12 * $0.magnification)) })
+            .gesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        let base = pinchBase ?? fontSize
+                        pinchBase = base
+                        fontSize = min(22, max(7, base * value.magnification))
+                    }
+                    .onEnded { _ in pinchBase = nil }
+            )
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
@@ -267,8 +310,8 @@ struct AgentScreenView: View {
         .task(id: pane.id) {
             while !Task.isCancelled {
                 if let raw = try? await agents.screen(pane, ansi: true) {
-                    let parsed = ANSIText.parse(raw.trimmingTrailingBlankLines())
-                    if parsed != text { text = parsed }
+                    let trimmed = raw.trimmingTrailingBlankLines()
+                    if trimmed != text { text = trimmed }
                 }
                 try? await Task.sleep(for: .milliseconds(agents.snapshot.pane(pane.id)?.agentStatus == .working ? 700 : 1400))
             }

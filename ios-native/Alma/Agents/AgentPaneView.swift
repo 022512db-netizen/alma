@@ -21,12 +21,12 @@ struct AgentPaneView: View {
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
-            .navigationTitle(pane.displayName)
+            .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text(pane.displayName).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(agents.snapshot.name(of: pane)).font(.subheadline.weight(.semibold)).lineLimit(1)
                         HStack(spacing: 4) {
                             AgentStatusDot(status: pane.agentStatus)
                             Text([agents.snapshot.workspace(pane.workspaceID)?.label, pane.agent == nil ? nil : pane.agentStatus.label, pane.shortCwd]
@@ -251,9 +251,10 @@ private struct AgentPromptBanner: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.Surface.separator).frame(height: 0.5) }
         .sheet(isPresented: $showScreen) {
             NavigationStack {
-                ScrollView([.vertical, .horizontal]) {
-                    Text(ANSIText.parse(screen)).font(.terminalFace(size: 12)).padding()
+                ScrollView(.vertical) {
+                    TerminalText(raw: screen).padding()
                 }
+                .defaultScrollAnchor(.bottom)
                 .navigationTitle("Screen")
                 .navigationBarTitleDisplayMode(.inline)
             }
