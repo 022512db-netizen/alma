@@ -41,6 +41,7 @@ import { cn } from '@/lib/utils';
 import { ContextInjectIcon } from '@/components/icons/ContextInjectIcon';
 import { messageSendTime } from '@/lib/conversationTime';
 import { stripAnsi } from '@/lib/stripAnsi';
+import { promoteTrailingReasoningToAnswer } from '@/lib/trailingReasoningAnswer';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { parseArtifactsWithCleanText } from '@/lib/artifactParser';
 import { useTtsStatus, toggleSpeak, prewarmTtsForText, speakOnce } from '@/lib/ttsPlayer';
@@ -2251,11 +2252,11 @@ const ChatMessageContent = memo(function ChatMessageContent({
                 parts.push(...cleanedTextParts);
             }
 
-            return groupPartsForRendering(parts);
+            return groupPartsForRendering(isStreaming ? parts : promoteTrailingReasoningToAnswer(parts));
         }
 
-        return groupPartsForRendering(originalParts);
-    }, [message.message.parts, cleanedTextParts]);
+        return groupPartsForRendering(isStreaming ? originalParts : promoteTrailingReasoningToAnswer(originalParts));
+    }, [message.message.parts, cleanedTextParts, isStreaming]);
 
     // While a subagent card is the live thing, the activity orb yields (never
     // two "in progress" cues stacked on top of each other).
