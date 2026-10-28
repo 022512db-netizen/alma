@@ -14,11 +14,26 @@ struct AgentPaneView: View {
     /// workspace sheet. Made on first use; it holds a socket only while shown.
     @State private var desktop: ScreenLiveModel?
     @State private var showDesktop = false
+    /// The pane as last seen. While the link is down, or herdr on the Mac
+    /// restarts, the page keeps showing it instead of going blank.
+    @State private var lastPane: HerdrPane?
 
     enum Mode { case chat, screen }
 
+    private func held(_ agents: AgentsModel) -> HerdrPane? {
+        agents.connected && agents.herdrOnline ? nil : lastPane
+    }
+
     var body: some View {
-        if let agents = app.agents, let pane = agents.snapshot.pane(paneID) {
+        content
+            .onChange(of: app.agents?.snapshot.pane(paneID), initial: true) { _, p in
+                if let p { lastPane = p }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let agents = app.agents, let pane = agents.snapshot.pane(paneID) ?? held(agents) {
             let current = mode ?? (pane.hasChat ? .chat : .screen)
             Group {
                 switch current {
@@ -157,6 +172,10 @@ private struct AgentChatView: View {
     /// the arrow resumes it. Growth alone never does, since rows that just
     /// arrived briefly push the end out of view.
     @State private var following = true
+    /// How far the end sits below the reading area, kept out of view state
+    /// so scrolling doesn't redraw the page every frame.
+    @State private var endGap = Gap()
+    final class Gap { var value: CGFloat = 0 }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
 
@@ -239,16 +258,14 @@ private struct AgentChatView: View {
         return [tool.name, tool.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// The newest items stay out of the lazy stack. A lazy stack sizes rows
-    /// it hasn't drawn from estimates, and when the real heights came in
-    /// smaller the end of the conversation sat above a band of blank space,
-    /// and a pin to a marker inside it could land on nothing. Rows of a
-    /// plain stack are measured, and the marker after them always resolves.
-    private static let tailCount = 12
+    /// Only history loaded with "Load earlier" goes in a lazy stack. A lazy
+    /// stack sizes rows it hasn't drawn from estimates, so rows moving into
+    /// it as new ones arrived shifted the content under the reader on every
+    /// append. The boundary now stays put; the latest page is measured.
     private static let bottomSlack: CGFloat = 60
 
     private var transcript: some View {
-        let split = max(0, model.items.count - Self.tailCount)
+        let split = min(model.olderCount, model.items.count)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -270,13 +287,18 @@ private struct AgentChatView: View {
                     ForEach(model.items[split...]) { item in
                         AgentChatItemView(item: item).id(item.id)
                     }
-                    Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                // The marker is the content's last pixel: one above the end
+                // padding made every pin to it pull the page back by that
+                // padding, against the anchor holding the true end.
+                .padding(.bottom, 11)
+                .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id("bottom") }
                 // Where the end of the conversation sits in the reading area,
                 // on every scroll and every growth.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("agentChat")).maxY } action: { maxY in
+                    endGap.value = maxY - viewport
                     let near = maxY - viewport <= Self.bottomSlack
                     if near != atBottom {
                         atBottom = near
@@ -290,13 +312,17 @@ private struct AgentChatView: View {
             // inset is outside it.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
             .chatScrollAnchor(following: following)
-            .onScrollDrag { dragging in following = dragging ? false : atBottom }
+            // Coming to rest resumes following only at the very end: within
+            // the arrow's slack, a short pull up was snapped straight back.
+            .onScrollDrag { dragging in following = dragging ? false : endGap.value <= 2 }
             .scrollDismissesKeyboard(.interactively)
             .chatScrollEdges()
             .onChange(of: model.appendCount) { _, _ in
-                // A jump, not an animation: items stream in every second
-                // while the agent works, and animations would never settle.
-                if following { proxy.scrollTo("bottom", anchor: .bottom) }
+                // The scroll anchor keeps the end in view while following
+                // (iOS 18+); pinning as well made the two fight. Before
+                // that, a jump, not an animation: items stream in every
+                // second while the agent works.
+                if #unavailable(iOS 18), following { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,

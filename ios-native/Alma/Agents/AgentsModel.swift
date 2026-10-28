@@ -231,6 +231,11 @@ final class AgentChatModel {
     private(set) var appendCount = 0
     /// Sent while the agent works, not taken in yet.
     private(set) var queued: [HerdrQueuedMessage] = []
+    /// How many items at the front came from "Load earlier". The view lays
+    /// those out lazily; the boundary never moves as new items arrive.
+    private(set) var olderCount = 0
+    /// The pane moved to another session: the next load starts over.
+    private var mustReplace = true
 
     private var start: Int64 = 0
     private var end: Int64 = 0
@@ -245,7 +250,7 @@ final class AgentChatModel {
             await loadLatest(backend)
             guard phase == .ready else { return }
             let changed = await follow(backend)
-            if !changed { try? await Task.sleep(for: .seconds(1)) }
+            if changed { mustReplace = true } else { try? await Task.sleep(for: .seconds(1)) }
         }
     }
 
@@ -269,10 +274,20 @@ final class AgentChatModel {
                 if items.isEmpty { phase = .failed("The Mac answered with HTTP \(r.status).") }
                 return
             }
-            replace(with: page.items)
+            if mustReplace || items.isEmpty {
+                replace(with: page.items)
+                olderCount = 0
+                start = page.start
+                mustReplace = false
+            } else {
+                // A link that dropped and came back: what is on screen stays,
+                // and what arrived meanwhile joins it.
+                let before = items.count
+                for item in page.items { upsert(item) }
+                if items.count != before { appendCount += 1 }
+            }
             setQueued(HerdrQueuedMessage.list(json?["queued"]))
-            start = page.start
-            end = page.end
+            end = max(end, page.end)
             phase = .ready
         } catch {
             if items.isEmpty { phase = .failed(error.localizedDescription) }
@@ -314,6 +329,7 @@ final class AgentChatModel {
         guard let r = try? await backend.get(chatPath(before: start)), let page = HerdrChatPage(r.json?["page"]) else { return }
         let fresh = page.items.filter { index[$0.id] == nil }
         replace(with: fresh + items)
+        olderCount += fresh.count
         start = page.start
     }
 

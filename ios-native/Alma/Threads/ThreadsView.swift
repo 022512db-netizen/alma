@@ -264,7 +264,6 @@ struct ThreadsView: View {
                 .background(Theme.Surface.background, ignoresSafeAreaEdges: [])
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
             .navigationDestination(for: String.self) { id in
                 if AgentRoute.isAgentPage(id) {
                     AgentRoute.page(for: id)
@@ -442,35 +441,6 @@ struct GeneratingDot: View {
             .opacity(on ? 1 : 0.35)
             .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: on)
             .onAppear { on = true }
-    }
-}
-
-/// A single quiet line that only appears when something is wrong.
-struct ConnectionBanner: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        switch app.status {
-        case .online, .unpaired:
-            EmptyView()
-        case .connecting:
-            line("Connecting to your Mac…", icon: "dot.radiowaves.left.and.right", color: .secondary)
-        case .offline(let msg):
-            line(msg, icon: "wifi.exclamationmark", color: .orange)
-        }
-    }
-
-    private func line(_ text: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).font(.caption)
-            Text(text).font(.caption)
-            Spacer()
-            Button("Retry") { app.resume() }.font(.caption.weight(.semibold))
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, Theme.Spacing.gutter)
-        .padding(.vertical, 6)
-        .background(Theme.Surface.grouped)
     }
 }
 

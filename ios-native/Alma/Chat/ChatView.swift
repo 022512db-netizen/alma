@@ -409,6 +409,21 @@ struct ChatView: View {
                 // anchor; only `rescueBlankRows` ever changes it.
                 .id(rescueGeneration)
                 .onScrollMovement { scrollMemo.scrolling = $0 }
+                // The scroll view's own pan often never reaches the drag
+                // gesture above, and then every streamed token pinned the
+                // end back under a reader trying to scroll up. The scroll
+                // phase always sees the finger: taking hold stops following,
+                // and coming to rest at the end resumes it.
+                .onScrollDrag { held in
+                    if held {
+                        dragging = true
+                        pinToBubble = false
+                        if follow { follow = false }
+                    } else {
+                        dragging = false
+                        if atBottom, !follow { withAnimation(Motion.snappy) { follow = true } }
+                    }
+                }
                 // The scroll view's own size is already the safe region
                 // (the composer and keyboard insets are outside it).
                 .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom, $0.size.width] } action: { v in
