@@ -14,6 +14,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
+import { HerdrMutes } from './mutes';
 import { HerdrScreenStream } from './screen';
 import { HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, findPiTranscript, type HerdrChatItem } from './transcript';
 
@@ -107,6 +108,7 @@ class HerdrService {
     readonly client: HerdrClient;
     readonly hub: HerdrHub;
     readonly images: HerdrImageStore;
+    readonly mutes: HerdrMutes;
     private phoneSeenFile: string;
     private phoneSeen: boolean;
 
@@ -116,6 +118,7 @@ class HerdrService {
         this.client = new HerdrClient(herdrSocketPath(process.env.ALMA_HERDR_SESSION || undefined));
         this.hub = new HerdrHub(this.client);
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
+        this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.hub.join(message => {
@@ -143,6 +146,7 @@ class HerdrService {
     private statusChanged(change: HerdrStatusChange): void {
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
+        if (this.mutes.has(change.workspace_id)) return;
         const agent = change.agent ? change.agent.charAt(0).toUpperCase() + change.agent.slice(1) : 'Agent';
         const snap = this.hub.currentSnapshot() as { workspaces?: { workspace_id: string; label?: string }[] } | null;
         const workspace = snap?.workspaces?.find(w => w.workspace_id === change.workspace_id)?.label;
@@ -218,6 +222,17 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             info.herdr_error = err instanceof Error ? err.message : String(err);
         }
         res.json(info);
+    });
+
+    // Workspaces whose agents don't buzz the phone.
+    app.get('/api/herdr/mutes', (_req: Request, res: Response) => {
+        res.json({ workspaces: svc.mutes.list() });
+    });
+
+    app.put('/api/herdr/mutes', (req: Request, res: Response) => {
+        const id = req.body?.workspace;
+        if (typeof id !== 'string' || !id) return res.status(400).json({ error: { code: 'bad_request', message: 'workspace is required' } });
+        res.json({ workspaces: svc.mutes.set(id, req.body?.muted !== false) });
     });
 
     app.post('/api/herdr/rpc', async (req: Request, res: Response) => {
