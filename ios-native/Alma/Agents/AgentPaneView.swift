@@ -200,7 +200,8 @@ private struct AgentChatView: View {
                     switch code {
                     case "transcript_not_found": Text("The agent hasn't written anything in this session yet.")
                     // An Alma on the Mac older than this agent's support.
-                    case "unsupported_agent" where pane.agent == "pi": Text("Update Alma on your Mac to read pi's chats here. Use the screen view until then.")
+                    case "unsupported_agent" where pane.agent == "pi" || pane.agent == "codex":
+                        Text("Update Alma on your Mac to read \(pane.agent == "pi" ? "pi" : "Codex")'s chats here. Use the screen view until then.")
                     default: Text("This pane's agent doesn't share a transcript. Use the screen view instead.")
                     }
                 }
