@@ -73,6 +73,8 @@ struct AgentsHomeView: View {
         .navigationTitle(current(snapshot)?.label ?? "Agents")
         .navigationBarTitleDisplayMode(.inline)
         .routeSubtitle()
+        // The title switches the space, so one far along the bar is a tap away.
+        .toolbarTitleMenu { spaceMenu(snapshot) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 // The indexes and the rarer action live here, out of the
@@ -184,6 +186,29 @@ struct AgentsHomeView: View {
                 Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
+    }
+
+    @ViewBuilder
+    private func spaceMenu(_ snapshot: HerdrSnapshot) -> some View {
+        if workspaceID == nil, snapshot.workspaces.count > 1 {
+            Picker("Space", selection: Binding(get: { current(snapshot)?.id ?? "" }, set: { id in
+                withAnimation(Motion.snappy) { selected = id }
+            })) {
+                Text("All").tag("")
+                ForEach(snapshot.workspaces) { ws in
+                    spaceRow(ws, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count)
+                        .tag(ws.id)
+                }
+            }
+        }
+    }
+
+    /// A space in the title menu, with how many of its agents wait on you.
+    private func spaceRow(_ ws: HerdrWorkspace, waiting: Int) -> some View {
+        VStack {
+            Text(ws.label)
+            if waiting > 0 { Text(waiting == 1 ? "Needs input" : "\(waiting) need input") }
+        }
     }
 
     /// New Claude tab: straight into the shown workspace, or a menu of
@@ -335,6 +360,8 @@ private struct WorkspaceBar: View {
             .noScrollEdges()
             .scrollClipDisabled()
             .onAppear { proxy.scrollTo(selected, anchor: .center) }
+            // A space chosen from the title comes into view on the bar.
+            .onChange(of: selected) { _, id in withAnimation(Motion.snappy) { proxy.scrollTo(id, anchor: .center) } }
         }
     }
 
