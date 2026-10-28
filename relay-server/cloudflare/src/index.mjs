@@ -434,9 +434,10 @@ export class TunnelDO extends DurableObject {
                     return;
                 }
             }
-            // The DO is named by the token hash, so a mismatched register frame
-            // means the agent dialed the wrong device id.
-            if (frame.tokenHash !== this.ctx.id.name) {
+            // The DO is named by the token hash (with an "apac:" prefix on
+            // the Asia-Pacific set), so a mismatched register frame means
+            // the agent dialed the wrong device id.
+            if (frame.tokenHash !== this.ctx.id.name?.replace(/^apac:/, '')) {
                 ws.send(JSON.stringify({ t: 'error', message: 'Token hash mismatch' }));
                 ws.close(4002, 'Token hash mismatch');
                 return;
