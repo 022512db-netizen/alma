@@ -93,7 +93,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     }
 
     /// Whether the pane can be shown as a chat rather than a screen.
-    var hasChat: Bool { sessionAgent == "claude" && sessionKind == "id" }
+    var hasChat: Bool { (sessionAgent == "claude" && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil) }
 
     var displayName: String {
         if let title, !title.isEmpty { return title }
@@ -276,6 +276,12 @@ enum ClaudeSuggestion {
         }
         return nil
     }
+}
+
+/// An agent the phone can start in a new tab; the raw value is its command.
+enum AgentKind: String {
+    case claude
+    case pi
 }
 
 /// How the home page lists chats and spaces.

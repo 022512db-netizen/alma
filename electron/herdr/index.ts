@@ -15,7 +15,7 @@ import type { WebSocket } from 'ws';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrScreenStream } from './screen';
-import { HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, type HerdrChatItem } from './transcript';
+import { HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, findPiTranscript, type HerdrChatItem } from './transcript';
 
 /**
  * Methods the phone may not call: they stop or replace the herdr server,
@@ -144,12 +144,18 @@ class HerdrService {
         return snap?.panes?.find(p => p.pane_id === paneId) ?? null;
     }
 
-    /** The transcript of the agent in a pane. Only Claude Code sessions are readable so far. */
+    /** The transcript of the agent in a pane: Claude Code's or pi's session file. */
     transcriptFor(paneId: string): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
         const p = this.paneSession(paneId);
         if (!p) return { error: 'pane_not_found' };
         const s = p.agent_session;
-        if (!s?.value || s.kind !== 'id') return { error: 'no_agent_session' };
+        if (!s?.value || !s.kind) return { error: 'no_agent_session' };
+        if (s.agent === 'pi') {
+            const file = findPiTranscript(s.kind, s.value);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'pi'), sessionId: s.value };
+        }
+        if (s.kind !== 'id') return { error: 'no_agent_session' };
         if (s.agent !== 'claude') return { error: 'unsupported_agent' };
         const file = findClaudeTranscript(s.value, p.cwd ?? undefined);
         if (!file) return { error: 'transcript_not_found' };

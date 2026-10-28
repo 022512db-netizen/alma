@@ -216,18 +216,30 @@ struct AgentsHomeView: View {
     }
 
     /// New Claude tab: straight into the shown workspace, or a menu of
-    /// them. A spinner while the Mac opens it.
+    /// them; pi from the same menu. A spinner while the Mac opens it.
     @ViewBuilder
     private func newTabButton(_ snapshot: HerdrSnapshot) -> some View {
         if starting != nil {
             ProgressView()
         } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
-            Button("New Claude Tab", systemImage: "plus") { startClaude(in: ws, snapshot: snapshot) }
+            Menu {
+                Button("New Claude Tab", systemImage: "plus") { start(.claude, in: ws, snapshot: snapshot) }
+                Button("New pi Tab", systemImage: "plus") { start(.pi, in: ws, snapshot: snapshot) }
+            } label: {
+                Label("New Claude Tab", systemImage: "plus")
+            } primaryAction: {
+                start(.claude, in: ws, snapshot: snapshot)
+            }
         } else {
             Menu("New Claude Tab", systemImage: "plus") {
                 Section("New Claude Tab in") {
                     ForEach(snapshot.workspaces) { ws in
-                        Button(ws.label, systemImage: "folder") { startClaude(in: ws, snapshot: snapshot) }
+                        Button(ws.label, systemImage: "folder") { start(.claude, in: ws, snapshot: snapshot) }
+                    }
+                }
+                Menu("New pi Tab in") {
+                    ForEach(snapshot.workspaces) { ws in
+                        Button(ws.label, systemImage: "folder") { start(.pi, in: ws, snapshot: snapshot) }
                     }
                 }
             }
@@ -235,9 +247,9 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// Starts Claude in a new tab, in the folder of the workspace's first
-    /// tab, then opens it as soon as the Mac reports the pane.
-    private func startClaude(in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
+    /// Starts the agent in a new tab, in the folder of the workspace's
+    /// first tab, then opens it as soon as the Mac reports the pane.
+    private func start(_ agent: AgentKind, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
         guard let agents = app.agents, starting == nil else { return }
         let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
         Haptics.impact(.light)
@@ -245,7 +257,7 @@ struct AgentsHomeView: View {
         Task {
             defer { starting = nil }
             do {
-                if let pane = try await agents.newAgentTab(in: ws, cwd: cwd) {
+                if let pane = try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent) {
                     app.requestedThreadId = AgentRoute.pane(pane)
                 }
             } catch {

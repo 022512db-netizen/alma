@@ -74,7 +74,9 @@ export class HerdrTranscript {
         readonly path: string,
         private readonly images: HerdrImageStore | null,
         /** A subagent's own file, where every line is a sidechain line. */
-        private readonly sidechain = false
+        private readonly sidechain = false,
+        /** Whose session file this is: Claude Code's or pi's. */
+        readonly format: 'claude' | 'pi' = 'claude'
     ) {}
 
     /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
@@ -134,6 +136,7 @@ export class HerdrTranscript {
      * user's own messages are returned, not task notifications.
      */
     pendingQueue(tail = QUEUE_TAIL): HerdrQueuedMessage[] {
+        if (this.format === 'pi') return [];
         const fd = fs.openSync(this.path, 'r');
         let buf: Buffer;
         try {
@@ -156,6 +159,7 @@ export class HerdrTranscript {
      * call is emitted again with the same ID.
      */
     parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
+        if (this.format === 'pi') return this.parsePi(buf, tools);
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
         const emitted = new Set<string>();
@@ -254,6 +258,149 @@ export class HerdrTranscript {
         if (tools) for (const [k, v] of local) tools.set(k, v);
         // Copies, so later results don't change items already sent.
         return out.map(item => (item.tool ? { ...item, tool: { ...item.tool } } : { ...item }));
+    }
+
+    /**
+     * The same for a pi session file: a `message` line per user, assistant
+     * and tool-result message, tool calls inside the assistant's content.
+     * pi's tools are given the names and inputs of Claude Code's matching
+     * tools, so the phone draws them the same way.
+     */
+    private parsePi(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
+        const out: HerdrChatItem[] = [];
+        const local = new Map<string, HerdrChatItem>();
+        const emitted = new Set<string>();
+        let pos = 0;
+        while (pos < buf.length) {
+            let nl = buf.indexOf(NEWLINE, pos);
+            if (nl < 0) nl = buf.length;
+            const line = buf.subarray(pos, nl);
+            pos = nl + 1;
+            let e: { type?: string; id?: string; timestamp?: string; message?: PiMessage };
+            try {
+                e = JSON.parse(line.toString('utf8'));
+            } catch {
+                continue;
+            }
+            const uuid = e?.id ?? '';
+            const time = e?.timestamp || undefined;
+            if (e?.type === 'compaction') {
+                out.push({ id: uuid, kind: 'notice', time, text: 'Context compacted' });
+                continue;
+            }
+            const m = e?.type === 'message' ? e.message : undefined;
+            if (!m || typeof m !== 'object') continue;
+            const blocks: PiContent[] =
+                typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content : [];
+            switch (m.role) {
+                case 'user': {
+                    const texts: string[] = [];
+                    const images: HerdrChatImage[] = [];
+                    for (const b of blocks) {
+                        if (b?.type === 'text') texts.push(b.text ?? '');
+                        else if (b?.type === 'image') {
+                            const img = this.storePiImage(b);
+                            if (img) images.push(img);
+                        }
+                    }
+                    const item = userItem(uuid, time, texts.join('\n'), images);
+                    if (item) out.push(item);
+                    break;
+                }
+                case 'assistant':
+                    blocks.forEach((b, i) => {
+                        if (!b || typeof b !== 'object') return;
+                        const id = i > 0 ? `${uuid}:${i}` : uuid;
+                        if (b.type === 'text') {
+                            const text = (b.text ?? '').trim();
+                            if (text) out.push({ id, kind: 'assistant', time, text });
+                        } else if (b.type === 'thinking' && !b.redacted) {
+                            const text = (b.thinking ?? '').trim();
+                            if (text) out.push({ id, kind: 'thinking', time, text: truncate(text, 8000) });
+                        } else if (b.type === 'toolCall') {
+                            const { name, input } = piTool(b.name ?? '', b.arguments ?? {});
+                            const item: HerdrChatItem = {
+                                id,
+                                kind: 'tool',
+                                time,
+                                tool: { id: b.id ?? '', name, summary: toolSummary(name, input) || undefined, input: trimInput(input), done: false },
+                            };
+                            local.set(b.id ?? '', item);
+                            out.push(item);
+                        }
+                    });
+                    if (m.stopReason === 'error' && m.errorMessage) {
+                        out.push({ id: `${uuid}:error`, kind: 'notice', time, text: truncate(m.errorMessage, 2000) });
+                    } else if (m.stopReason === 'aborted') {
+                        out.push({ id: `${uuid}:aborted`, kind: 'notice', time, text: 'Interrupted' });
+                    }
+                    break;
+                case 'toolResult': {
+                    const key = m.toolCallId ?? '';
+                    let item = local.get(key);
+                    if (!item && tools) {
+                        item = tools.get(key);
+                        if (item && !emitted.has(item.id)) {
+                            emitted.add(item.id);
+                            out.push(item);
+                        }
+                    }
+                    if (!item?.tool) break;
+                    const texts: string[] = [];
+                    const images: HerdrChatImage[] = [];
+                    for (const b of blocks) {
+                        if (b?.type === 'text') texts.push(b.text ?? '');
+                        else if (b?.type === 'image') {
+                            const img = this.storePiImage(b);
+                            if (img) images.push(img);
+                        }
+                    }
+                    item.tool.result = truncate(texts.join('\n'), 6000) || undefined;
+                    item.tool.result_images = images.length ? images : undefined;
+                    item.tool.is_error = m.isError || undefined;
+                    item.tool.done = true;
+                    break;
+                }
+                case 'bashExecution':
+                    // A command the user ran with `!`.
+                    out.push({
+                        id: uuid,
+                        kind: 'tool',
+                        time,
+                        tool: {
+                            id: uuid,
+                            name: 'Bash',
+                            summary: toolSummary('Bash', { command: m.command ?? '' }) || undefined,
+                            input: { command: m.command ?? '' },
+                            result: truncate((m.output ?? '').replace(RE_ANSI, ''), 6000) || undefined,
+                            is_error: (m.exitCode !== undefined && m.exitCode !== 0) || m.cancelled || undefined,
+                            done: true,
+                        },
+                    });
+                    break;
+                case 'custom':
+                    if (m.display) {
+                        const text = blocks
+                            .filter(b => b?.type === 'text')
+                            .map(b => b.text ?? '')
+                            .join('\n')
+                            .trim();
+                        if (text) out.push({ id: uuid, kind: 'notice', time, text: truncate(text, 2000) });
+                    }
+                    break;
+                case 'compactionSummary':
+                    out.push({ id: uuid, kind: 'notice', time, text: 'Context compacted' });
+                    break;
+            }
+        }
+        if (tools) for (const [k, v] of local) tools.set(k, v);
+        return out.map(item => (item.tool ? { ...item, tool: { ...item.tool } } : { ...item }));
+    }
+
+    private storePiImage(b: PiContent): HerdrChatImage | null {
+        if (!b.data || !b.mimeType || !this.images) return null;
+        const name = this.images.put(b.data, b.mimeType);
+        return name ? { url: HERDR_IMAGE_PREFIX + name, media_type: b.mimeType } : null;
     }
 
     /**
@@ -457,7 +604,7 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
             s = str('skill');
             break;
         default:
-            for (const k of ['description', 'command', 'query', 'url', 'path', 'file_path', 'name', 'prompt']) {
+            for (const k of ['description', 'command', 'query', 'url', 'path', 'file_path', 'pattern', 'name', 'prompt']) {
                 s = str(k);
                 if (s) break;
             }
@@ -491,6 +638,97 @@ export function truncate(s: string, n: number): string {
     const code = s.charCodeAt(cut - 1);
     if (code >= 0xd800 && code <= 0xdbff) cut--;
     return s.slice(0, cut) + '\n…';
+}
+
+interface PiContent {
+    type?: string;
+    text?: string;
+    thinking?: string;
+    redacted?: boolean;
+    id?: string;
+    name?: string;
+    arguments?: Record<string, unknown>;
+    data?: string;
+    mimeType?: string;
+}
+
+interface PiMessage {
+    role?: string;
+    content?: string | PiContent[];
+    stopReason?: string;
+    errorMessage?: string;
+    toolCallId?: string;
+    isError?: boolean;
+    command?: string;
+    output?: string;
+    exitCode?: number;
+    cancelled?: boolean;
+    display?: boolean;
+}
+
+/** A pi tool call as the Claude Code tool it matches, so the phone draws it the same way. */
+export function piTool(name: string, args: Record<string, unknown>): { name: string; input: Record<string, unknown> } {
+    const a = args && typeof args === 'object' ? args : {};
+    const edit = (e: unknown) => {
+        const o = (e ?? {}) as Record<string, unknown>;
+        return { old_string: o.oldText ?? o.old_string ?? '', new_string: o.newText ?? o.new_string ?? '' };
+    };
+    switch (name) {
+        case 'bash':
+            return { name: 'Bash', input: { command: a.command, timeout: a.timeout } };
+        case 'read':
+            return { name: 'Read', input: { file_path: a.path, offset: a.offset, limit: a.limit } };
+        case 'write':
+            return { name: 'Write', input: { file_path: a.path, content: a.content } };
+        case 'edit': {
+            const edits = Array.isArray(a.edits) ? a.edits.map(edit) : [edit(a)];
+            return edits.length === 1
+                ? { name: 'Edit', input: { file_path: a.path, ...edits[0] } }
+                : { name: 'MultiEdit', input: { file_path: a.path, edits } };
+        }
+        case 'grep':
+            return { name: 'Grep', input: { pattern: a.pattern, path: a.path, glob: a.glob } };
+        case 'find':
+            return { name: 'Glob', input: { pattern: a.pattern, path: a.path } };
+        default:
+            return { name, input: a };
+    }
+}
+
+/**
+ * The session file pi writes, from what pi's herdr integration reports:
+ * the file's path, or the session ID, which ends the file's name
+ * (`<time>_<id>.jsonl` in a folder per cwd under ~/.pi/agent/sessions).
+ */
+export function findPiTranscript(kind: string, value: string, home = os.homedir()): string | null {
+    const root = path.join(home, '.pi', 'agent', 'sessions');
+    if (kind === 'path' || path.isAbsolute(value)) {
+        // Only pi's own session files, whatever the pane reports.
+        try {
+            const p = fs.realpathSync(value);
+            return p.endsWith('.jsonl') && p.startsWith(fs.realpathSync(root) + path.sep) ? p : null;
+        } catch {
+            return null;
+        }
+    }
+    if (!validSessionId(value)) return null;
+    let dirs: string[];
+    try {
+        dirs = fs.readdirSync(root);
+    } catch {
+        return null;
+    }
+    for (const dir of dirs) {
+        let files: string[];
+        try {
+            files = fs.readdirSync(path.join(root, dir));
+        } catch {
+            continue;
+        }
+        const f = files.find(f => f.endsWith(`_${value}.jsonl`));
+        if (f) return path.join(root, dir, f);
+    }
+    return null;
 }
 
 const IMAGE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };

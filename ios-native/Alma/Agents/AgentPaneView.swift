@@ -195,7 +195,7 @@ private struct AgentChatView: View {
                 ContentUnavailableView {
                     Label("No conversation yet", systemImage: "bubble.left.and.text.bubble.right")
                 } description: {
-                    Text(code == "transcript_not_found" ? "Claude hasn't written anything in this session yet." : "This pane's agent doesn't share a transcript. Use the screen view instead.")
+                    Text(code == "transcript_not_found" ? "The agent hasn't written anything in this session yet." : "This pane's agent doesn't share a transcript. Use the screen view instead.")
                 }
             case .failed(let message) where model.items.isEmpty:
                 ContentUnavailableView("Couldn't load the chat", systemImage: "wifi.exclamationmark", description: Text(message))
