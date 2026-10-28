@@ -52,6 +52,8 @@ struct AgentsHomeView: View {
     @State private var startError: String?
     /// The one workspace shown, or empty for all of them.
     @AppStorage("agents.workspace") private var selected = ""
+    @AppStorage("agents.sortChats") private var chatSort = AgentSort.herdr
+    @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     @State private var creatingWorkspace = false
 
     var body: some View {
@@ -67,6 +69,8 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: snapshot)
         .animation(Motion.snappy, value: starting)
         .animation(Motion.snappy, value: selected)
+        .animation(Motion.snappy, value: chatSort)
+        .animation(Motion.snappy, value: spaceSort)
         .sensoryFeedback(trigger: snapshot.needsYou.map(\.id)) { old, new in
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
@@ -87,6 +91,9 @@ struct AgentsHomeView: View {
                     }
                     Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
                         .disabled(agents?.connected != true || agents?.herdrOnline == false)
+                    Divider()
+                    sortMenu("Sort Chats", selection: $chatSort)
+                    if workspaceID == nil { sortMenu("Sort Spaces", selection: $spaceSort) }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
@@ -165,7 +172,7 @@ struct AgentsHomeView: View {
         }
         ForEach(shown(snapshot)) { ws in
             Section {
-                ForEach(snapshot.tabs(in: ws)) { tab in tabRow(tab, snapshot: snapshot) }
+                ForEach(snapshot.tabs(in: ws, sortedBy: chatSort)) { tab in tabRow(tab, snapshot: snapshot) }
                 if starting == ws.id { StartingRow().transition(.opacity.combined(with: .offset(y: -6))) }
             } header: {
                 // A lone workspace is already the title.
@@ -193,7 +200,7 @@ struct AgentsHomeView: View {
             withAnimation(Motion.snappy) { selected = id }
         })) {
             Text("All").tag("")
-            ForEach(snapshot.workspaces) { ws in
+            ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
                 spaceRow(ws, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count)
                     .tag(ws.id)
             }
@@ -258,7 +265,15 @@ struct AgentsHomeView: View {
     /// The chosen workspace while it still exists.
     private func current(_ snapshot: HerdrSnapshot) -> HerdrWorkspace? { snapshot.workspaces.first { $0.id == (workspaceID ?? selected) } }
 
-    private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces }
+    private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces(sortedBy: spaceSort) }
+
+    private func sortMenu(_ title: String, selection: Binding<AgentSort>) -> some View {
+        Menu(title, systemImage: "arrow.up.arrow.down") {
+            Picker(title, selection: selection) {
+                ForEach(AgentSort.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+            }
+        }
+    }
 
     private func route(for tab: HerdrTab, in snapshot: HerdrSnapshot) -> String {
         let panes = snapshot.panes(in: tab)
@@ -341,13 +356,14 @@ private struct TabRow: View {
 private struct WorkspaceBar: View {
     let snapshot: HerdrSnapshot
     @Binding var selected: String
+    @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     chip("All", id: "", waiting: false)
-                    ForEach(snapshot.workspaces) { ws in
+                    ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
                         chip(ws.label, id: ws.id, waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
                     }
                 }

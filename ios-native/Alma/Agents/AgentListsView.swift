@@ -7,11 +7,12 @@ import SwiftUI
 /// pressing state among them. A tap opens the workspace's tabs.
 struct SpacesView: View {
     @Environment(AppModel.self) private var app
+    @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
 
     var body: some View {
         let snapshot = app.agents?.snapshot ?? .empty
         List {
-            ForEach(snapshot.workspaces) { ws in
+            ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
                 NavigationLink(value: AgentRoute.workspace(ws.id)) { SpaceRow(snapshot: snapshot, workspace: ws) }
             }
         }

@@ -277,3 +277,61 @@ enum ClaudeSuggestion {
         return nil
     }
 }
+
+/// How the home page lists chats and spaces.
+enum AgentSort: String, CaseIterable, Identifiable {
+    /// The order on the Mac.
+    case herdr
+    /// What needs the user first.
+    case status
+    case name
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .herdr: "As on Mac"
+        case .status: "Needs You First"
+        case .name: "Name"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .herdr: "desktopcomputer"
+        case .status: "exclamationmark.bubble"
+        case .name: "textformat"
+        }
+    }
+}
+
+extension HerdrSnapshot {
+    func workspaces(sortedBy sort: AgentSort) -> [HerdrWorkspace] {
+        switch sort {
+        case .herdr: workspaces
+        case .status: workspaces.stableSorted { status(of: $0) < status(of: $1) }
+        case .name: workspaces.stableSorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        }
+    }
+
+    func tabs(in workspace: HerdrWorkspace, sortedBy sort: AgentSort) -> [HerdrTab] {
+        let tabs = tabs(in: workspace)
+        switch sort {
+        case .herdr: return tabs
+        case .status: return tabs.stableSorted { $0.agentStatus < $1.agentStatus }
+        case .name: return tabs.stableSorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+        }
+    }
+
+    /// The most pressing status among a workspace's panes.
+    private func status(of workspace: HerdrWorkspace) -> AgentStatus {
+        panes.filter { $0.workspaceID == workspace.id }.map(\.agentStatus).min() ?? .unknown
+    }
+}
+
+private extension Array {
+    /// Sorted, ties kept in their order.
+    func stableSorted(by less: (Element, Element) -> Bool) -> [Element] {
+        enumerated().sorted { less($0.element, $1.element) || (!less($1.element, $0.element) && $0.offset < $1.offset) }.map(\.element)
+    }
+}
