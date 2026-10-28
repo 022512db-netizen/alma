@@ -172,13 +172,22 @@ struct AgentsHomeView: View {
         }
         ForEach(shown(snapshot)) { ws in
             Section {
-                ForEach(snapshot.tabs(in: ws, sortedBy: chatSort)) { tab in tabRow(tab, snapshot: snapshot) }
+                let tabs = snapshot.tabs(in: ws, sortedBy: chatSort)
+                ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot) }
+                    // Drag to reorder, in herdr's own order only.
+                    .onMove(perform: chatSort == .herdr ? { from, to in move(tabs, from: from, to: to) } : nil)
                 if starting == ws.id { StartingRow().transition(.opacity.combined(with: .offset(y: -6))) }
             } header: {
                 // A lone workspace is already the title.
                 if current(snapshot) == nil { Text(ws.label) }
             }
         }
+    }
+
+    private func move(_ tabs: [HerdrTab], from: IndexSet, to offset: Int) {
+        guard let agents = app.agents, let i = from.first else { return }
+        Haptics.impact(.light)
+        Task { try? await agents.move(tabs[i], to: offset) }
     }
 
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {

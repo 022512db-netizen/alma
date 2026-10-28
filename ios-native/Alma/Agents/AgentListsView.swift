@@ -11,10 +11,17 @@ struct SpacesView: View {
 
     var body: some View {
         let snapshot = app.agents?.snapshot ?? .empty
+        let spaces = snapshot.workspaces(sortedBy: spaceSort)
         List {
-            ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
+            ForEach(spaces) { ws in
                 NavigationLink(value: AgentRoute.workspace(ws.id)) { SpaceRow(snapshot: snapshot, workspace: ws) }
             }
+            // Drag to reorder, in herdr's own order only.
+            .onMove(perform: spaceSort == .herdr ? { from, to in
+                guard let agents = app.agents, let i = from.first else { return }
+                Haptics.impact(.light)
+                Task { try? await agents.move(spaces[i], to: to) }
+            } : nil)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)

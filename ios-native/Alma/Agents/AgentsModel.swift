@@ -185,7 +185,32 @@ final class AgentsModel {
         try await rpc("tab.close", ["tab_id": .string(tab.id)])
     }
 
-    /// Stores an image on the Mac and returns its path there.
+    /// Moves a tab to `offset` among its workspace's tabs. The offset
+    /// counts as a list's onMove counts it, before the tab is taken out,
+    /// which is how herdr's tab.move counts too. The new order shows at
+    /// once; a failed move is undone by the next snapshot.
+    func move(_ tab: HerdrTab, to offset: Int) async throws {
+        snapshot.tabs = Self.moving(tab.id, to: offset, in: snapshot.tabs, id: \.id) { $0.workspaceID == tab.workspaceID }
+        try await rpc("tab.move", ["tab_id": .string(tab.id), "insert_index": .number(Double(offset))])
+    }
+
+    /// The same for a workspace among all of them.
+    func move(_ workspace: HerdrWorkspace, to offset: Int) async throws {
+        snapshot.workspaces = Self.moving(workspace.id, to: offset, in: snapshot.workspaces, id: \.id) { _ in true }
+        try await rpc("workspace.move", ["workspace_id": .string(workspace.id), "insert_index": .number(Double(offset))])
+    }
+
+    /// `items` with the one named `moved` put at `offset` among those that
+    /// are `inGroup`, the rest left where they are.
+    static func moving<T>(_ moved: String, to offset: Int, in items: [T], id: (T) -> String, inGroup: (T) -> Bool) -> [T] {
+        var group = items.filter(inGroup)
+        guard let from = group.firstIndex(where: { id($0) == moved }) else { return items }
+        let item = group.remove(at: from)
+        group.insert(item, at: min(max(offset > from ? offset - 1 : offset, 0), group.count))
+        var next = group.makeIterator()
+        return items.map { inGroup($0) ? next.next()! : $0 }
+    }
+
     /// Puts an image, or any file under `name`, on the Mac; returns its path there.
     func upload(_ data: Data, mimeType: String, name: String? = nil) async throws -> String {
         var c = URLComponents()
