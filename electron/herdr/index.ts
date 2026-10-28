@@ -15,6 +15,7 @@ import type { WebSocket } from 'ws';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrMutes } from './mutes';
+import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import {
     HerdrImageStore,
@@ -104,6 +105,13 @@ export interface HerdrAgentAlert {
     paneId: string;
     title: string;
     body: string;
+    /**
+     * What the phone may answer from the notification: `blocked` on a
+     * yes/no question (with the screen it was read from), `done` for a
+     * reply to a finished agent.
+     */
+    actions?: 'blocked' | 'done';
+    screen?: string;
 }
 
 interface PaneSession {
@@ -155,13 +163,26 @@ class HerdrService {
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
         if (this.mutes.has(change.workspace_id)) return;
+        void this.alert(change, this.options.onAgentNeedsYou);
+    }
+
+    private async alert(change: HerdrStatusChange, send: (alert: HerdrAgentAlert) => void): Promise<void> {
         const agent = change.agent ? change.agent.charAt(0).toUpperCase() + change.agent.slice(1) : 'Agent';
         const snap = this.hub.currentSnapshot() as { workspaces?: { workspace_id: string; label?: string }[] } | null;
         const workspace = snap?.workspaces?.find(w => w.workspace_id === change.workspace_id)?.label;
         const title = [workspace, agent].filter(Boolean).join(' · ');
-        const what = change.to === 'blocked' ? 'Needs your input' : 'Finished';
+        if (change.to === 'done') {
+            send({ paneId: change.pane_id, title, body: change.title ? `Finished — ${change.title}` : 'Finished', actions: 'done' });
+            return;
+        }
+        // A yes/no question can be answered from the lock screen.
+        const prompt = await this.client
+            .call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
+            .then(r => permissionPrompt((r as { read?: { text?: string } }).read?.text ?? ''))
+            .catch(() => null);
+        const what = prompt ? prompt.question : 'Needs your input';
         const body = change.title ? `${what} — ${change.title}` : what;
-        this.options.onAgentNeedsYou({ paneId: change.pane_id, title, body });
+        send({ paneId: change.pane_id, title, body, ...(prompt ? { actions: 'blocked' as const, screen: prompt.screen } : {}) });
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */

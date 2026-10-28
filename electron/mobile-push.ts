@@ -81,6 +81,8 @@ export interface MobilePushContent {
     kind: 'reply' | 'question' | 'agent';
     /** Extra keys the phone reads when the notification is tapped. */
     data?: Record<string, string>;
+    /** A notification category the phone registered: its action buttons. */
+    category?: string;
 }
 
 /** APNs reasons that mean "this token will never work again". */
@@ -169,6 +171,7 @@ export class MobilePushService {
                 alert: { title, body },
                 sound: 'default',
                 'thread-id': content.threadId,
+                ...(content.category ? { category: content.category } : {}),
             },
             alma: { kind: content.kind, threadId: content.threadId, ...(mac ? { mac } : {}), ...(content.data ?? {}) },
         };

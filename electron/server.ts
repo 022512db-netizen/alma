@@ -74,7 +74,7 @@ import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MobilePushService } from './mobile-push';
-import { handleHerdrSocket, registerHerdrRoutes } from './herdr';
+import { handleHerdrSocket, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
@@ -885,10 +885,18 @@ function firePhoneQuestionNotification(threadId: string, requestId: string, head
     if (frame) console.info('[QuestionNotification] phone push queued', { threadId, requestId });
 }
 
-function firePhoneAgentNotification(paneId: string, title: string, body: string): void {
+function firePhoneAgentNotification({ paneId, title, body, actions, screen }: HerdrAgentAlert): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
-    const frame = mobilePush.notify({ threadId: `herdr:${paneId}`, title, body, kind: 'agent', data: { paneId } });
+    const frame = mobilePush.notify({
+        threadId: `herdr:${paneId}`,
+        title,
+        body,
+        kind: 'agent',
+        // Buttons on the notification (the phone registers these categories).
+        category: actions ? `herdr.${actions}` : undefined,
+        data: { paneId, ...(screen ? { screen } : {}) },
+    });
     if (frame) console.info('[AgentNotification] phone push queued', { paneId });
 }
 
@@ -6877,7 +6885,7 @@ export class APIServer {
         // herdr's coding agents on the phone (see electron/herdr).
         registerHerdrRoutes(this.app, {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),
-            onAgentNeedsYou: alert => firePhoneAgentNotification(alert.paneId, alert.title, alert.body),
+            onAgentNeedsYou: firePhoneAgentNotification,
         });
         // The card-scoped consultant (explains/suggests only; no write path to the card)
         registerProjectCardConsultRoutes(this.app);
