@@ -129,13 +129,15 @@ private struct NoticeView: View {
     let text: String
 
     var body: some View {
-        Text(text)
+        // A capsule only suits one line: a wrapped slash command in one
+        // turns into a lozenge with a huge radius.
+        Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
             .font(.caption)
             .foregroundStyle(Theme.Text.secondary)
             .lineLimit(4)
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Theme.Surface.code, in: Capsule())
+            .padding(.vertical, 6)
+            .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .frame(maxWidth: .infinity)
     }
 }
