@@ -236,12 +236,30 @@ struct PendingPrompt: Equatable, Sendable {
     var question: String?
     var options: [Option]
     /// A multiple-choice question's closing row (`Submit`, or `Next` before
-    /// another question): its label, and how many rows below the cursor it
-    /// sits, negative when above.
-    var submit: (label: String, steps: Int)?
+    /// another question): its label, and its row, after the options it follows.
+    var submit: (label: String, row: Int)?
+    /// The row the cursor is on. Rows run the options, with `submit` among them.
+    var cursor: Int?
 
     static func == (a: Self, b: Self) -> Bool {
-        a.question == b.question && a.options == b.options && a.submit?.label == b.submit?.label && a.submit?.steps == b.submit?.steps
+        a.question == b.question && a.options == b.options && a.cursor == b.cursor
+            && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
+    }
+
+    func row(ofOption i: Int) -> Int {
+        if let submit, i >= submit.row { i + 1 } else { i }
+    }
+
+    /// Rows from the cursor down to `row`, negative when above.
+    func steps(to row: Int) -> Int? { cursor.map { row - $0 } }
+
+    /// Whether the option takes the user's own words: Claude Code's "Type
+    /// something" row, which in a multiple-choice question shows what was
+    /// typed in place of its label, so there it is the last box.
+    func isFreeText(_ i: Int) -> Bool {
+        let option = options[i]
+        if option.label.hasPrefix("Type something") { return true }
+        return submit != nil && option.checked != nil && i == options.lastIndex { $0.checked != nil }
     }
 
     private static let frame = CharacterSet(charactersIn: "│┃║ ").union(.whitespaces)
@@ -290,10 +308,11 @@ struct PendingPrompt: Equatable, Sendable {
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
         var prompt = PendingPrompt(question: question, options: best.options)
-        if let s = best.submit {
-            // Rows run options[..<after], the closing row, then the rest.
-            let cursor: Int? = s.selected ? s.after : best.options.firstIndex(where: \.selected).map { $0 < s.after ? $0 : $0 + 1 }
-            if let cursor { prompt.submit = (s.label, s.after - cursor) }
+        if let s = best.submit { prompt.submit = (s.label, s.after) }
+        if best.submit?.selected == true {
+            prompt.cursor = best.submit?.after
+        } else if let i = best.options.firstIndex(where: \.selected) {
+            prompt.cursor = prompt.row(ofOption: i)
         }
         return prompt
     }

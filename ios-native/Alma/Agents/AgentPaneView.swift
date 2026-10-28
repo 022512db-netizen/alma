@@ -163,6 +163,7 @@ private struct AgentChatView: View {
     let pane: HerdrPane
     @State private var model: AgentChatModel
     @State private var atBottom = true
+    @State private var composerFocus = 0
     @State private var viewport: CGFloat = 0
     /// Bumped by the composer on each send.
     @State private var sentCount = 0
@@ -208,13 +209,14 @@ private struct AgentChatView: View {
                     AgentQueuedStack(queued: model.queued).transition(.floatUp)
                 }
                 if pane.agentStatus == .blocked {
-                    AgentPromptBanner(agents: agents, pane: pane).transition(.floatUp)
+                    AgentPromptBanner(agents: agents, pane: pane) { composerFocus += 1 }.transition(.floatUp)
                 }
                 if pane.agentStatus == .working {
                     WorkingBar(agents: agents, pane: pane, activity: activity).transition(.floatUp)
                 }
                 AgentComposer(agents: agents, pane: pane, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
-                              suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion) {
+                              suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
+                              focusRequest: composerFocus) {
                     suggestion = nil
                     sentCount += 1
                 }
@@ -437,6 +439,12 @@ private struct AgentPromptBanner: View {
     /// The choice just sent, ticked until the agent moves on.
     @State private var chosen: String?
     @State private var submitting = false
+    /// The "Type something" row being written in, and what is written.
+    @State private var editing: String?
+    @State private var draft = ""
+    @FocusState private var draftFocused: Bool
+    /// "Chat about this" was chosen: the composer takes over.
+    var onChat: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -461,17 +469,7 @@ private struct AgentPromptBanner: View {
                 ForEach(Array(prompt.options.enumerated()), id: \.element.id) { index, option in
                     Button {
                         Haptics.selection()
-                        if option.checked != nil {
-                            // A box toggles and the question stays: read it again.
-                            Task {
-                                try? await agents.sendText(pane, option.number)
-                                try? await Task.sleep(for: .milliseconds(300))
-                                await reread()
-                            }
-                        } else {
-                            withAnimation(Motion.bouncy) { chosen = option.number }
-                            Task { try? await agents.sendText(pane, option.number) }
-                        }
+                        choose(index, in: prompt)
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
@@ -480,7 +478,15 @@ private struct AgentPromptBanner: View {
                                     .foregroundStyle(checked ? Theme.Text.primary : Theme.Text.tertiary)
                                     .contentTransition(.symbolEffect(.replace))
                             }
-                            Text(option.label).multilineTextAlignment(.leading).foregroundStyle(Theme.Text.primary)
+                            if editing == option.number {
+                                TextField(option.label.hasPrefix("Type something") ? "Type something" : option.label, text: $draft)
+                                    .focused($draftFocused)
+                                    .submitLabel(prompt.submit == nil ? .send : .done)
+                                    .onSubmit { type(draft, at: index, in: prompt) }
+                                    .foregroundStyle(Theme.Text.primary)
+                            } else {
+                                Text(option.label).multilineTextAlignment(.leading).foregroundStyle(Theme.Text.primary)
+                            }
                             Spacer(minLength: 0)
                             if chosen == option.number {
                                 Image(systemName: "checkmark")
@@ -498,8 +504,8 @@ private struct AgentPromptBanner: View {
                     .buttonStyle(.pressable)
                     .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
-                if let submit = prompt.submit {
-                    submitButton(submit, ready: prompt.options.contains { $0.checked == true })
+                if let submit = prompt.submit, let steps = prompt.steps(to: submit.row) {
+                    submitButton(submit.label, steps: steps, ready: prompt.options.contains { $0.checked == true })
                 }
             }
         }
@@ -528,15 +534,73 @@ private struct AgentPromptBanner: View {
         }
     }
 
+    private static func move(_ steps: Int) -> [String] {
+        Array(repeating: steps < 0 ? "up" : "down", count: abs(steps))
+    }
+
+    /// Options go by Enter on their row rather than their number, which
+    /// the "Type something" row takes as text while the cursor is on it.
+    private func choose(_ index: Int, in prompt: PendingPrompt) {
+        let option = prompt.options[index]
+        let steps = prompt.steps(to: prompt.row(ofOption: index))
+        if prompt.isFreeText(index) {
+            withAnimation(Motion.snappy) {
+                draft = option.label.hasPrefix("Type something") ? "" : option.label
+                editing = option.number
+            }
+            draftFocused = true
+        } else if option.checked != nil {
+            // A box toggles and the question stays: read it again.
+            Task {
+                if let steps {
+                    try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
+                } else {
+                    try? await agents.sendText(pane, option.number)
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                await reread()
+            }
+        } else {
+            withAnimation(Motion.bouncy) { chosen = option.number }
+            Task {
+                if let steps {
+                    try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
+                } else {
+                    try? await agents.sendText(pane, option.number)
+                }
+            }
+            if option.label.hasPrefix("Chat about this") { onChat() }
+        }
+    }
+
+    /// The user's own words on the "Type something" row: Claude Code ticks
+    /// the row as text lands on it, and a single choice goes with Enter.
+    private func type(_ text: String, at index: Int, in prompt: PendingPrompt) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        withAnimation(Motion.snappy) { editing = nil }
+        guard !words.isEmpty, let steps = prompt.steps(to: prompt.row(ofOption: index)) else { return }
+        let old = prompt.options[index].label
+        let erase = old.hasPrefix("Type something") ? 0 : old.count
+        Task {
+            try? await agents.sendKeys(pane, Self.move(steps) + Array(repeating: "backspace", count: erase))
+            try? await agents.sendText(pane, words)
+            if prompt.submit == nil {
+                withAnimation(Motion.bouncy) { chosen = prompt.options[index].number }
+                try? await agents.sendKeys(pane, ["enter"])
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            await reread()
+        }
+    }
+
     /// Ticked boxes go in from the question's closing row: walk the cursor
     /// there and press it.
-    private func submitButton(_ submit: (label: String, steps: Int), ready: Bool) -> some View {
+    private func submitButton(_ label: String, steps: Int, ready: Bool) -> some View {
         Button {
             Haptics.selection()
             withAnimation(Motion.snappy) { submitting = true }
-            let keys = Array(repeating: submit.steps < 0 ? "up" : "down", count: abs(submit.steps)) + ["enter"]
             Task {
-                try? await agents.sendKeys(pane, keys)
+                try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
                 try? await Task.sleep(for: .milliseconds(400))
                 await reread()
                 withAnimation(Motion.snappy) { submitting = false }
@@ -544,7 +608,7 @@ private struct AgentPromptBanner: View {
         } label: {
             HStack(spacing: 8) {
                 if submitting { ProgressView().controlSize(.small).tint(Theme.Surface.background) }
-                Text(submit.label)
+                Text(label)
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.Surface.background)
@@ -573,6 +637,7 @@ private struct AgentComposer: View {
     let pane: HerdrPane
     var placeholder = "Message"
     var suggestion: String? = nil
+    var focusRequest = 0
     var onSent: () -> Void = {}
 
     @State private var text = ""
@@ -657,7 +722,7 @@ private struct AgentComposer: View {
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
-                AgentComposerField(text: $text, placeholder: placeholder) { images in
+                AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest) { images in
                     for image in images.prefix(6) { Task { await attach(image) } }
                 }
                     .padding(.horizontal, 14)

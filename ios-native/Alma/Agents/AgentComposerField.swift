@@ -10,6 +10,8 @@ struct AgentComposerField: UIViewRepresentable {
     @Binding var text: String
     var placeholder: String
     var maxLines = 8
+    /// Raised to put the cursor in the field.
+    var focusRequest = 0
     var onPasteImages: ([UIImage]) -> Void
 
     func makeUIView(context: Context) -> PastingTextView {
@@ -31,6 +33,10 @@ struct AgentComposerField: UIViewRepresentable {
     func updateUIView(_ view: PastingTextView, context: Context) {
         context.coordinator.parent = self
         view.onPasteImages = onPasteImages
+        if context.coordinator.focusRequest != focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            DispatchQueue.main.async { view.becomeFirstResponder() }
+        }
         view.placeholder.text = placeholder
         if view.text != text {
             view.text = text
@@ -55,7 +61,11 @@ struct AgentComposerField: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: AgentComposerField
-        init(parent: AgentComposerField) { self.parent = parent }
+        var focusRequest: Int
+        init(parent: AgentComposerField) {
+            self.parent = parent
+            focusRequest = parent.focusRequest
+        }
 
         func textViewDidChange(_ view: UITextView) {
             parent.text = view.text
