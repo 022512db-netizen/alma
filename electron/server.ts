@@ -287,6 +287,7 @@ import {
 import { condenseErrorResponseBody, toPublicGenerationError, isTokenLimitError as isTokenLimitErrorNarrow } from './generation-error';
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
+import { mergeAutoSelection } from './autoSelectionOrder';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
@@ -19123,7 +19124,9 @@ ${memoryList}`;
                 // === PROCESS TOOL ANALYSIS RESULT ===
                 let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
                 if (useAutoToolSelection) {
-                    if (toolAnalysisResult && userTextForAnalysis.trim()) {
+                    // Earlier turns' picks are kept even when this turn's analysis failed
+                    // or had no text: dropping them shrank the tool list and lost the prompt cache.
+                    {
                         console.log('[AutoToolSelection] Enabled MCP servers:', enabledMCPServerIds);
                         console.log(
                             '[AutoToolSelection] MCP tools for analysis:',
@@ -19131,12 +19134,10 @@ ${memoryList}`;
                         );
 
                         // Merge with previously accumulated tools from this thread's messages
-                        const accumulatedBuiltInTools = new Set<AnalyzableToolKey>(toolAnalysisResult.tools);
+                        // (earlier picks first, see mergeAutoSelection)
+                        const earlierBuiltInTools: AnalyzableToolKey[] = [];
                         const accumulatedMcpTools = new Set<string>();
-
-                        // Collect server names from current analysis - when any MCP tool is selected,
-                        // we'll include ALL tools from that server
-                        const selectedMcpServerNames = new Set(toolAnalysisResult.mcpTools.map(toolId => toolId.split('__')[0]));
+                        const selectedMcpServerNames = new Set<string>();
 
                         const threadMessages = databaseService.getMessagesByThreadId(threadId);
                         for (const msg of threadMessages) {
@@ -19144,7 +19145,7 @@ ${memoryList}`;
                             if (metadata?.autoSelectedTools) {
                                 for (const tool of metadata.autoSelectedTools) {
                                     if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
-                                        accumulatedBuiltInTools.add(tool as AnalyzableToolKey);
+                                        earlierBuiltInTools.push(tool as AnalyzableToolKey);
                                     } else if (tool.includes('__')) {
                                         // MCP tool format: dnsServerName__toolName
                                         const dnsServerName = tool.split('__')[0];
@@ -19157,6 +19158,10 @@ ${memoryList}`;
                             }
                         }
 
+                        const accumulatedBuiltInTools = mergeAutoSelection(earlierBuiltInTools, toolAnalysisResult?.tools);
+                        // When any MCP tool is selected, we'll include ALL tools from that server
+                        for (const toolId of toolAnalysisResult?.mcpTools ?? []) selectedMcpServerNames.add(toolId.split('__')[0]);
+
                         // Expand accumulated MCP tools to include all tools from selected servers
                         for (const mcpTool of mcpToolsForAnalysis) {
                             if (selectedMcpServerNames.has(toDnsFormat(mcpTool.serverName))) {
@@ -19165,11 +19170,9 @@ ${memoryList}`;
                         }
 
                         // Combine built-in and MCP tools
-                        effectiveToolKeys = [...Array.from(accumulatedBuiltInTools), ...Array.from(accumulatedMcpTools)];
+                        effectiveToolKeys = [...accumulatedBuiltInTools, ...Array.from(accumulatedMcpTools)];
                         console.log('Auto tool selection result:', toolAnalysisResult);
                         console.log('Accumulated tools for thread:', effectiveToolKeys);
-                    } else {
-                        effectiveToolKeys = [];
                     }
                 }
 
@@ -20121,13 +20124,16 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 );
 
                 if (useAutoSkillSelection) {
-                    if (skillAnalysisResult && userTextForAnalysis.trim()) {
+                    // Earlier picks are kept even when this turn's analysis failed or had no text.
+                    {
                         console.log('[AutoSkillSelection] User text:', userTextForAnalysis.substring(0, 100));
                         console.log('[AutoSkillSelection] Enabled skills count:', enabledSkills.length);
                         console.log('[AutoSkillSelection] Skills for analysis:', skillsForAnalysis.map(s => s.name).join(', '));
 
-                        // Merge with previously accumulated skills from this thread's messages
-                        const accumulatedSkillIds = new Set<string>(skillAnalysisResult.skillIds);
+                        // Merge with previously accumulated skills from this thread's messages.
+                        // Earlier picks keep their place: this order is the order of
+                        // <available_skills> in the system prompt (see mergeAutoSelection).
+                        const earlierSkillIds: string[] = [];
 
                         // Use lightweight metadata query to avoid loading full message content (including base64 images)
                         const threadMessageMetadata = databaseService.getMessageMetadataByThreadId(threadId);
@@ -20137,13 +20143,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                 for (const skillId of metadata.autoSelectedSkills) {
                                     // Validate skill still exists and is enabled
                                     if (enabledSkills.some(s => s.id === skillId)) {
-                                        accumulatedSkillIds.add(skillId);
+                                        earlierSkillIds.push(skillId);
                                     }
                                 }
                             }
                         }
 
-                        effectiveSkillIds = Array.from(accumulatedSkillIds);
+                        effectiveSkillIds = mergeAutoSelection(earlierSkillIds, skillAnalysisResult?.skillIds);
                         console.log('[AutoSkillSelection] Auto skill selection result:', skillAnalysisResult);
                         console.log('[AutoSkillSelection] Accumulated skills for thread:', effectiveSkillIds);
                     }
