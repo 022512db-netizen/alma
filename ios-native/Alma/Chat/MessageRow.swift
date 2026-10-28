@@ -1289,19 +1289,34 @@ struct ToolDetailSheet: View {
 
 // MARK: - Shimmer
 
+/// A highlight that sweeps across the text, like the desktop's
+/// `.shimmer-text`. The band moves inside the text's own frame and the text
+/// masks it there. Masking the moving band instead carried a squeezed copy
+/// of the glyphs along with it, so a ghost "Thinking…" slid over the real
+/// one, and a fixed travel distance left the end of the label unswept.
 private struct Shimmer: ViewModifier {
     let active: Bool
-    @State private var x: CGFloat = -1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Seconds per sweep, the desktop's `shimmerTextSweep` period.
+    private static let period: Double = 2
+
     func body(content: Content) -> some View {
-        if active {
-            content
-                .overlay {
-                    LinearGradient(colors: [.clear, .primary.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 60)
-                        .offset(x: x * 80)
-                        .mask(content)
+        if active && !reduceMotion {
+            content.overlay {
+                TimelineView(.animation) { timeline in
+                    let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
+                    GeometryReader { geo in
+                        let band = max(geo.size.width * 0.4, 32)
+                        LinearGradient(colors: [.clear, .primary.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: band, height: geo.size.height)
+                            // Fully off the leading edge to fully off the trailing one.
+                            .offset(x: -band + phase * (geo.size.width + band))
+                    }
                 }
-                .onAppear { withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { x = 1.5 } }
+                .mask(content)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         } else {
             content
         }
