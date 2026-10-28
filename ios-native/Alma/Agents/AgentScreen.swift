@@ -246,6 +246,14 @@ struct PendingPrompt: Equatable, Sendable {
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
+    /// The same question with the same options, each ticked as before;
+    /// only the cursor may differ.
+    func isSameQuestion(as other: Self) -> Bool {
+        question == other.question && submit?.label == other.submit?.label && submit?.row == other.submit?.row
+            && options.map { [$0.number, $0.label, $0.checked.map(String.init) ?? "-"] }
+            == other.options.map { [$0.number, $0.label, $0.checked.map(String.init) ?? "-"] }
+    }
+
     func row(ofOption i: Int) -> Int {
         if let submit, i >= submit.row { i + 1 } else { i }
     }

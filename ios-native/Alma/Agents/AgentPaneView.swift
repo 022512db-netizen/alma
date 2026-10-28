@@ -86,6 +86,8 @@ struct AgentPaneView: View {
                 }
             }
             .environment(lightbox)
+            // Seen here, so its notification has done its job.
+            .onAppear { AgentNotifications.remove(panes: [paneID]) }
             .fullScreenCover(item: $lightbox.item) { item in
                 ImageLightboxView(item: item, dismiss: { lightbox.item = nil })
             }
@@ -510,8 +512,8 @@ private struct AgentPromptBanner: View {
                     .buttonStyle(.pressable)
                     .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
-                if let submit = prompt.submit, let steps = prompt.steps(to: submit.row) {
-                    submitButton(submit.label, steps: steps, ready: prompt.options.contains { $0.checked == true })
+                if let submit = prompt.submit, prompt.cursor != nil {
+                    submitButton(submit.label, in: prompt, ready: prompt.options.contains { $0.checked == true })
                 }
             }
         }
@@ -546,10 +548,12 @@ private struct AgentPromptBanner: View {
 
     /// Options go by Enter on their row rather than their number, which
     /// the "Type something" row takes as text while the cursor is on it.
-    private func choose(_ index: Int, in prompt: PendingPrompt) {
-        let option = prompt.options[index]
-        let steps = prompt.steps(to: prompt.row(ofOption: index))
-        if prompt.isFreeText(index) {
+    /// Keys move the cursor relative to where it was read, so each answer
+    /// reads the screen again first and goes only to the question it was
+    /// meant for.
+    private func choose(_ index: Int, in seen: PendingPrompt) {
+        let option = seen.options[index]
+        if seen.isFreeText(index) {
             withAnimation(Motion.snappy) {
                 draft = option.label.hasPrefix("Type something") ? "" : option.label
                 editing = option.number
@@ -558,40 +562,64 @@ private struct AgentPromptBanner: View {
         } else if option.checked != nil {
             // A box toggles and the question stays: read it again.
             Task {
-                if let steps {
-                    try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
-                } else {
-                    try? await agents.sendText(pane, option.number)
-                }
+                guard let now = await confirm(seen) else { return }
+                try? await press(option.number, row: now.row(ofOption: index), in: now)
                 try? await Task.sleep(for: .milliseconds(300))
                 await reread()
             }
         } else {
             withAnimation(Motion.bouncy) { chosen = option.number }
             Task {
-                if let steps {
-                    try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
-                } else {
-                    try? await agents.sendText(pane, option.number)
-                }
+                guard let now = await confirm(seen) else { return }
+                try? await press(option.number, row: now.row(ofOption: index), in: now)
+                if option.label.hasPrefix("Chat about this") { onChat() }
             }
-            if option.label.hasPrefix("Chat about this") { onChat() }
         }
+    }
+
+    /// Enter on `row`, or the option's number when the cursor can't be seen.
+    private func press(_ number: String, row: Int, in prompt: PendingPrompt) async throws {
+        if let steps = prompt.steps(to: row) {
+            try await agents.sendKeys(pane, Self.move(steps) + ["enter"])
+        } else {
+            try await agents.sendText(pane, number)
+        }
+    }
+
+    /// The question on screen now, when it is still `seen`: the same
+    /// question with the same options and boxes, wherever the cursor went.
+    /// Anything else (answered on the Mac, a new question drawn) shows in
+    /// the banner instead, and nothing is sent.
+    private func confirm(_ seen: PendingPrompt) async -> PendingPrompt? {
+        guard let text = try? await agents.screen(pane, ansi: true) else { return nil }
+        screen = text
+        let now = PendingPrompt.parse(ANSIText.strip(text))
+        guard let now, now.isSameQuestion(as: seen) else {
+            withAnimation(Motion.snappy) {
+                prompt = now
+                chosen = nil
+            }
+            Haptics.notify(.warning)
+            return nil
+        }
+        if now != prompt { withAnimation(Motion.snappy) { prompt = now } }
+        return now
     }
 
     /// The user's own words on the "Type something" row: Claude Code ticks
     /// the row as text lands on it, and a single choice goes with Enter.
-    private func type(_ text: String, at index: Int, in prompt: PendingPrompt) {
+    private func type(_ text: String, at index: Int, in seen: PendingPrompt) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         withAnimation(Motion.snappy) { editing = nil }
-        guard !words.isEmpty, let steps = prompt.steps(to: prompt.row(ofOption: index)) else { return }
-        let old = prompt.options[index].label
-        let erase = old.hasPrefix("Type something") ? 0 : old.count
+        guard !words.isEmpty else { return }
         Task {
+            guard let now = await confirm(seen), let steps = now.steps(to: now.row(ofOption: index)) else { return }
+            let old = now.options[index].label
+            let erase = old.hasPrefix("Type something") ? 0 : old.count
             try? await agents.sendKeys(pane, Self.move(steps) + Array(repeating: "backspace", count: erase))
             try? await agents.sendText(pane, words)
-            if prompt.submit == nil {
-                withAnimation(Motion.bouncy) { chosen = prompt.options[index].number }
+            if now.submit == nil {
+                withAnimation(Motion.bouncy) { chosen = now.options[index].number }
                 try? await agents.sendKeys(pane, ["enter"])
             }
             try? await Task.sleep(for: .milliseconds(300))
@@ -601,14 +629,16 @@ private struct AgentPromptBanner: View {
 
     /// Ticked boxes go in from the question's closing row: walk the cursor
     /// there and press it.
-    private func submitButton(_ label: String, steps: Int, ready: Bool) -> some View {
+    private func submitButton(_ label: String, in seen: PendingPrompt, ready: Bool) -> some View {
         Button {
             Haptics.selection()
             withAnimation(Motion.snappy) { submitting = true }
             Task {
-                try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
-                try? await Task.sleep(for: .milliseconds(400))
-                await reread()
+                if let now = await confirm(seen), let row = now.submit?.row, let steps = now.steps(to: row) {
+                    try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
+                    try? await Task.sleep(for: .milliseconds(400))
+                    await reread()
+                }
                 withAnimation(Motion.snappy) { submitting = false }
             }
         } label: {

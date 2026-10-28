@@ -1,0 +1,143 @@
+import XCTest
+@testable import Alma
+
+/// What the app reads off an agent's screen: Claude Code's questions and
+/// the prompt it suggests next.
+final class PendingPromptTests: XCTestCase {
+    private let permission = """
+    ╭──────────────────────────────────────────────────────────╮
+    │ Bash command                                             │
+    │                                                          │
+    │   rm -rf build                                           │
+    │   Remove the build folder                                │
+    │                                                          │
+    │ Do you want to proceed?                                  │
+    │ ❯ 1. Yes                                                 │
+    │   2. Yes, and don't ask again for rm commands in ~/x     │
+    │   3. No, and tell Claude what to do differently (esc)    │
+    ╰──────────────────────────────────────────────────────────╯
+    """
+
+    func testPermissionPrompt() throws {
+        let p = try XCTUnwrap(PendingPrompt.parse(permission))
+        XCTAssertEqual(p.question, "Do you want to proceed?")
+        XCTAssertEqual(p.options.map(\.number), ["1", "2", "3"])
+        XCTAssertEqual(p.options[1].label, "Yes, and don't ask again for rm commands in ~/x")
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertNil(p.submit)
+        XCTAssertEqual(p.steps(to: p.row(ofOption: 2)), 2)
+    }
+
+    func testCursorFollowsTheMarker() throws {
+        let moved = permission
+            .replacingOccurrences(of: "❯ 1. Yes ", with: "  1. Yes ")
+            .replacingOccurrences(of: "  3. No,", with: "❯ 3. No,")
+        let p = try XCTUnwrap(PendingPrompt.parse(moved))
+        XCTAssertEqual(p.cursor, 2)
+        XCTAssertEqual(p.steps(to: 0), -2)
+    }
+
+    func testMultipleChoiceWithSubmit() throws {
+        let screen = """
+         ☐ Features
+        Which features should ship?
+        ❯ 1. [ ] Search
+          2. [✔] Sync
+          3. [ ] Type something
+          Submit
+        """
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertEqual(p.question, "Which features should ship?")
+        XCTAssertEqual(p.options.map(\.label), ["Search", "Sync", "Type something"])
+        XCTAssertEqual(p.options.map(\.checked), [false, true, false])
+        XCTAssertEqual(p.submit?.label, "Submit")
+        XCTAssertEqual(p.submit?.row, 3)
+        XCTAssertTrue(p.isFreeText(2))
+        XCTAssertFalse(p.isFreeText(0))
+    }
+
+    func testSidePanelIsCutOff() throws {
+        let screen = """
+        Edit file                         │ src/a.ts
+                                          │ - let a = 1
+        Do you want to make this edit?    │ + let a = 2
+        ❯ 1. Yes                          │
+          2. Yes, allow all edits         │ 3. not an option
+          3. No                           │
+        """
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertEqual(p.question, "Do you want to make this edit?")
+        XCTAssertEqual(p.options.map(\.label), ["Yes", "Yes, allow all edits", "No"])
+    }
+
+    func testNoPrompt() {
+        XCTAssertNil(PendingPrompt.parse("$ ls\nREADME.md\n1. only one item"))
+    }
+
+    // A tap answers only the question it was made on.
+
+    func testSameQuestionIgnoresTheCursor() throws {
+        let a = try XCTUnwrap(PendingPrompt.parse(permission))
+        let b = try XCTUnwrap(PendingPrompt.parse(permission.replacingOccurrences(of: "❯ 1. Yes ", with: "  1. Yes ")
+            .replacingOccurrences(of: "  2. Yes,", with: "❯ 2. Yes,")))
+        XCTAssertNotEqual(a, b)
+        XCTAssertTrue(a.isSameQuestion(as: b))
+    }
+
+    func testAnotherQuestionIsNotTheSame() throws {
+        let a = try XCTUnwrap(PendingPrompt.parse(permission))
+        let b = try XCTUnwrap(PendingPrompt.parse(permission.replacingOccurrences(of: "rm commands", with: "git commands")))
+        XCTAssertFalse(a.isSameQuestion(as: b))
+        let c = try XCTUnwrap(PendingPrompt.parse(permission.replacingOccurrences(of: "Do you want to proceed?", with: "Do you want to create x?")))
+        XCTAssertFalse(a.isSameQuestion(as: c))
+    }
+
+    func testATickedBoxIsAnotherState() throws {
+        let screen = "Pick\n❯ 1. [ ] A\n  2. [ ] B\n  Submit"
+        let a = try XCTUnwrap(PendingPrompt.parse(screen))
+        let b = try XCTUnwrap(PendingPrompt.parse(screen.replacingOccurrences(of: "[ ] A", with: "[✔] A")))
+        XCTAssertFalse(a.isSameQuestion(as: b))
+    }
+}
+
+final class ClaudeSuggestionTests: XCTestCase {
+    func testDimTextOnAnEmptyPrompt() {
+        let screen = "some output\r\n────\r\n❯ \u{1B}[2mrun the tests\u{1B}[0m\r\n────\r\n"
+        XCTAssertEqual(ClaudeSuggestion.parse(ansi: screen), "run the tests")
+    }
+
+    func testTypedTextIsNoSuggestion() {
+        XCTAssertNil(ClaudeSuggestion.parse(ansi: "❯ hello there\r\n"))
+    }
+
+    func testNoPromptLine() {
+        XCTAssertNil(ClaudeSuggestion.parse(ansi: "just output\n"))
+    }
+}
+
+@MainActor
+final class AgentListMoveTests: XCTestCase {
+    private func move(_ id: String, to offset: Int, in items: [String], group: Set<String>? = nil) -> [String] {
+        AgentsModel.moving(id, to: offset, in: items, id: { $0 }, inGroup: { group?.contains($0) ?? true })
+    }
+
+    func testDownCountsBeforeRemoval() {
+        // A list's onMove offset: "before the item now at index 3".
+        XCTAssertEqual(move("a", to: 3, in: ["a", "b", "c", "d"]), ["b", "c", "a", "d"])
+        XCTAssertEqual(move("a", to: 4, in: ["a", "b", "c", "d"]), ["b", "c", "d", "a"])
+    }
+
+    func testUp() {
+        XCTAssertEqual(move("d", to: 0, in: ["a", "b", "c", "d"]), ["d", "a", "b", "c"])
+    }
+
+    func testOnlyTheGroupMoves() {
+        // Tabs of one workspace interleaved with another's keep their slots.
+        let items = ["a1", "b1", "a2", "b2", "a3"]
+        XCTAssertEqual(move("a3", to: 0, in: items, group: ["a1", "a2", "a3"]), ["a3", "b1", "a1", "b2", "a2"])
+    }
+
+    func testUnknownIdChangesNothing() {
+        XCTAssertEqual(move("z", to: 0, in: ["a", "b"]), ["a", "b"])
+    }
+}
