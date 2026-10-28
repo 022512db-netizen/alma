@@ -228,6 +228,8 @@ struct PendingPrompt: Equatable, Sendable {
         var number: String
         var label: String
         var selected: Bool
+        /// Ticked or not in a multiple-choice question (`[✔]` / `[ ]`); nil for a plain choice.
+        var checked: Bool? = nil
         var id: String { number }
     }
 
@@ -238,7 +240,11 @@ struct PendingPrompt: Equatable, Sendable {
 
     /// The last numbered list (1, 2, …) on screen, and the line above it.
     static func parse(_ screen: String) -> PendingPrompt? {
-        let lines = screen.components(separatedBy: "\n").suffix(40).map { $0.trimmingCharacters(in: frame) }
+        var raw = Array(screen.components(separatedBy: "\n").suffix(40))
+        // A panel beside the prompt (Claude Code's diff view) shares its rows:
+        // keep only what is left of the divider.
+        if let divider = dividerColumn(raw) { raw = raw.map { prefix($0, columns: divider) } }
+        let lines = raw.map { $0.trimmingCharacters(in: frame) }
         let pattern = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/
         var best: (start: Int, options: [Option])?
         var current: [Option] = []
@@ -253,7 +259,13 @@ struct PendingPrompt: Equatable, Sendable {
                 current = []
                 continue
             }
-            current.append(Option(number: n, label: String(m.output.3), selected: m.output.1 != nil))
+            var label = String(m.output.3)
+            var checked: Bool?
+            if let box = label.prefixMatch(of: #/\[([ xX✓✔☒])\]\s+/#) {
+                checked = box.output.1 != " "
+                label = String(label[box.range.upperBound...])
+            }
+            current.append(Option(number: n, label: label, selected: m.output.1 != nil, checked: checked))
             if current.count >= 2 { best = (start, current) }
         }
         guard let best else { return nil }
@@ -261,6 +273,44 @@ struct PendingPrompt: Equatable, Sendable {
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
         return PendingPrompt(question: question, options: best.options)
+    }
+
+    private static let bars: Set<Character> = ["│", "┃", "║"]
+
+    /// The display column of a vertical divider that most rows cross with
+    /// text on its left, such as a side panel's edge. A box's left edge has
+    /// nothing before it, so it never counts; its right edge may, and
+    /// cutting there only drops the frame.
+    static func dividerColumn(_ lines: [String]) -> Int? {
+        var counts: [Int: Int] = [:]
+        var rows = 0
+        for line in lines where line.contains(where: { !$0.isWhitespace }) {
+            rows += 1
+            var col = 0
+            var text = false
+            for ch in line {
+                if bars.contains(ch) {
+                    if text { counts[col, default: 0] += 1 }
+                } else if !ch.isWhitespace {
+                    text = true
+                }
+                col += TerminalCells.width(of: ch)
+            }
+        }
+        guard rows >= 4, let top = counts.max(by: { $0.value < $1.value }), top.value * 2 >= rows else { return nil }
+        return top.key
+    }
+
+    /// The part of `line` drawn left of display column `columns`.
+    static func prefix(_ line: String, columns: Int) -> String {
+        var col = 0
+        var out = ""
+        for ch in line {
+            col += TerminalCells.width(of: ch)
+            if col > columns { break }
+            out.append(ch)
+        }
+        return out
     }
 }
 

@@ -453,11 +453,25 @@ private struct AgentPromptBanner: View {
                 ForEach(Array(prompt.options.enumerated()), id: \.element.id) { index, option in
                     Button {
                         Haptics.selection()
-                        withAnimation(Motion.bouncy) { chosen = option.number }
-                        Task { try? await agents.sendText(pane, option.number) }
+                        if option.checked != nil {
+                            // A box toggles and the question stays: read it again.
+                            Task {
+                                try? await agents.sendText(pane, option.number)
+                                try? await Task.sleep(for: .milliseconds(300))
+                                await reread()
+                            }
+                        } else {
+                            withAnimation(Motion.bouncy) { chosen = option.number }
+                            Task { try? await agents.sendText(pane, option.number) }
+                        }
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
+                            if let checked = option.checked {
+                                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(checked ? Theme.Text.primary : Theme.Text.tertiary)
+                                    .contentTransition(.symbolEffect(.replace))
+                            }
                             Text(option.label).multilineTextAlignment(.leading).foregroundStyle(Theme.Text.primary)
                             Spacer(minLength: 0)
                             if chosen == option.number {
@@ -497,13 +511,16 @@ private struct AgentPromptBanner: View {
             chosen = nil
             // The prompt may still be drawing when the status flips; read twice.
             for _ in 0..<2 {
-                if let text = try? await agents.screen(pane, ansi: true) {
-                    screen = text
-                    withAnimation(Motion.snappy) { prompt = PendingPrompt.parse(ANSIText.strip(text)) }
-                }
+                await reread()
                 try? await Task.sleep(for: .milliseconds(700))
             }
         }
+    }
+
+    private func reread() async {
+        guard let text = try? await agents.screen(pane, ansi: true) else { return }
+        screen = text
+        withAnimation(Motion.snappy) { prompt = PendingPrompt.parse(ANSIText.strip(text)) }
     }
 }
 
