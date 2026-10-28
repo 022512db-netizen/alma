@@ -61,6 +61,8 @@ struct ThreadsView: View {
         }
     }
 
+    private func isFolded(_ g: ThreadGrouping.Group) -> Bool { collapsed.contains(g.id) && !searching }
+
     private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder) }
     private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
     /// With no projects at all, section headers would only add noise.
@@ -127,7 +129,7 @@ struct ThreadsView: View {
                     // plain list pads a header like a cell on both sides and
                     // pins it, which left every project floating in space.
                     if !pinned.isEmpty {
-                        GroupHeader(title: "Pinned", count: nil, collapsed: nil, first: true)
+                        GroupHeader(title: "Pinned", count: nil, collapsed: nil, gap: GroupHeader.firstGap)
                             .pullProbe(true) { pulled(to: $0) }
                             .listRowInsets(Self.rowInsets)
                             .listRowSeparator(.hidden)
@@ -136,11 +138,16 @@ struct ThreadsView: View {
                             row(t, showProject: true, last: t.id == pinned.last?.id)
                         }
                     }
-                    ForEach(groups) { g in
-                        let isCollapsed = collapsed.contains(g.id) && !searching
+                    let all = groups
+                    ForEach(Array(all.enumerated()), id: \.element.id) { i, g in
+                        let isCollapsed = isFolded(g)
+                        // A title right under another collapsed title has no
+                        // chats to close off, so it follows at the tight gap.
+                        let gap = i == 0 ? (pinned.isEmpty ? GroupHeader.firstGap : GroupHeader.groupGap)
+                            : (isFolded(all[i - 1]) ? GroupHeader.stackedGap : GroupHeader.groupGap)
                         Button { setCollapsed(g.id, !isCollapsed) } label: {
                             GroupHeader(title: g.title, count: g.threads.count, collapsed: isCollapsed,
-                                        first: pinned.isEmpty && g.id == groups.first?.id, muted: !g.isProject)
+                                        gap: gap, muted: !g.isProject)
                         }
                         .buttonStyle(.pressableRow)
                         .accessibilityAddTraits(.isHeader)
@@ -156,7 +163,7 @@ struct ThreadsView: View {
                                 Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
                             }
                         }
-                        .pullProbe(pinned.isEmpty && g.id == groups.first?.id) { pulled(to: $0) }
+                        .pullProbe(pinned.isEmpty && i == 0) { pulled(to: $0) }
                         .listRowInsets(Self.rowInsets)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -172,6 +179,10 @@ struct ThreadsView: View {
             }
             .listStyle(.plain)
             .listSectionSpacing(0)
+            // A plain list pads every row up to 44pt and centres it, which
+            // gave each title line a different gap above and below; the
+            // rows here size themselves.
+            .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background(Theme.Surface.background.ignoresSafeArea())
             .animation(Motion.snappy, value: layout)
@@ -334,34 +345,41 @@ struct GroupHeader: View {
     let count: Int?
     /// nil = not collapsible.
     let collapsed: Bool?
-    /// The first title on the page sits closer to the chrome above it;
-    /// every later one carries the gap that ends the group before it.
-    var first = false
+    /// Whitespace above the title: `firstGap` under the chrome, `groupGap`
+    /// after a group's last chat, `stackedGap` under a collapsed title.
+    var gap: CGFloat = GroupHeader.groupGap
     /// The catch-all group ("No project") is a fact about the chats, not a
     /// place the reader named; it steps back a shade.
     var muted = false
 
+    static let firstGap: CGFloat = 8
+    static let groupGap: CGFloat = 22
+    static let stackedGap: CGFloat = 16
+    /// Title to its first chat.
+    static let titleGap: CGFloat = 2
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.footnote.weight(.semibold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(muted ? Theme.Text.secondary : Theme.Text.primary)
                 .lineLimit(1)
             Spacer(minLength: 12)
             if let count {
                 Text("\(count)")
-                    .font(.footnote.monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(Theme.Text.secondary)
             }
             if let collapsed {
                 Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.Text.tertiary)
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
                     .frame(width: 14)
             }
         }
-        .padding(.top, first ? 8 : 24)
+        .padding(.top, gap)
+        .padding(.bottom, GroupHeader.titleGap)
         .contentShape(Rectangle())
         .textCase(nil)
     }
