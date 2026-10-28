@@ -133,10 +133,13 @@ struct AgentsHomeView: View {
         // row: a cell masks its content to its rounded box, which clipped
         // the glass's soft edge into a grey slab. The strips don't clip
         // either, so the glass ends at its own shapes. The conversation
-        // list starts right below.
-        if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty {
-            Section {
-            } header: {
+        // list starts right below. The section stays even when it has
+        // nothing to show: a section coming or going in the same update
+        // that closes or reorders a chat broke the list's batch update and
+        // crashed the app.
+        Section {
+        } header: {
+            if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
                         WorkspaceBar(snapshot: snapshot, selected: $selected)
