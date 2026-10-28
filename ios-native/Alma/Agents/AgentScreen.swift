@@ -235,6 +235,14 @@ struct PendingPrompt: Equatable, Sendable {
 
     var question: String?
     var options: [Option]
+    /// A multiple-choice question's closing row (`Submit`, or `Next` before
+    /// another question): its label, and how many rows below the cursor it
+    /// sits, negative when above.
+    var submit: (label: String, steps: Int)?
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.question == b.question && a.options == b.options && a.submit?.label == b.submit?.label && a.submit?.steps == b.submit?.steps
+    }
 
     private static let frame = CharacterSet(charactersIn: "│┃║ ").union(.whitespaces)
 
@@ -246,17 +254,26 @@ struct PendingPrompt: Equatable, Sendable {
         if let divider = dividerColumn(raw) { raw = raw.map { prefix($0, columns: divider) } }
         let lines = raw.map { $0.trimmingCharacters(in: frame) }
         let pattern = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/
-        var best: (start: Int, options: [Option])?
+        let closing = /^([❯›>]\s*)?(Submit|Next)$/
+        var best: (start: Int, options: [Option], submit: Submit?)?
         var current: [Option] = []
+        var submit: Submit?
         var start = 0
         for (i, line) in lines.enumerated() {
+            if let m = line.wholeMatch(of: closing), !current.isEmpty, current.contains(where: { $0.checked != nil }) {
+                submit = Submit(label: String(m.output.2), after: current.count, selected: m.output.1 != nil)
+                if current.count >= 2 { best = (start, current, submit) }
+                continue
+            }
             guard let m = line.wholeMatch(of: pattern) else { continue }
             let n = String(m.output.2)
             if n == "1" {
                 current = []
+                submit = nil
                 start = i
             } else if n != String(current.count + 1) {
                 current = []
+                submit = nil
                 continue
             }
             var label = String(m.output.3)
@@ -266,13 +283,26 @@ struct PendingPrompt: Equatable, Sendable {
                 label = String(label[box.range.upperBound...])
             }
             current.append(Option(number: n, label: label, selected: m.output.1 != nil, checked: checked))
-            if current.count >= 2 { best = (start, current) }
+            if current.count >= 2 { best = (start, current, submit) }
         }
         guard let best else { return nil }
         let question = lines[..<best.start].reversed().first { line in
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
-        return PendingPrompt(question: question, options: best.options)
+        var prompt = PendingPrompt(question: question, options: best.options)
+        if let s = best.submit {
+            // Rows run options[..<after], the closing row, then the rest.
+            let cursor: Int? = s.selected ? s.after : best.options.firstIndex(where: \.selected).map { $0 < s.after ? $0 : $0 + 1 }
+            if let cursor { prompt.submit = (s.label, s.after - cursor) }
+        }
+        return prompt
+    }
+
+    private struct Submit {
+        var label: String
+        /// How many options come before it.
+        var after: Int
+        var selected: Bool
     }
 
     private static let bars: Set<Character> = ["│", "┃", "║"]

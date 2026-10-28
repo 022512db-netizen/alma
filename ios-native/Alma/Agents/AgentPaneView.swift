@@ -436,6 +436,7 @@ private struct AgentPromptBanner: View {
     @State private var showScreen = false
     /// The choice just sent, ticked until the agent moves on.
     @State private var chosen: String?
+    @State private var submitting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -497,6 +498,9 @@ private struct AgentPromptBanner: View {
                     .buttonStyle(.pressable)
                     .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
+                if let submit = prompt.submit {
+                    submitButton(submit, ready: prompt.options.contains { $0.checked == true })
+                }
             }
         }
         .padding(14)
@@ -522,6 +526,36 @@ private struct AgentPromptBanner: View {
                 try? await Task.sleep(for: .milliseconds(700))
             }
         }
+    }
+
+    /// Ticked boxes go in from the question's closing row: walk the cursor
+    /// there and press it.
+    private func submitButton(_ submit: (label: String, steps: Int), ready: Bool) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { submitting = true }
+            let keys = Array(repeating: submit.steps < 0 ? "up" : "down", count: abs(submit.steps)) + ["enter"]
+            Task {
+                try? await agents.sendKeys(pane, keys)
+                try? await Task.sleep(for: .milliseconds(400))
+                await reread()
+                withAnimation(Motion.snappy) { submitting = false }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if submitting { ProgressView().controlSize(.small).tint(Theme.Surface.background) }
+                Text(submit.label)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.Surface.background)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(Theme.Text.primary.opacity(ready ? 1 : 0.25), in: Capsule())
+        }
+        .buttonStyle(.pressable)
+        .disabled(!ready || submitting)
+        .padding(.top, 2)
+        .transition(.offset(y: 8).combined(with: .opacity))
     }
 
     private func reread() async {
