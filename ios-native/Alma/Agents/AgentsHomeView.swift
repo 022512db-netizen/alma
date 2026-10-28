@@ -316,7 +316,11 @@ private struct TabDialogs: ViewModifier {
                     if let tab = renaming { Task { try? await agents?.rename(tab, to: newLabel) } }
                 }
             }
-            .confirmationDialog("Close “\(closing?.displayName ?? "")”?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }), titleVisibility: .visible) {
+            // An alert, not a confirmation dialog: on iOS 26 that is a popover
+            // anchored to the row or its swipe button, and goes away when the
+            // swipe closes or a running agent redraws the row.
+            .alert("Close “\(closing?.displayName ?? "")”?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } })) {
+                Button("Cancel", role: .cancel) {}
                 Button("Close Tab", role: .destructive) {
                     if let tab = closing { Task { try? await agents?.close(tab) } }
                 }
