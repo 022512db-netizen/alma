@@ -78,6 +78,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     var agentStatus: AgentStatus
     var sessionAgent: String?
     var sessionKind: String?
+    var sessionID: String?
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -90,6 +91,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         agentStatus = AgentStatus(j["agent_status"])
         sessionAgent = j["agent_session"]?["agent"]?.string
         sessionKind = j["agent_session"]?["kind"]?.string
+        sessionID = j["agent_session"]?["value"]?.string
     }
 
     /// Whether the pane can be shown as a chat rather than a screen.

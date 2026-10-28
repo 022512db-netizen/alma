@@ -99,6 +99,7 @@ struct AgentsHomeView: View {
                         }
                         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
                             .disabled(agents?.connected != true || agents?.herdrOnline == false)
+                        if let ws = current(snapshot) { muteButton(ws) }
                         Divider()
                         Button("Reorder Chats", systemImage: "line.3.horizontal") {
                             chatSort = .herdr
@@ -156,7 +157,7 @@ struct AgentsHomeView: View {
             if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
-                        WorkspaceBar(snapshot: snapshot, selected: $selected)
+                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? []) { muteButton($0) }
                     }
                     if !urgent.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
@@ -223,6 +224,21 @@ struct AgentsHomeView: View {
                 Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
+    }
+
+    /// Stops or restarts notifications from a space's agents; nothing on a
+    /// Mac whose Alma can't.
+    @ViewBuilder
+    private func muteButton(_ ws: HerdrWorkspace) -> some View {
+        if let agents = app.agents, let muted = agents.muted {
+            let on = muted.contains(ws.id)
+            Button(on ? "Unmute \(ws.label)" : "Mute \(ws.label)", systemImage: on ? "bell" : "bell.slash") {
+                Haptics.selection()
+                Task {
+                    do { try await agents.setMuted(ws, !on) } catch { Haptics.notify(.error) }
+                }
+            }
+        }
     }
 
     private func spaceMenu(_ snapshot: HerdrSnapshot) -> some View {
@@ -408,9 +424,11 @@ private struct TabRow: View {
 
 /// One tap to show a single workspace. A dot marks one with an agent
 /// waiting on you.
-private struct WorkspaceBar: View {
+private struct WorkspaceBar<Menu: View>: View {
     let snapshot: HerdrSnapshot
     @Binding var selected: String
+    var muted: Set<String>
+    @ViewBuilder var menu: (HerdrWorkspace) -> Menu
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
 
     var body: some View {
@@ -420,6 +438,7 @@ private struct WorkspaceBar: View {
                     chip("All", id: "", waiting: false)
                     ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
                         chip(ws.label, id: ws.id, waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
+                            .contextMenu { menu(ws) }
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -442,6 +461,7 @@ private struct WorkspaceBar: View {
             HStack(spacing: 6) {
                 if waiting { AgentStatusDot(status: .blocked) }
                 Text(title).lineLimit(1)
+                if muted.contains(id) { Image(systemName: "bell.slash").font(.caption2).foregroundStyle(on ? Theme.Surface.background : Theme.Text.secondary) }
             }
             .font(.subheadline.weight(on ? .semibold : .regular))
             .foregroundStyle(on ? Theme.Surface.background : Theme.Text.primary)

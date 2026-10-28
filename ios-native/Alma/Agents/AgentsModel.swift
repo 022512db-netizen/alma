@@ -21,12 +21,21 @@ final class AgentsModel {
     private(set) var snapshot = HerdrSnapshot.empty
     /// The socket is open and has said hello.
     private(set) var connected = false
+    /// Workspaces whose agents don't buzz the phone; nil when the Mac's
+    /// Alma can't mute.
+    private(set) var muted: Set<String>?
 
     let backend: any Backend
     private var loop: Task<Void, Never>?
     private var socket: (any BackendSocket)?
 
-    init(backend: any Backend) { self.backend = backend }
+    let cache: AgentCache?
+
+    init(backend: any Backend, cache: AgentCache? = nil) {
+        self.backend = backend
+        self.cache = cache
+        if let j = cache?.snapshot() { snapshot = HerdrSnapshot(j) }
+    }
 
     func start() {
         guard loop == nil else { return }
@@ -64,6 +73,7 @@ final class AgentsModel {
             }
         }
         guard available == true else { return }
+        await loadMutes()
         var delay: Double = 1
         // A socket that just closed redials once straight away before the
         // page says it lost the Mac: a tunnel moving between the relay and
@@ -102,17 +112,28 @@ final class AgentsModel {
     private func apply(_ j: JSONValue) {
         switch j["type"]?.string {
         case "snapshot":
-            let snap = HerdrSnapshot(j["snapshot"] ?? .null)
-            if snap != snapshot { snapshot = snap }
+            let raw = j["snapshot"] ?? .null
+            let snap = HerdrSnapshot(raw)
+            if snap != snapshot || !live {
+                if Set(snap.panes.map(\.id)) != Set(snapshot.panes.map(\.id)) || !live {
+                    cache?.prune(keeping: Set(snap.panes.map(\.id)))
+                }
+                snapshot = snap
+                cache?.save(snapshot: raw)
+            }
+            live = true
             clearSettledNotifications()
         case "herdr":
             herdrOnline = j["online"]?.bool ?? true
-            if !herdrOnline { snapshot = .empty }
+            if !herdrOnline { snapshot = .empty; live = true }
         default:
             // Status changes reach the phone as push notifications.
             break
         }
     }
+
+    /// The snapshot came from the Mac, not the disk cache.
+    private var live = false
 
     /// Panes that needed the user at the last snapshot.
     private var waiting: Set<String>?
@@ -209,6 +230,19 @@ final class AgentsModel {
     /// it doesn't let the phone call.
     nonisolated static func lacksMethod(_ e: AgentError) -> Bool {
         e.message.contains("unknown variant") || e.message.contains("not available from the phone")
+    }
+
+    private func loadMutes() async {
+        guard let r = try? await backend.get("/api/herdr/mutes"), r.isOK, let list = r.json?["workspaces"]?.array else { return }
+        muted = Set(list.compactMap(\.string))
+    }
+
+    func setMuted(_ workspace: HerdrWorkspace, _ on: Bool) async throws {
+        let r = try await backend.put("/api/herdr/mutes", json: ["workspace": .string(workspace.id), "muted": .bool(on)])
+        guard r.isOK, let list = r.json?["workspaces"]?.array else { throw AgentError(message: "The Mac answered with HTTP \(r.status).") }
+        muted = Set(list.compactMap(\.string))
+        // Its agents' notifications already on the lock screen go too.
+        if on { AgentNotifications.remove(panes: Set(snapshot.panes.filter { $0.workspaceID == workspace.id }.map(\.id))) }
     }
 
     func rename(_ tab: HerdrTab, to label: String) async throws {
@@ -308,7 +342,18 @@ final class AgentChatModel {
 
     var hasOlder: Bool { start > 0 }
 
-    init(paneID: String) { self.paneID = paneID }
+    private let cache: AgentCache?
+
+    /// Starts from the page last seen of this pane, if any, until the Mac
+    /// answers.
+    init(paneID: String, cache: AgentCache? = nil) {
+        self.paneID = paneID
+        self.cache = cache
+        if let page = HerdrChatPage(cache?.chat(paneID)) {
+            replace(with: page.items)
+            start = page.start
+        }
+    }
 
     func run(_ backend: any Backend) async {
         while !Task.isCancelled {
@@ -316,13 +361,30 @@ final class AgentChatModel {
             // A new chat has no transcript until its first message: keep
             // asking, so what is sent next shows without leaving the chat.
             if case .unavailable = phase {
-                try? await Task.sleep(for: .seconds(2))
+                await waitForNudge()
                 continue
             }
             guard phase == .ready else { return }
             let changed = await follow(backend)
             if changed { mustReplace = true } else { try? await Task.sleep(for: .seconds(1)) }
         }
+    }
+
+    private var nudges = 0
+
+    /// Something about the pane changed (its session, its status, a message
+    /// sent) that may mean a transcript now exists.
+    func nudge() { nudges += 1 }
+
+    /// Waits for a nudge, or a while in case none comes, before asking the
+    /// Mac again; the snapshot already says when anything happens.
+    private func waitForNudge() async {
+        let seen = nudges
+        for _ in 0..<30 where nudges == seen && !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        // The transcript file lands a moment after the status turns.
+        if nudges != seen { try? await Task.sleep(for: .milliseconds(400)) }
     }
 
     private func chatPath(before: Int64? = nil) -> String {
@@ -341,7 +403,7 @@ final class AgentChatModel {
                 phase = .unavailable(code)
                 return
             }
-            guard let page = HerdrChatPage(json?["page"]) else {
+            guard let raw = json?["page"], let page = HerdrChatPage(raw) else {
                 if items.isEmpty { phase = .failed("The Mac answered with HTTP \(r.status).") }
                 return
             }
@@ -360,6 +422,7 @@ final class AgentChatModel {
             setQueued(HerdrQueuedMessage.list(json?["queued"]))
             end = max(end, page.end)
             phase = .ready
+            cache?.save(chat: raw, pane: paneID)
         } catch {
             if items.isEmpty { phase = .failed(error.localizedDescription) }
         }

@@ -150,3 +150,27 @@ final class AgentStartTests: XCTestCase {
         XCTAssertFalse(AgentsModel.lacksMethod(AgentError(message: "agent did not become ready")))
     }
 }
+
+final class AgentCacheTests: XCTestCase {
+    func testRoundTripAndPrune() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = AgentCache(dir: dir)
+        XCTAssertNil(cache.snapshot())
+        cache.save(snapshot: ["version": "1"])
+        cache.save(chat: ["start": 0, "end": 10, "items": []], pane: "w1:p1")
+        cache.save(chat: ["start": 0, "end": 5, "items": []], pane: "w1:p2")
+        try await settle { cache.chat("w1:p2") != nil }
+        XCTAssertEqual(cache.snapshot()?["version"]?.string, "1")
+        XCTAssertEqual(HerdrChatPage(cache.chat("w1:p1"))?.end, 10)
+        cache.prune(keeping: ["w1:p1"])
+        try await settle { cache.chat("w1:p2") == nil }
+        XCTAssertNotNil(cache.chat("w1:p1"))
+    }
+
+    /// Writes go out on a background queue.
+    private func settle(_ done: () -> Bool) async throws {
+        for _ in 0..<50 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(done())
+    }
+}

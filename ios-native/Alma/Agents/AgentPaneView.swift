@@ -185,7 +185,7 @@ private struct AgentChatView: View {
     init(agents: AgentsModel, pane: HerdrPane) {
         self.agents = agents
         self.pane = pane
-        _model = State(initialValue: AgentChatModel(paneID: pane.id))
+        _model = State(initialValue: AgentChatModel(paneID: pane.id, cache: agents.cache))
     }
 
     var body: some View {
@@ -238,6 +238,9 @@ private struct AgentChatView: View {
             await model.run(backend)
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
+        .onChange(of: pane.agentStatus) { model.nudge() }
+        .onChange(of: pane.sessionID) { model.nudge() }
+        .onChange(of: sentCount) { model.nudge() }
         .onAppear { [model] in lightbox.gallery = { model.items.flatMap(\.imageURLs) } }
     }
 
