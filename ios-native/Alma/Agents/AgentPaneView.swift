@@ -402,10 +402,7 @@ private struct WorkingBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkle")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .symbolEffect(.pulse)
+            AlmaBusy()
             Text(activity ?? "Working…")
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)
@@ -432,6 +429,27 @@ private struct WorkingBar: View {
         .padding(.vertical, 6)
         .floatingChrome(Capsule(), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
+    }
+}
+
+/// Alma at her laptop, typing away: 32 frames of a 4-second loop, laid
+/// out 8 by 4 on one sheet. Still on the first frame under Reduce Motion.
+private struct AlmaBusy: View {
+    var side: CGFloat = 24
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 8, paused: reduceMotion)) { context in
+            let frame = reduceMotion ? 0 : Int(context.date.timeIntervalSinceReferenceDate * 8) % 32
+            Image("AlmaBusy")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: side * 8, height: side * 4)
+                .offset(x: -CGFloat(frame % 8) * side, y: -CGFloat(frame / 8) * side)
+                .frame(width: side, height: side, alignment: .topLeading)
+                .clipShape(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous))
+        }
+        .accessibilityHidden(true)
     }
 }
 
