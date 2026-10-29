@@ -70,10 +70,10 @@ struct AgentsHomeView: View {
         let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
         Group {
             if sidebarSelection != nil {
-                List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
+                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
                     .listStyle(.sidebar)
             } else {
-                List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
+                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
                     .listStyle(.insetGrouped)
             }
         }
@@ -152,10 +152,18 @@ struct AgentsHomeView: View {
     }
 
     @ViewBuilder
-    private func rows(online: Bool, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
+    private func rows(online: Bool, offlineReason: String?, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
         if !online {
-            Label("herdr isn't running on this computer", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                Label("herdr isn't running on this computer", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                if let reason = offlineReason {
+                    Text(reason)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
         }
         // The workspace bar and the Needs-you cards sit in a header, never a
         // row: a cell masks its content to its rounded box, which clipped

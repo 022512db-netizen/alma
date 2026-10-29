@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import { HerdrClient } from './client';
 
 /** An agent moving between lifecycle states, e.g. working → blocked. */
@@ -14,7 +15,11 @@ export interface HerdrStatusChange {
 }
 
 /** What the phone receives on /ws/herdr. */
-export type HerdrHubMessage = { type: 'snapshot'; snapshot: unknown } | { type: 'herdr'; online: boolean } | { type: 'status'; change: HerdrStatusChange };
+export type HerdrHubMessage =
+    | { type: 'snapshot'; snapshot: unknown }
+    /** `reason` says why herdr is offline: where Alma looked, or what went wrong. */
+    | { type: 'herdr'; online: boolean; reason?: string }
+    | { type: 'status'; change: HerdrStatusChange };
 
 interface SnapPane {
     pane_id: string;
@@ -42,6 +47,7 @@ export class HerdrHub {
     private snapshot: unknown = null;
     private status = new Map<string, string>();
     private online = false;
+    private offlineReason: string | undefined;
     private listeners = new Set<Listener>();
     private pollTimer: NodeJS.Timeout | null = null;
     private debounceTimer: NodeJS.Timeout | null = null;
@@ -80,7 +86,7 @@ export class HerdrHub {
     /** Registers a listener and returns its first messages and a way to leave. */
     join(listener: Listener): { initial: HerdrHubMessage[]; leave: () => void } {
         this.listeners.add(listener);
-        const initial: HerdrHubMessage[] = [{ type: 'herdr', online: this.online }];
+        const initial: HerdrHubMessage[] = [{ type: 'herdr', online: this.online, reason: this.offlineReason }];
         if (this.snapshot) initial.push({ type: 'snapshot', snapshot: this.snapshot });
         return { initial, leave: () => this.listeners.delete(listener) };
     }
@@ -93,6 +99,11 @@ export class HerdrHub {
         return this.online;
     }
 
+    /** Why herdr is offline, when it is. */
+    whyOffline(): string | undefined {
+        return this.offlineReason;
+    }
+
     private schedulePoll(ms: number): void {
         if (this.stopped) return;
         if (this.pollTimer) clearTimeout(this.pollTimer);
@@ -103,19 +114,8 @@ export class HerdrHub {
         if (this.stopped || this.refreshing) return;
         this.refreshing = true;
         try {
-            if (!fs.existsSync(this.client.socket)) {
-                this.setOnline(false);
-                this.schedulePoll(IDLE_POLL_MS);
-                return;
-            }
-            let snap: Record<string, unknown>;
-            try {
-                snap = await this.client.snapshot();
-            } catch {
-                this.setOnline(false);
-                this.schedulePoll(POLL_MS);
-                return;
-            }
+            const snap = await this.read();
+            if (!snap) return;
             this.setOnline(true);
             this.ensureEvents();
             this.apply(snap);
@@ -176,15 +176,46 @@ export class HerdrHub {
         );
     }
 
-    private setOnline(on: boolean): void {
-        if (this.online === on) return;
+    /**
+     * The snapshot from the socket in use, or else from the first other
+     * candidate that answers, which becomes the one in use: herdr may live
+     * under another config directory or session, and a socket file can
+     * outlive its server.
+     */
+    private async read(): Promise<Record<string, unknown> | null> {
+        const current = this.client.socket;
+        const sockets = [current, ...this.client.sockets().filter(s => s !== current)].filter(s => fs.existsSync(s));
+        if (!sockets.length) {
+            this.setOnline(false, `No herdr socket at ${this.client.sockets().map(tilde).join(', ')}`);
+            this.schedulePoll(IDLE_POLL_MS);
+            return null;
+        }
+        let failure = '';
+        for (const socket of sockets) {
+            this.client.socket = socket;
+            try {
+                return await this.client.snapshot();
+            } catch (err) {
+                failure ||= `herdr at ${tilde(socket)} didn't answer: ${err instanceof Error ? err.message : String(err)}`;
+            }
+        }
+        this.client.socket = current;
+        this.setOnline(false, failure);
+        this.schedulePoll(POLL_MS);
+        return null;
+    }
+
+    private setOnline(on: boolean, reason?: string): void {
+        const changed = this.online !== on || (!on && reason !== this.offlineReason);
+        this.offlineReason = on ? undefined : reason;
+        if (!changed) return;
         this.online = on;
         if (!on) {
             // Forget statuses so a herdr restart doesn't look like changes.
             this.status.clear();
             this.snapshotJson = null;
         }
-        this.broadcast({ type: 'herdr', online: on });
+        this.broadcast({ type: 'herdr', online: on, reason: this.offlineReason });
     }
 
     private broadcast(message: HerdrHubMessage): void {
@@ -197,3 +228,5 @@ export class HerdrHub {
         }
     }
 }
+
+const tilde = (p: string): string => (p.startsWith(os.homedir()) ? `~${p.slice(os.homedir().length)}` : p);

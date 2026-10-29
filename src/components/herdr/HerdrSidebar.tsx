@@ -628,7 +628,13 @@ function ConversationList({
         );
     }
     if (!agents.available) return <Placeholder title={t('herdr.empty.tooOld')} />;
-    if (!agents.herdrOnline) return <Placeholder title={t('herdr.empty.offline')} detail={t('herdr.empty.offlineDetail')} />;
+    if (!agents.herdrOnline)
+        return (
+            <Placeholder
+                title={t('herdr.empty.offline')}
+                detail={agents.offlineReason ? `${t('herdr.empty.offlineDetail')} ${agents.offlineReason}.` : t('herdr.empty.offlineDetail')}
+            />
+        );
 
     const s = agents.snapshot;
     // herdr says it is up a moment before the first snapshot arrives.

@@ -44,6 +44,8 @@ export interface AgentsState {
     available: boolean | null;
     /** Whether herdr is running on the host. */
     herdrOnline: boolean;
+    /** Why herdr is offline, as that computer's Alma says: where it looked, or what failed. */
+    offlineReason: string | null;
     snapshot: HerdrSnapshot;
     /** The socket is open and has said hello. */
     connected: boolean;
@@ -71,6 +73,7 @@ export class AgentsStore {
     private state: AgentsState = {
         available: null,
         herdrOnline: true,
+        offlineReason: null,
         snapshot: EMPTY_SNAPSHOT,
         connected: false,
         live: false,
@@ -202,7 +205,8 @@ export class AgentsStore {
             }
             case 'herdr': {
                 const online = j.online !== false;
-                this.set(online ? { herdrOnline: true } : { herdrOnline: false, snapshot: EMPTY_SNAPSHOT, live: true });
+                const offlineReason = !online && typeof j.reason === 'string' ? j.reason : null;
+                this.set(online ? { herdrOnline: true, offlineReason } : { herdrOnline: false, offlineReason, snapshot: EMPTY_SNAPSHOT, live: true });
                 break;
             }
             default:

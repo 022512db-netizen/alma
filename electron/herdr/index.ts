@@ -6,6 +6,7 @@
 // /api/herdr/chat and /ws/herdr/chat, a pane's screen as it changes on
 // /ws/herdr/screen, and a push when an agent needs you.
 
+import { execFile } from 'child_process';
 import crypto from 'crypto';
 import express, { type Application, type Request, type Response } from 'express';
 import fs from 'fs';
@@ -13,7 +14,7 @@ import os from 'os';
 import path from 'path';
 import type { WebSocket } from 'ws';
 import { buildFileTreeShared, getFileContent } from '../fileWatcher';
-import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
+import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
 import { CodexSessionFinder } from './codex-session';
 import { paneFilePath } from './files';
 import { HerdrHub, type HerdrStatusChange } from './hub';
@@ -134,6 +135,31 @@ const FILE_TYPES: Record<string, string> = {
     '.svg': 'image/svg+xml',
 };
 
+/**
+ * The login shell's herdr variables. herdr started from a terminal sees the
+ * shell's `XDG_CONFIG_HOME` and `HERDR_SESSION`; Alma opened from the Dock
+ * doesn't, so it asks the shell once, in the background.
+ */
+let loginShellEnv: NodeJS.ProcessEnv | null = null;
+let loginShellAsked = false;
+function readLoginShellEnv(): void {
+    if (loginShellAsked || process.platform === 'win32') return;
+    loginShellAsked = true;
+    const names = ['XDG_CONFIG_HOME', 'HERDR_SESSION', 'HERDR_SOCKET_PATH'];
+    const script = names.map(n => `printf '%s=%s\\n' ${n} "$${n}"`).join('; ');
+    execFile(process.env.SHELL || '/bin/zsh', ['-ilc', `echo __ALMA_ENV__; ${script}`], { timeout: 15_000 }, (err, stdout) => {
+        if (err) return;
+        const env: NodeJS.ProcessEnv = {};
+        for (const line of stdout.split('__ALMA_ENV__').pop()!.split('\n')) {
+            const eq = line.indexOf('=');
+            const value = line.slice(eq + 1).trim();
+            // A relative path would resolve against Alma's directory, not the shell's.
+            if (eq > 0 && value && (line.startsWith('HERDR_SESSION=') ? /^[\w.-]+$/.test(value) : path.isAbsolute(value))) env[line.slice(0, eq)] = value;
+        }
+        if (Object.keys(env).length) loginShellEnv = env;
+    });
+}
+
 const STREAM_POLL_MS = 350;
 const PING_MS = 20_000;
 
@@ -183,7 +209,11 @@ class HerdrService {
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
         // so they never touch the user's real agents).
-        this.client = new HerdrClient(herdrSocketPath(process.env.ALMA_HERDR_SESSION || undefined));
+        const session = process.env.ALMA_HERDR_SESSION;
+        this.client = new HerdrClient(() =>
+            session ? [herdrSocketPath(session)] : herdrSocketCandidates(loginShellEnv ? [process.env, loginShellEnv] : [process.env])
+        );
+        if (!session) readLoginShellEnv();
         this.hub = new HerdrHub(this.client);
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
@@ -317,6 +347,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 
     app.get('/api/herdr/info', async (_req: Request, res: Response) => {
         const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: os.hostname().replace(/\.(local|lan)$/, '') };
+        if (!svc.hub.isOnline()) info.offline_reason = svc.hub.whyOffline();
         try {
             info.herdr = await svc.client.call('ping', {}, 3_000);
         } catch (err) {

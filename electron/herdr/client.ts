@@ -17,12 +17,39 @@ export class HerdrRpcError extends Error {
     }
 }
 
-/** The socket of a herdr session; `HERDR_SOCKET` wins for the default one. */
-export function herdrSocketPath(session?: string): string {
-    if (!session && process.env.HERDR_SOCKET) return process.env.HERDR_SOCKET;
-    const base = path.join(os.homedir(), '.config', 'herdr');
+/**
+ * herdr's config directory, worked out the way herdr and Herdr GPUI do it:
+ * `XDG_CONFIG_HOME`, then `%APPDATA%` on Windows, then `~/.config`.
+ */
+export function herdrConfigDir(env: NodeJS.ProcessEnv = process.env): string {
+    if (env.XDG_CONFIG_HOME) return path.join(env.XDG_CONFIG_HOME, 'herdr');
+    if (process.platform === 'win32' && env.APPDATA) return path.join(env.APPDATA, 'herdr');
+    return path.join(os.homedir(), '.config', 'herdr');
+}
+
+/** The socket of a herdr session; `HERDR_SOCKET_PATH` (or `HERDR_SOCKET`) wins for the default one. */
+export function herdrSocketPath(session?: string, env: NodeJS.ProcessEnv = process.env): string {
+    const override = env.HERDR_SOCKET_PATH || env.HERDR_SOCKET;
+    if (!session && override) return override;
+    const base = herdrConfigDir(env);
     if (!session || session === 'default') return path.join(base, 'herdr.sock');
     return path.join(base, 'sessions', session, 'herdr.sock');
+}
+
+/**
+ * Where herdr may be listening, most likely first. Each environment (Alma's
+ * own, then the login shell's, which a herdr started from a terminal sees
+ * and an app opened from the Dock doesn't) gives its override, its
+ * `HERDR_SESSION`, and its config directory; the plain default comes last.
+ */
+export function herdrSocketCandidates(envs: NodeJS.ProcessEnv[]): string[] {
+    const out: string[] = [];
+    for (const env of envs) {
+        out.push(herdrSocketPath(env.HERDR_SESSION || undefined, env));
+        if (env.HERDR_SESSION) out.push(herdrSocketPath(undefined, env));
+    }
+    out.push(herdrSocketPath(undefined, {}));
+    return [...new Set(out)];
 }
 
 /** Topology events: each one means the snapshot is worth reading again. */
@@ -58,7 +85,13 @@ const MAX_LINE = 64 * 1024 * 1024;
 export class HerdrClient {
     private seq = 0;
 
-    constructor(readonly socket: string) {}
+    /** The socket in use: the first candidate herdr answered on. */
+    socket: string;
+
+    /** `sockets` lists where herdr may be listening, most likely first. */
+    constructor(readonly sockets: () => string[]) {
+        this.socket = sockets()[0] ?? herdrSocketPath();
+    }
 
     private nextId(): string {
         return `alma:${++this.seq}`;

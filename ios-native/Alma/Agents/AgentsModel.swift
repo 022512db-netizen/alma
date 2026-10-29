@@ -18,6 +18,9 @@ final class AgentsModel {
     private(set) var available: Bool?
     /// Whether herdr is running on the Mac.
     private(set) var herdrOnline = true
+    /// Why herdr is offline, as the Mac's Alma says: where it looked, or
+    /// what failed. nil from an older Alma.
+    private(set) var herdrOfflineReason: String?
     private(set) var snapshot = HerdrSnapshot.empty
     /// The socket is open and has said hello.
     private(set) var connected = false
@@ -134,6 +137,7 @@ final class AgentsModel {
             activity?.sync(snapshot)
         case "herdr":
             herdrOnline = j["online"]?.bool ?? true
+            herdrOfflineReason = herdrOnline ? nil : j["reason"]?.string
             if !herdrOnline { snapshot = .empty; live = true }
         default:
             // Status changes reach the phone as push notifications.

@@ -1,3 +1,5 @@
+import os from 'os';
+import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HerdrClient } from './client';
 import { HerdrHub, type HerdrHubMessage } from './hub';
@@ -7,6 +9,7 @@ function fakeClient(snapshots: Record<string, unknown>[]): HerdrClient {
     return {
         // Any file that exists stands in for herdr's socket.
         socket: __filename,
+        sockets: () => [__filename],
         snapshot: vi.fn(async () => {
             const snap = snapshots[Math.min(i++, snapshots.length - 1)];
             if (!snap) throw new Error('herdr is down');
@@ -48,5 +51,40 @@ describe('HerdrHub', () => {
         const { initial } = hub.join(() => {});
         hub.stop();
         expect(initial.map(m => m.type)).toEqual(['herdr', 'snapshot']);
+    });
+
+    it('moves to another socket when the first one has no server behind it', async () => {
+        vi.useFakeTimers();
+        // A stale socket file first, then the one herdr really serves.
+        const stale = __filename;
+        const live = path.join(__dirname, 'hub.ts');
+        const client = {
+            socket: stale,
+            sockets: () => [stale, live],
+            snapshot: vi.fn(async function (this: { socket: string }) {
+                if (this.socket !== live) throw new Error('connect ECONNREFUSED');
+                return pane('idle');
+            }),
+            subscribe: vi.fn(() => () => {}),
+        };
+        const hub = new HerdrHub(client as unknown as HerdrClient);
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        hub.stop();
+        expect(hub.isOnline()).toBe(true);
+        expect(client.socket).toBe(live);
+    });
+
+    it('says where it looked when herdr has no socket', async () => {
+        vi.useFakeTimers();
+        const missing = path.join(os.homedir(), '.config', 'herdr-missing', 'herdr.sock');
+        const client = { socket: missing, sockets: () => [missing], snapshot: vi.fn(), subscribe: vi.fn(() => () => {}) };
+        const hub = new HerdrHub(client as unknown as HerdrClient);
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const { initial } = hub.join(() => {});
+        hub.stop();
+        expect(initial[0]).toEqual({ type: 'herdr', online: false, reason: 'No herdr socket at ~/.config/herdr-missing/herdr.sock' });
+        expect(client.snapshot).not.toHaveBeenCalled();
     });
 });
