@@ -20,6 +20,7 @@ import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes } from './mutes';
 import { restartAgent, type RestartResult } from './restart';
+import { alertText, type AlertSnapshot } from './alert-text';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import {
@@ -191,12 +192,9 @@ class HerdrService {
     }
 
     private async alert(change: HerdrStatusChange, send: (alert: HerdrAgentAlert) => void): Promise<void> {
-        const agent = change.agent ? change.agent.charAt(0).toUpperCase() + change.agent.slice(1) : 'Agent';
-        const snap = this.hub.currentSnapshot() as { workspaces?: { workspace_id: string; label?: string }[] } | null;
-        const workspace = snap?.workspaces?.find(w => w.workspace_id === change.workspace_id)?.label;
-        const title = [workspace, agent].filter(Boolean).join(' · ');
+        const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
         if (change.to === 'done') {
-            send({ paneId: change.pane_id, title, body: change.title ? `Finished — ${change.title}` : 'Finished', actions: 'done' });
+            send({ paneId: change.pane_id, ...alertText(change, snap, 'Finished'), actions: 'done' });
             return;
         }
         // A yes/no question can be answered from the lock screen.
@@ -205,8 +203,7 @@ class HerdrService {
             .then(r => permissionPrompt((r as { read?: { text?: string } }).read?.text ?? ''))
             .catch(() => null);
         const what = prompt ? prompt.question : 'Needs your input';
-        const body = change.title ? `${what} — ${change.title}` : what;
-        send({ paneId: change.pane_id, title, body, ...(prompt ? { actions: 'blocked' as const, screen: prompt.screen } : {}) });
+        send({ paneId: change.pane_id, ...alertText(change, snap, what), ...(prompt ? { actions: 'blocked' as const, screen: prompt.screen } : {}) });
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */
