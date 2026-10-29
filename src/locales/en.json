@@ -3438,6 +3438,7 @@
             "enabled": "Artifacts mode enabled"
         },
         "defaultWorkspace": "Default Project",
+        "listDescription": "Folders the agent works in. The starred project is used for new conversations; without one, each conversation gets a temporary folder.",
         "defaultWorkspaceDescription": "New conversations will use this directory instead of creating a temporary one",
         "setAsDefault": "Set as Default",
         "clearDefault": "Clear Default",

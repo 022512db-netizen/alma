@@ -3436,6 +3436,7 @@
             "enabled": "已启用 Artifacts 模式"
         },
         "defaultWorkspace": "默认项目",
+        "listDescription": "Agent 工作所在的文件夹。新对话会使用标星的项目；没有标星时，每个对话使用一个临时目录。",
         "defaultWorkspaceDescription": "新对话将自动使用此目录，而不是创建临时目录",
         "setAsDefault": "设为默认",
         "clearDefault": "取消默认",
