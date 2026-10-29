@@ -201,6 +201,8 @@ final class AgentStartTests: XCTestCase {
         XCTAssertTrue(AgentsModel.lacksMethod(AgentError(message: "agent.start is not available from the phone")))
         // A start that timed out may already have typed the command.
         XCTAssertFalse(AgentsModel.lacksMethod(AgentError(message: "agent did not become ready")))
+        XCTAssertTrue(AgentsModel.shellNotReady(AgentError(message: "agent target pane w2:pK is not an available shell")))
+        XCTAssertFalse(AgentsModel.shellNotReady(AgentError(message: "agent did not become ready")))
     }
 }
 

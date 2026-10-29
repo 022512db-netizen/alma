@@ -299,20 +299,35 @@ final class AgentsModel {
         return paneID
     }
 
-    /// Starts the agent in a fresh pane. herdr's `agent.start` waits for
-    /// the shell prompt before it types, so a slow shell rc no longer eats
-    /// the command; it can take seconds, so the page opens meanwhile. A
-    /// herdr or Mac without it gets the command typed as before.
+    /// Starts the agent in a fresh pane with herdr's `agent.start`. herdr
+    /// refuses it while the new shell is still reading its rc ("not an
+    /// available shell"), which in a big repo takes seconds, so it's asked
+    /// again until the prompt is up; the page opens meanwhile. A herdr or
+    /// Mac without it, or a shell that never settles, gets the command typed.
     private func start(_ agent: AgentKind, in paneID: String) {
         Task {
-            do {
-                let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
-                try await rpc("agent.start", ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)])
-            } catch let e as AgentError where Self.lacksMethod(e) {
-                try? await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
-                try? await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
-            } catch {}
+            let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
+            for attempt in 0..<60 {
+                do {
+                    try await rpc("agent.start", ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)])
+                    return
+                } catch let e as AgentError where Self.shellNotReady(e) && attempt < 59 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                } catch let e as AgentError where Self.lacksMethod(e) || Self.shellNotReady(e) {
+                    break
+                } catch {
+                    return
+                }
+            }
+            try? await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
+            try? await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
         }
+    }
+
+    /// herdr's answer to `agent.start` in a pane whose shell isn't at its
+    /// prompt yet.
+    nonisolated static func shellNotReady(_ e: AgentError) -> Bool {
+        e.message.contains("not an available shell")
     }
 
     /// herdr's answer to a method it doesn't know, or an older Mac's to one
