@@ -70,12 +70,16 @@ private struct StatusMark: View {
     var size: CGFloat = 38
 
     var body: some View {
+        // The island clips whatever leaves the frame, so the badge's
+        // overhang is room inside it: the icon gives up that corner.
+        let overhang = size * 0.14
         Image("AlmaMark")
             .resizable()
             .interpolation(.high)
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-            .overlay(alignment: .bottomTrailing) { badge.offset(x: size * 0.14, y: size * 0.14) }
+            .frame(width: size - overhang, height: size - overhang)
+            .clipShape(RoundedRectangle(cornerRadius: (size - overhang) * 0.24, style: .continuous))
+            .frame(width: size, height: size, alignment: .topLeading)
+            .overlay(alignment: .bottomTrailing) { badge }
     }
 
     @ViewBuilder
