@@ -235,6 +235,17 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
     /// When the agent wrote it, if the transcript says.
     var time: Date?
 
+    /// A message the phone just sent, shown until the transcript has it.
+    init(sending text: String, id: String = "sending-\(UUID().uuidString)") {
+        self.id = id
+        kind = .user
+        self.text = text
+        images = []
+        tool = nil
+        queued = false
+        time = .now
+    }
+
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string, let kind = j["kind"]?.string.flatMap(Kind.init(rawValue:)) else { return nil }
         self.id = id

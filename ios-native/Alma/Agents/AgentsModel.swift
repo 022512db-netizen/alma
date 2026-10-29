@@ -467,6 +467,9 @@ final class AgentChatModel {
     private(set) var appendCount = 0
     /// Sent while the agent works, not taken in yet.
     private(set) var queued: [HerdrQueuedMessage] = []
+    /// Sent from the phone and shown at once, before the transcript or the
+    /// queue has it: a slow tunnel must not make a sent message look lost.
+    private(set) var sending: [HerdrChatItem] = []
     /// How many items at the front came from "Load earlier". The view lays
     /// those out lazily; the boundary never moves as new items arrive.
     private(set) var olderCount = 0
@@ -605,12 +608,57 @@ final class AgentChatModel {
     }
 
     private func setQueued(_ list: [HerdrQueuedMessage]) {
-        if list != queued { queued = list }
+        guard list != queued else { return }
+        let known = Set(queued.map(\.id))
+        queued = list
+        for q in list where !known.contains(q.id) { arrived(AgentQueuedStack.display(q.text)) }
+    }
+
+    /// Shows `text` as sent. Returns its id for `sent` or `unsend`.
+    func send(_ text: String) -> String {
+        let item = HerdrChatItem(sending: text)
+        sending.append(item)
+        appendCount += 1
+        return item.id
+    }
+
+    /// The Mac took it. It stays until the transcript or the queue shows
+    /// it, or a while in case neither ever does (a pane with no transcript).
+    func sent(_ id: String) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            self?.sending.removeAll { $0.id == id }
+        }
+    }
+
+    /// The Mac didn't take it.
+    func unsend(_ id: String) {
+        sending.removeAll { $0.id == id }
+    }
+
+    /// The real message is here: the one shown for it goes. The transcript
+    /// may have reworded it (a paste, a path), so failing a match the
+    /// oldest one goes.
+    private func arrived(_ text: String?) {
+        guard !sending.isEmpty else { return }
+        let key = Self.normalized(text ?? "")
+        if let i = sending.firstIndex(where: { Self.normalized($0.text ?? "") == key }) {
+            sending.remove(at: i)
+        } else if text != nil {
+            sending.removeFirst()
+        }
+    }
+
+    private static func normalized(_ s: String) -> String {
+        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private func replace(with list: [HerdrChatItem]) {
         items = list
         index = Dictionary(list.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+        // A fresh page: only what it plainly holds is matched.
+        let said = Set(list.suffix(20).filter { $0.kind == .user }.map { Self.normalized($0.text ?? "") })
+        sending.removeAll { said.contains(Self.normalized($0.text ?? "")) }
     }
 
     private func upsert(_ item: HerdrChatItem) {
@@ -619,6 +667,7 @@ final class AgentChatModel {
         } else {
             index[item.id] = items.count
             items.append(item)
+            if item.kind == .user { arrived(item.text) }
         }
     }
 }

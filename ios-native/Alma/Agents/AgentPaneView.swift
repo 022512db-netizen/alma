@@ -338,7 +338,7 @@ private struct AgentChatView: View {
                                turnStart: model.items.last { $0.kind == .user && !$0.queued }?.time)
                         .transition(.floatUp)
                 }
-                AgentComposer(agents: agents, pane: pane, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
+                AgentComposer(agents: agents, pane: pane, chat: model, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
                               focusRequest: composerFocus) {
                     suggestion = nil
@@ -473,7 +473,12 @@ private struct AgentChatView: View {
                         AgentChatItemView(item: item).id(item.id)
                         restartLine(after: item)
                     }
+                    ForEach(model.sending) { item in
+                        AgentChatItemView(item: item).id(item.id)
+                            .transition(.offset(y: 10).combined(with: .opacity))
+                    }
                 }
+                .animation(Motion.snappy, value: model.sending)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .readableColumn()
                 .padding(.top, 12)
@@ -837,6 +842,8 @@ private struct AgentPromptBanner: View {
     @State private var showScreen = false
     /// The choice just sent, ticked until the agent moves on.
     @State private var chosen: String?
+    /// Why the last answer didn't reach the Mac.
+    @State private var failure: String?
     @State private var submitting = false
     /// The "Type something" row being written in, and what is written.
     @State private var editing: String?
@@ -863,6 +870,13 @@ private struct AgentPromptBanner: View {
                 .buttonStyle(.pressable)
                 .foregroundStyle(Theme.Text.secondary)
                 .accessibilityLabel("Show screen")
+            }
+            if let failure {
+                Label("Not sent: \(failure)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+                    .transition(.opacity)
             }
             if let context = prompt?.context {
                 PromptContextView(context: context) { showScreen = true }
@@ -966,11 +980,21 @@ private struct AgentPromptBanner: View {
                 await reread()
             }
         } else {
+            // Shown as chosen at once; a press that doesn't reach the Mac
+            // takes the choice back and says so.
             withAnimation(Motion.bouncy) { chosen = option.number }
             Task {
                 guard let now = await confirm(seen) else { return }
-                try? await press(option.number, row: now.row(ofOption: index), in: now)
-                if option.label.hasPrefix("Chat about this") { onChat() }
+                do {
+                    try await press(option.number, row: now.row(ofOption: index), in: now)
+                    if option.label.hasPrefix("Chat about this") { onChat() }
+                } catch {
+                    withAnimation(Motion.snappy) {
+                        chosen = nil
+                        failure = error.localizedDescription
+                    }
+                    Haptics.notify(.error)
+                }
             }
         }
     }
@@ -989,7 +1013,18 @@ private struct AgentPromptBanner: View {
     /// Anything else (answered on the Mac, a new question drawn) shows in
     /// the banner instead, and nothing is sent.
     private func confirm(_ seen: PendingPrompt) async -> PendingPrompt? {
-        guard let text = try? await agents.screen(pane, ansi: true) else { return nil }
+        let text: String
+        do {
+            text = try await agents.screen(pane, ansi: true)
+            if failure != nil { withAnimation(Motion.snappy) { failure = nil } }
+        } catch {
+            withAnimation(Motion.snappy) {
+                chosen = nil
+                failure = error.localizedDescription
+            }
+            Haptics.notify(.error)
+            return nil
+        }
         screen = text
         let now = PendingPrompt.parse(ANSIText.strip(text))
         guard let now, now.isSameQuestion(as: seen) else {
@@ -1069,6 +1104,8 @@ private struct AgentPromptBanner: View {
 private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane
+    /// Where a message shows the moment it's sent.
+    var chat: AgentChatModel? = nil
     var placeholder = "Message"
     var suggestion: String? = nil
     var focusRequest = 0
@@ -1322,19 +1359,34 @@ private struct AgentComposer: View {
         send(message)
     }
 
+    /// Sent at once: the field clears and the message shows in the chat
+    /// before the Mac answers. Only a failure takes it back, into the
+    /// field again with the reason.
     private func send(_ message: String) {
         guard !message.isEmpty, !sending else { return }
         sending = true
         error = nil
+        let typed = text
+        let attached = attachments
+        text = ""
+        attachments = []
+        let shown = chat?.send(message)
+        Haptics.notify(.success)
+        onSent()
         Task {
             defer { sending = false }
             do {
                 try await agents.prompt(pane, message)
-                text = ""
-                attachments = []
-                Haptics.notify(.success)
-                onSent()
+                if let shown { chat?.sent(shown) }
             } catch {
+                if let shown { chat?.unsend(shown) }
+                // Whatever was typed since stays; the message comes back
+                // only into an empty field.
+                if text.isEmpty && attachments.isEmpty {
+                    text = typed.isEmpty ? message : typed
+                    attachments = attached
+                }
+                Haptics.notify(.error)
                 self.error = error.localizedDescription
             }
         }
