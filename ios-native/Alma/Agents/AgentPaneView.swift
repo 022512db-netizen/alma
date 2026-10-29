@@ -1190,7 +1190,7 @@ private struct AgentComposer: View {
                     Haptics.selection()
                     withAnimation(Motion.settle) { showKeys.toggle() }
                 } label: {
-                    Image(systemName: showKeys ? "keyboard.chevron.compact.down" : "command")
+                    Image(systemName: "command")
                         .font(.body.weight(.medium))
                         .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
                         .frame(width: 36, height: 36)

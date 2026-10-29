@@ -710,6 +710,10 @@ struct AgentScreenView: View {
                 .frame(minWidth: viewport.width, alignment: .leading)
             }
             .defaultScrollAnchor(.bottomLeading)
+            // The keyboard goes with a drag or a tap on the screen: a
+            // third-party keyboard on an iPad has no key to put it away.
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { lineFocused = false }
             .onChange(of: feed.lineCount) { _, _ in proxy.scrollTo("end", anchor: .bottomLeading) }
             .softScrollEdges()
             // Fill the page whatever the text's width.
@@ -791,13 +795,12 @@ struct AgentScreenView: View {
                         Haptics.selection()
                         withAnimation(Motion.settle) { showKeys.toggle() }
                     } label: {
-                        Image(systemName: showKeys ? "keyboard.chevron.compact.down" : "command")
+                        Image(systemName: "command")
                             .font(.body.weight(.medium))
                             .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
                             .frame(width: 36, height: 36)
                             .contentShape(Circle())
                             .floatingChrome(Circle(), tint: showKeys ? Theme.accent : nil)
-                            .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
@@ -812,6 +815,21 @@ struct AgentScreenView: View {
                         .padding(.vertical, 8)
                         .frame(minHeight: 36)
                         .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
+                    if lineFocused {
+                        Button {
+                            lineFocused = false
+                        } label: {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(Theme.Text.primary)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                                .floatingChrome(Circle())
+                        }
+                        .buttonStyle(.pressable)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .accessibilityLabel("Hide keyboard")
+                    }
                     Button(action: send) {
                         Image(systemName: "return")
                             .font(.body.weight(.bold))
@@ -824,6 +842,7 @@ struct AgentScreenView: View {
                     .accessibilityLabel("Send")
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
+                .animation(Motion.snappy, value: lineFocused)
             }
             .padding(.bottom, 8)
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
