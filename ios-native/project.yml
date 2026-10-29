@@ -35,6 +35,9 @@ packages:
     url: https://github.com/migueldeicaza/SwiftTerm
     # 1.99 renamed the TerminalView APIs TerminalView.swift uses; stay on 1.20.x.
     minorVersion: "1.20.0"
+  # sherpa-onnx's C API + onnxruntime, for local SenseVoice dictation.
+  SherpaOnnx:
+    path: Packages/SherpaOnnx
 targets:
   Alma:
     type: application
@@ -48,6 +51,8 @@ targets:
       - package: Highlightr
       - package: WebRTC
       - package: SwiftTerm
+      - package: SherpaOnnx
+        product: SherpaOnnxC
     info:
       path: Alma/Info.plist
       properties:

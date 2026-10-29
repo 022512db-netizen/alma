@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
+    @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.apple.rawValue
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
     @State private var adding = false
@@ -139,6 +140,13 @@ struct SettingsView: View {
                         TerminalSchemePicker()
                     } label: {
                         LabeledContent("Color scheme", value: TerminalScheme.title(of: .init(rawValue: terminalSchemeRaw)))
+                    }
+                }
+                Section("Voice Input") {
+                    NavigationLink {
+                        VoiceInputSettings()
+                    } label: {
+                        LabeledContent("Engine", value: (DictationEngine(rawValue: dictationEngineRaw) ?? .apple).title)
                     }
                 }
                 Section("About") {
