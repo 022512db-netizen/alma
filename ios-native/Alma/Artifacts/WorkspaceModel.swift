@@ -245,3 +245,19 @@ final class WorkspaceModel {
         }
     }
 }
+
+extension WorkspaceModel: FileSource {
+    var hasNoFolder: Bool { workspaceMissing || workspaceId == nil }
+
+    func fileContent(_ path: String) async throws -> FileContent {
+        guard let api, let workspaceId else { throw APIError(status: 0, message: "No workspace.") }
+        return try await api.fileContent(workspaceId: workspaceId, path: path)
+    }
+
+    func fileBytes(_ path: String) async throws -> Data {
+        guard let api, let workspaceId else { throw APIError(status: 0, message: "No workspace.") }
+        return try await api.fileBytes(workspaceId: workspaceId, path: path)
+    }
+
+    func version(of path: String) -> Int? { fileVersions[path] }
+}

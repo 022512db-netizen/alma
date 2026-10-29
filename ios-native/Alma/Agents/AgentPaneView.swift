@@ -17,6 +17,7 @@ struct AgentPaneView: View {
     /// is only told to show, and unwraps the model inside, can come up
     /// before it sees the model and stay empty.
     @State private var desktop: ScreenLiveModel?
+    @State private var files: AgentFilesModel?
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
     @State private var lastPane: HerdrPane?
@@ -82,8 +83,16 @@ struct AgentPaneView: View {
                 // ran under the buttons.
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("More", systemImage: "ellipsis") {
-                        if let cwd = pane.cwd {
-                            Section(pane.shortCwd ?? cwd) {
+                        // The whole title, which the bar may have cut short.
+                        Section(agents.snapshot.name(of: pane)) {
+                            if let cwd = pane.cwd {
+                                Button {
+                                    Haptics.selection()
+                                    if let backend = app.backend { files = AgentFilesModel(paneID: paneID, backend: backend) }
+                                } label: {
+                                    Label("Browse Files", systemImage: "folder")
+                                    Text(pane.shortCwd ?? cwd)
+                                }
                                 Button("Copy Path", systemImage: "doc.on.doc") {
                                     UIPasteboard.general.string = cwd
                                     Haptics.selection()
@@ -112,6 +121,9 @@ struct AgentPaneView: View {
                 }
             }
             #endif
+            .sheet(item: $files) { files in
+                AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? "Files")
+            }
             .sheet(item: $desktop) { desktop in
                 NavigationStack {
                     ScreenLiveView(live: desktop)

@@ -12,7 +12,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { WebSocket } from 'ws';
+import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
+import { paneFilePath } from './files';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes } from './mutes';
@@ -195,6 +197,11 @@ class HerdrService {
     /** The agent session a pane is in, as the snapshot says: no file lookups. */
     sessionOf(paneId: string): string | null {
         return this.paneSession(paneId)?.agent_session?.value ?? null;
+    }
+
+    /** The folder a pane's agent works in, as herdr reports it. */
+    cwdOf(paneId: string): string | null {
+        return this.paneSession(paneId)?.cwd || null;
     }
 
     private paneSession(paneId: string): PaneSession | null {
@@ -406,6 +413,59 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.setHeader('Content-Type', type);
         res.setHeader('Cache-Control', 'private, max-age=60');
         fs.createReadStream(p).pipe(res);
+    });
+
+    // The pane's folder for the phone to browse, read-only. Paths are
+    // relative to it and never lead out (see paneFilePath).
+    const paneRoot = (req: Request, res: Response): string | null => {
+        const cwd = svc.cwdOf(String(req.query.pane ?? ''));
+        if (!cwd) {
+            res.status(404).json({ error: 'no folder for this pane' });
+            return null;
+        }
+        return cwd;
+    };
+
+    app.get('/api/herdr/files', async (req: Request, res: Response) => {
+        const root = paneRoot(req, res);
+        if (!root) return;
+        const real = paneFilePath(root, '');
+        if (!real) return res.status(404).json({ error: 'folder not found' });
+        try {
+            const files = await buildFileTreeShared(real, { showHiddenFiles: req.query.showHiddenFiles === 'true' });
+            res.json({ files, root });
+        } catch (err) {
+            res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.get('/api/herdr/files/content', async (req: Request, res: Response) => {
+        const root = paneRoot(req, res);
+        if (!root) return;
+        const file = paneFilePath(root, String(req.query.path ?? ''));
+        if (!file) return res.status(404).json({ error: 'File not found' });
+        const maxBytes = Number.parseInt(String(req.query.maxBytes ?? ''), 10);
+        try {
+            // Absolute: already resolved and checked above.
+            res.json(await getFileContent('', file, { maxBytes: Number.isFinite(maxBytes) ? maxBytes : undefined }));
+        } catch (err) {
+            res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.get('/api/herdr/files/binary', (req: Request, res: Response) => {
+        const root = paneRoot(req, res);
+        if (!root) return;
+        const file = paneFilePath(root, String(req.query.path ?? ''));
+        let st: fs.Stats | null = null;
+        try {
+            st = file ? fs.statSync(file) : null;
+        } catch {
+            /* gone since */
+        }
+        if (!file || !st?.isFile()) return res.status(404).json({ error: 'File not found' });
+        if (st.size > 50 * 1024 * 1024) return res.status(413).json({ error: 'Too large to preview' });
+        res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-store' } });
     });
 
     // An image or file from the phone. Its path goes into the prompt; Claude

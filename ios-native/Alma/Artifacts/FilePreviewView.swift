@@ -10,7 +10,7 @@ import UIKit
 import WebKit
 
 struct FilePreviewView: View {
-    let ws: WorkspaceModel
+    let ws: any FileSource
     let path: String
 
     @State private var content: FileContent?
@@ -112,7 +112,7 @@ struct FilePreviewView: View {
             }
         }
         .task(id: path) { await load() }
-        .onChange(of: ws.fileVersions[path]) { _, _ in Task { await load(quiet: true) } }
+        .onChange(of: ws.version(of: path)) { _, _ in Task { await load(quiet: true) } }
     }
 
     private func imageBody(_ image: UIImage) -> some View {
@@ -155,23 +155,20 @@ struct FilePreviewView: View {
     }
 
     private func load(quiet: Bool = false) async {
-        guard let api = ws.api, let wid = ws.workspaceId else {
-            error = "No workspace."; loading = false; return
-        }
         if !quiet { loading = true }
         do {
             if isImage {
-                let data = try await api.fileBytes(workspaceId: wid, path: path)
+                let data = try await ws.fileBytes(path)
                 guard let img = UIImage(data: data) else { throw APIError(status: 0, message: "Not a readable image.") }
                 image = img
             } else if isDocument {
-                let data = try await api.fileBytes(workspaceId: wid, path: path)
+                let data = try await ws.fileBytes(path)
                 let url = try Self.documentCopy(data, name: name)
                 document = url
                 documentRevision += 1
                 shareURL = url
             } else {
-                let c = try await api.fileContent(workspaceId: wid, path: path)
+                let c = try await ws.fileContent(path)
                 content = c
                 shareURL = c.tooLarge || c.truncated ? nil : Self.shareCopy(c.content, name: name)
             }

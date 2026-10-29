@@ -113,7 +113,7 @@ struct WorkspaceSheet: View {
 // MARK: - Files
 
 struct FolderView: View {
-    let ws: WorkspaceModel
+    let ws: any FileSource
     /// nil = workspace root.
     let folder: String?
 
@@ -121,7 +121,7 @@ struct FolderView: View {
 
     var body: some View {
         Group {
-            if ws.workspaceMissing || ws.workspaceId == nil {
+            if ws.hasNoFolder {
                 ContentUnavailableView("No project", systemImage: "folder.badge.questionmark",
                                        description: Text("This chat isn't in a project, so there are no files to browse."))
             } else if !ws.filesLoaded {
