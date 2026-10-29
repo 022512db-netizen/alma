@@ -115,9 +115,19 @@ function ThinkingView({ text }: { text: string }) {
 }
 
 function NoticeView({ text }: { text: string }) {
+    const [open, setOpen] = useState(false);
+    // The clamp sits on the inner span: on the padded box it clips at the
+    // padding edge, so half of the fifth line shows under the ellipsis.
     return (
         <div className="flex justify-center">
-            <span className="line-clamp-4 max-w-[80%] rounded-lg bg-muted/60 px-2.5 py-1.5 text-center text-[11.5px] text-muted-foreground">{text.trim()}</span>
+            <button
+                type="button"
+                onClick={() => setOpen(o => !o)}
+                aria-expanded={open}
+                className="max-w-[80%] cursor-default rounded-lg bg-muted/60 px-2.5 py-1.5 text-center text-[11.5px] text-muted-foreground"
+            >
+                <span className={cn('select-text whitespace-pre-wrap break-words', !open && 'line-clamp-4')}>{text.trim()}</span>
+            </button>
         </div>
     );
 }
