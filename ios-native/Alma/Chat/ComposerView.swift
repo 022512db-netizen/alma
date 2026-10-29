@@ -2,6 +2,7 @@
 // button. Photos are downscaled and inlined as data URLs; other files are
 // inlined as-is (text-like ones become text on the Mac side).
 
+import AVFoundation
 import ImageIO
 import PhotosUI
 import SwiftUI
@@ -92,7 +93,7 @@ struct ComposerView: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
-                    Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+                    Button { showPhotos = true } label: { Label("Photos & Videos", systemImage: "photo.on.rectangle") }
                         .disabled(!hasVision)
                     Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
                         .disabled(!hasVision)
@@ -158,10 +159,11 @@ struct ComposerView: View {
         .onAppear { if text.isEmpty, model.editing == nil { restoreDraft() } }
         .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
-        .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .any(of: [.images, .videos]))
         .onChange(of: pickerItems) { _, items in
             Task {
                 for item in items {
+                    if VideoExport.isVideo(item) { await addVideo(item); continue }
                     if let data = try? await item.loadTransferable(type: Data.self) { await addImage { AttachmentImage.jpeg(from: data) } }
                 }
                 pickerItems = []
@@ -224,6 +226,24 @@ struct ComposerView: View {
         Haptics.selection()
         let n = attachments.count + 1
         attachments.append(ComposerAttachment(kind: .image(preview), dataURL: dataURL, mediaType: "image/jpeg", filename: "photo-\(n).jpg"))
+    }
+
+    /// A video rides in the message itself, so it goes small: 540p, and
+    /// lower still when that is too big for the trip to the computer.
+    private func addVideo(_ item: PhotosPickerItem) async {
+        let limit = 15 * 1024 * 1024
+        do {
+            for preset in [AVAssetExportPreset960x540, AVAssetExportPresetMediumQuality] {
+                let video = try await VideoExport.mp4(from: item, preset: preset)
+                defer { video.discard() }
+                guard video.bytes <= limit else { continue }
+                add(data: try Data(contentsOf: video.url), filename: video.name)
+                return
+            }
+            attachError = "This video is too long to send. Try a shorter clip."
+        } catch {
+            attachError = error.localizedDescription
+        }
     }
 
     private func add(fileAt url: URL) {

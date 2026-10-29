@@ -433,6 +433,39 @@ final class AgentsModel {
         return path
     }
 
+    /// A file too big for one request through the relay (32 MiB a message)
+    /// goes up in parts, appended in order on the Mac.
+    func upload(file url: URL, mimeType: String, name: String) async throws -> String {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let part = 8 * 1024 * 1024
+        if data.count <= part { return try await upload(data, mimeType: mimeType, name: name) }
+        let id = UUID().uuidString
+        var offset = 0
+        while offset < data.count {
+            let end = min(offset + part, data.count)
+            let done = end == data.count
+            var c = URLComponents()
+            c.path = "/api/herdr/upload"
+            c.queryItems = [
+                URLQueryItem(name: "name", value: name), URLQueryItem(name: "upload", value: id),
+                URLQueryItem(name: "offset", value: String(offset)),
+            ] + (done ? [URLQueryItem(name: "done", value: "1")] : [])
+            let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": mimeType], body: data.subdata(in: offset..<end))
+            guard r.isOK else {
+                if r.status == 415 { throw AgentError(message: "Update Alma on your computer to send files.") }
+                throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
+            }
+            if done {
+                guard let path = r.json?["path"]?.string else { throw AgentError(message: "Upload failed.") }
+                return path
+            }
+            // An older Alma saves each part as a file of its own.
+            guard r.json?["received"] != nil else { throw AgentError(message: "Update Alma on your computer to send videos.") }
+            offset = end
+        }
+        throw AgentError(message: "Upload failed.")
+    }
+
     /// The first string found under `key` anywhere in a value.
     private static func first(_ key: String, in value: JSONValue) -> String? {
         switch value {

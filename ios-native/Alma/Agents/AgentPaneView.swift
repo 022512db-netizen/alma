@@ -1131,6 +1131,7 @@ private struct AgentComposer: View {
         var thumbnail: UIImage?
         var name: String?
         var path: String?
+        var isVideo = false
     }
 
     private var canSend: Bool {
@@ -1163,7 +1164,7 @@ private struct AgentComposer: View {
                                         Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                                     }
                                     .offset(x: 6, y: -6)
-                                    .accessibilityLabel(a.thumbnail == nil ? "Remove file" : "Remove photo")
+                                    .accessibilityLabel(a.isVideo ? "Remove video" : a.thumbnail == nil ? "Remove file" : "Remove photo")
                                 }
                         }
                     }
@@ -1173,7 +1174,7 @@ private struct AgentComposer: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
-                    Button("Photos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                    Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                     Button("Files", systemImage: "folder") { choosingFiles = true }
                 } label: {
                     Image(systemName: "plus")
@@ -1226,7 +1227,7 @@ private struct AgentComposer: View {
         .animation(Motion.snappy, value: text.isEmpty)
         .animation(Motion.snappy, value: attachments.map(\.id))
         .animation(Motion.snappy, value: error)
-        .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: 6, matching: .images)
+        .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls.prefix(6) { Task { await attach(file: url) } }
@@ -1282,6 +1283,7 @@ private struct AgentComposer: View {
     }
 
     private func attach(_ item: PhotosPickerItem) async {
+        if VideoExport.isVideo(item) { return await attach(video: item) }
         guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
         // HEIC from the library goes up as JPEG, which every agent can read.
         let (body, mime): (Data, String) = item.supportedContentTypes.contains(.png)
@@ -1315,6 +1317,30 @@ private struct AgentComposer: View {
         await upload(nil, data, mime, name: url.lastPathComponent)
     }
 
+    /// A video goes up as a 720p MP4 under its own name; the chip shows
+    /// right away and fills in its still once the conversion is done.
+    private func attach(video item: PhotosPickerItem) async {
+        var attachment = Attachment(isVideo: true)
+        attachments.append(attachment)
+        Haptics.selection()
+        do {
+            let video = try await VideoExport.mp4(from: item)
+            defer { video.discard() }
+            guard video.bytes <= 200_000_000 else {
+                throw VideoExportError(errorDescription: "\(video.name) is over 200 MB.")
+            }
+            guard let i = attachments.firstIndex(where: { $0.id == attachment.id }) else { return }
+            attachments[i].thumbnail = video.thumbnail
+            attachments[i].name = video.name
+            attachment = attachments[i]
+            let path = try await agents.upload(file: video.url, mimeType: "video/mp4", name: video.name)
+            if let i = attachments.firstIndex(where: { $0.id == attachment.id }) { attachments[i].path = path }
+        } catch {
+            attachments.removeAll { $0.id == attachment.id }
+            self.error = error.localizedDescription
+        }
+    }
+
     @ViewBuilder private func preview(_ a: Attachment) -> some View {
         if let thumbnail = a.thumbnail {
             Image(uiImage: thumbnail)
@@ -1322,6 +1348,11 @@ private struct AgentComposer: View {
                 .scaledToFill()
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay { if a.isVideo && a.path != nil { VideoBadge() } }
+        } else if a.isVideo {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.Text.primary.opacity(0.06))
+                .frame(width: 64, height: 64)
         } else {
             VStack(spacing: 4) {
                 Image(systemName: "doc").font(.title3).foregroundStyle(Theme.Text.secondary)

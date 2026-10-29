@@ -81,6 +81,47 @@ export function uploadName(value: unknown): string | undefined {
     return name || undefined;
 }
 
+/**
+ * One piece of a file too big for a single request: the relay caps a message
+ * at 32 MiB, so a video comes over in parts, appended in order under the
+ * upload's id. Returns the bytes held so far, or an error when a part is out
+ * of order (the phone starts over) or the id is not one the phone made.
+ */
+export function appendUploadPart(
+    dataDir: string,
+    id: unknown,
+    offset: number,
+    body: Buffer,
+): { file: string; size: number } | { error: string; status: number } {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(id)) return { error: 'bad upload id', status: 400 };
+    if (!Number.isSafeInteger(offset) || offset < 0) return { error: 'bad offset', status: 400 };
+    const dir = path.join(dataDir, 'uploads', '.partial');
+    const file = path.join(dir, id);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (offset === 0) {
+        // An upload the phone gave up on is left behind; a day on, it goes.
+        for (const old of fs.readdirSync(dir)) {
+            try {
+                const p = path.join(dir, old);
+                if (Date.now() - fs.statSync(p).mtimeMs > 86_400_000) fs.rmSync(p, { force: true });
+            } catch {
+                /* gone already */
+            }
+        }
+        fs.writeFileSync(file, body, { mode: 0o600 });
+        return { file, size: body.length };
+    }
+    let size: number;
+    try {
+        size = fs.statSync(file).size;
+    } catch {
+        return { error: 'unknown upload', status: 409 };
+    }
+    if (size !== offset) return { error: `expected offset ${size}`, status: 409 };
+    fs.appendFileSync(file, body);
+    return { file, size: size + body.length };
+}
+
 const FILE_TYPES: Record<string, string> = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
@@ -482,9 +523,33 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 
     // An image or file from the phone. Its path goes into the prompt; Claude
     // Code attaches image paths it is given and reads any other file. A file
-    // keeps its name (`?name=`), in a folder of its own.
+    // keeps its name (`?name=`), in a folder of its own. A big one comes in
+    // parts (`?upload=<id>&offset=<n>`, the last with `&done=1`); each part
+    // before the last answers with the bytes held so far.
     app.post('/api/herdr/upload', express.raw({ type: () => true, limit: '30mb' }), (req: Request, res: Response) => {
         const name = uploadName(req.query.name);
+        if (req.query.upload !== undefined) {
+            if (!name) return res.status(400).send('a file in parts needs a name');
+            if (!Buffer.isBuffer(req.body)) return res.status(400).send('empty upload');
+            let part: ReturnType<typeof appendUploadPart>;
+            try {
+                part = appendUploadPart(options.dataDir, req.query.upload, Number(req.query.offset), req.body);
+            } catch (err) {
+                return res.status(500).send(err instanceof Error ? err.message : String(err));
+            }
+            if ('error' in part) return res.status(part.status).json({ error: part.error });
+            if (req.query.done !== '1') return res.json({ received: part.size });
+            const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+            const dir = path.join(options.dataDir, 'uploads', `${stamp}-${crypto.randomBytes(4).toString('hex')}`);
+            const file = path.join(dir, name);
+            try {
+                fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+                fs.renameSync(part.file, file);
+            } catch (err) {
+                return res.status(500).send(err instanceof Error ? err.message : String(err));
+            }
+            return res.json({ path: file });
+        }
         const ext =
             UPLOAD_TYPES[
                 String(req.headers['content-type'] ?? '')
