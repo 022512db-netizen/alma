@@ -17,7 +17,142 @@ struct AgentChatItemView: View {
     }
 }
 
+/// One row of the transcript: a message, or the run of tool calls and
+/// thinking between two messages.
+struct AgentChatGroup: Identifiable {
+    var items: [HerdrChatItem]
+    var id: String { items[0].id }
+    var isSteps: Bool { items[0].isStep }
+
+    static func grouping(_ items: some Sequence<HerdrChatItem>) -> [AgentChatGroup] {
+        var out: [AgentChatGroup] = []
+        for item in items {
+            if item.isStep, let last = out.last, last.isSteps {
+                out[out.count - 1].items.append(item)
+            } else {
+                out.append(AgentChatGroup(items: [item]))
+            }
+        }
+        return out
+    }
+}
+
+struct AgentChatGroupView: View {
+    let group: AgentChatGroup
+
+    var body: some View {
+        if group.isSteps {
+            AgentStepsGroup(items: group.items)
+        } else {
+            AgentChatItemView(item: group.items[0])
+        }
+    }
+}
+
+/// A run of tool calls and thinking, folded to one quiet line ("Ran 4
+/// commands, edited 2 files"); open, it shows each call as before. The
+/// desktop's StepsGroup.
+private struct AgentStepsGroup: View {
+    let items: [HerdrChatItem]
+    @State private var open = false
+
+    private var tools: [HerdrToolCall] { items.compactMap(\.tool) }
+
+    var body: some View {
+        let tools = tools
+        if tools.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(items) { AgentChatItemView(item: $0) }
+            }
+        } else {
+            let running = tools.first { !$0.done }
+            let images = tools.flatMap(\.resultImages)
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(Motion.snappy) { open.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        if running != nil { ProgressView().controlSize(.mini) }
+                        Text(running.map { $0.summary ?? $0.name } ?? Self.summary(tools))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if running == nil, tools.contains(where: \.isError) {
+                            Image(systemName: "exclamationmark.circle").font(.caption)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if open {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(items) { AgentChatItemView(item: $0) }
+                    }
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
+                } else if !images.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 200) }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private enum Kind: CaseIterable { case command, edit, read, search, web, agent, other }
+
+    private static func kind(_ name: String) -> Kind {
+        switch name.lowercased() {
+        case "bash", "bashoutput", "shell", "exec_command", "local_shell": .command
+        case "edit", "multiedit", "write", "notebookedit", "apply_patch": .edit
+        case "read", "view", "read_file": .read
+        case "grep", "glob", "ls", "find", "search": .search
+        case "webfetch", "websearch", "web_search": .web
+        case "task", "agent": .agent
+        default: .other
+        }
+    }
+
+    private static func phrase(_ kind: Kind, _ n: Int) -> String {
+        let s = n == 1 ? "" : "s"
+        return switch kind {
+        case .command: "ran \(n) command\(s)"
+        case .edit: "edited \(n) file\(s)"
+        case .read: "read \(n) file\(s)"
+        case .search: n == 1 ? "searched once" : "searched \(n) times"
+        case .web: "looked up \(n) page\(s)"
+        case .agent: "ran \(n) subagent\(s)"
+        case .other: "\(n) other step\(s)"
+        }
+    }
+
+    /// What a run of tool calls did, in a line; a file edited twice counts once.
+    static func summary(_ tools: [HerdrToolCall]) -> String {
+        var counts: [Kind: Int] = [:]
+        var files = Set<String>()
+        for tool in tools {
+            let kind = kind(tool.name)
+            if kind == .edit, let path = tool.string("file_path") ?? tool.string("path") {
+                if !files.insert(path).inserted { continue }
+            }
+            counts[kind, default: 0] += 1
+        }
+        let line = Kind.allCases.compactMap { k in counts[k].map { phrase(k, $0) } }.joined(separator: ", ")
+        return line.prefix(1).uppercased() + line.dropFirst()
+    }
+}
+
 extension HerdrChatItem {
+    var isStep: Bool { kind == .tool || kind == .thinking }
+
     /// The row's images in the order it shows them, for paging in the lightbox.
     var imageURLs: [String] {
         let paths: [String]

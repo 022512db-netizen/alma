@@ -385,8 +385,8 @@ private struct AgentChatView: View {
 
     /// Where the new process starts: "Restarted · 18:32".
     @ViewBuilder
-    private func restartLine(after item: HerdrChatItem) -> some View {
-        if let restart, restart.anchored, restart.afterItemID == item.id, let at = restart.finished {
+    private func restartLine(after group: AgentChatGroup) -> some View {
+        if let restart, restart.anchored, group.items.contains(where: { $0.id == restart.afterItemID }), let at = restart.finished {
             HStack(spacing: 8) {
                 VStack { Divider() }
                 Label("Restarted · \(at.formatted(date: .omitted, time: .shortened))", systemImage: "arrow.clockwise")
@@ -464,14 +464,15 @@ private struct AgentChatView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                         }
-                        ForEach(model.items[..<split]) { item in
-                            AgentChatItemView(item: item).id(item.id)
-                            restartLine(after: item)
+                        ForEach(AgentChatGroup.grouping(model.items[..<split])) { group in
+                            AgentChatGroupView(group: group).id(group.id)
+                            restartLine(after: group)
                         }
                     }
-                    ForEach(model.items[split...]) { item in
-                        AgentChatItemView(item: item).id(item.id)
-                        restartLine(after: item)
+                    // Tool calls and thinking between two messages fold into one line.
+                    ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
+                        AgentChatGroupView(group: group).id(group.id)
+                        restartLine(after: group)
                     }
                     ForEach(model.sending) { item in
                         AgentChatItemView(item: item).id(item.id)
