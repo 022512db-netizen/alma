@@ -25,6 +25,7 @@ import {
 } from '@/lib/herdr/prompt';
 import { stripAnsi } from '@/lib/herdr/terminal';
 import { TerminalText } from './ScreenView';
+import almaBusyUrl from '@/assets/alma-busy.png';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -35,6 +36,11 @@ export function stopwatch(ms: number): string {
     const m = Math.floor((s % 3600) / 60);
     const ss = String(s % 60).padStart(2, '0');
     return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/** Alma at her laptop, typing away, as on iOS. Still under Reduce Motion. */
+function AlmaBusy() {
+    return <span aria-hidden className="alma-busy size-6 shrink-0" style={{ backgroundImage: `url(${almaBusyUrl})` }} />;
 }
 
 const BAR =
@@ -50,8 +56,8 @@ export function WorkingBar({ store, pane, activity, turnStart }: { store: Agents
     const start = ts !== undefined && ts < appeared + 60_000 && appeared - ts < 6 * 3600_000 ? ts : appeared;
     return (
         <div className={BAR}>
-            <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" strokeWidth={2.5} />
-            <span className="min-w-0 flex-1 truncate text-left text-[13px] text-foreground">{activity ?? t('herdr.pane.working')}</span>
+            <AlmaBusy />
+            <span className="min-w-0 flex-1 truncate text-left text-[13px] text-muted-foreground">{activity ?? t('herdr.pane.working')}</span>
             <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{stopwatch(now - start)}</span>
             <button
                 type="button"

@@ -137,6 +137,37 @@
     animation: project-row-exit 0.16s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
+/* AlmaBusy (herdr's working bar): Alma typing at her laptop, 32 frames of a
+   4-second loop laid out 8 across by 4 down. x walks a row each second, y a
+   row every 4 — two properties, so the two step animations don't fight.
+   Percentages place the sheet by (box - sheet) × p, so frame k of n columns
+   sits at k/(n-1); the end values are frame n, the wrap back to 0. */
+@keyframes alma-busy-x {
+    to {
+        background-position-x: calc(800% / 7);
+    }
+}
+
+@keyframes alma-busy-y {
+    to {
+        background-position-y: calc(400% / 3);
+    }
+}
+
+.alma-busy {
+    background-size: 800% 400%;
+    background-position: 0 0;
+    animation:
+        alma-busy-x 1s steps(8) infinite,
+        alma-busy-y 4s steps(4) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .alma-busy {
+        animation: none;
+    }
+}
+
 @keyframes indeterminate {
     0% {
         transform: translateX(-100%);
