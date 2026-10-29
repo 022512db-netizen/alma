@@ -86,6 +86,15 @@ const HEARTBEAT_INTERVAL_MS = 15_000;
  */
 const REGISTER_TIMEOUT_MS = 20_000;
 export const REGISTER_TIMEOUT_MESSAGE = `The relay did not answer within ${REGISTER_TIMEOUT_MS / 1000} s; check this computer's network or proxy`;
+/**
+ * Last line of defense against any other way to hang on "Connecting…": every
+ * dial either registers or fails within REGISTER_TIMEOUT_MS and the next one
+ * starts within RECONNECT_MAX_MS, so a dial older than both that still has not
+ * registered is stuck (a lost timer, a promise that never settled). The
+ * watchdog throws it away and dials fresh.
+ */
+const DIAL_STUCK_MS = REGISTER_TIMEOUT_MS + RECONNECT_MAX_MS + 15_000;
+const WATCHDOG_INTERVAL_MS = 15_000;
 /** Relay close code: another agent registered the same pairing. */
 export const RELAY_CLOSE_REPLACED = 4000;
 export const REPLACED_MESSAGE = 'Another Alma desktop took over this pairing';
@@ -113,6 +122,9 @@ export class MobileRelayClient {
     private registerTimer: NodeJS.Timeout | null = null;
     private reconnectDelay = RECONNECT_MIN_MS;
     private heartbeatTimer: NodeJS.Timeout | null = null;
+    private watchdogTimer: NodeJS.Timeout | null = null;
+    /** When the dial now in flight started; null once registered. */
+    private dialStartedAt: number | null = null;
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
     private e2eResponders = new Map<string, RelayE2EResponder>();
@@ -143,7 +155,19 @@ export class MobileRelayClient {
 
     start(): void {
         this.stopped = false;
+        this.startWatchdog();
         this.connect();
+    }
+
+    private startWatchdog(): void {
+        if (this.watchdogTimer) return;
+        this.watchdogTimer = setInterval(() => {
+            if (this.stopped || this.state === 'connected' || this.state === 'replaced') return;
+            if (this.dialStartedAt === null || Date.now() - this.dialStartedAt < DIAL_STUCK_MS) return;
+            console.warn(`[MobileRelay] Still not registered after ${Math.round((Date.now() - this.dialStartedAt) / 1000)} s; dialing again`);
+            this.reconnect();
+        }, WATCHDOG_INTERVAL_MS);
+        this.watchdogTimer.unref?.();
     }
 
     /**
@@ -158,6 +182,7 @@ export class MobileRelayClient {
         }
         this.reconnectDelay = RECONNECT_MIN_MS;
         this.stopped = false;
+        this.startWatchdog();
         this.stopHeartbeat();
         if (this.ws) {
             const ws = this.ws;
@@ -177,6 +202,11 @@ export class MobileRelayClient {
         this.stopped = true;
         this.stopHeartbeat();
         this.clearRegisterTimer();
+        if (this.watchdogTimer) {
+            clearInterval(this.watchdogTimer);
+            this.watchdogTimer = null;
+        }
+        this.dialStartedAt = null;
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -196,6 +226,7 @@ export class MobileRelayClient {
 
     private connect(): void {
         if (this.stopped) return;
+        this.dialStartedAt = Date.now();
         // A retry after a failure keeps showing that failure until the relay
         // registers us; flipping back to "Connecting…" hid why it kept failing.
         if (this.state !== 'error') this.setState('connecting');
@@ -404,6 +435,7 @@ export class MobileRelayClient {
         switch (frame.t) {
             case 'registered':
                 this.clearRegisterTimer();
+                this.dialStartedAt = null;
                 this.lastError = null;
                 this.connectedAt = Date.now();
                 this.setState('connected');

@@ -209,4 +209,38 @@ describe('MobileRelayClient replaced by another desktop', () => {
         expect(client.getStatus()).toMatchObject({ state: 'error', lastError: 'Invalid relay token' });
         client.stop();
     });
+
+    it('a dial that never settles is thrown away and redialed by the watchdog', async () => {
+        const client = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false });
+        client.start();
+        await flush();
+        // Lose the register timer: neither 'open', 'error' nor the timeout ever fires.
+        (client as unknown as { clearRegisterTimer(): void }).clearRegisterTimer();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(sockets).toHaveLength(1);
+        expect(client.getStatus().state).toBe('connecting');
+        await vi.advanceTimersByTimeAsync(15_000);
+        await flush();
+        expect(sockets).toHaveLength(2);
+        sockets[1].ping = () => sockets[1].emit('pong');
+        sockets[1].emit('open');
+        sockets[1].emit('message', JSON.stringify({ t: 'registered' }));
+        expect(client.getStatus().state).toBe('connected');
+        // A registered connection is left alone.
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(sockets).toHaveLength(2);
+        client.stop();
+    });
+
+    it('the watchdog never cuts into ordinary backoff', async () => {
+        const client = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false });
+        client.start();
+        await flush();
+        // Each dial times out after 20 s; backoff grows to 30 s. Every redial comes from the backoff, never a reconnect().
+        const reconnect = vi.spyOn(client, 'reconnect');
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect(reconnect).not.toHaveBeenCalled();
+        expect(sockets.length).toBeGreaterThan(5);
+        client.stop();
+    });
 });
