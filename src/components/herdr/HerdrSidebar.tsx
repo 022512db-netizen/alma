@@ -677,7 +677,9 @@ function ConversationList({
             />
         ));
 
-    const heading = (label: string) => <div className="px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 first:pt-[4px]">{label}</div>;
+    const heading = (label: string) => (
+        <div className="px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 first:pt-[4px]">{label}</div>
+    );
 
     return (
         <>
