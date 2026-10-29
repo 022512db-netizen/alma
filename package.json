@@ -55,7 +55,8 @@
         "cap:add:ios": "cd ios && cap add ios",
         "cap:sync:ios": "cd ios && cap sync ios",
         "cap:open:ios": "cd ios && cap open ios",
-        "cap:run:ios": "cd ios && cap run ios"
+        "cap:run:ios": "cd ios && cap run ios",
+        "verify:release": "tsx scripts/verify-release-feed.ts"
     },
     "pnpm": {
         "onlyBuiltDependencies": [
