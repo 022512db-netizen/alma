@@ -251,8 +251,9 @@ export function HerdrSidebar({
 
             {!collapsed && <SidebarSideToggle />}
 
-            {/* Which computer, then which project: two quiet lines, as a chat app names its account and folder */}
-            <div className="relative z-10 mx-[8px] mt-[14px] mb-[2px] flex h-[28px] shrink-0 items-center gap-[2px]">
+            {/* Which computer, then which project: two quiet lines, as a chat app names its account and folder.
+                The margins below keep the same ~20px of ink-to-ink air between the host's text, the project's and the first section heading's. */}
+            <div className="relative z-10 mx-[8px] mt-[14px] mb-[8px] flex h-[28px] shrink-0 items-center gap-[2px]">
                 <Popover open={hostMenu} onOpenChange={setHostMenu}>
                     <PopoverTrigger asChild>
                         <button
@@ -408,7 +409,7 @@ export function HerdrSidebar({
             </div>
 
             {workspaces.length > 1 && (
-                <div className="relative z-10 mx-[8px] mb-[10px] flex shrink-0">
+                <div className="relative z-10 mx-[8px] mb-[5px] flex shrink-0">
                     <Popover open={projectMenu} onOpenChange={setProjectMenu}>
                         <PopoverTrigger asChild>
                             <button
