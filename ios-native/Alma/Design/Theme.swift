@@ -45,6 +45,9 @@ enum Theme {
         /// Grouped lists (settings, pickers): the desktop sidebar tone.
         static let grouped = Palette.card
         static let cell = Palette.background
+        /// A card on the page background (the Projects list's groups): one
+        /// step up from the page, quieter than the composer.
+        static let card = dyn(0xf2f4f7, 0x30353f)
         static let composer = Palette.muted
         static let code = Palette.muted
         static let separator = Palette.border

@@ -227,8 +227,7 @@ struct ThreadsView: View {
                 List { rows }
             }
         }
-        .listStyle(.plain)
-        .listSectionSpacing(0)
+        .threadsListStyle(grouped: showsGroups)
         // A plain list pads every row up to 44pt and centres it, which
         // gave each title line a different gap above and below; the
         // rows here size themselves.
@@ -336,51 +335,46 @@ struct ThreadsView: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         } else if showsGroups {
-            // Group titles are ordinary rows, not section headers: a
-            // plain list pads a header like a cell on both sides and
-            // pins it, which left every project floating in space.
+            // Each group is its own card: a title row, and while open, its
+            // chats inside the same card. Collapsed, the page reads as a
+            // short list of places, not as a few headlines floating over
+            // an empty screen.
             if !pinned.isEmpty {
-                GroupHeader(title: "Pinned", count: nil, collapsed: nil, gap: GroupHeader.firstGap)
-                    .pullProbe(true) { pulled(to: $0) }
-                    .listRowInsets(Self.rowInsets)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                ForEach(pinned) { t in
-                    row(t, showProject: true, last: t.id == pinned.last?.id)
+                Section {
+                    GroupHeader(title: "Pinned", symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
+                        .pullProbe(true) { pulled(to: $0) }
+                        .listRowInsets(Self.rowInsets)
+                        .listRowBackground(Theme.Surface.card)
+                    ForEach(pinned) { t in row(t, showProject: true, inCard: true) }
                 }
             }
-            let all = groups
-            ForEach(Array(all.enumerated()), id: \.element.id) { i, g in
+            ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
                 let isCollapsed = isFolded(g)
-                // A title right under another collapsed title has no
-                // chats to close off, so it follows at the tight gap.
-                let gap = i == 0 ? (pinned.isEmpty ? GroupHeader.firstGap : GroupHeader.groupGap)
-                    : (isFolded(all[i - 1]) ? GroupHeader.stackedGap : GroupHeader.groupGap)
-                Button { setCollapsed(g.id, !isCollapsed) } label: {
-                    GroupHeader(title: g.title, count: g.threads.count, collapsed: isCollapsed,
-                                gap: gap, muted: !g.isProject)
-                }
-                .buttonStyle(.pressableRow)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-                .contextMenu {
-                    if g.isProject && app.status.isOnline {
-                        Button { newChat(in: g.id) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
-                    }
+                Section {
                     Button { setCollapsed(g.id, !isCollapsed) } label: {
-                        Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
+                        GroupHeader(title: g.title, symbol: g.isProject ? "folder.fill" : "tray.fill",
+                                    tint: g.isProject ? Theme.accent : Theme.Text.secondary,
+                                    count: g.threads.count, collapsed: isCollapsed)
                     }
-                    if g.isProject && projects.count > 1 {
-                        Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
+                    .buttonStyle(.pressableRow)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+                    .contextMenu {
+                        if g.isProject && app.status.isOnline {
+                            Button { newChat(in: g.id) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
+                        }
+                        Button { setCollapsed(g.id, !isCollapsed) } label: {
+                            Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
+                        }
+                        if g.isProject && projects.count > 1 {
+                            Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
+                        }
                     }
-                }
-                .pullProbe(pinned.isEmpty && i == 0) { pulled(to: $0) }
-                .listRowInsets(Self.rowInsets)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                if !isCollapsed {
-                    ForEach(g.threads) { t in
-                        row(t, showProject: false, last: t.id == g.threads.last?.id)
+                    .pullProbe(pinned.isEmpty && i == 0) { pulled(to: $0) }
+                    .listRowInsets(Self.rowInsets)
+                    .listRowBackground(Theme.Surface.card)
+                    if !isCollapsed {
+                        ForEach(g.threads) { t in row(t, showProject: false, inCard: true) }
                     }
                 }
             }
@@ -391,26 +385,29 @@ struct ThreadsView: View {
 }
 
 extension ThreadsView {
-    /// Group titles share the rows' side inset, so a title and the titles
-    /// under it start on the same x.
+    /// A group card's title row.
     fileprivate static let rowInsets = EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter)
     /// Chat rows: a touch tighter than the system cell, so a title line
     /// sits close over its first chat instead of floating between groups.
     fileprivate static let chatInsets = EdgeInsets(top: 9, leading: Theme.Spacing.gutter, bottom: 9, trailing: Theme.Spacing.gutter)
 
-    /// `last`: the row closes its group, so no hairline trails it into the
-    /// gap before the next title; the group's own edges are its whitespace.
+    /// Chats inside a group card start under the group's title, past its
+    /// glyph, so the card reads as one place with its chats in it.
+    fileprivate static let cardChatInsets = EdgeInsets(top: 9, leading: Theme.Spacing.gutter + GroupHeader.iconColumn + GroupHeader.iconSpacing,
+                                                        bottom: 9, trailing: Theme.Spacing.gutter)
+
+    /// `inCard`: the row sits in a group card (Projects layout) rather than
+    /// on the page.
     @ViewBuilder
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, last: Bool = false) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false) -> some View {
         NavigationLink(value: t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil)
                 .pullProbe(probe) { pulled(to: $0) }
         }
-        .listRowInsets(Self.chatInsets)
+        .listRowInsets(inCard ? Self.cardChatInsets : Self.chatInsets)
         // The page's first row meets the chrome above it with whitespace,
-        // not a hairline; the group's last row leaves the same way.
+        // not a hairline.
         .listRowSeparator(probe ? .hidden : .automatic, edges: .top)
-        .listRowSeparator(last ? .hidden : .automatic, edges: .bottom)
         .contextMenu {
             Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
                 .disabled(!app.status.isOnline)
@@ -433,7 +430,7 @@ extension ThreadsView {
             } label: { Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star") }
             .tint(.orange)
         }
-        .listRowBackground(Color.clear)
+        .listRowBackground(inCard ? Theme.Surface.card : Color.clear)
     }
 }
 
@@ -445,51 +442,64 @@ private extension View {
     func pullProbe(_ enabled: Bool, _ report: @escaping (CGFloat) -> Void) -> some View {
         onGeometryChange(for: CGFloat.self) { enabled ? $0.frame(in: .global).minY : 0 } action: { if enabled { report($0) } }
     }
+
+    /// Recents is one plain list on the page; Projects is a stack of
+    /// cards. Switching the layout swaps the list.
+    @ViewBuilder
+    func threadsListStyle(grouped: Bool) -> some View {
+        if grouped {
+            listStyle(.insetGrouped).listSectionSpacing(GroupHeader.cardGap)
+                // The grouped style's own top inset would leave a header's
+                // worth of empty band under the layout switch.
+                .contentMargins(.top, 6, for: .scrollContent)
+        } else {
+            listStyle(.plain).listSectionSpacing(0)
+        }
+    }
 }
 
-/// A group's title line: the name, how many chats it holds, and a
-/// disclosure. Text only — a project is its name, and any badge in front
-/// of it competed with the chats underneath for attention.
+/// A group card's title row: a glyph, the name, how many chats it holds,
+/// and a disclosure.
 struct GroupHeader: View {
     let title: String
+    let symbol: String
+    var tint: Color = Theme.accent
     let count: Int?
     /// nil = not collapsible.
     let collapsed: Bool?
-    /// Whitespace above the title: `firstGap` under the chrome, `groupGap`
-    /// after a group's last chat, `stackedGap` under a collapsed title.
-    var gap: CGFloat = GroupHeader.groupGap
-    /// The catch-all group ("No project") is a fact about the chats, not a
-    /// place the reader named; it steps back a shade.
-    var muted = false
 
-    static let firstGap: CGFloat = 8
-    static let groupGap: CGFloat = 22
-    static let stackedGap: CGFloat = 16
-    /// Title to its first chat.
-    static let titleGap: CGFloat = 2
+    static let iconColumn: CGFloat = 24
+    static let iconSpacing: CGFloat = 12
+    /// Between one card and the next.
+    static let cardGap: CGFloat = 12
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(spacing: GroupHeader.iconSpacing) {
+            Image(systemName: symbol)
+                .font(.body)
+                .foregroundStyle(tint)
+                .frame(width: GroupHeader.iconColumn)
             Text(title)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(muted ? Theme.Text.secondary : Theme.Text.primary)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
-            Spacer(minLength: 12)
-            if let count {
-                Text("\(count)")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Theme.Text.secondary)
-            }
-            if let collapsed {
-                Image(systemName: "chevron.down")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.Text.tertiary)
-                    .rotationEffect(.degrees(collapsed ? -90 : 0))
-                    .frame(width: 14)
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                if let count {
+                    Text(count, format: .number)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Theme.Text.secondary)
+                }
+                if let collapsed {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        .frame(width: 14)
+                }
             }
         }
-        .padding(.top, gap)
-        .padding(.bottom, GroupHeader.titleGap)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
         .textCase(nil)
     }
