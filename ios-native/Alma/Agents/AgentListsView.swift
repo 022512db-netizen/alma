@@ -167,18 +167,13 @@ struct AgentGlyph: View {
 
     var body: some View {
         switch agent {
-        case "claude":
-            Image("AgentClaude")
+        case let name? where AgentKind(rawValue: name) != nil:
+            let kind = AgentKind(rawValue: name)!
+            Image(kind.image)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
-                .accessibilityLabel("Claude Code")
-        case "pi":
-            Image("AgentPi")
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .accessibilityLabel("pi")
+                .accessibilityLabel(kind.title)
         case nil:
             Image(systemName: "terminal")
                 .font(.system(size: size - 1, weight: .medium))

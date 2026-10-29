@@ -346,6 +346,7 @@ enum AgentStatusLine {
 /// An agent the phone can start in a new tab; the raw value is its command.
 enum AgentKind: String, CaseIterable, Identifiable {
     case claude
+    case codex
     case pi
 
     var id: String { rawValue }
@@ -353,6 +354,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .claude: "Claude Code"
+        case .codex: "Codex"
         case .pi: "pi"
         }
     }
@@ -361,6 +363,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
     var image: String {
         switch self {
         case .claude: "AgentClaude"
+        case .codex: "AgentCodex"
         case .pi: "AgentPi"
         }
     }
