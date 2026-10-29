@@ -21,7 +21,7 @@ struct AgentsLiveActivity: Widget {
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    StatusMark(state: s).font(.title2).padding(.leading, 4)
+                    StatusMark(state: s, size: 40).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Counts(state: s).padding(.trailing, 4)
@@ -33,13 +33,13 @@ struct AgentsLiveActivity: Widget {
                     Text(s.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
             } compactLeading: {
-                StatusMark(state: s)
+                StatusMark(state: s, size: 22)
             } compactTrailing: {
                 Text("\(s.blocked > 0 ? s.blocked : s.working)")
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(s.tint)
             } minimal: {
-                StatusMark(state: s)
+                StatusMark(state: s, size: 22)
             }
         }
     }
@@ -50,7 +50,7 @@ private struct LockScreenView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            StatusMark(state: state).font(.title2)
+            StatusMark(state: state)
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.headline).font(.headline).lineLimit(1)
                 Text(state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -63,13 +63,36 @@ private struct LockScreenView: View {
     }
 }
 
+/// Alma's own face, the way its notifications show it, with the state as a
+/// badge on the corner: a raised hand waiting, a tick done, a dot at work.
 private struct StatusMark: View {
     let state: AgentsActivityAttributes.ContentState
+    var size: CGFloat = 38
 
     var body: some View {
-        Image(systemName: !state.active ? "checkmark.circle.fill" : state.blocked > 0 ? "hand.raised.fill" : "sparkles")
-            .foregroundStyle(state.tint)
-            .symbolEffect(.pulse, isActive: state.blocked == 0 && state.working > 0)
+        Image("AlmaMark")
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            .overlay(alignment: .bottomTrailing) { badge.offset(x: size * 0.14, y: size * 0.14) }
+    }
+
+    @ViewBuilder
+    private var badge: some View {
+        let d = max(10, size * 0.42)
+        if !state.active || state.blocked > 0 {
+            Image(systemName: state.active ? "hand.raised.fill" : "checkmark")
+                .font(.system(size: d * 0.5, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: d, height: d)
+                .background(state.tint, in: Circle())
+                .overlay(Circle().stroke(.black, lineWidth: 1.5))
+        } else if state.working > 0 {
+            Circle().fill(state.tint)
+                .frame(width: d * 0.6, height: d * 0.6)
+                .overlay(Circle().stroke(.black, lineWidth: 1.5))
+        }
     }
 }
 
