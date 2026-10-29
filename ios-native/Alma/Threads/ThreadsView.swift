@@ -184,7 +184,7 @@ struct ThreadsView: View {
                     Group {
                         if inAgents { agentsList } else { threadList }
                     }
-                    .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
+                    .navigationSplitViewColumnWidth(340)
                 } detail: {
                     if inAgents {
                         NavigationStack(path: agentsDetailPath) {
@@ -430,11 +430,27 @@ extension ThreadsView {
     fileprivate static let cardChatInsets = EdgeInsets(top: 9, leading: Theme.Spacing.gutter + GroupHeader.iconColumn + GroupHeader.iconSpacing,
                                                         bottom: 9, trailing: Theme.Spacing.gutter)
 
+    /// On an iPad a plain row that the list selects by its tag. A
+    /// NavigationLink there is a navigation too, and iPadOS answers every
+    /// tap on one with the split view's column transition: the whole
+    /// sidebar shrinks and grows back.
+    @ViewBuilder
+    private func rowLink<Label: View>(_ id: String, @ViewBuilder label: () -> Label) -> some View {
+        if split {
+            label()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .tag(id)
+        } else {
+            NavigationLink(value: id, label: label)
+        }
+    }
+
     /// `inCard`: the row sits in a group card (Projects layout) rather than
     /// on the page.
     @ViewBuilder
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false) -> some View {
-        NavigationLink(value: t.id) {
+        rowLink(t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil)
                 .pullProbe(probe) { pulled(to: $0) }
         }

@@ -622,7 +622,7 @@ struct ChatView: View {
                     // Leave room for the back button and the trailing item
                     // on both sides so the title stays centred and truncates
                     // with an ellipsis instead of sliding under them.
-                    .frame(maxWidth: paneWidth > 0 ? max(120, paneWidth - 176) : nil)
+                    .frame(maxWidth: paneWidth > 0 ? max(120, paneWidth - 176) : 220)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressableRow)

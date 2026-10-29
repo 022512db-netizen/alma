@@ -191,7 +191,7 @@ struct AgentsHomeView: View {
                                 // melts shapes this close into a single sheet.
                                 HStack(spacing: 8) {
                                     ForEach(urgent) { pane in
-                                        NavigationLink(value: AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
+                                        pick(AgentRoute.pane(pane.id)) { NeedsYouCard(snapshot: snapshot, pane: pane) }
                                             .buttonStyle(.jelly)
                                     }
                                 }
@@ -229,9 +229,28 @@ struct AgentsHomeView: View {
         Task { try? await agents.move(tabs[i], to: offset) }
     }
 
+    /// Opens a page: on an iPad the one beside the sidebar, set straight
+    /// in place. A NavigationLink in the sidebar is a navigation, and
+    /// iPadOS plays the split view's column transition on every tap of one.
+    @ViewBuilder
+    private func pick<Label: View>(_ route: String, @ViewBuilder label: () -> Label) -> some View {
+        if let sidebarSelection {
+            Button {
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { sidebarSelection.wrappedValue = route }
+            } label: {
+                label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableRow)
+        } else {
+            NavigationLink(value: route, label: label)
+        }
+    }
+
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         let route = route(for: tab, in: snapshot)
-        return NavigationLink(value: route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true) }
+        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true) }
             // The page open beside the sidebar on an iPad.
             .listRowBackground(sidebarSelection?.wrappedValue == route
                 ? RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer).padding(.horizontal, 8)

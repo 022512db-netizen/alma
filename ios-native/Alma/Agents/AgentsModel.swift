@@ -70,7 +70,10 @@ final class AgentsModel {
     private func run() async {
         // An older Alma answers unknown routes with its web app, not JSON.
         while available == nil, !Task.isCancelled {
-            if let r = try? await backend.get("/api/herdr/info") {
+            // Only a definite no hides herdr: a 404, or a page that isn't
+            // the info JSON. A 5xx or a relay hiccup is asked again, or the
+            // Agents button would vanish until the next resume.
+            if let r = try? await backend.get("/api/herdr/info"), r.isOK || r.status == 404 {
                 available = r.isOK && r.json?["online"]?.bool != nil
             } else {
                 try? await Task.sleep(for: .seconds(3))
