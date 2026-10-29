@@ -1,0 +1,142 @@
+// The computers whose herdr this window can drive: this one, and the ones
+// remembered from a pairing link (reached LAN-direct or through the relay by
+// the main process's tunnel). Each has one AgentsStore for the life of the
+// window, started the first time something looks at it.
+
+import { backendFor, localBaseURL, LOCAL_HOST_ID } from './backend';
+import { AgentsStore } from './agentsStore';
+
+export type HostRoute = 'direct' | 'relay';
+
+export interface HostTunnelStatus {
+    state: 'idle' | 'connecting' | 'ready' | 'closed' | 'error';
+    route: HostRoute | null;
+    error?: string;
+    switching: boolean;
+}
+
+export interface HerdrHost {
+    id: string;
+    label: string;
+    remote: boolean;
+    /** The tunnel to a remembered computer; null for this one. */
+    status: HostTunnelStatus | null;
+}
+
+export interface HostsState {
+    ready: boolean;
+    hosts: HerdrHost[];
+    /** Remembering computers needs the system keychain. */
+    canRemember: boolean;
+    selected: string;
+}
+
+const SELECTED_KEY = 'alma.herdr.host';
+
+function readSelected(): string {
+    try {
+        return localStorage.getItem(SELECTED_KEY) || LOCAL_HOST_ID;
+    } catch {
+        return LOCAL_HOST_ID;
+    }
+}
+
+class HostsRegistry {
+    private state: HostsState = { ready: false, hosts: [], canRemember: false, selected: readSelected() };
+    private listeners = new Set<() => void>();
+    private stores = new Map<string, AgentsStore>();
+    private base: string | null = null;
+    private token = '';
+    private loading: Promise<void> | null = null;
+    private unsubscribe: (() => void) | null = null;
+
+    getState = (): HostsState => this.state;
+
+    subscribe = (fn: () => void): (() => void) => {
+        this.listeners.add(fn);
+        void this.load();
+        return () => this.listeners.delete(fn);
+    };
+
+    private set(patch: Partial<HostsState>): void {
+        this.state = { ...this.state, ...patch };
+        for (const fn of this.listeners) fn();
+    }
+
+    load(): Promise<void> {
+        if (!this.loading) {
+            this.loading = this.refresh().catch(() => {
+                this.loading = null;
+            });
+        }
+        return this.loading;
+    }
+
+    /** Reads the remembered computers again, after one was added, renamed or forgotten. */
+    async refresh(): Promise<void> {
+        this.base = await localBaseURL();
+        const api = window.almaHerdrRemote;
+        const info = api ? await api.info() : { token: '', canRemember: false, hosts: [] };
+        this.token = info.token;
+        if (api && !this.unsubscribe) {
+            this.unsubscribe = api.onStatus(({ id, status }) => this.takeStatus(id, status as HostTunnelStatus));
+        }
+        const previous = new Map(this.state.hosts.map(h => [h.id, h]));
+        const hosts: HerdrHost[] = [
+            { id: LOCAL_HOST_ID, label: '', remote: false, status: null },
+            ...info.hosts.map(h => ({ id: h.id, label: h.label, remote: true, status: previous.get(h.id)?.status ?? null })),
+        ];
+        for (const [id, store] of this.stores) {
+            if (!hosts.some(h => h.id === id)) {
+                store.stop();
+                this.stores.delete(id);
+            }
+        }
+        const selected = hosts.some(h => h.id === this.state.selected) ? this.state.selected : LOCAL_HOST_ID;
+        this.set({ ready: true, hosts, canRemember: info.canRemember, selected });
+        for (const h of hosts) {
+            if (h.remote && !h.status) void api?.status(h.id).then(s => this.takeStatus(h.id, s as HostTunnelStatus));
+        }
+    }
+
+    private takeStatus(id: string, status: HostTunnelStatus): void {
+        const i = this.state.hosts.findIndex(h => h.id === id);
+        if (i < 0) return;
+        const before = this.state.hosts[i].status;
+        const hosts = this.state.hosts.slice();
+        hosts[i] = { ...hosts[i], status };
+        this.set({ hosts });
+        // The tunnel came back, or moved between the relay and the LAN: redial now rather than after a backoff.
+        if (status.state === 'ready' && (before?.state !== 'ready' || before.route !== status.route)) this.stores.get(id)?.kick();
+    }
+
+    select(id: string): void {
+        if (id === this.state.selected) return;
+        try {
+            localStorage.setItem(SELECTED_KEY, id);
+        } catch {
+            /* remembered for this window only */
+        }
+        this.set({ selected: id });
+    }
+
+    /** The host's store, started; null until the local server's address is known. */
+    store(id: string): AgentsStore | null {
+        if (!this.base) return null;
+        let store = this.stores.get(id);
+        if (!store) {
+            if (id !== LOCAL_HOST_ID) void window.almaHerdrRemote?.connect(id).catch(() => {});
+            store = new AgentsStore(backendFor(id, this.base, this.token));
+            this.stores.set(id, store);
+            store.start();
+        }
+        return store;
+    }
+
+    /** Stores already running, for counts across computers without dialing every one. */
+    running(id: string): AgentsStore | null {
+        return this.stores.get(id) ?? null;
+    }
+}
+
+export const herdrHosts = new HostsRegistry();

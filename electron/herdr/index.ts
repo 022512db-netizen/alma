@@ -515,7 +515,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 export function handleHerdrSocket(ws: WebSocket, url: URL): boolean {
     if (url.pathname === '/ws/herdr') {
         if (!service) return closeUnavailable(ws);
-        serveEvents(service, ws);
+        serveEvents(service, ws, url.searchParams.get('client') !== 'desktop');
         return true;
     }
     if (url.pathname === '/ws/herdr/chat') {
@@ -551,8 +551,9 @@ function keepAlive(ws: WebSocket): () => void {
     return () => clearInterval(timer);
 }
 
-function serveEvents(svc: HerdrService, ws: WebSocket): void {
-    svc.markPhoneSeen();
+function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean): void {
+    // Another computer's Alma watching is no sign the phone app knows the feature.
+    if (phone) svc.markPhoneSeen();
     const send = (message: unknown) => {
         // A phone that can't keep up only misses intermediate states; the
         // next snapshot it receives is complete.

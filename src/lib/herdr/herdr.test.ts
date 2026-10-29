@@ -1,0 +1,196 @@
+// What the Herdr side reads off an agent's screen, and its lists. Ported from
+// the iOS client's AgentScreenTests.
+
+import { describe, expect, it } from 'vitest';
+import { claudeSuggestion, moving } from './models';
+import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
+import { reflow } from './terminal';
+import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
+
+const permission = `╭──────────────────────────────────────────────────────────╮
+│ Bash command                                             │
+│                                                          │
+│   rm -rf build                                           │
+│   Remove the build folder                                │
+│                                                          │
+│ Do you want to proceed?                                  │
+│ ❯ 1. Yes                                                 │
+│   2. Yes, and don't ask again for rm commands in ~/x     │
+│   3. No, and tell Claude what to do differently (esc)    │
+╰──────────────────────────────────────────────────────────╯`;
+
+const parse = (s: string): PendingPrompt => {
+    const p = parsePrompt(s);
+    expect(p).not.toBeNull();
+    return p!;
+};
+
+describe('parsePrompt', () => {
+    it('reads a permission prompt', () => {
+        const p = parse(permission);
+        expect(p.question).toBe('Do you want to proceed?');
+        expect(p.options.map(o => o.number)).toEqual(['1', '2', '3']);
+        expect(p.options[1].label).toBe("Yes, and don't ask again for rm commands in ~/x");
+        expect(p.cursor).toBe(0);
+        expect(p.submit).toBeNull();
+        expect(stepsTo(p, rowOfOption(p, 2))).toBe(2);
+        expect(p.context).toEqual({ title: 'Bash command', detail: ['Remove the build folder'], command: 'rm -rf build', notes: [] });
+    });
+
+    it('reads the command above the question beside a side panel', () => {
+        const screen = `✻ Waiting for 5 background agents to finish
+
+──────────────────────────────────────────────────────────────│staged.
+ Bash command · from the fork agent                           │Run \`git add\`
+ Clone plugins repo and fetch PR heads                        │see counts.
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│
+ │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────
+ │ plugins-rr && git log --oneline -1                           │ 167      }
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return
+ │ Dangerous rm operation not ruled out                         │ 169    }
+
+ Do you want to proceed?                                      │ 170 -  var
+ ❯ 1. Yes                                                     │ 170 +  var
+   2. No                                                      │     +IP
+
+ Esc to cancel · Tab to amend                                 │`;
+        const p = parse(screen);
+        expect(p.question).toBe('Do you want to proceed?');
+        expect(p.options.map(o => o.label)).toEqual(['Yes', 'No']);
+        expect(p.context).toEqual({
+            title: 'Bash command · from the fork agent',
+            detail: ['Clone plugins repo and fetch PR heads'],
+            command: 'cd ~/magpie-wt/ && git clone -q https://github.com/a/plug plugins-rr && git log --oneline -1',
+            notes: ['Dangerous rm operation not ruled out'],
+        });
+    });
+
+    it('has no context without a panel', () => {
+        expect(parse('Pick one\n❯ 1. Red\n  2. Blue').context).toBeNull();
+    });
+
+    it('puts the cursor where the marker is', () => {
+        const p = parse(permission.replace('❯ 1. Yes ', '  1. Yes ').replace('  3. No,', '❯ 3. No,'));
+        expect(p.cursor).toBe(2);
+        expect(stepsTo(p, 0)).toBe(-2);
+        expect(moveKeys(-2)).toEqual(['up', 'up']);
+    });
+
+    it('reads a multiple choice with a submit row', () => {
+        const p = parse(` ☐ Features
+Which features should ship?
+❯ 1. [ ] Search
+  2. [✔] Sync
+  3. [ ] Type something
+  Submit`);
+        expect(p.question).toBe('Which features should ship?');
+        expect(p.options.map(o => o.label)).toEqual(['Search', 'Sync', 'Type something']);
+        expect(p.options.map(o => o.checked)).toEqual([false, true, false]);
+        expect(p.submit).toEqual({ label: 'Submit', row: 3 });
+        expect(isFreeText(p, 2)).toBe(true);
+        expect(isFreeText(p, 0)).toBe(false);
+    });
+
+    it('cuts off a side panel', () => {
+        const p = parse(`Edit file                         │ src/a.ts
+                                  │ - let a = 1
+Do you want to make this edit?    │ + let a = 2
+❯ 1. Yes                          │
+  2. Yes, allow all edits         │ 3. not an option
+  3. No                           │`);
+        expect(p.question).toBe('Do you want to make this edit?');
+        expect(p.options.map(o => o.label)).toEqual(['Yes', 'Yes, allow all edits', 'No']);
+    });
+
+    it('finds no prompt in plain output', () => {
+        expect(parsePrompt('$ ls\nREADME.md\n1. only one item')).toBeNull();
+    });
+});
+
+describe('isSameQuestion', () => {
+    it('ignores the cursor', () => {
+        const a = parse(permission);
+        const b = parse(permission.replace('❯ 1. Yes ', '  1. Yes ').replace('  2. Yes,', '❯ 2. Yes,'));
+        expect(a.cursor).not.toBe(b.cursor);
+        expect(isSameQuestion(a, b)).toBe(true);
+    });
+
+    it('tells another question apart', () => {
+        const a = parse(permission);
+        expect(isSameQuestion(a, parse(permission.replace('rm commands', 'git commands')))).toBe(false);
+        expect(isSameQuestion(a, parse(permission.replace('Do you want to proceed?', 'Do you want to create x?')))).toBe(false);
+    });
+
+    it('counts a ticked box as another state', () => {
+        const screen = 'Pick\n❯ 1. [ ] A\n  2. [ ] B\n  Submit';
+        expect(isSameQuestion(parse(screen), parse(screen.replace('[ ] A', '[✔] A')))).toBe(false);
+    });
+});
+
+describe('claudeSuggestion', () => {
+    it('reads dim text on an empty prompt', () => {
+        expect(claudeSuggestion('some output\r\n────\r\n❯ \x1b[2mrun the tests\x1b[0m\r\n────\r\n')).toBe('run the tests');
+    });
+
+    it('takes typed text for no suggestion', () => {
+        expect(claudeSuggestion('❯ hello there\r\n')).toBeNull();
+    });
+
+    it('needs a prompt line', () => {
+        expect(claudeSuggestion('just output\n')).toBeNull();
+    });
+});
+
+describe('moving', () => {
+    const move = (id: string, offset: number, items: string[], group?: Set<string>) =>
+        moving(
+            id,
+            offset,
+            items,
+            x => x,
+            x => group?.has(x) ?? true
+        );
+
+    it('counts a move down before the removal', () => {
+        expect(move('a', 3, ['a', 'b', 'c', 'd'])).toEqual(['b', 'c', 'a', 'd']);
+        expect(move('a', 4, ['a', 'b', 'c', 'd'])).toEqual(['b', 'c', 'd', 'a']);
+    });
+
+    it('moves up', () => {
+        expect(move('d', 0, ['a', 'b', 'c', 'd'])).toEqual(['d', 'a', 'b', 'c']);
+    });
+
+    it('moves only within the group', () => {
+        expect(move('a3', 0, ['a1', 'b1', 'a2', 'b2', 'a3'], new Set(['a1', 'a2', 'a3']))).toEqual(['a3', 'b1', 'a1', 'b2', 'a2']);
+    });
+
+    it('leaves the list alone for an unknown id', () => {
+        expect(move('z', 0, ['a', 'b'])).toEqual(['a', 'b']);
+    });
+});
+
+describe('reflow', () => {
+    it("joins a TUI's wrapped paragraph and wraps it at the new width", () => {
+        const raw = '⏺ The quick brown fox jumps over the lazy\n  dog and keeps on running far away';
+        expect(reflow(raw, 44, 80)).toBe('⏺ The quick brown fox jumps over the lazy dog and keeps on running far away');
+        const narrow = reflow(raw, 44, 30).split('\n');
+        expect(narrow.length).toBeGreaterThan(2);
+        // Continuation lines hang under the text.
+        expect(narrow.slice(1).every(l => l.startsWith('  '))).toBe(true);
+    });
+
+    it('keeps list items and blank lines apart', () => {
+        const raw = '- one\n- two\n\nlast';
+        expect(reflow(raw, 40, 80)).toBe(raw);
+    });
+});
+
+describe('agents routes', () => {
+    it('round-trips a host and pane with odd characters', () => {
+        const path = paneRoute('a/b', 'w1:p 2');
+        expect(isAgentsPath(path)).toBe(true);
+        expect(agentsRoute(path)).toEqual({ host: 'a/b', pane: 'w1:p 2' });
+        expect(isAgentsPath('/agentsx')).toBe(false);
+        expect(agentsRoute('/agents')).toBeNull();
+    });
+});

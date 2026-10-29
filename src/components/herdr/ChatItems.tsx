@@ -1,0 +1,471 @@
+// One pane's conversation, item by item: what the user sent, the agent's
+// replies and thinking, and its tool calls. A port of the iOS client's
+// AgentChatItems and AgentSubagentSheet.
+
+import { memo, useEffect, useState } from 'react';
+import {
+    AlertCircle,
+    Check,
+    ChevronRight,
+    Circle,
+    CircleCheck,
+    CircleDot,
+    Clock,
+    FilePen,
+    FileText,
+    Globe,
+    ListChecks,
+    Loader2,
+    Pencil,
+    Puzzle,
+    Search,
+    SquareTerminal,
+    Users,
+    Wrench,
+    type LucideIcon,
+} from 'lucide-react';
+import { Response } from '@/components/ai-elements/response';
+import { CodeBlock } from '@/components/ai-elements/code-block';
+import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useI18n } from '@/hooks/useI18n';
+import { cn } from '@/lib/utils';
+import type { HerdrBackend } from '@/lib/herdr/backend';
+import { firstString, imagePathsIn, mediaPath, parseChatPage, type HerdrChatItem, type HerdrQueuedMessage, type HerdrToolCall } from '@/lib/herdr/models';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** Text sent with `<pasted_content>` around it, shown without the tags. */
+export const displayQueued = (text: string) => text.replace(/<\/?pasted_content[^>]*>/g, '').trim();
+
+const str = (v: any): string | null => (typeof v === 'string' ? v : null);
+
+function RemoteImage({ backend, src, maxHeight = 260 }: { backend: HerdrBackend; src: string; maxHeight?: number }) {
+    const url = backend.url(mediaPath(src));
+    const [failed, setFailed] = useState(false);
+    if (failed) return null;
+    return (
+        <img
+            src={url}
+            alt=""
+            loading="lazy"
+            onError={() => setFailed(true)}
+            onClick={() => void window.lightboxWindow?.open?.({ images: [{ id: url, mediaType: 'image/png', url }], currentIndex: 0 })}
+            className="max-w-full cursor-zoom-in rounded-lg border border-border/60 bg-muted/40 object-contain"
+            style={{ maxHeight }}
+        />
+    );
+}
+
+function UserBubble({ backend, item }: { backend: HerdrBackend; item: HerdrChatItem }) {
+    const { t } = useI18n();
+    const text = item.text ?? '';
+    const images = [...item.images.map(i => i.url), ...imagePathsIn(text)];
+    return (
+        <div className="flex flex-col items-end gap-1.5 pl-12">
+            {images.map(src => (
+                <RemoteImage key={src} backend={backend} src={src} maxHeight={220} />
+            ))}
+            {text && (
+                <div className="max-w-full select-text whitespace-pre-wrap break-words rounded-2xl bg-muted px-3.5 py-2.5 text-[14px] leading-[1.55] text-foreground">
+                    {displayQueued(text)}
+                </div>
+            )}
+            {item.queued && (
+                <span className="flex items-center gap-1 text-[11px] text-muted-foreground/80">
+                    <Clock className="size-3" />
+                    {t('herdr.chat.sentWhileWorking')}
+                </span>
+            )}
+        </div>
+    );
+}
+
+function AssistantText({ backend, text }: { backend: HerdrBackend; text: string }) {
+    return (
+        <div className="flex min-w-0 flex-col gap-2 text-[14.5px] leading-[1.72]">
+            <Response>{text}</Response>
+            {imagePathsIn(text).map(src => (
+                <RemoteImage key={src} backend={backend} src={src} />
+            ))}
+        </div>
+    );
+}
+
+function ThinkingView({ text }: { text: string }) {
+    const { t } = useI18n();
+    const [open, setOpen] = useState(false);
+    return (
+        <div className="flex flex-col gap-1.5">
+            <button
+                type="button"
+                onClick={() => setOpen(o => !o)}
+                className="flex w-fit items-center gap-1 text-[12.5px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+                {t('herdr.chat.thinking')}
+                <ChevronRight className={cn('size-3 transition-transform duration-150', open && 'rotate-90')} strokeWidth={2.5} />
+            </button>
+            {open && (
+                <div className="select-text whitespace-pre-wrap border-l-2 border-border pl-2.5 text-[12.5px] italic leading-relaxed text-muted-foreground">
+                    {text}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function NoticeView({ text }: { text: string }) {
+    return (
+        <div className="flex justify-center">
+            <span className="line-clamp-4 max-w-[80%] rounded-lg bg-muted/60 px-2.5 py-1.5 text-center text-[11.5px] text-muted-foreground">{text.trim()}</span>
+        </div>
+    );
+}
+
+const TOOL_ICONS: Record<string, LucideIcon> = {
+    Bash: SquareTerminal,
+    BashOutput: SquareTerminal,
+    Read: FileText,
+    Write: FilePen,
+    Edit: Pencil,
+    MultiEdit: Pencil,
+    NotebookEdit: Pencil,
+    Grep: Search,
+    Glob: Search,
+    WebFetch: Globe,
+    WebSearch: Globe,
+    Task: Users,
+    Agent: Users,
+    TodoWrite: ListChecks,
+};
+
+const toolIcon = (name: string) => TOOL_ICONS[name] ?? (name.startsWith('mcp__') ? Puzzle : Wrench);
+
+const isSubagent = (tool: HerdrToolCall) => tool.name === 'Agent' || tool.name === 'Task';
+
+function ToolStatus({ tool }: { tool: HerdrToolCall }) {
+    if (!tool.done) return <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />;
+    if (tool.isError) return <AlertCircle className="size-3.5 shrink-0 text-destructive" />;
+    return <Check className="size-3.5 shrink-0 text-muted-foreground/70" strokeWidth={2.5} />;
+}
+
+function TodoList({ todos }: { todos: any[] }) {
+    return (
+        <div className="flex flex-col gap-1.5">
+            {todos.map((todo, i) => {
+                const status = str(todo?.status) ?? '';
+                const Icon = status === 'completed' ? CircleCheck : status === 'in_progress' ? CircleDot : Circle;
+                return (
+                    <div key={i} className="flex items-start gap-2 text-[12.5px]">
+                        <Icon className={cn('mt-0.5 size-3.5 shrink-0', status === 'in_progress' ? 'text-foreground' : 'text-muted-foreground')} />
+                        <span className={cn('text-left', status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground')}>
+                            {str(todo?.content)}
+                        </span>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+function ToolDetail({ tool }: { tool: HerdrToolCall }) {
+    const input = tool.input as Record<string, any>;
+    const filePath = str(input.file_path);
+    let body: React.ReactNode = null;
+    switch (tool.name) {
+        case 'Bash':
+            if (str(input.command)) body = <CodeBlock code={input.command} language="bash" />;
+            break;
+        case 'Edit':
+            body = <EditToolDiff oldString={str(input.old_string) ?? ''} newString={str(input.new_string) ?? ''} filePath={filePath ?? undefined} />;
+            break;
+        case 'MultiEdit':
+            body = (Array.isArray(input.edits) ? input.edits : []).map((e: any, i: number) => (
+                <EditToolDiff key={i} oldString={str(e?.old_string) ?? ''} newString={str(e?.new_string) ?? ''} filePath={filePath ?? undefined} />
+            ));
+            break;
+        case 'Write':
+            if (str(input.content) !== null) body = <CodeBlock code={input.content} language={filePath?.split('.').pop() ?? 'text'} />;
+            break;
+        case 'TodoWrite':
+            body = <TodoList todos={Array.isArray(input.todos) ? input.todos : []} />;
+            break;
+        default:
+            if (Object.keys(input).length) body = <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />;
+    }
+    return (
+        <div className="flex min-w-0 flex-col gap-2.5 text-[12.5px]">
+            {body}
+            {filePath && tool.name !== 'Edit' && tool.name !== 'MultiEdit' && (
+                <div className="select-text font-mono text-[11.5px] text-muted-foreground">{filePath}</div>
+            )}
+            {tool.result && tool.name !== 'TodoWrite' && (
+                <pre
+                    className={cn(
+                        'max-h-[260px] select-text overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed',
+                        tool.isError ? 'text-destructive' : 'text-muted-foreground'
+                    )}
+                >
+                    {tool.result}
+                </pre>
+            )}
+        </div>
+    );
+}
+
+function ToolCard({ backend, paneID, tool }: { backend: HerdrBackend; paneID: string; tool: HerdrToolCall }) {
+    const [open, setOpen] = useState(false);
+    const [subagent, setSubagent] = useState(false);
+    const Icon = toolIcon(tool.name);
+    return (
+        <div className={cn('overflow-hidden rounded-[10px] border bg-muted/35', tool.isError ? 'border-destructive/35' : 'border-border/70')}>
+            <button
+                type="button"
+                onClick={() => (isSubagent(tool) ? setSubagent(true) : setOpen(o => !o))}
+                className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/50"
+            >
+                <Icon className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={2} />
+                <span className="shrink-0 text-[12.5px] font-semibold text-foreground">{tool.name}</span>
+                <span className="min-w-0 flex-1 truncate text-left text-[12.5px] text-muted-foreground">{tool.summary}</span>
+                <ToolStatus tool={tool} />
+            </button>
+            {open && (
+                <div className="border-t border-border/70 p-3">
+                    <ToolDetail tool={tool} />
+                </div>
+            )}
+            {tool.resultImages.length > 0 && (
+                <div className="flex gap-2 overflow-x-auto px-3 pb-3">
+                    {tool.resultImages.map(img => (
+                        <RemoteImage key={img.url} backend={backend} src={img.url} maxHeight={200} />
+                    ))}
+                </div>
+            )}
+            {subagent && <SubagentDialog backend={backend} paneID={paneID} tool={tool} onClose={() => setSubagent(false)} />}
+        </div>
+    );
+}
+
+export const ChatItemView = memo(function ChatItemView({ backend, paneID, item }: { backend: HerdrBackend; paneID: string; item: HerdrChatItem }) {
+    switch (item.kind) {
+        case 'user':
+            return <UserBubble backend={backend} item={item} />;
+        case 'assistant':
+            return <AssistantText backend={backend} text={item.text ?? ''} />;
+        case 'thinking':
+            return <ThinkingView text={item.text ?? ''} />;
+        case 'tool':
+            return item.tool ? <ToolCard backend={backend} paneID={paneID} tool={item.tool} /> : null;
+        case 'notice':
+            return <NoticeView text={item.text ?? ''} />;
+    }
+});
+
+type StepKind = 'command' | 'edit' | 'read' | 'search' | 'web' | 'agent' | 'other';
+
+function stepKind(name: string): StepKind {
+    const n = name.toLowerCase();
+    if (/^(bash|bashoutput|shell|exec_command|local_shell)$/.test(n)) return 'command';
+    if (/^(edit|multiedit|write|notebookedit|apply_patch)$/.test(n)) return 'edit';
+    if (/^(read|view|read_file)$/.test(n)) return 'read';
+    if (/^(grep|glob|ls|find|search)$/.test(n)) return 'search';
+    if (/^(webfetch|websearch|web_search)$/.test(n)) return 'web';
+    if (n === 'task' || n === 'agent') return 'agent';
+    return 'other';
+}
+
+const STEP_ORDER: StepKind[] = ['command', 'edit', 'read', 'search', 'web', 'agent', 'other'];
+
+/** "Ran 4 commands, edited 2 files": what a run of tool calls did, in a line. */
+function useStepsSummary(tools: HerdrToolCall[]): string {
+    const { t } = useI18n();
+    const counts = new Map<StepKind, number>();
+    const files = new Set<string>();
+    for (const tool of tools) {
+        const kind = stepKind(tool.name);
+        if (kind === 'edit') {
+            const path = firstString('file_path', tool.input) ?? firstString('path', tool.input);
+            if (path) {
+                if (files.has(path)) continue;
+                files.add(path);
+            }
+        }
+        counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+    const parts = STEP_ORDER.filter(k => counts.has(k)).map(k => t(`herdr.steps.${k}`, { count: counts.get(k) }));
+    const line = parts.join(t('herdr.steps.separator'));
+    return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+/**
+ * A run of tool calls and thinking between two messages, folded to one quiet
+ * line; open, it shows each call as before.
+ */
+export function StepsGroup({ backend, paneID, items }: { backend: HerdrBackend; paneID: string; items: HerdrChatItem[] }) {
+    const [open, setOpen] = useState(false);
+    const tools = items.flatMap(i => (i.kind === 'tool' && i.tool ? [i.tool] : []));
+    const summary = useStepsSummary(tools);
+    const running = tools.find(tool => !tool.done);
+    const images = tools.flatMap(tool => tool.resultImages);
+    if (!tools.length) {
+        return (
+            <div className="flex flex-col gap-3.5">
+                {items.map(item => (
+                    <ChatItemView key={item.id} backend={backend} paneID={paneID} item={item} />
+                ))}
+            </div>
+        );
+    }
+    return (
+        <div className="flex flex-col gap-2">
+            <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpen(o => !o)}
+                className="flex w-fit max-w-full min-w-0 items-center gap-1 text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+                {running && <Loader2 className="mr-0.5 size-3 shrink-0 animate-spin" />}
+                <span className="min-w-0 truncate text-left">{running ? (running.summary ?? running.name) : summary}</span>
+                {tools.some(tool => tool.isError) && !running && <AlertCircle className="ml-0.5 size-3 shrink-0" />}
+                <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
+            </button>
+            {open ? (
+                <div className="flex flex-col gap-2 pb-1">
+                    {items.map(item => (
+                        <ChatItemView key={item.id} backend={backend} paneID={paneID} item={item} />
+                    ))}
+                </div>
+            ) : (
+                images.length > 0 && (
+                    <div className="flex gap-2 overflow-x-auto">
+                        {images.map(img => (
+                            <RemoteImage key={img.url} backend={backend} src={img.url} maxHeight={200} />
+                        ))}
+                    </div>
+                )
+            )}
+        </div>
+    );
+}
+
+/** Messages sent while the agent works, until it takes them in. */
+export function QueuedStack({ queued }: { queued: HerdrQueuedMessage[] }) {
+    const { t } = useI18n();
+    if (!queued.length) return null;
+    return (
+        <div className="flex flex-col items-end gap-1.5 pl-12">
+            <span className="flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground">
+                <Clock className="size-3" />
+                {t('herdr.chat.queued', { count: queued.length })}
+            </span>
+            {queued.map(q => (
+                <div
+                    key={q.id}
+                    className="line-clamp-3 max-w-full rounded-2xl border border-border/70 bg-background/80 px-3 py-2 text-[13px] text-muted-foreground animate-in fade-in slide-in-from-bottom-2"
+                >
+                    {displayQueued(q.text)}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+// MARK: - Subagent
+
+type SubagentPhase = 'loading' | 'ready' | 'missing' | 'outdated' | { failed: string };
+
+/** A Claude Code subagent's own transcript, followed every two seconds until it finishes. */
+function SubagentDialog({ backend, paneID, tool, onClose }: { backend: HerdrBackend; paneID: string; tool: HerdrToolCall; onClose: () => void }) {
+    const { t } = useI18n();
+    const [items, setItems] = useState<HerdrChatItem[]>([]);
+    const [phase, setPhase] = useState<SubagentPhase>('loading');
+    const [agentType, setAgentType] = useState<string | null>(null);
+    const [finished, setFinished] = useState(false);
+
+    useEffect(() => {
+        const abort = new AbortController();
+        let got = false;
+        void (async () => {
+            while (!abort.signal.aborted) {
+                let done = false;
+                try {
+                    const q = new URLSearchParams({ pane: paneID, tool: tool.id, limit: '400' });
+                    const r = await backend.get(`/api/herdr/subagent?${q}`, abort.signal);
+                    const code = r.json?.error?.code;
+                    const page = code ? null : parseChatPage(r.json?.page);
+                    if (code) {
+                        if (!got) setPhase(code === 'subagent_not_found' ? 'missing' : { failed: code });
+                        done = code === 'subagent_not_found';
+                    } else if (!page) {
+                        if (!got) setPhase(r.status === 404 ? 'outdated' : { failed: t('herdr.errors.http', { status: r.status }) });
+                        done = r.status === 404;
+                    } else {
+                        got = true;
+                        setItems(page.items);
+                        setAgentType(str(r.json?.agent?.type));
+                        done = !!r.json?.agent?.finished;
+                        setFinished(done);
+                        setPhase('ready');
+                    }
+                } catch (e) {
+                    if (abort.signal.aborted) return;
+                    if (!got) setPhase({ failed: e instanceof Error ? e.message : String(e) });
+                }
+                if (done) return;
+                await new Promise(r => setTimeout(r, 2000));
+            }
+        })();
+        return () => abort.abort();
+    }, [backend, paneID, tool.id, t]);
+
+    const running = !tool.done && !finished;
+    const calls = items.filter(i => i.kind === 'tool').length;
+    const description = str((tool.input as any).description);
+
+    return (
+        <Dialog open onOpenChange={o => !o && onClose()}>
+            <DialogContent className="flex max-h-[80vh] max-w-[720px] flex-col">
+                <DialogHeader>
+                    <DialogTitle>{agentType ?? str((tool.input as any).subagent_type) ?? t('herdr.subagent.title')}</DialogTitle>
+                </DialogHeader>
+                <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+                    <div className="mb-4 flex flex-col gap-1">
+                        {description && <div className="text-[15px] font-semibold">{description}</div>}
+                        <div className="text-[12.5px] text-muted-foreground">
+                            {running ? t('herdr.subagent.working') : tool.isError ? t('herdr.subagent.failed') : t('herdr.subagent.done')}
+                            {calls > 0 && ` · ${t('herdr.subagent.calls', { count: calls })}`}
+                        </div>
+                    </div>
+                    {phase === 'loading' && (
+                        <div className="flex justify-center py-10">
+                            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                        </div>
+                    )}
+                    {(phase === 'missing' || phase === 'outdated') && (
+                        <div className="flex flex-col gap-3">
+                            <p className="text-[12.5px] text-muted-foreground">
+                                {t(phase === 'outdated' ? 'herdr.subagent.outdated' : 'herdr.subagent.missing')}
+                            </p>
+                            {tool.result && <Response>{tool.result}</Response>}
+                        </div>
+                    )}
+                    {typeof phase === 'object' && (
+                        <div className="flex flex-col items-center gap-1 py-10 text-center">
+                            <AlertCircle className="size-5 text-muted-foreground" />
+                            <div className="text-[13px] font-medium">{t('herdr.subagent.loadFailed')}</div>
+                            <div className="text-[12px] text-muted-foreground">{phase.failed}</div>
+                        </div>
+                    )}
+                    {phase === 'ready' && (
+                        <div className="flex flex-col gap-3.5">
+                            {items.map(item => (
+                                <ChatItemView key={item.id} backend={backend} paneID={paneID} item={item} />
+                            ))}
+                            {running && <Loader2 className="mx-auto my-2 size-4 animate-spin text-muted-foreground" />}
+                        </div>
+                    )}
+                </div>
+            </DialogContent>
+        </Dialog>
+    );
+}

@@ -242,6 +242,20 @@ contextBridge.exposeInMainWorld('almaRemoteHandoff', {
     openSaved: (id: string) => ipcRenderer.invoke('remote-handoff-saved-open', id),
     forget: (id: string) => ipcRenderer.invoke('remote-handoff-saved-forget', id),
 });
+// herdr agents on this computer and on remembered ones (see electron/herdr-remote).
+contextBridge.exposeInMainWorld('almaHerdrRemote', {
+    info: () => ipcRenderer.invoke('herdr-remote-info'),
+    add: (pairingLink: string, label?: string) => ipcRenderer.invoke('herdr-remote-add', pairingLink, label),
+    rename: (id: string, label: string) => ipcRenderer.invoke('herdr-remote-rename', id, label),
+    forget: (id: string) => ipcRenderer.invoke('herdr-remote-forget', id),
+    connect: (id: string) => ipcRenderer.invoke('herdr-remote-connect', id),
+    status: (id: string) => ipcRenderer.invoke('herdr-remote-status', id),
+    onStatus: (callback: (event: { id: string; status: unknown }) => void) => {
+        const handler = (_: unknown, event: { id: string; status: unknown }) => callback(event);
+        ipcRenderer.on('herdr-remote-status', handler);
+        return () => ipcRenderer.removeListener('herdr-remote-status', handler);
+    },
+});
 
 // Expose prompt app runner window API
 contextBridge.exposeInMainWorld('promptAppRunner', {

@@ -6,6 +6,7 @@ import { Main } from '@/pages/Main';
 import { Chat } from '@/pages/Chat';
 import { DateReferencePage } from '@/pages/DateReferencePage';
 import { TeamPage } from '@/pages/TeamPage';
+import { AgentsPage } from '@/pages/AgentsPage';
 import { SettingsWindow } from '@/pages/SettingsWindow';
 import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
@@ -92,6 +93,30 @@ function MainLayoutWithSidebar() {
                                 element={
                                     <Layout>
                                         <TeamPage />
+                                    </Layout>
+                                }
+                            />
+                            <Route
+                                path="/agents"
+                                element={
+                                    <Layout>
+                                        <AgentsPage />
+                                    </Layout>
+                                }
+                            />
+                            <Route
+                                path="/agents/:host/screen"
+                                element={
+                                    <Layout>
+                                        <AgentsPage screen />
+                                    </Layout>
+                                }
+                            />
+                            <Route
+                                path="/agents/:host/:pane"
+                                element={
+                                    <Layout>
+                                        <AgentsPage />
                                     </Layout>
                                 }
                             />

@@ -71,6 +71,15 @@ interface Window {
         openSaved: (id: string) => Promise<void>;
         forget: (id: string) => Promise<void>;
     };
+    almaHerdrRemote: {
+        info: () => Promise<{ token: string; canRemember: boolean; hosts: import('./remoteHandoffHosts').SavedRemoteHost[] }>;
+        add: (pairingLink: string, label?: string) => Promise<import('./remoteHandoffHosts').SavedRemoteHost>;
+        rename: (id: string, label: string) => Promise<void>;
+        forget: (id: string) => Promise<void>;
+        connect: (id: string) => Promise<void>;
+        status: (id: string) => Promise<import('./herdr-remote/tunnel').HostTunnelStatus>;
+        onStatus: (callback: (event: { id: string; status: import('./herdr-remote/tunnel').HostTunnelStatus }) => void) => () => void;
+    };
     almaDeepLink: {
         pending: () => Promise<string | null>;
         onOpen: (callback: (url: string) => void) => () => void;

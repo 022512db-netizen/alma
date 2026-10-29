@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { SidebarSideToggle } from '@/components/herdr/SidebarSideToggle';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -1728,6 +1729,7 @@ export function ProjectSidebar({
                     style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 ></div>
 
+                <SidebarSideToggle className="pt-2" />
                 <div className="flex-1 px-2.5 pb-2.5 pt-2 relative z-10 overflow-hidden flex flex-col">
                     {/* Scroll gradient indicators */}
                     <div

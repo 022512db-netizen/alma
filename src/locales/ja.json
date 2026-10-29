@@ -4629,5 +4629,236 @@
             "posts_other": "{{count}} 件の投稿",
             "newChannelPlaceholder": "新しいチャンネル"
         }
+    },
+    "herdr": {
+        "toggle": {
+            "label": "サイドバー",
+            "shortcut": "サイドバーを切り替え (⌘⇧A)"
+        },
+        "add": {
+            "title": "コンピュータを追加",
+            "description": "そのコンピュータの Alma の「設定 › モバイル」にあるペアリングリンクを貼り付けてください。",
+            "link": "ペアリングリンク",
+            "name": "名前",
+            "optional": "任意",
+            "checking": "リンクを確認中…",
+            "add": "追加"
+        },
+        "manage": {
+            "title": "コンピュータ",
+            "description": "ここからエージェントを操作できるコンピュータ。",
+            "empty": "ほかのコンピュータはまだありません。",
+            "name": "名前",
+            "forget": "削除",
+            "forgetTitle": "{{name}} を削除しますか？",
+            "forgetDescription": "再度追加するにはペアリングリンクが必要です。"
+        },
+        "rename": {
+            "placeholder": "名前",
+            "rename": "名前を変更",
+            "tabTitle": "タブ名を変更",
+            "workspaceTitle": "ワークスペース名を変更"
+        },
+        "newWorkspace": {
+            "title": "新規ワークスペース",
+            "folder": "フォルダ",
+            "folderHint": "そのコンピュータ上のフォルダ。空欄ならホームフォルダです。",
+            "recent": "最近",
+            "name": "名前",
+            "start": "起動",
+            "nothing": "なし",
+            "create": "作成",
+            "menu": "新規ワークスペース…"
+        },
+        "host": {
+            "thisMac": "この Mac",
+            "thisComputer": "このコンピュータ",
+            "computers": "コンピュータ",
+            "add": "コンピュータを追加…",
+            "manage": "コンピュータを管理…",
+            "noKeychain": "このコンピュータは鍵を安全に保存できないため、ほかのコンピュータを記憶できません。"
+        },
+        "route": {
+            "notConnected": "未接続",
+            "direct": "ローカルネットワーク",
+            "relay": "Relay 経由",
+            "connecting": "接続中…",
+            "relayReconnecting": "再接続中 · Relay 経由",
+            "offline": "オフライン",
+            "directToast": "同じ Wi-Fi に接続中",
+            "directToastDetail": "コンピュータへ直接接続。より速く、なめらかに。"
+        },
+        "sidebar": {
+            "agentsOn": "{{name}} のエージェント",
+            "more": "その他",
+            "reconnect": "再接続",
+            "needsYou": "対応待ち",
+            "panes_other": "{{count}} ペイン",
+            "workspaces": "ワークスペース",
+            "newTab": "新規タブ",
+            "today": "今日",
+            "yesterday": "昨日",
+            "earlier": "それ以前",
+            "allProjects": "すべてのプロジェクト",
+            "working": "作業中…",
+            "nothingHere": "まだ会話はありません"
+        },
+        "newTab": {
+            "button": "新規タブ",
+            "failed": "新しいタブを開けませんでした：{{error}}",
+            "elsewhere": "ほかのワークスペース"
+        },
+        "sort": {
+            "label": "並べ替え",
+            "herdr": "herdr の順",
+            "status": "状態順",
+            "name": "名前順"
+        },
+        "menu": {
+            "renameWorkspace": "ワークスペース名を変更…",
+            "muteWorkspace": "通知をミュート",
+            "unmuteWorkspace": "ミュートを解除",
+            "moveUp": "上へ移動",
+            "moveDown": "下へ移動",
+            "closeWorkspace": "ワークスペースを閉じる…",
+            "renameTab": "タブ名を変更…",
+            "muteTab": "通知をミュート",
+            "unmuteTab": "ミュートを解除",
+            "closeTab": "タブを閉じる…",
+            "muteFailed": "通知を変更できませんでした：{{error}}",
+            "moveFailed": "移動できませんでした：{{error}}"
+        },
+        "close": {
+            "title": "{{name}} を閉じますか？",
+            "tabDescription": "このタブのエージェントは終了します。セッションはコンピュータに残ります。",
+            "workspaceDescription": "このワークスペースのタブがすべて閉じ、エージェントは終了します。",
+            "tabAction": "タブを閉じる",
+            "workspaceAction": "ワークスペースを閉じる",
+            "failed": "閉じられませんでした：{{error}}"
+        },
+        "empty": {
+            "connecting": "接続中…",
+            "unreachable": "{{name}} に接続できません",
+            "tooOld": "ここでエージェントを使うには、そのコンピュータの Alma をアップデートしてください。",
+            "offline": "herdr が起動していません",
+            "offlineDetail": "そのコンピュータで herdr を起動すると、エージェントがここに表示されます。",
+            "noWorkspaces": "ワークスペースがありません",
+            "noWorkspacesDetail": "作成すると、フォルダでエージェントを実行できます。"
+        },
+        "status": {
+            "blocked": "入力待ち",
+            "working": "作業中",
+            "done": "完了",
+            "idle": "待機中",
+            "unknown": "—"
+        },
+        "page": {
+            "pick": "{{name}} のエージェント",
+            "pickDetail": "サイドバーでエージェントを選ぶと、チャットや画面を表示できます。",
+            "paneClosed": "ペインは閉じられました",
+            "paneClosedDetail": "このペインはもうコンピュータで開かれていません。",
+            "nothingWaiting": "今は対応が必要なものはありません",
+            "all": "すべて",
+            "nothingWaitingDetail": "完了したエージェントや質問しているエージェントがここに表示されます。",
+            "nothingWorking": "作業中のエージェントはありません",
+            "nothingWorkingDetail": "ターンを実行中のエージェントがここに表示されます。",
+            "noAgents": "エージェントはまだありません",
+            "noAgentsDetail": "サイドバー上部の新規ボタンから始めましょう。"
+        },
+        "remoteScreen": {
+            "title": "リモート画面",
+            "open": "{{name}} の画面を表示して操作",
+            "video": "ライブ",
+            "stills": "スナップショット",
+            "clickToControl": "クリックで操作",
+            "typing": "キー入力は相手側へ",
+            "unavailable": "{{name}} の画面を表示できません",
+            "unavailableDetail": "その Mac で Alma を開き、画面収録とアクセシビリティを許可してください。",
+            "thisComputer": "いま使っているコンピュータです"
+        },
+        "pane": {
+            "chat": "チャット",
+            "screen": "ターミナル",
+            "view": "表示",
+            "showScreen": "ターミナルを表示",
+            "working": "作業中…"
+        },
+        "chat": {
+            "loadEarlier": "以前のメッセージを読み込む",
+            "noTranscriptYet": "このセッションでエージェントはまだ何も書いていません。",
+            "noTranscript": "このペインのエージェントは記録を共有しません。画面表示を使ってください。",
+            "unsupportedAgent": "{{name}} のチャットをここで読むには、コンピュータの Alma をアップデートしてください。それまでは画面表示を使ってください。",
+            "queued_other": "{{count}} 件待機中",
+            "sentWhileWorking": "作業中に送信",
+            "thinking": "思考",
+            "toBottom": "一番下へ"
+        },
+        "composer": {
+            "placeholder": "{{name}} にメッセージ",
+            "attach": "ファイルを添付",
+            "send": "送信",
+            "edit": "編集",
+            "file": "ファイル",
+            "remove": "削除",
+            "tooBig": "{{name}} は 30 MB を超えています。",
+            "suggestionHint": "クリックで送信、右クリックで編集してから送信。"
+        },
+        "restart": {
+            "restart": "{{name}} を再起動",
+            "restartDetail": "終了して同じセッションを開き直す",
+            "continue": "再起動して続行",
+            "continueDetail": "その後「{{prompt}}」を送信",
+            "quitting": "{{name}} を終了中…",
+            "reopening": "セッションを開き直し中…",
+            "back": "{{name}} が戻りました",
+            "retry": "再試行",
+            "line": "再起動 · {{time}}"
+        },
+        "prompt": {
+            "waiting": "あなたの応答待ち",
+            "typeSomething": "入力する",
+            "changed": "コンピュータ側で質問が変わりました。何も送信していません。"
+        },
+        "screen": {
+            "loading": "画面を読み込み中…",
+            "reflow": "ウィンドウに合わせて折り返す",
+            "original": "元の幅",
+            "fit": "縮小して全体を表示",
+            "width": "画面の幅",
+            "smaller": "文字を小さく",
+            "larger": "文字を大きく",
+            "typeCommand": "コマンドを入力",
+            "send": "送信",
+            "showKeys": "キーを表示",
+            "hideKeys": "キーを隠す"
+        },
+        "subagent": {
+            "title": "サブエージェント",
+            "working": "作業中",
+            "failed": "失敗",
+            "done": "完了",
+            "calls_other": "ツール呼び出し {{count}} 回",
+            "outdated": "サブエージェントの各ステップを見るには、コンピュータの Alma をアップデートしてください。結果は以下のとおりです。",
+            "missing": "この Claude Code のバージョンはサブエージェントの記録を残しません。",
+            "loadFailed": "サブエージェントを読み込めませんでした"
+        },
+        "errors": {
+            "http": "コンピュータが HTTP {{status}} を返しました。"
+        },
+        "time": {
+            "now": "たった今",
+            "minutes": "{{count}}分",
+            "hours": "{{count}}時間"
+        },
+        "steps": {
+            "separator": "、",
+            "command_other": "コマンドを {{count}} 件実行",
+            "edit_other": "ファイルを {{count}} 件編集",
+            "read_other": "ファイルを {{count}} 件読み込み",
+            "search_other": "{{count}} 回検索",
+            "web_other": "ページを {{count}} 件参照",
+            "agent_other": "サブエージェントを {{count}} 件実行",
+            "other_other": "ほか {{count}} ステップ"
+        }
     }
 }

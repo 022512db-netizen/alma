@@ -4762,5 +4762,246 @@
             "posts_other": "{{count}} posts",
             "newChannelPlaceholder": "new channel"
         }
+    },
+    "herdr": {
+        "toggle": {
+            "label": "Sidebar",
+            "shortcut": "Switch sidebar (⌘⇧A)"
+        },
+        "add": {
+            "title": "Add a computer",
+            "description": "Paste the pairing link from Settings › Mobile in Alma on that computer.",
+            "link": "Pairing link",
+            "name": "Name",
+            "optional": "optional",
+            "checking": "Checking the link…",
+            "add": "Add"
+        },
+        "manage": {
+            "title": "Computers",
+            "description": "Computers whose agents you can drive from here.",
+            "empty": "No other computers yet.",
+            "name": "Name",
+            "forget": "Forget",
+            "forgetTitle": "Forget {{name}}?",
+            "forgetDescription": "You'll need its pairing link to add it again."
+        },
+        "rename": {
+            "placeholder": "Name",
+            "rename": "Rename",
+            "tabTitle": "Rename tab",
+            "workspaceTitle": "Rename workspace"
+        },
+        "newWorkspace": {
+            "title": "New workspace",
+            "folder": "Folder",
+            "folderHint": "A folder on that computer. Leave it empty for the home folder.",
+            "recent": "Recent",
+            "name": "Name",
+            "start": "Start",
+            "nothing": "Nothing",
+            "create": "Create",
+            "menu": "New workspace…"
+        },
+        "host": {
+            "thisMac": "This Mac",
+            "thisComputer": "This computer",
+            "computers": "Computers",
+            "add": "Add computer…",
+            "manage": "Manage computers…",
+            "noKeychain": "This computer can't store keys safely, so it can't remember other computers."
+        },
+        "route": {
+            "notConnected": "Not connected",
+            "direct": "Local network",
+            "relay": "Via relay",
+            "connecting": "Connecting…",
+            "relayReconnecting": "Reconnecting · via relay",
+            "offline": "Offline",
+            "directToast": "On your local Wi-Fi",
+            "directToastDetail": "Straight to your computer. Faster and smoother."
+        },
+        "sidebar": {
+            "agentsOn": "Agents on {{name}}",
+            "more": "More",
+            "reconnect": "Reconnect",
+            "needsYou": "Needs you",
+            "panes_one": "{{count}} pane",
+            "panes_other": "{{count}} panes",
+            "workspaces": "Workspaces",
+            "newTab": "New tab",
+            "today": "Today",
+            "yesterday": "Yesterday",
+            "earlier": "Earlier",
+            "allProjects": "All projects",
+            "working": "Working…",
+            "nothingHere": "No conversations here yet"
+        },
+        "newTab": {
+            "button": "New tab",
+            "failed": "Couldn't open a new tab: {{error}}",
+            "elsewhere": "In another workspace"
+        },
+        "sort": {
+            "label": "Sort",
+            "herdr": "As in herdr",
+            "status": "By status",
+            "name": "By name"
+        },
+        "menu": {
+            "renameWorkspace": "Rename workspace…",
+            "muteWorkspace": "Mute notifications",
+            "unmuteWorkspace": "Unmute notifications",
+            "moveUp": "Move up",
+            "moveDown": "Move down",
+            "closeWorkspace": "Close workspace…",
+            "renameTab": "Rename tab…",
+            "muteTab": "Mute notifications",
+            "unmuteTab": "Unmute notifications",
+            "closeTab": "Close tab…",
+            "muteFailed": "Couldn't change notifications: {{error}}",
+            "moveFailed": "Couldn't move it: {{error}}"
+        },
+        "close": {
+            "title": "Close {{name}}?",
+            "tabDescription": "The agent in this tab quits. Its session stays on the computer.",
+            "workspaceDescription": "Every tab in this workspace closes, and their agents quit.",
+            "tabAction": "Close tab",
+            "workspaceAction": "Close workspace",
+            "failed": "Couldn't close it: {{error}}"
+        },
+        "empty": {
+            "connecting": "Connecting…",
+            "unreachable": "Can't reach {{name}}",
+            "tooOld": "Update Alma on that computer to use its agents here.",
+            "offline": "herdr isn't running",
+            "offlineDetail": "Start herdr on that computer and its agents show up here.",
+            "noWorkspaces": "No workspaces",
+            "noWorkspacesDetail": "Start one to run an agent in a folder."
+        },
+        "status": {
+            "blocked": "Needs input",
+            "working": "Working",
+            "done": "Done",
+            "idle": "Idle",
+            "unknown": "—"
+        },
+        "page": {
+            "pick": "Agents on {{name}}",
+            "pickDetail": "Pick an agent in the sidebar to chat with it or see its screen.",
+            "paneClosed": "Pane closed",
+            "paneClosedDetail": "This pane is no longer open on your computer.",
+            "nothingWaiting": "Nothing needs you right now",
+            "all": "All",
+            "nothingWaitingDetail": "Agents that finish or ask you something show up here.",
+            "nothingWorking": "No agent is working",
+            "nothingWorkingDetail": "Agents busy with a turn show up here.",
+            "noAgents": "No agents yet",
+            "noAgentsDetail": "Start one with the new-tab button at the top of the sidebar."
+        },
+        "remoteScreen": {
+            "title": "Remote Screen",
+            "open": "See and control {{name}}'s screen",
+            "video": "Live",
+            "stills": "Snapshots",
+            "clickToControl": "Click to control",
+            "typing": "Typing goes there",
+            "unavailable": "Can't see {{name}}'s screen",
+            "unavailableDetail": "Open Alma on that Mac and allow Screen Recording and Accessibility.",
+            "thisComputer": "This is the computer you're on"
+        },
+        "pane": {
+            "chat": "Chat",
+            "screen": "Terminal",
+            "view": "View",
+            "showScreen": "Show terminal",
+            "working": "Working…"
+        },
+        "chat": {
+            "loadEarlier": "Load earlier messages",
+            "noTranscriptYet": "The agent hasn't written anything in this session yet.",
+            "noTranscript": "This pane's agent doesn't share a transcript. Use the screen view instead.",
+            "unsupportedAgent": "Update Alma on your computer to read {{name}}'s chats here. Use the screen view until then.",
+            "queued_one": "Queued",
+            "queued_other": "{{count}} queued",
+            "sentWhileWorking": "Sent while working",
+            "thinking": "Thinking",
+            "toBottom": "Scroll to bottom"
+        },
+        "composer": {
+            "placeholder": "Message {{name}}",
+            "attach": "Attach files",
+            "send": "Send",
+            "edit": "Edit",
+            "file": "File",
+            "remove": "Remove",
+            "tooBig": "{{name}} is over 30 MB.",
+            "suggestionHint": "Click to send. Right-click to edit first."
+        },
+        "restart": {
+            "restart": "Restart {{name}}",
+            "restartDetail": "Quit and open the same session",
+            "continue": "Restart & Continue",
+            "continueDetail": "Then send “{{prompt}}”",
+            "quitting": "Quitting {{name}}…",
+            "reopening": "Reopening the session…",
+            "back": "{{name}} is back",
+            "retry": "Retry",
+            "line": "Restarted · {{time}}"
+        },
+        "prompt": {
+            "waiting": "Waiting for you",
+            "typeSomething": "Type something",
+            "changed": "The question changed on the computer. Nothing was sent."
+        },
+        "screen": {
+            "loading": "Reading the screen…",
+            "reflow": "Wrap to window",
+            "original": "Original width",
+            "fit": "Shrink to fit",
+            "width": "Screen width",
+            "smaller": "Smaller text",
+            "larger": "Larger text",
+            "typeCommand": "Type a command",
+            "send": "Send",
+            "showKeys": "Show keys",
+            "hideKeys": "Hide keys"
+        },
+        "subagent": {
+            "title": "Subagent",
+            "working": "Working",
+            "failed": "Failed",
+            "done": "Done",
+            "calls_one": "{{count}} tool call",
+            "calls_other": "{{count}} tool calls",
+            "outdated": "Update Alma on your computer to follow the subagent's own steps. Its result is below.",
+            "missing": "This Claude Code version keeps no transcript for the subagent.",
+            "loadFailed": "Couldn't load the subagent"
+        },
+        "errors": {
+            "http": "The computer answered with HTTP {{status}}."
+        },
+        "time": {
+            "now": "now",
+            "minutes": "{{count}}m",
+            "hours": "{{count}}h"
+        },
+        "steps": {
+            "separator": ", ",
+            "command_one": "ran {{count}} command",
+            "command_other": "ran {{count}} commands",
+            "edit_one": "edited {{count}} file",
+            "edit_other": "edited {{count}} files",
+            "read_one": "read {{count}} file",
+            "read_other": "read {{count}} files",
+            "search_one": "searched once",
+            "search_other": "searched {{count}} times",
+            "web_one": "looked up {{count}} page",
+            "web_other": "looked up {{count}} pages",
+            "agent_one": "ran {{count}} subagent",
+            "agent_other": "ran {{count}} subagents",
+            "other_one": "{{count}} other step",
+            "other_other": "{{count}} other steps"
+        }
     }
 }

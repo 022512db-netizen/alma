@@ -52,6 +52,7 @@ import { bundleHasCustomIcon, getOwnBundlePath, setBundleIcon } from './services
 import { syncLinuxDesktopIcon } from './services/linuxDesktopIcon';
 import { openRemoteHandoffWindow } from './remoteHandoffWindow';
 import { RemoteHostStore } from './remoteHandoffHosts';
+import { configureHerdrRemote, herdrRemoteConnect, herdrRemoteForget, herdrRemoteStatus, herdrRemoteToken, makeHostTunnel } from './herdr-remote';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry, captureDiagnosticWarning, captureError, captureWarning } from './observability';
@@ -2153,7 +2154,46 @@ ipcMain.handle('remote-handoff-open', async (_event, pairingLink: string, option
 ipcMain.handle('remote-handoff-can-remember', () => getRemoteHostStore().canRemember());
 ipcMain.handle('remote-handoff-saved-list', () => getRemoteHostStore().list());
 ipcMain.handle('remote-handoff-saved-open', (_event, id: string) => openHandoff(getRemoteHostStore().open(id)));
-ipcMain.handle('remote-handoff-saved-forget', (_event, id: string) => getRemoteHostStore().forget(id));
+ipcMain.handle('remote-handoff-saved-forget', (_event, id: string) => {
+    herdrRemoteForget(id);
+    getRemoteHostStore().forget(id);
+});
+
+// herdr on remembered computers (electron/herdr-remote): the same list of
+// hosts as the handoff window, each reached LAN-direct or through the relay.
+configureHerdrRemote({
+    resolveLink: id => getRemoteHostStore().link(id),
+    dataDir: app.getPath('userData'),
+    onStatus: (id, status) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('herdr-remote-status', { id, status });
+        }
+    },
+});
+ipcMain.handle('herdr-remote-info', () => {
+    const store = getRemoteHostStore();
+    return { token: herdrRemoteToken(), canRemember: store.canRemember(), hosts: store.list() };
+});
+ipcMain.handle('herdr-remote-add', async (_event, pairingLink: string, label?: string) => {
+    // Prove the link reaches an Alma with herdr before keeping it.
+    const tunnel = makeHostTunnel(pairingLink, 'new');
+    try {
+        const res = await tunnel.fetch('/api/herdr/info', { signal: AbortSignal.timeout(30_000) });
+        const info = (await res.json().catch(() => null)) as { online?: unknown; host?: unknown } | null;
+        if (!res.ok || typeof info?.online !== 'boolean') throw new Error('That computer’s Alma is too old for agents. Update it first.');
+        const host = getRemoteHostStore().remember(pairingLink, label?.trim() || (typeof info.host === 'string' ? info.host : undefined));
+        return host;
+    } finally {
+        tunnel.close();
+    }
+});
+ipcMain.handle('herdr-remote-rename', (_event, id: string, label: string) => getRemoteHostStore().rename(id, label));
+ipcMain.handle('herdr-remote-forget', (_event, id: string) => {
+    herdrRemoteForget(id);
+    getRemoteHostStore().forget(id);
+});
+ipcMain.handle('herdr-remote-connect', (_event, id: string) => herdrRemoteConnect(id));
+ipcMain.handle('herdr-remote-status', (_event, id: string) => herdrRemoteStatus(id));
 
 setSettingsOpener(openSettingsWindow);
 

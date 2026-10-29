@@ -4747,5 +4747,236 @@
             "posts_other": "{{count}} 条消息",
             "newChannelPlaceholder": "新频道"
         }
+    },
+    "herdr": {
+        "toggle": {
+            "label": "侧边栏",
+            "shortcut": "切换侧边栏 (⌘⇧A)"
+        },
+        "add": {
+            "title": "添加电脑",
+            "description": "粘贴那台电脑上 Alma「设置 › 移动端」里的配对链接。",
+            "link": "配对链接",
+            "name": "名称",
+            "optional": "可选",
+            "checking": "正在检查链接…",
+            "add": "添加"
+        },
+        "manage": {
+            "title": "电脑",
+            "description": "可以在这里操控其上 Agent 的电脑。",
+            "empty": "还没有其他电脑。",
+            "name": "名称",
+            "forget": "移除",
+            "forgetTitle": "移除 {{name}}？",
+            "forgetDescription": "之后需要它的配对链接才能再次添加。"
+        },
+        "rename": {
+            "placeholder": "名称",
+            "rename": "重命名",
+            "tabTitle": "重命名标签页",
+            "workspaceTitle": "重命名工作区"
+        },
+        "newWorkspace": {
+            "title": "新建工作区",
+            "folder": "文件夹",
+            "folderHint": "那台电脑上的文件夹。留空则使用主目录。",
+            "recent": "最近",
+            "name": "名称",
+            "start": "启动",
+            "nothing": "不启动",
+            "create": "创建",
+            "menu": "新建工作区…"
+        },
+        "host": {
+            "thisMac": "这台 Mac",
+            "thisComputer": "这台电脑",
+            "computers": "电脑",
+            "add": "添加电脑…",
+            "manage": "管理电脑…",
+            "noKeychain": "这台电脑无法安全保存密钥，因此无法记住其他电脑。"
+        },
+        "route": {
+            "notConnected": "未连接",
+            "direct": "局域网直连",
+            "relay": "经由 Relay",
+            "connecting": "正在连接…",
+            "relayReconnecting": "正在重连 · 经由 Relay",
+            "offline": "离线",
+            "directToast": "已在同一局域网",
+            "directToastDetail": "直连你的电脑，更快更流畅。"
+        },
+        "sidebar": {
+            "agentsOn": "{{name}} 上的 Agent",
+            "more": "更多",
+            "reconnect": "重新连接",
+            "needsYou": "等你处理",
+            "panes_other": "{{count}} 个窗格",
+            "workspaces": "工作区",
+            "newTab": "新标签页",
+            "today": "今天",
+            "yesterday": "昨天",
+            "earlier": "更早",
+            "allProjects": "全部项目",
+            "working": "进行中…",
+            "nothingHere": "这里还没有对话"
+        },
+        "newTab": {
+            "button": "新标签页",
+            "failed": "无法打开新标签页：{{error}}",
+            "elsewhere": "在其他工作区"
+        },
+        "sort": {
+            "label": "排序",
+            "herdr": "与 herdr 一致",
+            "status": "按状态",
+            "name": "按名称"
+        },
+        "menu": {
+            "renameWorkspace": "重命名工作区…",
+            "muteWorkspace": "静音通知",
+            "unmuteWorkspace": "取消静音",
+            "moveUp": "上移",
+            "moveDown": "下移",
+            "closeWorkspace": "关闭工作区…",
+            "renameTab": "重命名标签页…",
+            "muteTab": "静音通知",
+            "unmuteTab": "取消静音",
+            "closeTab": "关闭标签页…",
+            "muteFailed": "无法更改通知设置：{{error}}",
+            "moveFailed": "无法移动：{{error}}"
+        },
+        "close": {
+            "title": "关闭 {{name}}？",
+            "tabDescription": "此标签页里的 Agent 会退出，会话仍保留在电脑上。",
+            "workspaceDescription": "此工作区的所有标签页都会关闭，其中的 Agent 会退出。",
+            "tabAction": "关闭标签页",
+            "workspaceAction": "关闭工作区",
+            "failed": "无法关闭：{{error}}"
+        },
+        "empty": {
+            "connecting": "正在连接…",
+            "unreachable": "无法连接 {{name}}",
+            "tooOld": "请更新那台电脑上的 Alma，才能在这里使用它的 Agent。",
+            "offline": "herdr 没有运行",
+            "offlineDetail": "在那台电脑上启动 herdr，它的 Agent 就会出现在这里。",
+            "noWorkspaces": "没有工作区",
+            "noWorkspacesDetail": "新建一个，在某个文件夹里运行 Agent。"
+        },
+        "status": {
+            "blocked": "等待输入",
+            "working": "工作中",
+            "done": "已完成",
+            "idle": "空闲",
+            "unknown": "—"
+        },
+        "page": {
+            "pick": "{{name}} 上的 Agent",
+            "pickDetail": "在侧边栏选择一个 Agent，与它对话或查看它的屏幕。",
+            "paneClosed": "窗格已关闭",
+            "paneClosedDetail": "这个窗格已经不在你的电脑上打开了。",
+            "nothingWaiting": "目前没有需要你处理的",
+            "all": "全部",
+            "nothingWaitingDetail": "Agent 完成任务或向你提问时，会出现在这里。",
+            "nothingWorking": "没有正在工作的 Agent",
+            "nothingWorkingDetail": "正在执行任务的 Agent 会出现在这里。",
+            "noAgents": "还没有 Agent",
+            "noAgentsDetail": "用侧边栏顶部的新建按钮开始一个。"
+        },
+        "remoteScreen": {
+            "title": "远程屏幕",
+            "open": "查看并操控 {{name}} 的屏幕",
+            "video": "实时",
+            "stills": "截图",
+            "clickToControl": "点击即可操控",
+            "typing": "键盘输入会发到那边",
+            "unavailable": "看不到 {{name}} 的屏幕",
+            "unavailableDetail": "请在那台 Mac 上打开 Alma，并允许屏幕录制和辅助功能权限。",
+            "thisComputer": "这就是你正在用的电脑"
+        },
+        "pane": {
+            "chat": "对话",
+            "screen": "终端",
+            "view": "视图",
+            "showScreen": "查看终端",
+            "working": "工作中…"
+        },
+        "chat": {
+            "loadEarlier": "加载更早的消息",
+            "noTranscriptYet": "Agent 在这个会话里还没写下任何内容。",
+            "noTranscript": "这个窗格的 Agent 不提供对话记录，请使用屏幕视图。",
+            "unsupportedAgent": "请更新电脑上的 Alma，才能在这里阅读 {{name}} 的对话。在此之前请使用屏幕视图。",
+            "queued_other": "{{count}} 条排队中",
+            "sentWhileWorking": "在工作中发送",
+            "thinking": "思考",
+            "toBottom": "滚动到底部"
+        },
+        "composer": {
+            "placeholder": "给 {{name}} 发消息",
+            "attach": "添加文件",
+            "send": "发送",
+            "edit": "编辑",
+            "file": "文件",
+            "remove": "移除",
+            "tooBig": "{{name}} 超过 30 MB。",
+            "suggestionHint": "点击发送，右键可先编辑。"
+        },
+        "restart": {
+            "restart": "重启 {{name}}",
+            "restartDetail": "退出并重新打开同一会话",
+            "continue": "重启并继续",
+            "continueDetail": "然后发送“{{prompt}}”",
+            "quitting": "正在退出 {{name}}…",
+            "reopening": "正在重新打开会话…",
+            "back": "{{name}} 已恢复",
+            "retry": "重试",
+            "line": "已重启 · {{time}}"
+        },
+        "prompt": {
+            "waiting": "等你回应",
+            "typeSomething": "输入内容",
+            "changed": "电脑上的问题已经变了，没有发送任何内容。"
+        },
+        "screen": {
+            "loading": "正在读取屏幕…",
+            "reflow": "适应窗口换行",
+            "original": "原始宽度",
+            "fit": "缩小以适应",
+            "width": "屏幕宽度",
+            "smaller": "缩小文字",
+            "larger": "放大文字",
+            "typeCommand": "输入命令",
+            "send": "发送",
+            "showKeys": "显示按键",
+            "hideKeys": "隐藏按键"
+        },
+        "subagent": {
+            "title": "子 Agent",
+            "working": "工作中",
+            "failed": "失败",
+            "done": "已完成",
+            "calls_other": "{{count}} 次工具调用",
+            "outdated": "请更新电脑上的 Alma 以查看子 Agent 的每一步。它的结果如下。",
+            "missing": "这个版本的 Claude Code 不保存子 Agent 的记录。",
+            "loadFailed": "无法加载子 Agent"
+        },
+        "errors": {
+            "http": "电脑返回了 HTTP {{status}}。"
+        },
+        "time": {
+            "now": "刚刚",
+            "minutes": "{{count}} 分钟",
+            "hours": "{{count}} 小时"
+        },
+        "steps": {
+            "separator": "，",
+            "command_other": "运行了 {{count}} 条命令",
+            "edit_other": "编辑了 {{count}} 个文件",
+            "read_other": "读了 {{count}} 个文件",
+            "search_other": "搜索了 {{count}} 次",
+            "web_other": "查了 {{count}} 个网页",
+            "agent_other": "派出 {{count}} 个子代理",
+            "other_other": "另外 {{count}} 步"
+        }
     }
 }

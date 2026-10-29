@@ -91,6 +91,23 @@ export class RemoteHostStore {
         return link;
     }
 
+    /** The pairing link of a saved host, without marking it opened (a tunnel redialling). */
+    link(id: string): string {
+        const entry = this.load().find(h => h.id === id);
+        if (!entry) throw new Error('This saved host no longer exists.');
+        return this.sealer.unseal(entry.sealed);
+    }
+
+    rename(id: string, label: string): void {
+        const clean = label.trim().slice(0, MAX_LABEL);
+        if (!clean) return;
+        const hosts = this.load();
+        const entry = hosts.find(h => h.id === id);
+        if (!entry) throw new Error('This saved host no longer exists.');
+        entry.label = clean;
+        this.save(hosts);
+    }
+
     forget(id: string): void {
         this.save(this.load().filter(h => h.id !== id));
     }

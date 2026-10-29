@@ -1,0 +1,250 @@
+// Text, images and files for the agent. Files go up to the computer first,
+// and the message carries their paths there. A port of the iOS client's
+// AgentComposer.
+
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { ArrowUp, FileText, Loader2, Paperclip, Sparkles, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { useI18n } from '@/hooks/useI18n';
+import { cn } from '@/lib/utils';
+import type { AgentsStore } from '@/lib/herdr/agentsStore';
+import type { HerdrPane } from '@/lib/herdr/models';
+import { KeyStrip, KeysToggle } from './ScreenView';
+
+interface Attachment {
+    id: string;
+    /** An image's preview; a file shows its name instead. */
+    thumbnail: string | null;
+    name: string | null;
+    /** Where it landed on the computer, once uploaded. */
+    path: string | null;
+}
+
+const MAX_ATTACHMENTS = 6;
+const MAX_FILE = 30_000_000;
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export interface ComposerHandle {
+    focus(): void;
+}
+
+export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: HerdrPane; placeholder: string; suggestion: string | null; onSent: () => void }>(
+    function Composer({ store, pane, placeholder, suggestion, onSent }, ref) {
+        const { t } = useI18n();
+        const [text, setText] = useState('');
+        const [attachments, setAttachments] = useState<Attachment[]>([]);
+        const [sending, setSending] = useState(false);
+        const [error, setError] = useState<string | null>(null);
+        const [showKeys, setShowKeys] = useState(false);
+        const [dragging, setDragging] = useState(false);
+        const field = useRef<HTMLTextAreaElement>(null);
+        const picker = useRef<HTMLInputElement>(null);
+
+        useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
+
+        const canSend = !sending && attachments.every(a => a.path) && (!!text.trim() || attachments.length > 0);
+
+        const upload = async (file: Blob, mime: string, name: string | null, thumbnail: string | null) => {
+            const id = crypto.randomUUID();
+            setAttachments(list => (list.length >= MAX_ATTACHMENTS ? list : [...list, { id, thumbnail, name, path: null }]));
+            try {
+                const path = await store.upload(file, mime, name ?? undefined);
+                setAttachments(list => list.map(a => (a.id === id ? { ...a, path } : a)));
+            } catch (e) {
+                setAttachments(list => list.filter(a => a.id !== id));
+                setError(errorText(e));
+            }
+        };
+
+        /** A pasted or dropped image goes up as is, unnamed; anything else under its own name, which the agent sees. */
+        const attach = (files: File[]) => {
+            setError(null);
+            for (const file of files.slice(0, MAX_ATTACHMENTS - attachments.length)) {
+                if (file.size > MAX_FILE) {
+                    setError(t('herdr.composer.tooBig', { name: file.name }));
+                    continue;
+                }
+                const image = file.type.startsWith('image/');
+                const pasted = image && (!file.name || file.name === 'image.png');
+                void upload(file, file.type || 'application/octet-stream', pasted ? null : file.name, image ? URL.createObjectURL(file) : null);
+            }
+        };
+
+        const send = (message: string) => {
+            if (!message || sending) return;
+            setSending(true);
+            setError(null);
+            void (async () => {
+                try {
+                    await store.prompt(pane, message);
+                    setText('');
+                    setAttachments([]);
+                    onSent();
+                } catch (e) {
+                    setError(errorText(e));
+                } finally {
+                    setSending(false);
+                }
+            })();
+        };
+
+        const submit = () => {
+            if (!canSend) return;
+            // A path with a space in it is quoted, so it stays one path.
+            const paths = attachments.flatMap(a => (a.path ? [a.path.includes(' ') ? `"${a.path}"` : a.path] : []));
+            send([...paths, text.trim()].filter(Boolean).join(' '));
+        };
+
+        return (
+            <div
+                className="flex flex-col gap-2"
+                onDragOver={e => {
+                    if (e.dataTransfer.types.includes('Files')) {
+                        e.preventDefault();
+                        setDragging(true);
+                    }
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={e => {
+                    setDragging(false);
+                    if (!e.dataTransfer.files.length) return;
+                    e.preventDefault();
+                    attach([...e.dataTransfer.files]);
+                }}
+            >
+                {showKeys && <KeyStrip send={keys => void store.sendKeys(pane, keys).catch(() => {})} />}
+                {suggestion && !text && !attachments.length && (
+                    <ContextMenu>
+                        <ContextMenuTrigger asChild>
+                            <button
+                                type="button"
+                                disabled={sending}
+                                onClick={() => send(suggestion)}
+                                title={t('herdr.composer.suggestionHint')}
+                                className="group flex w-full items-center gap-2 rounded-[12px] bg-background px-3.5 py-2 text-left text-[13px] text-foreground/80 shadow-[0_0_0_0.5px_var(--border)] transition-colors hover:text-foreground animate-in fade-in slide-in-from-bottom-1 dark:bg-foreground/[0.04]"
+                            >
+                                <Sparkles className="size-3.5 shrink-0 text-muted-foreground" />
+                                <span className="line-clamp-2 min-w-0 flex-1 text-left">{suggestion}</span>
+                                <ArrowUp className="size-4 shrink-0 rounded-full bg-foreground/[0.07] p-0.5 text-muted-foreground" strokeWidth={2.5} />
+                            </button>
+                        </ContextMenuTrigger>
+                        <ContextMenuContent>
+                            <ContextMenuItem className="focus:bg-muted focus:text-foreground" onSelect={() => send(suggestion)}>
+                                {t('herdr.composer.send')}
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                                className="focus:bg-muted focus:text-foreground"
+                                onSelect={() => {
+                                    setText(suggestion);
+                                    requestAnimationFrame(() => field.current?.focus());
+                                }}
+                            >
+                                {t('herdr.composer.edit')}
+                            </ContextMenuItem>
+                        </ContextMenuContent>
+                    </ContextMenu>
+                )}
+                {error && <div className="px-1 text-left text-[12px] text-destructive">{error}</div>}
+                <div
+                    className={cn(
+                        'flex flex-col rounded-[14px] bg-background shadow-[0_0_0_0.5px_var(--border),0_1px_3px_rgba(0,0,0,0.04)] transition-shadow focus-within:shadow-[0_0_0_1px_var(--border),0_1px_3px_rgba(0,0,0,0.06)] dark:bg-foreground/[0.04]',
+                        dragging && 'outline-1 outline-dashed outline-foreground/40'
+                    )}
+                >
+                    {attachments.length > 0 && (
+                        <div className="flex gap-2 overflow-x-auto px-3 pt-3">
+                            {attachments.map(a => (
+                                <div key={a.id} className="group relative shrink-0">
+                                    {a.thumbnail ? (
+                                        <img src={a.thumbnail} alt="" className="size-14 rounded-xl border border-border/60 object-cover" />
+                                    ) : (
+                                        <div className="flex h-14 w-[84px] flex-col items-center justify-center gap-1 rounded-xl bg-muted/60 px-1.5">
+                                            <FileText className="size-4 text-muted-foreground" />
+                                            <span className="w-full truncate text-center text-[10.5px]">{a.name ?? t('herdr.composer.file')}</span>
+                                        </div>
+                                    )}
+                                    {!a.path && (
+                                        <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-background/50">
+                                            <Loader2 className="size-4 animate-spin" />
+                                        </div>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setAttachments(list => list.filter(x => x.id !== a.id))}
+                                        aria-label={t('herdr.composer.remove')}
+                                        className="absolute -top-1.5 -right-1.5 flex size-[18px] items-center justify-center rounded-full bg-foreground/75 text-background opacity-0 transition-opacity group-hover:opacity-100"
+                                    >
+                                        <X className="size-3" strokeWidth={2.5} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    <textarea
+                        ref={field}
+                        rows={1}
+                        value={text}
+                        onChange={e => {
+                            setText(e.target.value);
+                            const el = e.target;
+                            el.style.height = 'auto';
+                            el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+                        }}
+                        onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                                submit();
+                            }
+                        }}
+                        onPaste={e => {
+                            const files = [...e.clipboardData.files];
+                            if (!files.length) return;
+                            e.preventDefault();
+                            attach(files);
+                        }}
+                        placeholder={placeholder}
+                        className="max-h-[220px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14px] leading-[1.5] outline-none placeholder:text-muted-foreground/60"
+                    />
+                    <div className="flex items-center gap-1 px-2 pb-2">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="rounded-full"
+                            disabled={attachments.length >= MAX_ATTACHMENTS}
+                            onClick={() => picker.current?.click()}
+                            aria-label={t('herdr.composer.attach')}
+                            title={t('herdr.composer.attach')}
+                        >
+                            <Paperclip className="size-4" />
+                        </Button>
+                        <KeysToggle on={showKeys} onToggle={() => setShowKeys(s => !s)} />
+                        <span className="flex-1" />
+                        <Button
+                            type="button"
+                            size="icon-sm"
+                            className="size-7 rounded-full bg-foreground text-background shadow-none hover:bg-foreground/85 disabled:bg-foreground/[0.08] disabled:text-muted-foreground disabled:opacity-100"
+                            disabled={!canSend}
+                            onClick={submit}
+                            aria-label={t('herdr.composer.send')}
+                        >
+                            {sending ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUp className="size-3.5" strokeWidth={2.5} />}
+                        </Button>
+                    </div>
+                </div>
+                <input
+                    ref={picker}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={e => {
+                        attach([...(e.target.files ?? [])]);
+                        e.target.value = '';
+                    }}
+                />
+            </div>
+        );
+    }
+);

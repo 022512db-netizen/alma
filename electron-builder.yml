@@ -117,6 +117,7 @@ mac:
     NSMicrophoneUsageDescription: "Alma needs access to the microphone for speech-to-text transcription using Whisper."
     NSCalendarsUsageDescription: "Alma needs access to your calendars to query and manage events."
     NSCalendarsFullAccessUsageDescription: "Alma needs full access to your calendars to query and manage events."
+    NSLocalNetworkUsageDescription: "Alma connects straight to your other computers on this network to use their agents, instead of going through the relay."
   target:
     - dmg
     - zip

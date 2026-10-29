@@ -87,6 +87,8 @@ function withAbort<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise
 
 export class RelayE2EClient {
     private wsBase: string;
+    private directUrl?: string;
+    private connectTimeoutMs: number;
     private code: string;
     private WebSocketImpl: WebSocketCtor;
     private onStateChange?: (state: E2EClientState, error?: string) => void;
@@ -102,8 +104,22 @@ export class RelayE2EClient {
     private connectTimer?: ReturnType<typeof setTimeout>;
     private connectionEpoch = 0;
 
-    constructor(opts: { serverUrl: string; code: string; WebSocketImpl?: WebSocketCtor; onStateChange?: (state: E2EClientState, error?: string) => void }) {
+    constructor(opts: {
+        serverUrl: string;
+        code: string;
+        /**
+         * Dial this tunnel socket as is instead of the relay's routed one: the
+         * host's LAN-direct listener (ws://host:port/__alma_e2e__). Same
+         * handshake, so a wrong host just fails it.
+         */
+        directUrl?: string;
+        connectTimeoutMs?: number;
+        WebSocketImpl?: WebSocketCtor;
+        onStateChange?: (state: E2EClientState, error?: string) => void;
+    }) {
         this.wsBase = opts.serverUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
+        this.directUrl = opts.directUrl;
+        this.connectTimeoutMs = opts.connectTimeoutMs ?? 20_000;
         this.code = opts.code;
         this.WebSocketImpl = opts.WebSocketImpl ?? (globalThis.WebSocket as unknown as WebSocketCtor);
         this.onStateChange = opts.onStateChange;
@@ -111,6 +127,11 @@ export class RelayE2EClient {
 
     getState(): E2EClientState {
         return this.state;
+    }
+
+    /** Requests still waiting on the host; a route switch now would fail them. */
+    inFlight(): number {
+        return this.httpCalls.size;
     }
 
     async connect(): Promise<void> {
@@ -123,7 +144,7 @@ export class RelayE2EClient {
         try {
             routingToken = await deriveRoutingToken(this.code);
             if (epoch !== this.connectionEpoch) throw new Error('Client disconnected during pairing');
-            ws = new this.WebSocketImpl(`${this.wsBase}/c/${routingToken}/__alma_e2e__`);
+            ws = new this.WebSocketImpl(this.directUrl ?? `${this.wsBase}/c/${routingToken}/__alma_e2e__`);
         } catch (error) {
             if (epoch === this.connectionEpoch) this.fail(error instanceof Error ? error.message : String(error));
             throw error;
@@ -133,7 +154,7 @@ export class RelayE2EClient {
         this.connectTimer = setTimeout(() => {
             this.fail('Encrypted relay connection timed out');
             ws.close();
-        }, 20_000);
+        }, this.connectTimeoutMs);
 
         const session = new E2ESession({
             role: 'initiator',

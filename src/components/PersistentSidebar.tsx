@@ -1,7 +1,10 @@
 import { memo, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Sidebar } from '@/components/Sidebar';
 import { GTDSidebar } from '@/components/GTDSidebar';
 import { ProjectSidebar } from '@/components/ProjectSidebar';
+import { HerdrSidebar } from '@/components/herdr/HerdrSidebar';
+import { isAgentsPath } from '@/lib/herdr/hooks';
 import { PhoneDrawerShell } from '@/components/phone/PhoneDrawerShell';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useReveal } from '@/contexts/useRevealContext';
@@ -43,6 +46,7 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
     // squeezes the chat column. (Read from context at render time — a
     // module-level DOM check races the pre-paint platform assignment.)
     const { isIOS: IS_PHONE, isMac } = usePlatformContext();
+    const { pathname } = useLocation();
 
     useEffect(() => {
         prewarmMoreMenuOnIdle();
@@ -50,7 +54,8 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
 
     // Determine which sidebar to render based on settings
     const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';
-    const SidebarComponent = sidebarMode === 'gtd' ? GTDSidebar : sidebarMode === 'project' ? ProjectSidebar : Sidebar;
+    // The side toggle's other side: the agents in herdr, on this computer or another.
+    const SidebarComponent = isAgentsPath(pathname) ? HerdrSidebar : sidebarMode === 'gtd' ? GTDSidebar : sidebarMode === 'project' ? ProjectSidebar : Sidebar;
 
     if (IS_PHONE) {
         // Phone: a native-style overlay drawer (backdrop + slide + swipe

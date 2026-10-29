@@ -75,6 +75,7 @@ import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MobilePushService } from './mobile-push';
 import { handleHerdrSocket, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
@@ -6888,6 +6889,8 @@ export class APIServer {
             onAgentNeedsYou: firePhoneAgentNotification,
             onLiveActivity: push => mobilePush?.updateActivity(push),
         });
+        // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
+        registerHerdrRemoteRoutes(this.app);
         // The card-scoped consultant (explains/suggests only; no write path to the card)
         registerProjectCardConsultRoutes(this.app);
         // Draft a project card from a one-line hint (new-project flow): the
@@ -15509,6 +15512,7 @@ export class APIServer {
             const url = new URL(req.url || '', `http://${req.headers.host}`);
             const path = url.pathname;
             if (handleHerdrSocket(ws, url)) return;
+            if (handleHerdrRemoteSocket(ws, url)) return;
 
             if (
                 (path === HANDOFF_QUESTION_WS_PATH || path === HANDOFF_APPROVAL_WS_PATH) &&
