@@ -839,40 +839,37 @@ private struct AgentComposer: View {
         }
     }
 
-    /// Claude Code's suggested next prompt: tap to edit it, or send as is.
+    /// Claude Code's suggested next prompt: tap to send it as is, or
+    /// long-press to put it in the message field and edit it first.
     private func suggestionChip(_ suggestion: String) -> some View {
-        HStack(spacing: 0) {
-            Button {
-                Haptics.selection()
-                text = suggestion
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles").foregroundStyle(Theme.accent)
-                    Text(suggestion).foregroundStyle(Theme.Text.primary).lineLimit(2).multilineTextAlignment(.leading)
-                }
-                .font(.subheadline)
-                .padding(.leading, 14)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Suggested: \(suggestion)")
-            .accessibilityHint("Puts it in the message field")
-            Button {
-                send(suggestion)
-            } label: {
+        Button {
+            Haptics.impact(.light)
+            send(suggestion)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").foregroundStyle(Theme.accent)
+                Text(suggestion).foregroundStyle(Theme.Text.primary).lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title3)
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
             }
-            .buttonStyle(.pressable)
-            .disabled(sending)
-            .accessibilityLabel("Send suggestion")
+            .font(.subheadline)
+            .padding(.leading, 14)
+            .padding(.trailing, 10)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.pressable)
+        .disabled(sending)
+        .contextMenu {
+            Button("Send", systemImage: "arrow.up") { send(suggestion) }
+            Button("Edit", systemImage: "pencil") { text = suggestion }
+        }
+        .accessibilityLabel("Send suggestion: \(suggestion)")
+        .accessibilityAction(named: "Edit") { text = suggestion }
         .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
     }
