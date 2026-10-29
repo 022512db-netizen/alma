@@ -262,7 +262,8 @@ struct ThreadsView: View {
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path = [AgentRoute.home] } label: {
-                        Image(systemName: "sparkles.rectangle.stack")
+                        // The herdr ram (herdr.dev logo), cut to a circle.
+                        Image("HerdrMark")
                             .overlay(alignment: .topTrailing) {
                                 if app.agents?.snapshot.anyBlocked == true {
                                     Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
