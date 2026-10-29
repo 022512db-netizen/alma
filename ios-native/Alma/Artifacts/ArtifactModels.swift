@@ -17,11 +17,18 @@ struct FileNode: Identifiable, Hashable, Sendable {
     init?(_ json: JSONValue) {
         guard let name = json["name"]?.string, let path = json["path"]?.string else { return nil }
         self.name = name
-        self.path = path
+        self.path = Self.slashed(path)
         isDirectory = json["type"]?.string == "directory"
         size = json["size"]?.int
         modifiedAt = Date.fromISO(json["modifiedAt"]?.string)
         children = Self.sorted((json["children"]?.array ?? []).compactMap(FileNode.init))
+    }
+
+    /// A Windows Alma sends `src\app\main.ts`: the lookup below matches on
+    /// "/", so a folder two levels down was never found and showed as empty
+    /// (Discord DM: Been, iOS connected to Alma on Windows).
+    static func slashed(_ path: String) -> String {
+        path.replacingOccurrences(of: "\\", with: "/")
     }
 
     /// Folders first, then Finder-style name order.

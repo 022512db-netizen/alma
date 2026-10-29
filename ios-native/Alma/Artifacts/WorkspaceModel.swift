@@ -238,7 +238,7 @@ final class WorkspaceModel {
             filesError = nil
         case "file_change":
             if let p = json["path"]?.string {
-                fileVersions[p, default: 0] += 1
+                fileVersions[FileNode.slashed(p), default: 0] += 1
             }
         default:
             break
