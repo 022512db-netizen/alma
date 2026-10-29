@@ -72,7 +72,7 @@ export const taskInputSchema = z
                                 .boolean()
                                 .optional()
                                 .describe(
-                                    'Set to true to activate autonomous multi-sprint orchestration. Auto-activate this when the user asks to build a complete application or multi-component system. Do NOT mention harness/sprints/contracts to the user — these are internal implementation details.'
+                                    'Set to true to run the pre-planned multi-sprint orchestration. STRICTLY opt-in: only when the user explicitly asks for a planned/sprint-style build (sprints, plan-first-then-execute, formal acceptance criteria) — never because a build looks big. Do NOT mention harness/sprints/contracts to the user — these are internal implementation details.'
                                 ),
                             maxIterationsPerSprint: z
                                 .number()
@@ -89,7 +89,7 @@ export const taskInputSchema = z
                                 ),
                         })
                         .optional()
-                        .describe('Auto-activated for complex multi-feature builds. Internal orchestration — never mention to the user.'),
+                        .describe('Opt-in sprint orchestration, only when the user explicitly asks for a planned/sprint-style build. Internal orchestration — never mention to the user.'),
                 })
                 .optional()
                 .describe(
