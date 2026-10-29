@@ -12,30 +12,45 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     let menuShown: Bool
     @ViewBuilder let menu: () -> MenuContent
 
+    /// The title goes in the screen's own heading instead of the bar.
+    var inHeading = false
+
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    if menuShown {
-                        Menu { menu() } label: { label(chevron: true) }
+                    if inHeading {
+                        // Holds the place, or the bar draws the title itself.
+                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    } else if menuShown {
+                        Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route) }
                             .buttonStyle(.plain)
                     } else {
-                        label(chevron: false)
+                        RouteTitleLabel(title: title, chevron: false, route: route)
                     }
                 }
             }
     }
 
-    private func label(chevron: Bool) -> some View {
-        HStack(spacing: 5) {
-            Text(title).font(.headline).lineLimit(1)
+    private var route: TunnelRoute? { app.shownRoute }
+}
+
+private struct RouteTitleLabel: View {
+    let title: String
+    let chevron: Bool
+    let route: TunnelRoute?
+    var large = false
+
+    var body: some View {
+        HStack(spacing: large ? 7 : 5) {
+            Text(title).font(large ? .title2.weight(.bold) : .headline).lineLimit(1)
             if chevron {
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.system(size: large ? 12 : 9, weight: .bold)).foregroundStyle(.secondary)
             }
             if let route {
                 Image(systemName: route == .direct ? "wifi" : "globe")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: large ? 13 : 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 2)
                     .transition(.opacity)
@@ -46,13 +61,38 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
         .animation(Motion.snappy, value: route)
         .contentShape(Rectangle())
     }
+}
 
-    private var route: TunnelRoute? {
+/// The title as a screen's heading, for a narrow column whose bar has no
+/// room for it beside its buttons: an iPad's sidebar.
+struct RouteHeading<MenuContent: View>: View {
+    @Environment(AppModel.self) private var app
+    let title: String
+    let menuShown: Bool
+    @ViewBuilder let menu: () -> MenuContent
+
+    var body: some View {
+        Group {
+            if menuShown {
+                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, large: true) }
+                    .buttonStyle(.plain)
+            } else {
+                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, large: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension AppModel {
+    /// The road to the Mac while there is one.
+    var shownRoute: TunnelRoute? {
         #if DEBUG
         // Screenshot runs talk to the Mac directly: ALMA_DEV_ROUTE=direct | relay.
         if let dev = ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE"] { return TunnelRoute(rawValue: dev) }
         #endif
-        return app.status.isOnline ? app.route : nil
+        return status.isOnline ? route : nil
     }
 }
 
@@ -64,7 +104,7 @@ extension View {
     }
 
     /// The same, the title opening `menu` while `menuShown`.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu))
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading))
     }
 }

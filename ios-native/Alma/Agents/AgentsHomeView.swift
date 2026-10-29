@@ -91,7 +91,7 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1) {
+        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: sidebarSelection != nil) {
             spaceMenu(snapshot)
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -167,8 +167,16 @@ struct AgentsHomeView: View {
         // crashed the app.
         Section {
         } header: {
-            if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty {
+            if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty || sidebarSelection != nil {
                 VStack(alignment: .leading, spacing: 14) {
+                    // An iPad's sidebar is too narrow for the title beside
+                    // the bar's buttons: it heads the list instead.
+                    if sidebarSelection != nil {
+                        RouteHeading(title: current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1) {
+                            spaceMenu(snapshot)
+                        }
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                    }
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
                         WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? []) { muteButton($0) }
                     }
