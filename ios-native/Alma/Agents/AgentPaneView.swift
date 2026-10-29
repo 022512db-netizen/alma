@@ -247,7 +247,12 @@ private struct AgentChatView: View {
     /// How far the end sits below the reading area, kept out of view state
     /// so scrolling doesn't redraw the page every frame.
     @State private var endGap = Gap()
-    final class Gap { var value: CGFloat = 0 }
+    final class Gap {
+        var value: CGFloat = 0
+        /// Where the end sits in the scroll view, to measure again when the
+        /// reading area changes and the end doesn't move.
+        var endY: CGFloat = 0
+    }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
     /// The line the agent shows above its input box while it works.
@@ -452,19 +457,19 @@ private struct AgentChatView: View {
                 // Where the end of the conversation sits in the reading area,
                 // on every scroll and every growth.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("agentChat")).maxY } action: { maxY in
-                    endGap.value = maxY - viewport
-                    let near = maxY - viewport <= Self.bottomSlack
-                    if near != atBottom {
-                        atBottom = near
-                        // Without scroll phases, being at the end is all there is to go on.
-                        if #unavailable(iOS 18) { following = near }
-                    }
+                    endGap.endY = maxY
+                    measureEnd()
                 }
             }
             .coordinateSpace(.named("agentChat"))
             // The scroll view's own size is the reading area; the composer's
             // inset is outside it.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+            // A short conversation sits at the top and doesn't move as the
+            // reading area settles, so its end is measured again from here.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                viewport = $0
+                measureEnd()
+            }
             .chatScrollAnchor(following: following)
             // Coming to rest resumes following only at the very end: within
             // the arrow's slack, a short pull up was snapped straight back.
@@ -514,6 +519,16 @@ private struct AgentChatView: View {
                 }
                 .animation(Motion.snappy, value: atBottom || model.items.isEmpty)
             }
+        }
+    }
+
+    private func measureEnd() {
+        endGap.value = endGap.endY - viewport
+        let near = endGap.value <= Self.bottomSlack
+        if near != atBottom {
+            atBottom = near
+            // Without scroll phases, being at the end is all there is to go on.
+            if #unavailable(iOS 18) { following = near }
         }
     }
 

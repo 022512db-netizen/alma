@@ -135,14 +135,15 @@ extension View {
         }
     }
 
-    /// A conversation opens at its end and sits at the bottom when short.
+    /// A conversation opens at its end; a short one starts at the top, as a
+    /// page does, rather than sitting on the composer under an empty screen.
     /// When rows grow it keeps the end in place only while following, so
     /// a reader scrolled up stays on what they are reading.
     @ViewBuilder
     func chatScrollAnchor(following: Bool) -> some View {
         if #available(iOS 18, *) {
             self.defaultScrollAnchor(.bottom, for: .initialOffset)
-                .defaultScrollAnchor(.bottom, for: .alignment)
+                .defaultScrollAnchor(.top, for: .alignment)
                 .defaultScrollAnchor(following ? .bottom : .top, for: .sizeChanges)
         } else {
             self.defaultScrollAnchor(.bottom)
