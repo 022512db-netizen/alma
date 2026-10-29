@@ -221,7 +221,9 @@ private struct AgentChatView: View {
                     AgentPromptBanner(agents: agents, pane: pane) { composerFocus += 1 }.transition(.floatUp)
                 }
                 if pane.agentStatus == .working {
-                    WorkingBar(agents: agents, pane: pane, activity: activity).transition(.floatUp)
+                    WorkingBar(agents: agents, pane: pane, activity: activity,
+                               turnStart: model.items.last { $0.kind == .user && !$0.queued }?.time)
+                        .transition(.floatUp)
                 }
                 AgentComposer(agents: agents, pane: pane, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
@@ -399,6 +401,17 @@ private struct WorkingBar: View {
     let agents: AgentsModel
     let pane: HerdrPane
     let activity: String?
+    /// When the user's message that started this turn was written.
+    let turnStart: Date?
+    @State private var appeared = Date()
+
+    /// The turn's start, unless the transcript's is missing or implausible
+    /// (a clock off between Mac and phone, or a turn started by something
+    /// other than a message), and then when this bar showed up.
+    private var start: Date {
+        guard let turnStart, turnStart < appeared + 60, appeared.timeIntervalSince(turnStart) < 6 * 3600 else { return appeared }
+        return turnStart
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -411,6 +424,10 @@ private struct WorkingBar: View {
                 .truncationMode(.middle)
                 .animation(Motion.snappy, value: activity)
             Spacer(minLength: 0)
+            Text(timerInterval: start...Date.distantFuture, countsDown: false)
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Theme.Text.tertiary)
+                .fixedSize()
             Button {
                 Haptics.impact(.light)
                 Task { try? await agents.sendKeys(pane, ["esc"]) }

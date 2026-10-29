@@ -211,6 +211,8 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
     /// A message the user sent while the agent was working, which it took
     /// in mid-turn rather than as a new turn.
     var queued: Bool
+    /// When the agent wrote it, if the transcript says.
+    var time: Date?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string, let kind = j["kind"]?.string.flatMap(Kind.init(rawValue:)) else { return nil }
@@ -220,6 +222,9 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
         images = (j["images"]?.array ?? []).compactMap(HerdrImage.init)
         tool = j["tool"].flatMap(HerdrToolCall.init)
         queued = j["queued"]?.bool ?? false
+        time = j["time"]?.string.flatMap {
+            (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0)) ?? (try? Date.ISO8601FormatStyle().parse($0))
+        }
     }
 }
 
