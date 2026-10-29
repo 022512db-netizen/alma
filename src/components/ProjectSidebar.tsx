@@ -1729,7 +1729,9 @@ export function ProjectSidebar({
                     style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 ></div>
 
-                <SidebarSideToggle className="pt-2" />
+                {/* The other sidebars' strip is h-12; this one is shorter, so pad the
+                    toggle down to the same 3rem or it jumps when switching sides. */}
+                <SidebarSideToggle className="pt-[calc(1.25rem-7px)]" />
                 <div className="flex-1 px-2.5 pb-2.5 pt-2 relative z-10 overflow-hidden flex flex-col">
                     {/* Scroll gradient indicators */}
                     <div
