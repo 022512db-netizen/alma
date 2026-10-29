@@ -2,7 +2,8 @@
 // the phone driving it. A thin status line on top, the picture in the
 // middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
 // view locally), and a keyboard bar at the bottom: a row of keys the
-// software keyboard lacks, then a field to type into whatever has focus.
+// software keyboard lacks, then a field whose keys go straight to
+// whatever has focus.
 
 import SwiftUI
 import UIKit
@@ -143,14 +144,13 @@ struct ScreenLiveView: View {
 
 // MARK: - Keyboard bar
 
-/// A row of keys the software keyboard lacks, then a field to type into
-/// whatever has focus on the Mac. Shared by the Screen tab and the
+/// A row of keys the software keyboard lacks, then a field whose keys go
+/// straight to whatever has focus on the computer. Shared by the Screen tab and the
 /// full-screen page.
 struct ScreenKeyboardBar: View {
     let live: ScreenLiveModel
 
-    @State private var typed = ""
-    @FocusState private var typingFocused: Bool
+    @State private var typingFocused = false
 
     private static let keys: [(label: String, symbol: String?, key: String)] = [
         ("esc", nil, "Escape"),
@@ -204,13 +204,7 @@ struct ScreenKeyboardBar: View {
                     } label: { Image(systemName: "delete.left") }
                         .buttonStyle(.screenGlyph)
 
-                    TextField("Type on the computer", text: $typed)
-                        .font(.subheadline)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.send)
-                        .focused($typingFocused)
-                        .onSubmit { sendTyped() }
+                    LiveTypingField(focused: $typingFocused, onType: { live.type($0) }, onKey: { live.key($0) })
                         .padding(.horizontal, 12)
                         .frame(height: 36)
                         .background(Theme.Surface.composer, in: Capsule())
@@ -219,8 +213,8 @@ struct ScreenKeyboardBar: View {
 
                     Button {
                         Haptics.selection()
-                        if typed.isEmpty { live.key("Enter") } else { sendTyped() }
-                    } label: { Image(systemName: typed.isEmpty ? "return" : "arrow.up.circle.fill") }
+                        live.key("Enter")
+                    } label: { Image(systemName: "return") }
                         .buttonStyle(.screenGlyph)
                 }
                 .opacity(dictating ? 0 : 1)
@@ -243,13 +237,83 @@ struct ScreenKeyboardBar: View {
     }
 
     private var dictating: Bool { live.dictation.state != .idle }
+}
 
-    private func sendTyped() {
-        let text = typed
-        typed = ""
-        guard !text.isEmpty else { return }
-        Haptics.impact(.light)
-        live.type(text)
+/// The keyboard's way onto the computer: each character goes over as it
+/// is typed, with nothing to send. Only text an input method is still
+/// composing (pinyin, kana) stays here, so it is picked on the phone and
+/// goes over once chosen. Delete on an empty field is the computer's
+/// Backspace, and Return its Enter.
+struct LiveTypingField: UIViewRepresentable {
+    @Binding var focused: Bool
+    let onType: (String) -> Void
+    let onKey: (String) -> Void
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.placeholder = String(localized: "Type on the computer")
+        field.font = .preferredFont(forTextStyle: .subheadline)
+        field.adjustsFontForContentSizeCategory = true
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        field.smartInsertDeleteType = .no
+        field.returnKeyType = .default
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        context.coordinator.parent = self
+        field.onEmptyDelete = { onKey("Backspace") }
+        if focused, !field.isFirstResponder {
+            DispatchQueue.main.async { field.becomeFirstResponder() }
+        } else if !focused, field.isFirstResponder {
+            DispatchQueue.main.async { field.resignFirstResponder() }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Field: UITextField {
+        var onEmptyDelete: (() -> Void)?
+
+        override func deleteBackward() {
+            if (text ?? "").isEmpty { onEmptyDelete?() } else { super.deleteBackward() }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: LiveTypingField
+
+        init(parent: LiveTypingField) { self.parent = parent }
+
+        /// Whatever the field holds once nothing is being composed has
+        /// been typed: it goes over, and the field empties again.
+        @objc func changed(_ field: UITextField) {
+            guard field.markedTextRange == nil, let text = field.text, !text.isEmpty else { return }
+            field.text = ""
+            parent.onType(text)
+        }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            changed(field)
+            parent.onKey("Enter")
+            return false
+        }
+
+        func textFieldDidBeginEditing(_ field: UITextField) {
+            if !parent.focused { parent.focused = true }
+        }
+
+        func textFieldDidEndEditing(_ field: UITextField) {
+            if parent.focused { parent.focused = false }
+        }
     }
 }
 
