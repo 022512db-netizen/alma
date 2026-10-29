@@ -312,6 +312,37 @@ enum ClaudeSuggestion {
     }
 }
 
+/// The line a working agent shows above its input box: Claude Code's
+/// spinner ("✽ Beaming… (45s · ↓ 3.1k tokens)", "✻ Waiting for 3 background
+/// agents to finish") or Codex's "• Working (12s • esc to interrupt)",
+/// without the time and tokens, which the bar counts itself.
+enum AgentStatusLine {
+    private static let spinners: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "•"]
+
+    static func parse(_ screen: String) -> String? {
+        let edge = CharacterSet(charactersIn: "│ \u{a0}").union(.whitespaces)
+        let lines = screen.split(whereSeparator: \.isNewline).map { raw in
+            // herdr's side panel sits to the right of a │ on the same rows.
+            let line = raw.trimmingCharacters(in: edge)
+            return line.split(separator: "│", maxSplits: 1).first.map { $0.trimmingCharacters(in: edge) } ?? line
+        }
+        guard let input = lines.lastIndex(where: { $0.hasPrefix("❯") || $0.hasPrefix("›") }) else { return nil }
+        for line in lines[..<input].reversed().prefix(8) {
+            if line.isEmpty || line.hasPrefix("⎿") || line.allSatisfy({ "─━═╭╮╰╯".contains($0) }) { continue }
+            guard let glyph = line.first, spinners.contains(glyph) else { return nil }
+            var text = line.dropFirst().trimmingCharacters(in: .whitespaces)
+            // Codex draws its output with the same bullet; only its status line can be interrupted.
+            if glyph == "•", !text.contains("interrupt") { return nil }
+            // The counters in brackets, cut off at the edge when the pane is narrow.
+            if let m = text.firstMatch(of: /\s*\(([^()]*)\)?\s*$/), m.output.1.contains(/\d+s|interrupt|tokens/) {
+                text = String(text[..<m.range.lowerBound])
+            }
+            return text.isEmpty ? nil : text
+        }
+        return nil
+    }
+}
+
 /// An agent the phone can start in a new tab; the raw value is its command.
 enum AgentKind: String, CaseIterable, Identifiable {
     case claude

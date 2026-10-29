@@ -237,6 +237,8 @@ private struct AgentChatView: View {
     final class Gap { var value: CGFloat = 0 }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
+    /// The line the agent shows above its input box while it works.
+    @State private var statusLine: String?
 
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
@@ -286,7 +288,7 @@ private struct AgentChatView: View {
                 } else if pane.agentStatus == .blocked {
                     AgentPromptBanner(agents: agents, pane: pane) { composerFocus += 1 }.transition(.floatUp)
                 } else if pane.agentStatus == .working {
-                    WorkingBar(agents: agents, pane: pane, activity: activity,
+                    WorkingBar(agents: agents, pane: pane, activity: statusLine ?? activity,
                                turnStart: model.items.last { $0.kind == .user && !$0.queued }?.time)
                         .transition(.floatUp)
                 }
@@ -308,6 +310,7 @@ private struct AgentChatView: View {
             await model.run(backend)
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
+        .task(id: pane.agentStatus) { await readStatusLine() }
         .onChange(of: pane.agentStatus) { model.nudge() }
         .onChange(of: pane.sessionID) { model.nudge() }
         .onChange(of: sentCount) { model.nudge() }
@@ -367,6 +370,21 @@ private struct AgentChatView: View {
                 if next != suggestion { withAnimation(Motion.snappy) { suggestion = next } }
                 if next != nil { return }
             }
+        }
+    }
+
+    /// What the terminal says the agent is doing, read while it works.
+    private func readStatusLine() async {
+        guard pane.agentStatus == .working else {
+            statusLine = nil
+            return
+        }
+        while !Task.isCancelled {
+            if let screen = try? await agents.screen(pane, ansi: false) {
+                let next = AgentStatusLine.parse(screen)
+                if next != statusLine { statusLine = next }
+            }
+            try? await Task.sleep(for: .seconds(2))
         }
     }
 

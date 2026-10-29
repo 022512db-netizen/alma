@@ -227,3 +227,46 @@ final class AgentCacheTests: XCTestCase {
         XCTAssertTrue(done())
     }
 }
+
+final class AgentStatusLineTests: XCTestCase {
+    func testSidePanelAndNarrowPane() {
+        let screen = """
+        · Beaming… (3m 12s · ↓ 911 tok                                │6 files changed
+          ⎿  Tip: run /remote-control                                  │electron-builder.yml +4
+
+        ────────────────────────────────────────────────────────────────│──────────
+        ❯                                                               │…on-builder.yml
+        """
+        XCTAssertEqual(AgentStatusLine.parse(screen), "Beaming…")
+    }
+
+    func testClaudeSpinner() {
+        let screen = """
+          ⎿  $ ls
+        \u{20}
+        ✽ Beaming… (45s · ↓ 3.1k tokens · thought for 2s)
+          ⎿ \u{a0}Tip: Control this session from the Claude mobile app
+        \u{20}
+        ────────────────────────────────
+        ❯
+        ────────────────────────────────
+          Opus 5.5 │ alma (main*)
+        """
+        XCTAssertEqual(AgentStatusLine.parse(screen), "Beaming…")
+    }
+
+    func testWaitingForAgentsWithTextInTheBox() {
+        let screen = "Next scan is at about 21:55.\r\n\r\n* Waiting for 3 background agents to finish\r\n\r\n────\r\n❯ 继续\r\n────\r\n  current ●●○○ 20%"
+        XCTAssertEqual(AgentStatusLine.parse(screen), "Waiting for 3 background agents to finish")
+    }
+
+    func testCodex() {
+        XCTAssertEqual(AgentStatusLine.parse("• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex"), "Working")
+        XCTAssertNil(AgentStatusLine.parse("• Ran ls\n\n› Ask Codex"))
+    }
+
+    func testNoSpinner() {
+        XCTAssertNil(AgentStatusLine.parse("⏺ Done.\n\n────\n❯\n────"))
+        XCTAssertNil(AgentStatusLine.parse("plain shell $"))
+    }
+}
