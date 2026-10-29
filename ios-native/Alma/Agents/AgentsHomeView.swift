@@ -80,7 +80,8 @@ struct AgentsHomeView: View {
         // A long press opens a row's menu, so dragging waits for Reorder.
         .environment(\.editMode, $editMode)
         .scrollContentBackground(.hidden)
-        .background(Theme.Surface.background.ignoresSafeArea())
+        // In an iPad's sidebar the system's glass panel is the background.
+        .background { if sidebarSelection == nil { Theme.Surface.background.ignoresSafeArea() } }
         .animation(Motion.snappy, value: snapshot)
         .animation(Motion.snappy, value: starting)
         .animation(Motion.snappy, value: selected)

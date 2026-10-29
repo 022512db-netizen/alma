@@ -117,6 +117,9 @@ struct ThreadsView: View {
 
     /// Two columns: a regular-width iPad, the list beside the open page.
     private var split: Bool { sizeClass == .regular }
+    /// Whether the list is showing. Held here: left to itself, the split
+    /// view hid the sidebar on every pick and then slid it straight back.
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     /// The list's highlighted row on an iPad: the page beside it. Picking
     /// a row opens that page alone, like the phone's list does.
@@ -158,7 +161,7 @@ struct ThreadsView: View {
     var body: some View {
         Group {
             if split {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $columns) {
                     Group {
                         if inAgents { agentsList } else { threadList }
                     }
@@ -199,6 +202,9 @@ struct ThreadsView: View {
                         }
                     }
                 }
+                // The list stays beside the page, in portrait too, instead
+                // of a panel over it.
+                .navigationSplitViewStyle(.balanced)
             } else {
                 NavigationStack(path: $path) {
                     threadList
@@ -234,13 +240,14 @@ struct ThreadsView: View {
                 List { rows }
             }
         }
-        .threadsListStyle(grouped: showsGroups)
+        .threadsListStyle(grouped: showsGroups, sidebar: split)
         // A plain list pads every row up to 44pt and centres it, which
         // gave each title line a different gap above and below; the
         // rows here size themselves.
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
-        .background(Theme.Surface.background.ignoresSafeArea())
+        // In an iPad's sidebar the system's glass panel is the background.
+        .background { if !split { Theme.Surface.background.ignoresSafeArea() } }
         .animation(Motion.snappy, value: layout)
         .onChange(of: layout) { _, _ in Haptics.selection() }
         .task {
@@ -318,7 +325,7 @@ struct ThreadsView: View {
             .frame(maxWidth: .infinity)
             // Rows scroll under this band. Kept inside the safe area:
             // a background that spills upward would cover the title.
-            .background(Theme.Surface.background, ignoresSafeAreaEdges: [])
+            .background(split ? .clear : Theme.Surface.background, ignoresSafeAreaEdges: [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -438,7 +445,8 @@ extension ThreadsView {
             } label: { Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star") }
             .tint(.orange)
         }
-        .listRowBackground(inCard ? Theme.Surface.card : Color.clear)
+        // In an iPad's sidebar the system draws the picked row's highlight.
+        .listRowBackground(inCard ? AnyView(Theme.Surface.card) : split ? nil : AnyView(Color.clear))
     }
 }
 
@@ -454,8 +462,10 @@ private extension View {
     /// Recents is one plain list on the page; Projects is a stack of
     /// cards. Switching the layout swaps the list.
     @ViewBuilder
-    func threadsListStyle(grouped: Bool) -> some View {
-        if grouped {
+    func threadsListStyle(grouped: Bool, sidebar: Bool) -> some View {
+        if sidebar && !grouped {
+            listStyle(.sidebar)
+        } else if grouped {
             listStyle(.insetGrouped).listSectionSpacing(GroupHeader.cardGap)
                 // The grouped style's own top inset would leave a header's
                 // worth of empty band under the layout switch.
