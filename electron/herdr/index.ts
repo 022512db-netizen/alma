@@ -14,6 +14,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
+import { CodexSessionFinder } from './codex-session';
 import { paneFilePath } from './files';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
@@ -123,6 +124,7 @@ export interface HerdrAgentAlert {
 interface PaneSession {
     pane_id: string;
     cwd?: string | null;
+    agent?: string | null;
     agent_session?: { agent?: string; kind?: string; value?: string } | null;
 }
 
@@ -132,6 +134,7 @@ class HerdrService {
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
     readonly activity: HerdrLiveActivity;
+    private codexSessions = new CodexSessionFinder();
     private phoneSeenFile: string;
     private phoneSeen: boolean;
 
@@ -147,7 +150,10 @@ class HerdrService {
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
         this.hub.join(message => {
             if (message.type === 'status') this.statusChanged(message.change);
-            if (message.type === 'snapshot') this.activity.update(message.snapshot);
+            if (message.type === 'snapshot') {
+                this.activity.update(message.snapshot);
+                this.nameCodexSessions(message.snapshot);
+            }
         });
         this.hub.start();
     }
@@ -165,6 +171,15 @@ class HerdrService {
             fs.writeFileSync(this.phoneSeenFile, new Date().toISOString());
         } catch {
             /* the flag only lasts this run */
+        }
+    }
+
+    /** Tells herdr the sessions of Codex panes its hook left unnamed. */
+    private nameCodexSessions(snapshot: unknown): void {
+        const panes = (snapshot as { panes?: PaneSession[] } | null)?.panes ?? [];
+        for (const { paneId, sessionId } of this.codexSessions.find(panes)) {
+            const params = { pane_id: paneId, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
+            this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s Codex session failed: ${err}`));
         }
     }
 
