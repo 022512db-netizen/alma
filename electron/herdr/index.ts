@@ -168,7 +168,7 @@ class HerdrService {
     private statusChanged(change: HerdrStatusChange): void {
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
-        if (this.mutes.has(change.workspace_id)) return;
+        if (this.mutes.has(change.workspace_id, change.tab_id)) return;
         void this.alert(change, this.options.onAgentNeedsYou);
     }
 
@@ -264,15 +264,17 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.json(info);
     });
 
-    // Workspaces whose agents don't buzz the phone.
+    // Workspaces and tabs whose agents don't buzz the phone.
     app.get('/api/herdr/mutes', (_req: Request, res: Response) => {
-        res.json({ workspaces: svc.mutes.list() });
+        res.json(svc.mutes.list());
     });
 
     app.put('/api/herdr/mutes', (req: Request, res: Response) => {
-        const id = req.body?.workspace;
-        if (typeof id !== 'string' || !id) return res.status(400).json({ error: { code: 'bad_request', message: 'workspace is required' } });
-        res.json({ workspaces: svc.mutes.set(id, req.body?.muted !== false) });
+        const muted = req.body?.muted !== false;
+        const { workspace, tab } = req.body ?? {};
+        if (typeof tab === 'string' && tab) return res.json(svc.mutes.setTab(tab, muted));
+        if (typeof workspace === 'string' && workspace) return res.json(svc.mutes.set(workspace, muted));
+        res.status(400).json({ error: { code: 'bad_request', message: 'workspace or tab is required' } });
     });
 
     // The phone's Live Activity: its push token, while the activity lasts.

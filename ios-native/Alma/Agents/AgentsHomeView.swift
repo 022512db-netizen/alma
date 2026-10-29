@@ -223,7 +223,7 @@ struct AgentsHomeView: View {
 
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         let route = route(for: tab, in: snapshot)
-        return NavigationLink(value: route) { TabRow(snapshot: snapshot, tab: tab) }
+        return NavigationLink(value: route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true) }
             // The page open beside the sidebar on an iPad.
             .listRowBackground(sidebarSelection?.wrappedValue == route
                 ? RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer).padding(.horizontal, 8)
@@ -240,8 +240,23 @@ struct AgentsHomeView: View {
             }
             .contextMenu {
                 Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
+                muteButton(tab)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
+    }
+
+    /// The same for one tab, on a Mac whose Alma mutes tabs.
+    @ViewBuilder
+    private func muteButton(_ tab: HerdrTab) -> some View {
+        if let agents = app.agents, let muted = agents.mutedTabs {
+            let on = muted.contains(tab.id)
+            Button(on ? "Unmute Tab" : "Mute Tab", systemImage: on ? "bell" : "bell.slash") {
+                Haptics.selection()
+                Task {
+                    do { try await agents.setMuted(tab, !on) } catch { Haptics.notify(.error) }
+                }
+            }
+        }
     }
 
     /// Stops or restarts notifications from a space's agents; nothing on a
@@ -405,15 +420,24 @@ private struct TabDialogs: ViewModifier {
 private struct TabRow: View {
     let snapshot: HerdrSnapshot
     let tab: HerdrTab
+    var muted = false
 
     var body: some View {
         let panes = snapshot.panes(in: tab)
         let lead = panes.first { $0.agent != nil } ?? panes.first
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(tab.displayName)
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(tab.displayName)
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                    if muted {
+                        Image(systemName: "bell.slash")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .accessibilityLabel("Muted")
+                    }
+                }
                 HStack(spacing: 4) {
                     AgentGlyph(agent: lead?.agent)
                     Text(subtitle(lead, count: panes.count)).lineLimit(1)

@@ -24,6 +24,8 @@ final class AgentsModel {
     /// Workspaces whose agents don't buzz the phone; nil when the Mac's
     /// Alma can't mute.
     private(set) var muted: Set<String>?
+    /// Tabs muted on their own; nil when the Mac's Alma mutes only spaces.
+    private(set) var mutedTabs: Set<String>?
 
     let backend: any Backend
     private var loop: Task<Void, Never>?
@@ -236,16 +238,30 @@ final class AgentsModel {
     }
 
     private func loadMutes() async {
-        guard let r = try? await backend.get("/api/herdr/mutes"), r.isOK, let list = r.json?["workspaces"]?.array else { return }
+        guard let r = try? await backend.get("/api/herdr/mutes"), r.isOK else { return }
+        takeMutes(r.json)
+    }
+
+    /// False when the answer wasn't a list of mutes.
+    @discardableResult
+    private func takeMutes(_ json: JSONValue?) -> Bool {
+        guard let list = json?["workspaces"]?.array else { return false }
         muted = Set(list.compactMap(\.string))
+        mutedTabs = json?["tabs"]?.array.map { Set($0.compactMap(\.string)) }
+        return true
     }
 
     func setMuted(_ workspace: HerdrWorkspace, _ on: Bool) async throws {
         let r = try await backend.put("/api/herdr/mutes", json: ["workspace": .string(workspace.id), "muted": .bool(on)])
-        guard r.isOK, let list = r.json?["workspaces"]?.array else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
-        muted = Set(list.compactMap(\.string))
+        guard r.isOK, takeMutes(r.json) else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
         // Its agents' notifications already on the lock screen go too.
         if on { AgentNotifications.remove(panes: Set(snapshot.panes.filter { $0.workspaceID == workspace.id }.map(\.id))) }
+    }
+
+    func setMuted(_ tab: HerdrTab, _ on: Bool) async throws {
+        let r = try await backend.put("/api/herdr/mutes", json: ["tab": .string(tab.id), "muted": .bool(on)])
+        guard r.isOK, takeMutes(r.json), mutedTabs != nil else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
+        if on { AgentNotifications.remove(panes: Set(snapshot.panes(in: tab).map(\.id))) }
     }
 
     func rename(_ tab: HerdrTab, to label: String) async throws {
