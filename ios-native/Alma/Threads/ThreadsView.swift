@@ -138,24 +138,58 @@ struct ThreadsView: View {
         }
     }
 
+    /// On an iPad the agents take the list's place: herdr's spaces and
+    /// tabs beside the agent that's open, `[home, page, …]` in `path`.
+    private var inAgents: Bool { path.first == AgentRoute.home }
+
+    /// A row tapped in the agents list opens its page beside it, alone.
+    private var agentsListPath: Binding<[String]> {
+        Binding(get: { [] }, set: { ids in if let id = ids.last { path = [AgentRoute.home, id] } })
+    }
+
+    private var agentSelection: Binding<String?> {
+        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in path = [AgentRoute.home] + (id.map { [$0] } ?? []) })
+    }
+
+    private var agentsDetailPath: Binding<[String]> {
+        Binding(get: { Array(path.dropFirst(2)) }, set: { path = Array(path.prefix(2)) + $0 })
+    }
+
     var body: some View {
         Group {
             if split {
                 NavigationSplitView {
-                    threadList
-                        .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
+                    Group {
+                        if inAgents { agentsList } else { threadList }
+                    }
+                    .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
                 } detail: {
-                    NavigationStack(path: detailPath) {
-                        Group {
-                            if let first = path.first {
-                                page(first).id(first)
-                            } else {
-                                ContentUnavailableView("No chat open", systemImage: "bubble.left.and.text.bubble.right",
-                                                       description: Text("Pick a chat, or start a new one."))
-                                    .background(Theme.Surface.background.ignoresSafeArea())
+                    if inAgents {
+                        NavigationStack(path: agentsDetailPath) {
+                            Group {
+                                if path.count > 1 {
+                                    page(path[1]).id(path[1])
+                                } else {
+                                    ContentUnavailableView("No agent open", systemImage: "sparkles.rectangle.stack",
+                                                           description: Text("Pick a chat on the left."))
+                                        .background(Theme.Surface.background.ignoresSafeArea())
+                                }
                             }
+                            .navigationDestination(for: String.self) { page($0) }
                         }
-                        .navigationDestination(for: String.self) { page($0) }
+                    } else {
+                        NavigationStack(path: detailPath) {
+                            Group {
+                                if let first = path.first {
+                                    page(first).id(first)
+                                } else {
+                                    ContentUnavailableView("No chat open", systemImage: "bubble.left.and.text.bubble.right",
+                                                           description: Text("Pick a chat, or start a new one."))
+                                        .background(Theme.Surface.background.ignoresSafeArea())
+                                }
+                            }
+                            .navigationDestination(for: String.self) { page($0) }
+                        }
                     }
                 }
             } else {
@@ -166,6 +200,23 @@ struct ThreadsView: View {
             }
         }
         .tint(Theme.accent)
+        // A notification or a menu opens its page while the list is showing.
+        .onChange(of: app.requestedThreadId) { _, _ in if split && inAgents { openRequestedThread() } }
+    }
+
+    /// The agents' own list in the sidebar, with the way back to the chats.
+    private var agentsList: some View {
+        NavigationStack(path: agentsListPath) {
+            AgentsHomeView()
+                .environment(\.agentSidebarSelection, agentSelection)
+                .navigationDestination(for: String.self) { _ in EmptyView() }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { path = [] } label: { Label("Chats", systemImage: "chevron.backward") }
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
+        }
     }
 
     private var threadList: some View {
@@ -189,7 +240,7 @@ struct ThreadsView: View {
         .task {
             #if DEBUG
             // Headless screenshot runs: open a thread straight away.
-            if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { path.append(id) }
+            if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { app.requestedThreadId = id }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
             // Stand-in for tapping a notification (the headless simulator

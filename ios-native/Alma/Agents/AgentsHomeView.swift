@@ -40,10 +40,16 @@ enum AgentRoute {
     }
 }
 
+extension EnvironmentValues {
+    /// On an iPad the list is the sidebar, and this the page open beside it.
+    @Entry var agentSidebarSelection: Binding<String?>?
+}
+
 struct AgentsHomeView: View {
     /// Pins the page to one workspace: the page a space opens.
     var workspaceID: String? = nil
     @Environment(AppModel.self) private var app
+    @Environment(\.agentSidebarSelection) private var sidebarSelection
     @State private var renaming: HerdrTab?
     @State private var newLabel = ""
     @State private var closing: HerdrTab?
@@ -63,10 +69,17 @@ struct AgentsHomeView: View {
         // Questions first, then finished agents.
         let mine = snapshot.needsYou.filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
         let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
-        List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
+        Group {
+            if sidebarSelection != nil {
+                List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
+                    .listStyle(.sidebar)
+            } else {
+                List { rows(online: agents?.herdrOnline ?? true, snapshot: snapshot, urgent: urgent) }
+                    .listStyle(.insetGrouped)
+            }
+        }
         // A long press opens a row's menu, so dragging waits for Reorder.
         .environment(\.editMode, $editMode)
-        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
         .animation(Motion.snappy, value: snapshot)
@@ -129,7 +142,7 @@ struct AgentsHomeView: View {
                 ContentUnavailableView {
                     Label("No workspaces", systemImage: "square.stack.3d.up.slash")
                 } description: {
-                    Text("Open a folder on your Mac to start an agent in it.")
+                    Text("Open a folder on your computer to start an agent in it.")
                 } actions: {
                     Button("New Workspace") { creatingWorkspace = true }.buttonStyle(.borderedProminent)
                 }
@@ -141,7 +154,7 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func rows(online: Bool, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
         if !online {
-            Label("herdr isn't running on this Mac", systemImage: "exclamationmark.triangle.fill")
+            Label("herdr isn't running on this computer", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
         }
         // The workspace bar and the Needs-you cards sit in a header, never a
@@ -209,7 +222,12 @@ struct AgentsHomeView: View {
     }
 
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
-        NavigationLink(value: route(for: tab, in: snapshot)) { TabRow(snapshot: snapshot, tab: tab) }
+        let route = route(for: tab, in: snapshot)
+        return NavigationLink(value: route) { TabRow(snapshot: snapshot, tab: tab) }
+            // The page open beside the sidebar on an iPad.
+            .listRowBackground(sidebarSelection?.wrappedValue == route
+                ? RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer).padding(.horizontal, 8)
+                : nil)
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
             // close then landed on a row it had already dropped.
@@ -373,7 +391,7 @@ private struct TabDialogs: ViewModifier {
                     if let tab = closing { Task { try? await agents?.close(tab) } }
                 }
             } message: {
-                Text("Everything running in this tab on your Mac stops.")
+                Text("Everything running in this tab on your computer stops.")
             }
             // A tab closed on the Mac meanwhile has nothing left to ask about.
             .onChange(of: agents?.snapshot.tabs.map(\.id)) { _, ids in
@@ -606,7 +624,7 @@ private struct StartingRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Starting…").font(.body.weight(.medium)).foregroundStyle(Theme.Text.primary)
-                Text("Opening a tab on your Mac").font(.caption).foregroundStyle(Theme.Text.secondary)
+                Text("Opening a tab on your computer").font(.caption).foregroundStyle(Theme.Text.secondary)
             }
             .phaseAnimator([1.0, 0.5]) { view, opacity in view.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.9) }
             Spacer(minLength: 0)
@@ -644,7 +662,7 @@ private struct NewWorkspaceSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } footer: {
-                    Text("A folder on your Mac. Leave it empty for your home folder.")
+                    Text("A folder on your computer. Leave it empty for your home folder.")
                 }
                 if !folders.isEmpty {
                     Section("Recent Folders") {
