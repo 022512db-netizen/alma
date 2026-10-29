@@ -664,7 +664,7 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort) }
-        .renameThreadAlert($rename)
+        .renameThreadSheet($rename)
         .sheet(isPresented: $showSubagents) { SubagentListSheet(threadId: model.threadId).environment(model) }
         .sheet(isPresented: $showWorkspace, onDismiss: { workspaceTab = DevFlags.workspaceTab }) {
             WorkspaceSheet(ws: model.workspace, tab: $workspaceTab, onImageEdit: applyWorkspaceImageEdit)

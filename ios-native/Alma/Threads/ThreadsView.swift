@@ -323,7 +323,7 @@ struct ThreadsView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $reordering) { ProjectOrderView() }
-        .renameThreadAlert($rename)
+        .renameThreadSheet($rename)
     }
 
     @ViewBuilder
