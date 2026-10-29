@@ -16,6 +16,7 @@ import { HerdrClient, HerdrRpcError, herdrSocketPath } from './client';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes } from './mutes';
+import { restartAgent, type RestartResult } from './restart';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import {
@@ -305,6 +306,38 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    // One restart per pane; asking again while it runs gets the same answer.
+    const restarting = new Map<string, Promise<RestartResult>>();
+    app.post('/api/herdr/restart-agent', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
+        const thenPrompt = typeof req.body?.then_prompt === 'string' && req.body.then_prompt.trim() ? req.body.then_prompt : undefined;
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, then_prompt?}' } });
+        let run = restarting.get(pane);
+        if (!run) {
+            run = restartAgent(
+                {
+                    call: (m, p, t) => svc.client.call(m, p, t),
+                    kill: (pid, signal) => process.kill(pid, signal),
+                    sleep: ms => new Promise(r => setTimeout(r, ms)),
+                    log: m => console.log(`[herdr] ${m}`),
+                },
+                pane,
+                thenPrompt
+            ).finally(() => {
+                restarting.delete(pane);
+                svc.hub.kick();
+            });
+            restarting.set(pane, run);
+        }
+        try {
+            res.json({ result: await run });
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            console.warn(`[herdr] restart ${pane} failed: ${e.code} ${e.message}`);
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
         }
     });

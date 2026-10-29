@@ -99,6 +99,20 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         ((sessionAgent == "claude" || sessionAgent == "codex") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
     }
 
+    /// Whether the Mac can quit the agent and open its session again.
+    var canRestart: Bool { hasChat && agent != nil }
+
+    /// The agent's name in a sentence ("Restart Claude").
+    var agentName: String {
+        switch sessionAgent ?? agent {
+        case "claude": "Claude"
+        case "codex": "Codex"
+        case "pi": "pi"
+        case let other?: other.capitalized
+        case nil: "the agent"
+        }
+    }
+
     /// Whether the terminal title only names the agent ("Claude Code",
     /// pi's "π - folder"), which a row's agent mark already says.
     var titleIsAgentName: Bool {
@@ -376,5 +390,39 @@ private extension Array {
     /// Sorted, ties kept in their order.
     func stableSorted(by less: (Element, Element) -> Bool) -> [Element] {
         enumerated().sorted { less($0.element, $1.element) || (!less($1.element, $0.element) && $0.offset < $1.offset) }.map(\.element)
+    }
+}
+
+/// A restart of a pane's agent, as the phone follows it.
+struct AgentRestart: Equatable {
+    enum Phase: Equatable {
+        case quitting, reopening
+        /// Back, shown for a moment before the bar goes.
+        case ready
+        case done
+        case failed(String)
+    }
+
+    var phase: Phase = .quitting
+    let agentName: String
+    let thenPrompt: String?
+    let started = Date()
+    var finished: Date?
+    /// The request was cut off, so the snapshot says when it's done.
+    var lost = false
+    var afterItemID: String?
+    var anchored = false
+
+    var running: Bool { phase == .quitting || phase == .reopening }
+
+    static func message(code: String?, detail: String?, name: String) -> String {
+        switch code {
+        case "quit_timeout": "\(name) wouldn't quit, even when it was killed."
+        case "start_failed": "\(name) quit but didn't open again" + (detail.map { ": \($0)" } ?? ".")
+        case "no_agent_session": "\(name) has no session to open again yet."
+        case "unsupported_agent": "\(name) can't be restarted from the phone."
+        case "pane_not_found": "This pane is no longer open."
+        default: detail ?? "The restart didn't work."
+        }
     }
 }

@@ -37,10 +37,14 @@ struct AgentPaneView: View {
     @ViewBuilder
     private var content: some View {
         if let agents = app.agents, let pane = agents.snapshot.pane(paneID) ?? held(agents) {
-            let current = mode ?? (pane.hasChat ? .chat : .screen)
+            // herdr forgets the session for a moment while a restart has the agent
+            // quit; stay on the chat through it.
+            let current = mode ?? (pane.hasChat || agents.restarts[pane.id]?.running == true ? .chat : .screen)
             Group {
                 switch current {
-                case .chat: AgentChatView(agents: agents, pane: pane).id(pane.id).transition(.blurReplace)
+                case .chat:
+                    AgentChatView(agents: agents, pane: pane) { withAnimation(Motion.snappy) { mode = .screen } }
+                        .id(pane.id).transition(.blurReplace)
                 case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen).id(pane.id).transition(.blurReplace)
                 }
             }
@@ -49,18 +53,17 @@ struct AgentPaneView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(agents.snapshot.name(of: pane)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        HStack(spacing: 4) {
-                            AgentStatusDot(status: pane.agentStatus)
-                            Text([agents.snapshot.workspace(pane.workspaceID)?.label, pane.agent == nil ? nil : pane.agentStatus.label, pane.shortCwd]
-                                .compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption2)
-                                .foregroundStyle(Theme.Text.secondary)
-                                .lineLimit(1)
-                                .contentTransition(.interpolate)
+                    if pane.canRestart {
+                        // Restarting is here too, for an agent that is idle
+                        // but stuck (an MCP server gone, a stale config).
+                        Menu {
+                            RestartMenuItems(agents: agents, pane: pane)
+                        } label: {
+                            title(agents, pane, menu: true)
                         }
-                        .animation(Motion.snappy, value: pane.agentStatus)
+                        .foregroundStyle(Theme.Text.primary)
+                    } else {
+                        title(agents, pane, menu: false)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -72,7 +75,7 @@ struct AgentPaneView: View {
                     }
                     .accessibilityLabel("Control the computer")
                 }
-                if pane.hasChat {
+                if pane.hasChat || agents.restarts[pane.id]?.running == true {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             Haptics.selection()
@@ -117,6 +120,59 @@ struct AgentPaneView: View {
         } else {
             ContentUnavailableView("Pane closed", systemImage: "rectangle.slash", description: Text("This pane is no longer open on your computer."))
         }
+    }
+}
+
+extension AgentPaneView {
+    private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool) -> some View {
+        VStack(spacing: 1) {
+            HStack(spacing: 3) {
+                Text(agents.snapshot.name(of: pane)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if menu {
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Theme.Text.tertiary)
+                }
+            }
+            HStack(spacing: 4) {
+                AgentStatusDot(status: pane.agentStatus)
+                Text([agents.snapshot.workspace(pane.workspaceID)?.label, pane.agent == nil ? nil : pane.agentStatus.label, pane.shortCwd]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption2)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.interpolate)
+            }
+            .animation(Motion.snappy, value: pane.agentStatus)
+        }
+    }
+}
+
+/// "Restart" and "Restart & Continue": quit the agent and open the same
+/// session again, the second sending 继续 once it's back.
+private struct RestartMenuItems: View {
+    let agents: AgentsModel
+    let pane: HerdrPane
+
+    var body: some View {
+        let busy = agents.restarts[pane.id]?.running == true
+        Section {
+            Button {
+                Haptics.impact(.medium)
+                agents.restartAgent(pane)
+            } label: {
+                Label("Restart \(pane.agentName)", systemImage: "arrow.clockwise")
+                Text("Quit and open the same session")
+            }
+            Button {
+                Haptics.impact(.medium)
+                agents.restartAgent(pane, thenPrompt: "继续")
+            } label: {
+                Label("Restart & Continue", systemImage: "arrow.clockwise.circle")
+                Text("Then send “继续”")
+            }
+        }
+        .disabled(busy)
     }
 }
 
@@ -182,9 +238,13 @@ private struct AgentChatView: View {
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
 
-    init(agents: AgentsModel, pane: HerdrPane) {
+    /// Flips the page to the pane's screen.
+    let showScreen: () -> Void
+
+    init(agents: AgentsModel, pane: HerdrPane, showScreen: @escaping () -> Void) {
         self.agents = agents
         self.pane = pane
+        self.showScreen = showScreen
         _model = State(initialValue: AgentChatModel(paneID: pane.id, cache: agents.cache))
     }
 
@@ -217,10 +277,15 @@ private struct AgentChatView: View {
                 if !model.queued.isEmpty {
                     AgentQueuedStack(queued: model.queued).transition(.floatUp)
                 }
-                if pane.agentStatus == .blocked {
+                if let restart, restart.phase != .done {
+                    RestartBar(restart: restart, showScreen: showScreen, dismiss: { agents.dismissRestart(pane.id) }) {
+                        agents.dismissRestart(pane.id)
+                        agents.restartAgent(pane, thenPrompt: restart.thenPrompt)
+                    }
+                    .transition(.floatUp)
+                } else if pane.agentStatus == .blocked {
                     AgentPromptBanner(agents: agents, pane: pane) { composerFocus += 1 }.transition(.floatUp)
-                }
-                if pane.agentStatus == .working {
+                } else if pane.agentStatus == .working {
                     WorkingBar(agents: agents, pane: pane, activity: activity,
                                turnStart: model.items.last { $0.kind == .user && !$0.queued }?.time)
                         .transition(.floatUp)
@@ -234,6 +299,7 @@ private struct AgentChatView: View {
             }
             .animation(Motion.settle, value: pane.agentStatus)
             .animation(Motion.settle, value: model.queued.isEmpty)
+            .animation(Motion.settle, value: restart?.phase)
             .readableColumn()
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
@@ -245,7 +311,44 @@ private struct AgentChatView: View {
         .onChange(of: pane.agentStatus) { model.nudge() }
         .onChange(of: pane.sessionID) { model.nudge() }
         .onChange(of: sentCount) { model.nudge() }
+        .onChange(of: restart?.started, initial: true) {
+            agents.anchorRestart(pane.id, after: model.items.last?.id)
+        }
+        // The new process writes to the same session; read it promptly.
+        .onChange(of: restart?.phase) { model.nudge() }
         .onAppear { [model] in lightbox.gallery = { model.items.flatMap(\.imageURLs) } }
+        #if DEBUG
+        .task {
+            // A restart for a simulator run: ALMA_DEV_RESTART=1, or =continue.
+            guard let dev = ProcessInfo.processInfo.environment["ALMA_DEV_RESTART"], !Self.devRestarted else { return }
+            Self.devRestarted = true
+            try? await Task.sleep(for: .seconds(4))
+            agents.restartAgent(pane, thenPrompt: dev == "continue" ? "继续" : nil)
+        }
+        #endif
+    }
+
+    #if DEBUG
+    private static var devRestarted = false
+    #endif
+
+    private var restart: AgentRestart? { agents.restarts[pane.id] }
+
+    /// Where the new process starts: "Restarted · 18:32".
+    @ViewBuilder
+    private func restartLine(after item: HerdrChatItem) -> some View {
+        if let restart, restart.anchored, restart.afterItemID == item.id, let at = restart.finished {
+            HStack(spacing: 8) {
+                VStack { Divider() }
+                Label("Restarted · \(at.formatted(date: .omitted, time: .shortened))", systemImage: "arrow.clockwise")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .fixedSize()
+                VStack { Divider() }
+            }
+            .padding(.vertical, 2)
+            .transition(.opacity)
+        }
     }
 
     /// Claude Code thinks up its suggestion a moment after a turn ends, so
@@ -299,10 +402,12 @@ private struct AgentChatView: View {
                         }
                         ForEach(model.items[..<split]) { item in
                             AgentChatItemView(item: item).id(item.id)
+                            restartLine(after: item)
                         }
                     }
                     ForEach(model.items[split...]) { item in
                         AgentChatItemView(item: item).id(item.id)
+                        restartLine(after: item)
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -428,10 +533,7 @@ private struct WorkingBar: View {
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(Theme.Text.tertiary)
                 .fixedSize()
-            Button {
-                Haptics.impact(.light)
-                Task { try? await agents.sendKeys(pane, ["esc"]) }
-            } label: {
+            Button(action: stop) {
                 Label("Stop", systemImage: "stop.fill")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.Text.primary)
@@ -440,12 +542,145 @@ private struct WorkingBar: View {
                     .background(Theme.Text.primary.opacity(0.08), in: Capsule())
             }
             .buttonStyle(.pressable)
+            // A stuck agent: the hand is already on Stop.
+            .contextMenu {
+                Button("Stop", systemImage: "stop.fill", action: stop)
+                if pane.canRestart { RestartMenuItems(agents: agents, pane: pane) }
+            }
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
         .floatingChrome(Capsule(), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
+    }
+}
+
+extension WorkingBar {
+    private func stop() {
+        Haptics.impact(.light)
+        Task { try? await agents.sendKeys(pane, ["esc"]) }
+    }
+}
+
+/// A restart under way, in three steps, or why it didn't work.
+private struct RestartBar: View {
+    let restart: AgentRestart
+    let showScreen: () -> Void
+    let dismiss: () -> Void
+    let retry: () -> Void
+
+    private var step: Int {
+        switch restart.phase {
+        case .quitting: 0
+        case .reopening: 1
+        default: 2
+        }
+    }
+
+    private var title: String {
+        switch restart.phase {
+        case .quitting: "Quitting \(restart.agentName)…"
+        case .reopening: "Reopening the session…"
+        default: "\(restart.agentName) is back"
+        }
+    }
+
+    var body: some View {
+        if case .failed(let message) = restart.phase {
+            failed(message)
+        } else {
+            progress
+        }
+    }
+
+    private var progress: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                if step == 2 {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(AgentStatus.done.color)
+                        .transition(.scale.combined(with: .opacity))
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(width: 24, height: 24)
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
+                .contentTransition(.interpolate)
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle()
+                        .fill(Theme.Text.primary.opacity(i <= step ? 0.75 : 0.15))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .accessibilityHidden(true)
+            if step < 2 {
+                Text(timerInterval: restart.started...Date.distantFuture, countsDown: false)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .fixedSize()
+            }
+        }
+        .frame(minHeight: 28)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .floatingChrome(Capsule(), interactive: false)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .animation(Motion.snappy, value: step)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func failed(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.Text.destructive)
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Dismiss")
+            }
+            HStack(spacing: 8) {
+                chip("Retry", systemImage: "arrow.clockwise") {
+                    Haptics.impact(.medium)
+                    retry()
+                }
+                chip("Show Screen", systemImage: "terminal") {
+                    Haptics.selection()
+                    showScreen()
+                }
+            }
+        }
+        .padding(14)
+        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
+        .padding(.horizontal, Theme.Spacing.gutter)
+    }
+
+    private func chip(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Theme.Text.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.pressable)
     }
 }
 

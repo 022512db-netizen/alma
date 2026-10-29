@@ -1,0 +1,255 @@
+/**
+ * Restarting the agent in a pane: quit it and open the same session again,
+ * with the flags it was started with. The phone asks for it in one request
+ * and the whole thing runs here, so a phone that drops off halfway can't
+ * leave the agent quit and never reopened.
+ */
+import { HerdrRpcError } from './client';
+
+export type ResumableAgent = 'claude' | 'codex' | 'pi';
+
+export function isResumable(agent: string | null | undefined): agent is ResumableAgent {
+    return agent === 'claude' || agent === 'codex' || agent === 'pi';
+}
+
+interface FlagTable {
+    /** Flags that take one value. */
+    value: string[];
+    /** Flags that take every value up to the next flag. */
+    variadic: string[];
+    /** Flags that take no value, so a word after one is the prompt. */
+    bool: string[];
+    /** Session flags, dropped: the restart picks the session itself. */
+    dropBool: string[];
+    dropValue: string[];
+    /** A subcommand that opens a session, dropped with its words (codex resume <id>). */
+    dropSub?: string[];
+}
+
+const FLAGS: Record<ResumableAgent, FlagTable> = {
+    claude: {
+        value: ['--model', '--permission-mode', '--settings', '--agent', '--agents', '--append-system-prompt', '--system-prompt', '--fallback-model', '--setting-sources', '--plugin-dir', '--output-format', '--input-format', '--max-turns', '--name'],
+        variadic: ['--add-dir', '--mcp-config', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--betas', '--tools'],
+        bool: ['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', '--verbose', '--ide', '--chrome', '--no-chrome', '--strict-mcp-config', '--debug'],
+        dropBool: ['-c', '--continue', '--fork-session', '-p', '--print'],
+        dropValue: ['--session-id'],
+    },
+    codex: {
+        value: ['-m', '--model', '-c', '--config', '-p', '--profile', '-s', '--sandbox', '-a', '--ask-for-approval', '-C', '--cd', '--local-provider'],
+        variadic: ['--add-dir', '-i', '--image', '--enable', '--disable'],
+        bool: ['--yolo', '--dangerously-bypass-approvals-and-sandbox', '--full-auto', '--search', '--oss', '--no-alt-screen'],
+        dropBool: ['--last', '--all'],
+        dropValue: [],
+        dropSub: ['resume', 'fork'],
+    },
+    pi: {
+        value: ['--provider', '--model', '--api-key', '--system-prompt', '--append-system-prompt', '--thinking', '--session-dir', '--mode', '-n', '--name', '--tools', '--extension', '-e'],
+        variadic: ['--models'],
+        bool: ['--no-tools', '--no-extensions', '--offline', '--verbose'],
+        dropBool: ['-c', '--continue', '--no-session'],
+        dropValue: ['--session', '--session-id', '--fork'],
+    },
+};
+
+/**
+ * The flags to start the agent with again, from the command line it was
+ * started with: everything but the session it opened and a first prompt,
+ * which the session already holds and must not be sent twice.
+ */
+export function keptFlags(agent: ResumableAgent, argv: string[]): string[] {
+    const t = FLAGS[agent];
+    // `node /path/to/pi …` as well as `claude …`: start after the agent itself.
+    const self = argv.findIndex(a => (a.split('/').pop() ?? '') === agent);
+    const words = self >= 0 ? argv.slice(self + 1) : [];
+    const out: string[] = [];
+    const isFlag = (w: string) => w.startsWith('-') && w !== '-';
+    for (let i = 0; i < words.length; i++) {
+        const w = words[i];
+        if (w === '--') break; // what follows is the prompt
+        if (!isFlag(w)) {
+            if (t.dropSub?.includes(w)) {
+                while (i + 1 < words.length && !isFlag(words[i + 1])) i++;
+            }
+            continue; // a prompt, or what's left of a dropped subcommand
+        }
+        const [name, inline] = w.includes('=') ? [w.slice(0, w.indexOf('=')), true] : [w, false];
+        if (name === '-r' || name === '--resume') {
+            // An optional session id after it.
+            if (!inline && i + 1 < words.length && !isFlag(words[i + 1])) i++;
+            continue;
+        }
+        if (t.dropBool.includes(name)) continue;
+        if (t.dropValue.includes(name)) {
+            if (!inline) i++;
+            continue;
+        }
+        out.push(w);
+        if (inline || t.bool.includes(name)) continue;
+        if (t.variadic.includes(name)) {
+            while (i + 1 < words.length && !isFlag(words[i + 1])) out.push(words[++i]);
+        } else if (t.value.includes(name) || (i + 1 < words.length && !isFlag(words[i + 1]))) {
+            // A flag we don't know is taken to have a value when a word follows.
+            if (i + 1 < words.length) out.push(words[++i]);
+        }
+    }
+    return out;
+}
+
+/** The arguments that open `session` again (an id, or pi's session file). */
+export function resumeArgs(agent: ResumableAgent, flags: string[], session: string): string[] {
+    if (agent === 'codex') return [...flags, 'resume', session];
+    if (agent === 'pi') return [...flags, '--session', session];
+    return [...flags, '--resume', session];
+}
+
+interface PaneInfo {
+    pane_id: string;
+    agent?: string | null;
+    agent_session?: { agent?: string; kind?: string; value?: string } | null;
+    foreground_cwd?: string | null;
+}
+
+interface ProcessInfo {
+    shell_pid?: number;
+    foreground_process_group_id?: number;
+    foreground_processes?: { pid: number; argv?: string[]; cwd?: string }[];
+}
+
+export interface RestartDeps {
+    call(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
+    kill(pid: number, signal: NodeJS.Signals): void;
+    sleep(ms: number): Promise<void>;
+    log?(message: string): void;
+}
+
+export interface RestartResult {
+    session_id: string | null;
+}
+
+/** How long the agent gets to quit on its own before it is killed. */
+export const QUIT_GRACE_MS = 5_000;
+const KILL_GRACE_MS = 3_000;
+const POLL_MS = 250;
+const START_TIMEOUT_MS = 60_000;
+const SETTLE_MS = 5_000;
+
+/**
+ * Quits the agent in `paneId` and opens its session again; sends
+ * `thenPrompt` once it's back. Throws HerdrRpcError with a code the phone
+ * shows: no_agent_session, unsupported_agent, quit_timeout, start_failed.
+ */
+export async function restartAgent(deps: RestartDeps, paneId: string, thenPrompt?: string): Promise<RestartResult> {
+    const log = deps.log ?? (() => {});
+    const pane = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
+    if (!pane) throw new HerdrRpcError('pane_not_found', 'no such pane');
+    const agent = pane.agent_session?.agent ?? pane.agent ?? undefined;
+    const session = pane.agent_session?.value;
+    if (!isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
+    if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
+
+    const proc = await processInfo(deps, paneId);
+    const group = proc?.foreground_process_group_id;
+    const leader = proc?.foreground_processes?.find(p => p.pid === group);
+    const flags = keptFlags(agent, leader?.argv ?? []);
+    const cwd = leader?.cwd;
+    log(`restart ${paneId}: ${agent} ${session} pid=${leader?.pid ?? '?'} flags=${JSON.stringify(flags)}`);
+
+    if (group && group !== proc?.shell_pid) await quit(deps, paneId, group, proc?.shell_pid);
+
+    // herdr notices the shell prompt a moment after the agent exits, and
+    // agent.start refuses the pane until it has.
+    let now: PaneInfo | undefined;
+    for (let waited = 0; ; waited += POLL_MS) {
+        now = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
+        if (!now?.agent || waited >= SETTLE_MS) break;
+        await deps.sleep(POLL_MS);
+    }
+    // Claude keeps sessions per folder: open it where it was.
+    if (cwd && now?.foreground_cwd && now.foreground_cwd !== cwd) {
+        await deps.call('pane.send_text', { pane_id: paneId, text: `cd -- '${cwd.replace(/'/g, `'\\''`)}'` });
+        await deps.call('pane.send_keys', { pane_id: paneId, keys: ['enter'] });
+    }
+
+    const start = {
+        name: `${agent}-${Math.random().toString(16).slice(2, 10)}`,
+        kind: agent,
+        pane_id: paneId,
+        args: resumeArgs(agent, flags, session),
+        timeout_ms: START_TIMEOUT_MS,
+    };
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await deps.call('agent.start', start, START_TIMEOUT_MS + 10_000);
+            break;
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            if (attempt < 4 && /not an available shell/.test(message)) {
+                await deps.sleep(1_000);
+                continue;
+            }
+            throw new HerdrRpcError('start_failed', message);
+        }
+    }
+    log(`restart ${paneId}: ${agent} is back`);
+
+    // A started agent answers to its name, and only once herdr has seen it ready.
+    if (thenPrompt) {
+        for (let waited = 0; ; waited += 500) {
+            try {
+                await deps.call('agent.prompt', { target: start.name, text: thenPrompt });
+                break;
+            } catch (err) {
+                if (!(err instanceof HerdrRpcError && err.code === 'agent_not_ready') || waited >= SETTLE_MS) throw err;
+                await deps.sleep(500);
+            }
+        }
+    }
+    const after = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
+    return { session_id: after?.agent_session?.value ?? session };
+}
+
+async function processInfo(deps: RestartDeps, paneId: string): Promise<ProcessInfo | undefined> {
+    return ((await deps.call('pane.process_info', { pane_id: paneId })) as { process_info?: ProcessInfo })?.process_info;
+}
+
+/** Esc, then Ctrl-C twice (how Claude, Codex and pi all quit); killed if it won't. */
+async function quit(deps: RestartDeps, paneId: string, group: number, shell: number | undefined): Promise<void> {
+    const gone = async () => {
+        const p = await processInfo(deps, paneId).catch(() => undefined);
+        return !!p && (p.foreground_process_group_id === (p.shell_pid ?? shell) || p.foreground_process_group_id !== group);
+    };
+    const waitGone = async (ms: number) => {
+        for (let waited = 0; waited < ms; waited += POLL_MS) {
+            if (await gone()) return true;
+            await deps.sleep(POLL_MS);
+        }
+        return gone();
+    };
+    const keys = (k: string[]) => deps.call('pane.send_keys', { pane_id: paneId, keys: k }).catch(() => {});
+
+    await keys(['esc']);
+    await deps.sleep(300);
+    await keys(['ctrl+c']);
+    await deps.sleep(200);
+    await keys(['ctrl+c']);
+    if (await waitGone(QUIT_GRACE_MS / 2)) return;
+    // Something in the input box ate the first press.
+    await keys(['ctrl+c']);
+    await deps.sleep(200);
+    await keys(['ctrl+c']);
+    if (await waitGone(QUIT_GRACE_MS / 2)) return;
+
+    // The whole job: the agent and the MCP servers it started.
+    const signal = (s: NodeJS.Signals) => {
+        try {
+            deps.kill(-group, s);
+        } catch {
+            /* already gone */
+        }
+    };
+    signal('SIGTERM');
+    if (await waitGone(KILL_GRACE_MS)) return;
+    signal('SIGKILL');
+    if (await waitGone(KILL_GRACE_MS)) return;
+    throw new HerdrRpcError('quit_timeout', "the agent didn't quit");
+}

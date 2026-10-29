@@ -127,6 +127,7 @@ final class AgentsModel {
             }
             live = true
             clearSettledNotifications()
+            followRestarts()
             activity?.sync(snapshot)
         case "herdr":
             herdrOnline = j["online"]?.bool ?? true
@@ -176,6 +177,89 @@ final class AgentsModel {
 
     func sendText(_ pane: HerdrPane, _ text: String) async throws {
         try await rpc("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)])
+    }
+
+    // MARK: Restart
+
+    /// Restarts asked for from this phone, by pane: in progress, failed, or
+    /// done (then the chat marks where the new process starts).
+    private(set) var restarts: [String: AgentRestart] = [:]
+
+    /// Quits the pane's agent and opens its session again, then sends
+    /// `thenPrompt`. The Mac does it all in one request, so a phone that
+    /// drops off halfway can't leave the agent quit.
+    func restartAgent(_ pane: HerdrPane, thenPrompt: String? = nil) {
+        guard pane.canRestart, restarts[pane.id]?.running != true else { return }
+        let id = pane.id
+        let name = pane.agentName
+        restarts[id] = AgentRestart(agentName: name, thenPrompt: thenPrompt)
+        Task {
+            var body: [String: JSONValue] = ["pane_id": .string(id)]
+            if let thenPrompt { body["then_prompt"] = .string(thenPrompt) }
+            do {
+                let r = try await backend.post("/api/herdr/restart-agent", json: .object(body))
+                if r.status == 404 {
+                    failRestart(id, "Update Alma on your computer to restart \(name) from here.")
+                } else if let e = r.json?["error"] {
+                    failRestart(id, AgentRestart.message(code: e["code"]?.string, detail: e["message"]?.string, name: name))
+                } else if !r.isOK {
+                    failRestart(id, "The computer answered with HTTP \(r.status).")
+                } else {
+                    finishRestart(id)
+                }
+            } catch {
+                // The Mac carries on without the phone: follow it in the
+                // snapshot, as long as a restart can take.
+                restarts[id]?.lost = true
+                followRestarts()
+                try? await Task.sleep(for: .seconds(90))
+                if restarts[id]?.running == true {
+                    failRestart(id, "Lost touch with the computer while \(name) restarted. Check the screen.")
+                }
+            }
+        }
+    }
+
+    func dismissRestart(_ paneID: String) {
+        guard restarts[paneID]?.running == false else { return }
+        restarts[paneID] = nil
+    }
+
+    /// Where the "Restarted" line goes: after the last chat item seen when
+    /// the restart began.
+    func anchorRestart(_ paneID: String, after itemID: String?) {
+        guard restarts[paneID]?.anchored == false else { return }
+        restarts[paneID]?.afterItemID = itemID
+        restarts[paneID]?.anchored = true
+    }
+
+    /// The steps read off the pane: back at the shell, then an agent again.
+    private func followRestarts() {
+        for (id, r) in restarts where r.running {
+            guard let pane = snapshot.pane(id) else { continue }
+            if pane.agent == nil, r.phase == .quitting {
+                restarts[id]?.phase = .reopening
+            } else if pane.agent != nil, r.phase == .reopening, r.lost {
+                finishRestart(id)
+            }
+        }
+    }
+
+    private func finishRestart(_ id: String) {
+        guard restarts[id]?.running == true else { return }
+        restarts[id]?.phase = .ready
+        restarts[id]?.finished = Date()
+        Haptics.notify(.success)
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if restarts[id]?.phase == .ready { restarts[id]?.phase = .done }
+        }
+    }
+
+    private func failRestart(_ id: String, _ message: String) {
+        guard restarts[id] != nil else { return }
+        restarts[id]?.phase = .failed(message)
+        Haptics.notify(.error)
     }
 
     /// Text the pane shows now. `ansi` keeps colors.
