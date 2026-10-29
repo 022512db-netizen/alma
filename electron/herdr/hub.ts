@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import { HerdrClient } from './client';
+import { mergeSnapshots, type coreSnapshot } from './core-snapshot';
 
 /** An agent moving between lifecycle states, e.g. working → blocked. */
 export interface HerdrStatusChange {
@@ -32,6 +33,45 @@ interface SnapPane {
 
 type Listener = (message: HerdrHubMessage) => void;
 
+/** What the hub needs of a backend: its sockets, a snapshot, and events. */
+interface Backend<T> {
+    socket: string;
+    sockets(): string[];
+    subscribe(onEvent: (event: string) => void, onClose: (err: Error) => void): () => void;
+    snapshot(): Promise<T>;
+}
+
+/** herdr-core, which Herdr.app runs on: its snapshot already in herdr's shape. */
+export interface HerdrCoreBackend {
+    client: Pick<Backend<unknown>, 'socket' | 'sockets' | 'subscribe'>;
+    snapshot(): Promise<ReturnType<typeof coreSnapshot>>;
+}
+
+/** An event stream that reopens after a backoff when it drops. */
+class EventStream {
+    unsubscribe: (() => void) | null = null;
+    private backoff = 1_000;
+    private retryAt = 0;
+
+    ensure(backend: Pick<Backend<unknown>, 'subscribe'>, onEvent: () => void, stopped: () => boolean): void {
+        if (this.unsubscribe || stopped() || Date.now() < this.retryAt) return;
+        const started = Date.now();
+        this.unsubscribe = backend.subscribe(onEvent, () => {
+            this.unsubscribe = null;
+            if (stopped()) return;
+            if (Date.now() - started > 10_000) this.backoff = 1_000;
+            // The first refresh after the backoff reopens the stream.
+            this.retryAt = Date.now() + this.backoff;
+            this.backoff = Math.min(this.backoff * 2, 15_000);
+        });
+    }
+
+    close(): void {
+        this.unsubscribe?.();
+        this.unsubscribe = null;
+    }
+}
+
 const POLL_MS = 2_000;
 const IDLE_POLL_MS = 10_000;
 const DEBOUNCE_MS = 80;
@@ -41,23 +81,30 @@ const DEBOUNCE_MS = 80;
  * events trigger a debounced refresh; a slow poll catches what the topology
  * events don't cover (agent status, titles). When herdr isn't running the
  * hub only checks for its socket now and then.
+ *
+ * Both herdrs are read: the old one, and herdr-core with the new Herdr.app
+ * on it. Their workspaces are shown side by side; either one answering is
+ * online.
  */
 export class HerdrHub {
     private snapshotJson: string | null = null;
     private snapshot: unknown = null;
     private status = new Map<string, string>();
     private online = false;
+    private backendsOnline = { herdr: false, core: false };
     private offlineReason: string | undefined;
     private listeners = new Set<Listener>();
     private pollTimer: NodeJS.Timeout | null = null;
     private debounceTimer: NodeJS.Timeout | null = null;
-    private unsubscribe: (() => void) | null = null;
-    private eventBackoff = 1_000;
-    private eventRetryAt = 0;
+    private events = new EventStream();
+    private coreEvents = new EventStream();
     private refreshing = false;
     private stopped = true;
 
-    constructor(readonly client: HerdrClient) {}
+    constructor(
+        readonly client: HerdrClient,
+        readonly core: HerdrCoreBackend | null = null
+    ) {}
 
     start(): void {
         if (!this.stopped) return;
@@ -70,8 +117,8 @@ export class HerdrHub {
         if (this.pollTimer) clearTimeout(this.pollTimer);
         if (this.debounceTimer) clearTimeout(this.debounceTimer);
         this.pollTimer = this.debounceTimer = null;
-        this.unsubscribe?.();
-        this.unsubscribe = null;
+        this.events.close();
+        this.coreEvents.close();
     }
 
     /** Asks for a refresh soon, e.g. after the phone changed something. */
@@ -99,6 +146,11 @@ export class HerdrHub {
         return this.online;
     }
 
+    /** Which herdrs answered last: the old one, herdr-core (Herdr.app's). */
+    backends(): { herdr: boolean; core: boolean } {
+        return this.online ? this.backendsOnline : { herdr: false, core: false };
+    }
+
     /** Why herdr is offline, when it is. */
     whyOffline(): string | undefined {
         return this.offlineReason;
@@ -114,11 +166,23 @@ export class HerdrHub {
         if (this.stopped || this.refreshing) return;
         this.refreshing = true;
         try {
-            const snap = await this.read();
-            if (!snap) return;
+            const [old, core] = await Promise.all([
+                read(this.client, 'herdr', () => this.client.snapshot()),
+                this.core ? read(this.core.client, 'herdr-core', () => this.core!.snapshot()) : null,
+            ]);
+            if (this.stopped) return;
+            if (!old.snap && !core?.snap) {
+                // Herdr.app not installed isn't worth a word; it failing is.
+                this.setOnline(false, [old.reason, core?.missing ? '' : core?.reason].filter(Boolean).join(' · '));
+                this.schedulePoll(old.missing && (!core || core.missing) ? IDLE_POLL_MS : POLL_MS);
+                return;
+            }
+            this.backendsOnline = { herdr: !!old.snap, core: !!core?.snap };
             this.setOnline(true);
-            this.ensureEvents();
-            this.apply(snap);
+            const stopped = () => this.stopped;
+            if (old.snap) this.events.ensure(this.client, () => this.kick(), stopped);
+            if (core?.snap && this.core) this.coreEvents.ensure(this.core.client, () => this.kick(), stopped);
+            this.apply(mergeSnapshots(old.snap, core?.snap ?? null));
             this.schedulePoll(POLL_MS);
         } finally {
             this.refreshing = false;
@@ -160,51 +224,6 @@ export class HerdrHub {
         for (const change of changes) this.broadcast({ type: 'status', change });
     }
 
-    private ensureEvents(): void {
-        if (this.unsubscribe || this.stopped || Date.now() < this.eventRetryAt) return;
-        const started = Date.now();
-        this.unsubscribe = this.client.subscribe(
-            () => this.kick(),
-            () => {
-                this.unsubscribe = null;
-                if (this.stopped) return;
-                if (Date.now() - started > 10_000) this.eventBackoff = 1_000;
-                // The first refresh after the backoff reopens the stream.
-                this.eventRetryAt = Date.now() + this.eventBackoff;
-                this.eventBackoff = Math.min(this.eventBackoff * 2, 15_000);
-            }
-        );
-    }
-
-    /**
-     * The snapshot from the socket in use, or else from the first other
-     * candidate that answers, which becomes the one in use: herdr may live
-     * under another config directory or session, and a socket file can
-     * outlive its server.
-     */
-    private async read(): Promise<Record<string, unknown> | null> {
-        const current = this.client.socket;
-        const sockets = [current, ...this.client.sockets().filter(s => s !== current)].filter(s => fs.existsSync(s));
-        if (!sockets.length) {
-            this.setOnline(false, `No herdr socket at ${this.client.sockets().map(tilde).join(', ')}`);
-            this.schedulePoll(IDLE_POLL_MS);
-            return null;
-        }
-        let failure = '';
-        for (const socket of sockets) {
-            this.client.socket = socket;
-            try {
-                return await this.client.snapshot();
-            } catch (err) {
-                failure ||= `herdr at ${tilde(socket)} didn't answer: ${err instanceof Error ? err.message : String(err)}`;
-            }
-        }
-        this.client.socket = current;
-        this.setOnline(false, failure);
-        this.schedulePoll(POLL_MS);
-        return null;
-    }
-
     private setOnline(on: boolean, reason?: string): void {
         const changed = this.online !== on || (!on && reason !== this.offlineReason);
         this.offlineReason = on ? undefined : reason;
@@ -227,6 +246,33 @@ export class HerdrHub {
             }
         }
     }
+}
+
+/**
+ * The snapshot from the socket in use, or else from the first other
+ * candidate that answers, which becomes the one in use: herdr may live
+ * under another config directory or session, and a socket file can
+ * outlive its server.
+ */
+async function read<T>(
+    backend: Pick<Backend<unknown>, 'socket' | 'sockets'>,
+    name: string,
+    snapshot: () => Promise<T>
+): Promise<{ snap: T | null; reason?: string; missing?: boolean }> {
+    const current = backend.socket;
+    const sockets = [current, ...backend.sockets().filter(s => s !== current)].filter(s => fs.existsSync(s));
+    if (!sockets.length) return { snap: null, missing: true, reason: `No ${name} socket at ${backend.sockets().map(tilde).join(', ')}` };
+    let failure = '';
+    for (const socket of sockets) {
+        backend.socket = socket;
+        try {
+            return { snap: await snapshot() };
+        } catch (err) {
+            failure ||= `${name} at ${tilde(socket)} didn't answer: ${err instanceof Error ? err.message : String(err)}`;
+        }
+    }
+    backend.socket = current;
+    return { snap: null, reason: failure };
 }
 
 const tilde = (p: string): string => (p.startsWith(os.homedir()) ? `~${p.slice(os.homedir().length)}` : p);

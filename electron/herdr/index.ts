@@ -15,6 +15,9 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
+import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
+import { isCoreId } from './core-snapshot';
+import { HerdrCoreSource, isCoreCall } from './core-source';
 import { CodexSessionFinder } from './codex-session';
 import { paneFilePath } from './files';
 import { HerdrHub, type HerdrStatusChange } from './hub';
@@ -145,7 +148,7 @@ let loginShellAsked = false;
 function readLoginShellEnv(): void {
     if (loginShellAsked || process.platform === 'win32') return;
     loginShellAsked = true;
-    const names = ['XDG_CONFIG_HOME', 'HERDR_SESSION', 'HERDR_SOCKET_PATH'];
+    const names = ['XDG_CONFIG_HOME', 'HERDR_SESSION', 'HERDR_SOCKET_PATH', 'HC_SOCKET', 'HC_SESSION', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR'];
     const script = names.map(n => `printf '%s=%s\\n' ${n} "$${n}"`).join('; ');
     execFile(process.env.SHELL || '/bin/zsh', ['-ilc', `echo __ALMA_ENV__; ${script}`], { timeout: 15_000 }, (err, stdout) => {
         if (err) return;
@@ -154,7 +157,7 @@ function readLoginShellEnv(): void {
             const eq = line.indexOf('=');
             const value = line.slice(eq + 1).trim();
             // A relative path would resolve against Alma's directory, not the shell's.
-            if (eq > 0 && value && (line.startsWith('HERDR_SESSION=') ? /^[\w.-]+$/.test(value) : path.isAbsolute(value))) env[line.slice(0, eq)] = value;
+            if (eq > 0 && value && (/^(HERDR|HC)_SESSION=/.test(line) ? /^[\w.-]+$/.test(value) : path.isAbsolute(value))) env[line.slice(0, eq)] = value;
         }
         if (Object.keys(env).length) loginShellEnv = env;
     });
@@ -198,6 +201,8 @@ interface PaneSession {
 
 class HerdrService {
     readonly client: HerdrClient;
+    /** herdr-core, which the new Herdr.app runs on; its IDs start with `hc:`. */
+    readonly core: HerdrCoreSource | null;
     readonly hub: HerdrHub;
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
@@ -213,8 +218,11 @@ class HerdrService {
         this.client = new HerdrClient(() =>
             session ? [herdrSocketPath(session)] : herdrSocketCandidates(loginShellEnv ? [process.env, loginShellEnv] : [process.env])
         );
+        this.core = session
+            ? null
+            : new HerdrCoreSource(new HerdrCoreClient(() => herdrCoreSocketCandidates(loginShellEnv ? [process.env, loginShellEnv] : [process.env])));
         if (!session) readLoginShellEnv();
-        this.hub = new HerdrHub(this.client);
+        this.hub = new HerdrHub(this.client, this.core);
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
@@ -246,9 +254,27 @@ class HerdrService {
         }
     }
 
+    /**
+     * Calls whichever herdr has the pane, tab or workspace: herdr-core's IDs
+     * start with `hc:`. A new workspace goes to the old herdr while it runs,
+     * else to Herdr.app, or where `backend: 'hc'` says.
+     */
+    call(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
+        const { backend, ...p } = (params ?? {}) as Record<string, unknown>;
+        if (this.core) {
+            const on = this.hub.backends();
+            const toCore =
+                isCoreCall(p, name => this.core!.hasAgent(name)) ||
+                ((method === 'workspace.create' || method === 'ping') && (backend === 'hc' || (!on.herdr && on.core)));
+            if (toCore) return this.core.call(method, p, timeoutMs);
+        }
+        return this.client.call(method, p, timeoutMs);
+    }
+
     /** Tells herdr the sessions of Codex panes its hook left unnamed. */
     private nameCodexSessions(snapshot: unknown): void {
-        const panes = (snapshot as { panes?: PaneSession[] } | null)?.panes ?? [];
+        // Herdr.app's panes find their own; only their claims count here.
+        const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => !isCoreId(p.pane_id) || p.agent_session?.value);
         for (const { paneId, sessionId } of this.codexSessions.find(panes)) {
             const params = { pane_id: paneId, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
             this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s Codex session failed: ${err}`));
@@ -269,8 +295,7 @@ class HerdrService {
             return;
         }
         // A yes/no question can be answered from the lock screen.
-        const prompt = await this.client
-            .call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
+        const prompt = await this.call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
             .then(r => permissionPrompt((r as { read?: { text?: string } }).read?.text ?? ''))
             .catch(() => null);
         const what = prompt ? prompt.question : 'Needs your input';
@@ -349,7 +374,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: os.hostname().replace(/\.(local|lan)$/, '') };
         if (!svc.hub.isOnline()) info.offline_reason = svc.hub.whyOffline();
         try {
-            info.herdr = await svc.client.call('ping', {}, 3_000);
+            info.herdr = await svc.call('ping', {}, 3_000);
         } catch (err) {
             info.herdr_error = err instanceof Error ? err.message : String(err);
         }
@@ -392,7 +417,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         try {
             // agent.wait and prompt --wait can block for minutes; the phone's
             // own timeout decides.
-            const result = await svc.client.call(method, req.body?.params ?? {}, 10 * 60_000);
+            const result = await svc.call(method, req.body?.params ?? {}, 10 * 60_000);
             res.json({ result: result ?? null });
             if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
         } catch (err) {
@@ -411,7 +436,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!run) {
             run = restartAgent(
                 {
-                    call: (m, p, t) => svc.client.call(m, p, t),
+                    call: (m, p, t) => svc.call(m, p, t),
                     kill: (pid, signal) => process.kill(pid, signal),
                     sleep: ms => new Promise(r => setTimeout(r, ms)),
                     log: m => console.log(`[herdr] ${m}`),
@@ -745,7 +770,7 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
         return;
     }
     const stream = new HerdrScreenStream(
-        svc.client,
+        svc,
         pane,
         message => {
             // A phone that can't keep up skips frames; the next one is whole.

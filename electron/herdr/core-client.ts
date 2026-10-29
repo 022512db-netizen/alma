@@ -1,0 +1,225 @@
+import net from 'net';
+import os from 'os';
+import path from 'path';
+import { HerdrRpcError } from './client';
+
+/**
+ * herdr-core's socket API, which the new Herdr.app runs on (`hc`): JSON-RPC
+ * 2.0, one message per line, or binary frames after `hello` asks for them.
+ * Like the old herdr client, every call dials afresh and an event
+ * subscription keeps its connection open.
+ */
+
+/**
+ * Where a herdr-core session listens, the way `hc` works it out:
+ * `HC_SOCKET`, then `$XDG_RUNTIME_DIR/herdr-core`, then the state
+ * directory (`XDG_STATE_HOME`, else `~/.local/state`), each holding a
+ * folder per session with `<session>.sock` in it.
+ */
+export function herdrCoreSocketCandidates(envs: NodeJS.ProcessEnv[]): string[] {
+    const out: string[] = [];
+    for (const env of envs) {
+        if (env.HC_SOCKET) out.push(env.HC_SOCKET);
+        const session = env.HC_SESSION && /^[\w.-]+$/.test(env.HC_SESSION) ? env.HC_SESSION : 'default';
+        const sock = (base: string) => path.join(base, 'herdr-core', session, `${session}.sock`);
+        if (env.XDG_RUNTIME_DIR) out.push(sock(env.XDG_RUNTIME_DIR));
+        if (env.XDG_STATE_HOME) out.push(sock(env.XDG_STATE_HOME));
+    }
+    out.push(path.join(os.homedir(), '.local', 'state', 'herdr-core', 'default', 'default.sock'));
+    return [...new Set(out)];
+}
+
+const MAX_LINE = 64 * 1024 * 1024;
+
+/** A frame: channel (u32 LE), type, payload length (u32 LE), payload. */
+const FRAME_DATA = 0;
+const FRAME_CLOSE = 2;
+const HEADER = 9;
+
+export function encodeFrame(channel: number, type: number, payload: Buffer): Buffer {
+    const head = Buffer.alloc(HEADER);
+    head.writeUInt32LE(channel, 0);
+    head.writeUInt8(type, 4);
+    head.writeUInt32LE(payload.length, 5);
+    return Buffer.concat([head, payload]);
+}
+
+/** Splits whole frames off the front of `buf`; the rest waits for more bytes. */
+export function decodeFrames(buf: Buffer): { frames: { channel: number; type: number; payload: Buffer }[]; rest: Buffer } {
+    const frames: { channel: number; type: number; payload: Buffer }[] = [];
+    let at = 0;
+    while (buf.length - at >= HEADER) {
+        const len = buf.readUInt32LE(at + 5);
+        if (buf.length - at - HEADER < len) break;
+        frames.push({ channel: buf.readUInt32LE(at), type: buf.readUInt8(at + 4), payload: buf.subarray(at + HEADER, at + HEADER + len) });
+        at += HEADER + len;
+    }
+    return { frames, rest: buf.subarray(at) };
+}
+
+function rpcError(error: { message?: string; data?: { kind?: string } }): HerdrRpcError {
+    return new HerdrRpcError(error.data?.kind ?? 'error', error.message ?? 'herdr-core error');
+}
+
+export class HerdrCoreClient {
+    private seq = 0;
+
+    /** The socket in use: the first candidate herdr-core answered on. */
+    socket: string;
+
+    constructor(readonly sockets: () => string[]) {
+        this.socket = sockets()[0] ?? herdrCoreSocketCandidates([process.env])[0];
+    }
+
+    /** One request, one answer. `timeoutMs` bounds the whole exchange. */
+    call(method: string, params: unknown = {}, timeoutMs = 10_000): Promise<unknown> {
+        return new Promise((resolve, reject) => {
+            const conn = net.createConnection(this.socket);
+            let buf = '';
+            let settled = false;
+            const finish = (err: Error | null, value?: unknown) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                conn.destroy();
+                if (err) reject(err);
+                else resolve(value);
+            };
+            const timer = setTimeout(() => finish(new HerdrRpcError('timeout', `${method} timed out`)), timeoutMs);
+            conn.setEncoding('utf8');
+            conn.on('connect', () => conn.write(JSON.stringify({ jsonrpc: '2.0', id: ++this.seq, method, params: params ?? {} }) + '\n'));
+            conn.on('data', chunk => {
+                buf += chunk;
+                if (buf.length > MAX_LINE) return finish(new HerdrRpcError('too_large', 'herdr-core answer too large'));
+                const nl = buf.indexOf('\n');
+                if (nl < 0) return;
+                try {
+                    const resp = JSON.parse(buf.slice(0, nl));
+                    if (resp.error) finish(rpcError(resp.error));
+                    else finish(null, resp.result);
+                } catch (e) {
+                    finish(e as Error);
+                }
+            });
+            conn.on('error', err => finish(new HerdrRpcError('herdr_unavailable', err.message)));
+            conn.on('close', () => finish(new HerdrRpcError('herdr_unavailable', 'herdr-core closed the connection')));
+        });
+    }
+
+    /**
+     * Calls `onEvent` for every fact change (a terminal created, its status,
+     * title or labels, a doc written) until the returned function is called
+     * or the connection drops (`onClose`). The snapshot that opens the
+     * stream and the heartbeats are not events.
+     */
+    subscribe(onEvent: (event: string) => void, onClose: (err: Error) => void): () => void {
+        const conn = net.createConnection(this.socket);
+        let buf = '';
+        let first = true;
+        let closed = false;
+        const close = (err: Error) => {
+            if (closed) return;
+            closed = true;
+            conn.destroy();
+            onClose(err);
+        };
+        conn.setEncoding('utf8');
+        conn.on('connect', () => conn.write(JSON.stringify({ jsonrpc: '2.0', id: ++this.seq, method: 'events.subscribe', params: {} }) + '\n'));
+        conn.on('data', chunk => {
+            buf += chunk;
+            let nl: number;
+            while ((nl = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, nl);
+                buf = buf.slice(nl + 1);
+                try {
+                    const msg = JSON.parse(line);
+                    if (first) {
+                        first = false;
+                        if (msg.error) return close(rpcError(msg.error));
+                        continue;
+                    }
+                    const kind = typeof msg.params?.type === 'string' ? msg.params.type : typeof msg.method === 'string' ? msg.method : '';
+                    if (kind && kind !== 'heartbeat') onEvent(kind);
+                } catch {
+                    /* a malformed line is skipped */
+                }
+            }
+            if (buf.length > MAX_LINE) close(new Error('event line too large'));
+        });
+        conn.on('error', err => close(err));
+        conn.on('close', () => close(new Error('herdr-core closed the event stream')));
+        return () => {
+            closed = true;
+            conn.destroy();
+        };
+    }
+
+    /**
+     * Types `data` into a terminal as a person at a keyboard would: raw
+     * bytes, no Enter added, any script. hc's own `terminal.send` always
+     * presses Enter and `terminal.keys` takes key names only, so this
+     * attaches for a moment at the terminal's own size (so nothing resizes)
+     * and writes on the stream.
+     */
+    type(terminal: string, data: string, size: { cols: number; rows: number }, timeoutMs = 5_000): Promise<void> {
+        return new Promise((resolve, reject) => {
+            const conn = net.createConnection(this.socket);
+            let stage: 'hello' | 'attach' | 'closing' = 'hello';
+            let lines = '';
+            let frames: Buffer = Buffer.alloc(0);
+            let channel = 0;
+            let settled = false;
+            const finish = (err: Error | null) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                conn.destroy();
+                if (err) reject(err);
+                else resolve();
+            };
+            const timer = setTimeout(
+                () => (stage === 'closing' ? finish(null) : finish(new HerdrRpcError('timeout', 'typing into the terminal timed out'))),
+                timeoutMs
+            );
+            conn.on('connect', () => conn.write(JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'hello', params: { framed: true, generation: 1 } }) + '\n'));
+            conn.on('data', (chunk: Buffer) => {
+                if (stage === 'hello') {
+                    lines += chunk.toString('latin1');
+                    const nl = lines.indexOf('\n');
+                    if (nl < 0) return;
+                    const reply = JSON.parse(Buffer.from(lines.slice(0, nl), 'latin1').toString('utf8'));
+                    if (reply.error || !reply.result?.framed) return finish(rpcError(reply.error ?? { message: 'herdr-core would not frame' }));
+                    frames = Buffer.from(lines.slice(nl + 1), 'latin1');
+                    stage = 'attach';
+                    const attach = {
+                        jsonrpc: '2.0',
+                        id: 1,
+                        method: 'terminal.attach',
+                        params: { terminal, cols: size.cols, rows: size.rows, history: 0, observe: false },
+                    };
+                    conn.write(encodeFrame(0, FRAME_DATA, Buffer.from(JSON.stringify(attach))));
+                } else {
+                    frames = Buffer.concat([frames, chunk]);
+                }
+                const { frames: got, rest } = decodeFrames(frames);
+                frames = rest;
+                for (const f of got) {
+                    if (stage === 'attach' && f.channel === 0 && f.type === FRAME_DATA) {
+                        const reply = JSON.parse(f.payload.toString('utf8'));
+                        if (reply.id !== 1) continue;
+                        if (reply.error) return finish(rpcError(reply.error));
+                        channel = Number(reply.result?.channel);
+                        if (!channel) return finish(new HerdrRpcError('error', 'herdr-core gave no channel'));
+                        stage = 'closing';
+                        conn.write(encodeFrame(channel, FRAME_DATA, Buffer.from(data, 'utf8')));
+                        conn.write(encodeFrame(channel, FRAME_CLOSE, Buffer.alloc(0)));
+                    } else if (stage === 'closing' && f.channel === channel && f.type === FRAME_CLOSE) {
+                        return finish(null);
+                    }
+                }
+            });
+            conn.on('error', err => finish(new HerdrRpcError('herdr_unavailable', err.message)));
+            conn.on('close', () => finish(stage === 'closing' ? null : new HerdrRpcError('herdr_unavailable', 'herdr-core closed the connection')));
+        });
+    }
+}

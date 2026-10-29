@@ -1,0 +1,295 @@
+import fs from 'fs';
+import net from 'net';
+import os from 'os';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
+import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
+import { HerdrCoreSource, isCoreCall } from './core-source';
+
+const home = os.homedir();
+
+describe('herdr-core sockets', () => {
+    it('looks where hc does, then in the default session', () => {
+        expect(herdrCoreSocketCandidates([{} as NodeJS.ProcessEnv])).toEqual([path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock')]);
+        expect(herdrCoreSocketCandidates([{ HC_SOCKET: '/s.sock' }, { XDG_STATE_HOME: '/st', HC_SESSION: 'work' }] as unknown as NodeJS.ProcessEnv[])).toEqual([
+            '/s.sock',
+            path.join('/st', 'herdr-core', 'work', 'work.sock'),
+            path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock'),
+        ]);
+    });
+
+    it('splits frames, keeping a partial one for later', () => {
+        const a = encodeFrame(0, 0, Buffer.from('{"id":1}'));
+        const b = encodeFrame(3, 2, Buffer.alloc(0));
+        const { frames, rest } = decodeFrames(Buffer.concat([a, b, a.subarray(0, 5)]));
+        expect(frames.map(f => [f.channel, f.type, f.payload.toString()])).toEqual([
+            [0, 0, '{"id":1}'],
+            [3, 2, ''],
+        ]);
+        expect(rest.length).toBe(5);
+    });
+});
+
+const term = (address: string, extra: Partial<CoreTerminal> = {}): CoreTerminal => ({
+    address,
+    state: 'live',
+    cols: 100,
+    rows: 30,
+    cwd: '/work/app',
+    foreground: { pid: 10, name: 'zsh', argv: ['-zsh'], cwd: '/work/app' },
+    ...extra,
+});
+
+const claude = (address: string, extra: Partial<CoreTerminal> = {}) =>
+    term(address, {
+        foreground: { pid: 42, name: '2.1.312', argv: ['claude'], cwd: '/work/app' },
+        status: { app: 'claude-code', state: 'blocked' },
+        title: '✳ Fix the bug',
+        ...extra,
+    });
+
+const layout: HerdrAppLayout = {
+    spaces: [
+        {
+            id: 'sp1',
+            folder: '/work/app',
+            name: '',
+            tabs: [
+                {
+                    id: 'tb1',
+                    name: 'Main',
+                    root: {
+                        type: 'row',
+                        children: [
+                            { type: 'block', content: { terminal: 't1' } },
+                            { type: 'block', content: { terminal: 't2' } },
+                        ],
+                    },
+                },
+                { id: 'tb2', name: '', root: { type: 'row', children: [{ type: 'block', content: { terminal: 't9' } }] } },
+            ],
+        },
+    ],
+};
+
+describe('coreSnapshot', () => {
+    it("knows Claude Code by what it reports, not its binary's name", () => {
+        expect(coreAgentOf(claude('t1'))).toBe('claude');
+        expect(coreAgentOf(term('t1', { foreground: { argv: ['node', '/usr/lib/codex/bin/codex.js'] } }))).toBe('codex');
+        expect(coreAgentOf(term('t1'))).toBeNull();
+    });
+
+    it("draws Herdr.app's window as herdr's workspaces, tabs and panes", () => {
+        const snap = coreSnapshot(
+            [claude('t1'), term('t2'), term('t3', { labels: { 'herdr.space': 'sp1' } }), term('t9', { state: 'finished' })],
+            layout,
+            (_t, agent) => (agent === 'claude' ? { agent, kind: 'id', value: 'sess-1' } : null),
+            home
+        );
+        expect(snap.workspaces).toEqual([
+            expect.objectContaining({ workspace_id: 'hc:sp1', label: 'app', tab_count: 2, pane_count: 3, agent_status: 'blocked' }),
+        ]);
+        // The finished terminal's tab is gone; the one Herdr.app hasn't placed yet gets its own.
+        expect(snap.tabs).toEqual([
+            expect.objectContaining({ tab_id: 'hc:tb1', label: 'Main', pane_count: 2, agent_status: 'blocked' }),
+            expect.objectContaining({ tab_id: 'hc:new-t3', label: '', pane_count: 1 }),
+        ]);
+        expect(snap.panes[0]).toMatchObject({
+            pane_id: 'hc:t1',
+            agent: 'claude',
+            agent_status: 'blocked',
+            terminal_title_stripped: 'Fix the bug',
+            agent_session: { agent: 'claude', kind: 'id', value: 'sess-1' },
+        });
+        expect(snap.layouts[0]).toMatchObject({ tab_id: 'hc:tb1', panes: [{ pane_id: 'hc:t1', rect: { width: 100, height: 30 } }, { pane_id: 'hc:t2' }] });
+    });
+
+    it('puts the old herdr first and stands alone without it', () => {
+        const core = { workspaces: [{ workspace_id: 'hc:sp1' }], tabs: [], panes: [], layouts: [] };
+        expect(mergeSnapshots({ version: 1, workspaces: [{ workspace_id: 'w1' }] }, core).workspaces).toEqual([
+            { workspace_id: 'w1' },
+            { workspace_id: 'hc:sp1' },
+        ]);
+        expect(mergeSnapshots(null, core)).toMatchObject({ version: 'herdr-core', workspaces: [{ workspace_id: 'hc:sp1' }] });
+    });
+});
+
+describe('isCoreCall', () => {
+    it('goes by the hc: prefix, or an agent started on herdr-core', () => {
+        expect(isCoreCall({ pane_id: 'hc:t1' })).toBe(true);
+        expect(isCoreCall({ workspace_id: 'w1' })).toBe(false);
+        expect(isCoreCall({ target: 'claude-1' }, n => n === 'claude-1')).toBe(true);
+        expect(isCoreCall({ target: 'w1:p1' })).toBe(false);
+    });
+});
+
+/** Just enough of herdr-core: terminals, the layout doc, and typing over frames. */
+class FakeCore {
+    terminals = new Map<string, CoreTerminal>();
+    doc: { value: HerdrAppLayout | null; version: number } = { value: null, version: 0 };
+    calls: { method: string; params: Record<string, unknown> }[] = [];
+    typed: string[] = [];
+    private server: net.Server;
+    private next = 1;
+
+    constructor(readonly socket: string) {
+        this.server = net.createServer(conn => this.serve(conn));
+    }
+
+    listen = () => new Promise<void>(r => this.server.listen(this.socket, r));
+    close = () => new Promise<void>(r => this.server.close(() => r()));
+
+    private serve(conn: net.Socket): void {
+        let buf: Buffer = Buffer.alloc(0);
+        let framed = false;
+        conn.on('data', (chunk: Buffer) => {
+            buf = Buffer.concat([buf, chunk]);
+            if (!framed) {
+                const nl = buf.indexOf(10);
+                if (nl < 0) return;
+                const req = JSON.parse(buf.subarray(0, nl).toString());
+                buf = buf.subarray(nl + 1);
+                if (req.method === 'hello' && req.params?.framed) {
+                    framed = true;
+                    conn.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { framed: true } }) + '\n');
+                } else {
+                    conn.write(JSON.stringify(this.answer(req)) + '\n');
+                    return;
+                }
+            }
+            const { frames, rest } = decodeFrames(buf);
+            buf = rest;
+            for (const f of frames) {
+                if (f.channel === 0) {
+                    const req = JSON.parse(f.payload.toString());
+                    this.calls.push({ method: req.method, params: req.params });
+                    conn.write(
+                        encodeFrame(0, 0, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { channel: 7, terminal: req.params.terminal } })))
+                    );
+                } else if (f.type === 0) {
+                    this.typed.push(f.payload.toString());
+                } else if (f.type === 2) {
+                    conn.write(encodeFrame(f.channel, 2, Buffer.alloc(0)));
+                }
+            }
+        });
+    }
+
+    private answer(req: { id: number; method: string; params: Record<string, unknown> }): unknown {
+        this.calls.push({ method: req.method, params: req.params });
+        const ok = (result: unknown) => ({ jsonrpc: '2.0', id: req.id, result });
+        const fail = (kind: string) => ({ jsonrpc: '2.0', id: req.id, error: { code: -32000, message: kind, data: { kind } } });
+        const t = this.terminals.get(String(req.params.terminal));
+        switch (req.method) {
+            case 'terminal.list':
+                return ok({ terminals: [...this.terminals.values()] });
+            case 'terminal.get':
+                return t ? ok(t) : fail('not_found');
+            case 'terminal.read':
+                return ok({ text: 'hello\n', complete: true });
+            case 'terminal.keys':
+            case 'terminal.send':
+            case 'terminal.kill':
+            case 'terminal.label':
+                return t ? ok({}) : fail('not_found');
+            case 'terminal.run': {
+                const address = `t${this.next++}`;
+                this.terminals.set(address, term(address, { cwd: String(req.params.cwd), labels: req.params.labels as Record<string, string> }));
+                return ok(this.terminals.get(address));
+            }
+            case 'doc.get':
+                return ok(this.doc);
+            case 'doc.set':
+                if (req.params.version !== this.doc.version) return fail('version_conflict');
+                this.doc = { value: req.params.value as HerdrAppLayout, version: this.doc.version + 1 };
+                return ok({ version: this.doc.version });
+        }
+        return fail('method_not_found');
+    }
+}
+
+describe('HerdrCoreSource', () => {
+    let dir: string;
+    let core: FakeCore;
+    let source: HerdrCoreSource;
+
+    beforeEach(async () => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
+        core = new FakeCore(path.join(dir, 'core.sock'));
+        await core.listen();
+        // No Herdr.app socket: the source keeps the window doc itself.
+        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), { home: dir, appSocket: path.join(dir, 'app.sock') });
+    });
+
+    afterEach(async () => {
+        await core.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it("reads Claude Code's session from its pid file", async () => {
+        fs.mkdirSync(path.join(dir, '.claude', 'sessions'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '.claude', 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'abc12345-0000' }));
+        core.terminals.set('t1', claude('t1', { labels: { 'herdr.space': 'sp1' } }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'abc12345-0000' } })]);
+        expect(snap.workspaces).toEqual([expect.objectContaining({ label: 'App' })]);
+    });
+
+    it("answers herdr's pane calls with hc's", async () => {
+        core.terminals.set('t1', claude('t1'));
+        expect(await source.call('pane.read', { pane_id: 'hc:t1' }, 1_000)).toEqual({ read: { pane_id: 'hc:t1', text: 'hello\n' } });
+        expect(await source.call('pane.layout', { pane_id: 'hc:t1' }, 1_000)).toEqual({
+            layout: { panes: [{ pane_id: 'hc:t1', rect: { x: 0, y: 0, width: 100, height: 30 } }] },
+        });
+        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['enter'] }, 1_000);
+        await source.call('agent.prompt', { target: 'hc:t1', text: 'go on' }, 1_000);
+        expect(core.calls.filter(c => c.method === 'terminal.keys' || c.method === 'terminal.send').map(c => c.params)).toEqual([
+            { terminal: 't1', keys: ['enter'] },
+            { terminal: 't1', text: 'go on' },
+        ]);
+        expect(await source.call('pane.get', { pane_id: 'hc:t1' }, 1_000)).toMatchObject({ pane: { agent: 'claude', foreground_cwd: '/work/app' } });
+    });
+
+    it('types raw text over an attach at the terminal size', async () => {
+        core.terminals.set('t1', term('t1'));
+        await source.call('pane.send_text', { pane_id: 'hc:t1', text: '~/项目' }, 1_000);
+        expect(core.typed).toEqual(['~/项目']);
+        expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ terminal: 't1', cols: 100, rows: 30, observe: false });
+    });
+
+    it("won't start an agent over another program", async () => {
+        core.terminals.set('t1', claude('t1'));
+        await expect(source.call('agent.start', { kind: 'codex', pane_id: 'hc:t1' }, 1_000)).rejects.toThrow(/not an available shell/);
+    });
+
+    it('opens workspaces and tabs in the window doc, and edits it', async () => {
+        const ws = (await source.call('workspace.create', { label: 'Docs', cwd: '/work/docs' }, 5_000)) as {
+            workspace: { workspace_id: string };
+            root_pane: { pane_id: string };
+        };
+        expect(ws.root_pane.pane_id).toBe('hc:t1');
+        const tab = (await source.call('tab.create', { workspace_id: ws.workspace.workspace_id }, 5_000)) as { root_pane: { pane_id: string } };
+        expect(tab.root_pane.pane_id).toBe('hc:t2');
+        expect(core.terminals.get('t2')).toMatchObject({ cwd: '/work/docs', labels: { 'herdr.space': ws.workspace.workspace_id.slice(3) } });
+
+        const snap = await source.snapshot();
+        const tabIds = (snap.tabs as { tab_id: string }[]).map(t => t.tab_id);
+        expect(snap.workspaces).toEqual([expect.objectContaining({ label: 'Docs', tab_count: 2 })]);
+
+        await source.call('tab.rename', { tab_id: tabIds[1], label: 'Second' }, 1_000);
+        await source.call('tab.move', { tab_id: tabIds[1], insert_index: 0 }, 1_000);
+        const moved = await source.snapshot();
+        expect((moved.tabs as { tab_id: string; label: string }[]).map(t => [t.tab_id, t.label])).toEqual([
+            [tabIds[1], 'Second'],
+            [tabIds[0], ''],
+        ]);
+
+        await source.call('tab.close', { tab_id: tabIds[1] }, 1_000);
+        expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal)).toEqual(['t2']);
+        expect(core.doc.value?.spaces?.[0].tabs?.map(t => t.id)).toEqual([tabIds[0].slice(3)]);
+        await source.call('workspace.close', { workspace_id: ws.workspace.workspace_id }, 1_000);
+        expect(core.doc.value?.spaces).toEqual([]);
+    });
+});

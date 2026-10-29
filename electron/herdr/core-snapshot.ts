@@ -1,0 +1,227 @@
+import path from 'path';
+
+/**
+ * The new Herdr.app keeps no panes of its own: herdr-core runs terminals,
+ * and the app's window (spaces, tabs, splits) is a JSON doc, `herdr-app`,
+ * stored in the core. This turns both into the snapshot the old herdr
+ * gives (workspaces, tabs, panes, layouts), so the phone and the desktop
+ * show Herdr.app's agents beside the old herdr's without knowing which is
+ * which. Every ID gets the `hc:` prefix, which is also how a call finds
+ * its way back to herdr-core.
+ */
+
+export const CORE_PREFIX = 'hc:';
+
+export const isCoreId = (id: unknown): id is string => typeof id === 'string' && id.startsWith(CORE_PREFIX);
+export const coreId = (id: string): string => CORE_PREFIX + id;
+export const fromCoreId = (id: string): string => (isCoreId(id) ? id.slice(CORE_PREFIX.length) : id);
+
+export interface CoreTerminal {
+    address: string;
+    argv?: string[];
+    cwd?: string | null;
+    cols?: number;
+    rows?: number;
+    created_ms?: number;
+    labels?: Record<string, string>;
+    name?: string | null;
+    pid?: number | null;
+    state?: string;
+    title?: string | null;
+    foreground?: { pid?: number; name?: string; argv?: string[]; cwd?: string } | null;
+    status?: { app?: string; state?: string; kind?: string; msg?: string } | null;
+}
+
+interface LayoutNode {
+    type?: string;
+    children?: LayoutNode[];
+    content?: { terminal?: string } | null;
+}
+
+export interface HerdrAppLayout {
+    spaces?: { id: string; folder?: string | null; name?: string | null; tabs?: { id: string; name?: string | null; root?: LayoutNode | null }[] }[];
+}
+
+export interface AgentSession {
+    agent: string;
+    kind: string;
+    value: string;
+}
+
+/** The labels Herdr.app puts on the terminals it shows. */
+export const SPACE_LABEL = 'herdr.space';
+export const TAB_LABEL = 'herdr.tab';
+
+const AGENTS = new Set(['claude', 'codex', 'pi', 'opencode', 'gemini', 'amp', 'droid', 'cursor-agent', 'qwen', 'kimi', 'goose', 'crush']);
+const RUNTIMES = new Set(['node', 'bun', 'deno', 'python', 'python3']);
+
+/**
+ * The coding agent a terminal is running, from what it reports (hc's
+ * status record names its app) or else from its foreground command. The
+ * process name alone won't do: Claude Code's binary is named after its
+ * version.
+ */
+export function coreAgentOf(t: CoreTerminal): string | null {
+    const app = t.status?.app?.toLowerCase();
+    if (app) {
+        if (app.startsWith('claude')) return 'claude';
+        const word = app.split(/[-_ ]/)[0];
+        if (AGENTS.has(word)) return word;
+    }
+    const argv = t.foreground?.argv?.length ? t.foreground.argv : (t.argv ?? []);
+    for (const arg of argv.slice(0, 2)) {
+        const base = path.basename(arg).replace(/\.(js|mjs|cjs|exe)$/, '');
+        if (AGENTS.has(base)) return base;
+        if (!RUNTIMES.has(base)) break;
+    }
+    return null;
+}
+
+/** hc's status words, in the old herdr's: blocked, working, done, idle; unknown for a plain program. */
+export function coreStatusOf(t: CoreTerminal, agent: string | null): string {
+    switch (t.status?.state) {
+        case 'blocked':
+            return 'blocked';
+        case 'working':
+            return 'working';
+        case 'done':
+        case 'error':
+            return 'done';
+        case 'idle':
+            return 'idle';
+    }
+    return agent ? 'idle' : 'unknown';
+}
+
+/** Spinners and status marks agents put before their titles. */
+const TITLE_MARKS = /^[\s\u2800-\u28ff·✢✳✶✻✽*•⏺◐◓◑◒○●✦✧]+/u;
+
+const rank = (s: string) => ['blocked', 'done', 'working', 'idle', 'unknown'].indexOf(s);
+const mostUrgent = (list: string[]) => list.reduce((a, b) => (rank(b) >= 0 && (rank(a) < 0 || rank(b) < rank(a)) ? b : a), 'unknown');
+
+function terminalsIn(node: LayoutNode | null | undefined, out: string[] = []): string[] {
+    if (!node) return out;
+    if (node.content?.terminal) out.push(node.content.terminal);
+    for (const child of node.children ?? []) terminalsIn(child, out);
+    return out;
+}
+
+/** What Herdr.app calls a space without a name: where its first terminal is. */
+function placeName(dir: string | null | undefined, home: string): string {
+    if (!dir) return '';
+    if (dir === home) return '~';
+    return path.basename(dir);
+}
+
+export function coreSnapshot(
+    terminals: CoreTerminal[],
+    layout: HerdrAppLayout | null,
+    sessionOf: (t: CoreTerminal, agent: string | null) => AgentSession | null,
+    home: string
+): { workspaces: unknown[]; tabs: unknown[]; panes: unknown[]; layouts: unknown[] } {
+    const live = new Map(terminals.filter(t => t.state === undefined || t.state === 'live').map(t => [t.address, t]));
+    const placed = new Set<string>();
+    const workspaces: unknown[] = [];
+    const tabs: unknown[] = [];
+    const panes: unknown[] = [];
+    const layouts: unknown[] = [];
+
+    const spaces = [...(layout?.spaces ?? [])];
+    // A terminal started with hc that asks for a space the doc doesn't have
+    // yet: Herdr.app will add it; show it meanwhile.
+    for (const t of live.values()) {
+        const space = t.labels?.[SPACE_LABEL];
+        if (space && !spaces.some(s => s.id === space)) spaces.push({ id: space, folder: t.cwd, name: null, tabs: [] });
+    }
+
+    for (const space of spaces) {
+        const wsId = coreId(space.id);
+        const spaceTabs = [...(space.tabs ?? [])].map(tab => ({ id: tab.id, name: tab.name, addresses: terminalsIn(tab.root) }));
+        for (const t of live.values()) {
+            if (t.labels?.[SPACE_LABEL] !== space.id || spaceTabs.some(tab => tab.addresses.includes(t.address))) continue;
+            const tabId = t.labels?.[TAB_LABEL];
+            const tab = tabId ? spaceTabs.find(x => x.id === tabId) : undefined;
+            if (tab) tab.addresses.push(t.address);
+            // Without herdr.tab, Herdr.app gives the terminal a tab of its own.
+            else spaceTabs.push({ id: tabId ?? `new-${t.address}`, name: null, addresses: [t.address] });
+        }
+
+        const wsStatuses: string[] = [];
+        let wsPanes = 0;
+        let firstCwd: string | null | undefined;
+        spaceTabs.forEach((tab, i) => {
+            const tabId = coreId(tab.id);
+            const statuses: string[] = [];
+            const tabPanes: string[] = [];
+            for (const address of tab.addresses) {
+                const t = live.get(address);
+                if (!t || placed.has(address)) continue;
+                placed.add(address);
+                const agent = coreAgentOf(t);
+                const status = coreStatusOf(t, agent);
+                const cwd = t.foreground?.cwd || t.cwd || null;
+                firstCwd ??= cwd;
+                const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();
+                const paneId = coreId(address);
+                panes.push({
+                    pane_id: paneId,
+                    terminal_id: address,
+                    workspace_id: wsId,
+                    tab_id: tabId,
+                    focused: false,
+                    cwd,
+                    foreground_cwd: cwd,
+                    agent,
+                    terminal_title: t.title ?? '',
+                    terminal_title_stripped: title,
+                    agent_status: status,
+                    agent_session: sessionOf(t, agent),
+                });
+                statuses.push(status);
+                tabPanes.push(paneId);
+            }
+            if (!tabPanes.length) return;
+            wsStatuses.push(...statuses);
+            wsPanes += tabPanes.length;
+            tabs.push({
+                tab_id: tabId,
+                workspace_id: wsId,
+                number: i + 1,
+                label: tab.name ?? '',
+                focused: false,
+                pane_count: tabPanes.length,
+                agent_status: mostUrgent(statuses),
+            });
+            layouts.push({
+                workspace_id: wsId,
+                tab_id: tabId,
+                zoomed: false,
+                focused_pane_id: tabPanes[0],
+                panes: tabPanes.map((pane_id, k) => {
+                    const t = live.get(fromCoreId(pane_id));
+                    return { pane_id, focused: k === 0, rect: { x: 0, y: 0, width: t?.cols ?? 80, height: t?.rows ?? 24 } };
+                }),
+                splits: [],
+            });
+        });
+        if (!wsPanes) continue;
+        workspaces.push({
+            workspace_id: wsId,
+            number: workspaces.length + 1,
+            label: space.name || placeName(firstCwd ?? space.folder, home),
+            focused: false,
+            pane_count: wsPanes,
+            tab_count: tabs.filter(t => (t as { workspace_id: string }).workspace_id === wsId).length,
+            agent_status: mostUrgent(wsStatuses),
+        });
+    }
+    return { workspaces, tabs, panes, layouts };
+}
+
+/** The old herdr's snapshot and herdr-core's side by side, either of which may be missing. */
+export function mergeSnapshots(old: Record<string, unknown> | null, core: ReturnType<typeof coreSnapshot> | null): Record<string, unknown> {
+    if (!core) return old ?? {};
+    if (!old) return { version: 'herdr-core', ...core };
+    const list = (k: string) => [...((old?.[k] as unknown[] | undefined) ?? []), ...((core as Record<string, unknown[]>)[k] ?? [])];
+    return { ...(old ?? {}), workspaces: list('workspaces'), tabs: list('tabs'), panes: list('panes'), layouts: list('layouts') };
+}

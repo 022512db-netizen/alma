@@ -1,0 +1,435 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import net from 'net';
+import os from 'os';
+import path from 'path';
+import { HerdrRpcError } from './client';
+import { CodexSessionFinder } from './codex-session';
+import type { HerdrCoreClient } from './core-client';
+import {
+    SPACE_LABEL,
+    coreAgentOf,
+    coreId,
+    coreSnapshot,
+    fromCoreId,
+    isCoreId,
+    type AgentSession,
+    type CoreTerminal,
+    type HerdrAppLayout,
+} from './core-snapshot';
+
+/** The doc Herdr.app keeps its window in. */
+const LAYOUT_DOC = 'herdr-app';
+/** Where Alma notes a session it found for a terminal, so the next run knows it too. */
+const SESSION_LABEL = 'alma.session';
+const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd']);
+
+type Layout = Required<HerdrAppLayout>['spaces'];
+type Space = Layout[number];
+type Tab = Required<Space>['tabs'][number];
+
+const hex = () => crypto.randomBytes(16).toString('hex');
+const shellQuote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+function terminalsIn(node: { content?: { terminal?: string } | null; children?: unknown[] } | null | undefined, out: string[] = []): string[] {
+    if (!node) return out;
+    if (node.content?.terminal) out.push(node.content.terminal);
+    for (const child of (node.children ?? []) as (typeof node)[]) terminalsIn(child, out);
+    return out;
+}
+
+function isShell(t: CoreTerminal | undefined): boolean {
+    const argv = t?.foreground?.argv ?? [];
+    const name = path.basename(t?.foreground?.name || argv[0] || '').replace(/^-/, '');
+    return SHELLS.has(name);
+}
+
+/** Moves `list[from]` to `offset`, counted as a list's onMove counts it: before the item is taken out. */
+function moveTo<T>(list: T[], from: number, offset: number): T[] {
+    const out = [...list];
+    const [item] = out.splice(from, 1);
+    const to = Math.max(0, Math.min(out.length, offset > from ? offset - 1 : offset));
+    out.splice(to, 0, item);
+    return out;
+}
+
+export interface CoreSourceOptions {
+    home?: string;
+    /** Herdr.app's own socket: while it answers, the app tidies its window itself. */
+    appSocket?: string;
+}
+
+/**
+ * herdr-core and Herdr.app as the old herdr's API: a snapshot in its shape
+ * and its methods (`pane.read`, `tab.create`, `agent.prompt`…) carried out
+ * with hc's terminals and the app's layout doc.
+ */
+export class HerdrCoreSource {
+    private readonly home: string;
+    private readonly appSocket: string;
+    /** Agents started through `agent.start`, by the name they were given. */
+    private started = new Map<string, string>();
+    private codex: CodexSessionFinder;
+    private pi = new Map<string, number>();
+    private claudeFiles = new Map<number, { mtime: number; id: string | null }>();
+
+    constructor(
+        readonly client: HerdrCoreClient,
+        options: CoreSourceOptions = {}
+    ) {
+        this.home = options.home ?? os.homedir();
+        this.appSocket = options.appSocket ?? path.join(process.env.HERDR_APP_HOME || path.join(this.home, '.config', 'herdr-app'), 'herdr-app.sock');
+        this.codex = new CodexSessionFinder(this.home);
+    }
+
+    /** Whether `agent.start` here gave an agent this name. */
+    hasAgent(name: string): boolean {
+        return this.started.has(name);
+    }
+
+    async snapshot(): Promise<ReturnType<typeof coreSnapshot> & { version: string }> {
+        const [list, doc] = await Promise.all([
+            this.client.call('terminal.list', {}, 5_000) as Promise<{ terminals?: CoreTerminal[] }>,
+            this.layout().catch(() => null),
+        ]);
+        const terminals = list?.terminals ?? [];
+        this.findSessions(terminals);
+        return { version: 'herdr-core', ...coreSnapshot(terminals, doc?.value ?? null, (t, agent) => this.sessionOf(t, agent), this.home) };
+    }
+
+    // MARK: Sessions
+
+    /** The agent session in a terminal: Claude Code says so by pid; others were found and labelled. */
+    sessionOf(t: CoreTerminal, agent: string | null): AgentSession | null {
+        if (agent === 'claude') {
+            const id = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
+            return id ? { agent: 'claude', kind: 'id', value: id } : null;
+        }
+        const label = t.labels?.[SESSION_LABEL];
+        const m = label?.match(/^([a-z-]+):(id|path):(.+)$/);
+        if (!m || m[1] !== agent) return null;
+        return { agent: m[1], kind: m[2], value: m[3] };
+    }
+
+    /** Claude Code writes `~/.claude/sessions/<pid>.json` with the session it is in now. */
+    private claudeSession(pid: number): string | null {
+        if (!pid) return null;
+        const file = path.join(this.home, '.claude', 'sessions', `${pid}.json`);
+        try {
+            const mtime = fs.statSync(file).mtimeMs;
+            const cached = this.claudeFiles.get(pid);
+            if (cached?.mtime === mtime) return cached.id;
+            const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessionId?: unknown; pid?: unknown };
+            const id = typeof j.sessionId === 'string' && /^[\w-]{8,}$/.test(j.sessionId) ? j.sessionId : null;
+            this.claudeFiles.set(pid, { mtime, id });
+            return id;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Codex and pi don't say which session they are in. Codex's rollout and
+     * pi's session file name the folder and when they began, which picks the
+     * terminal out; the answer is put on the terminal as a label.
+     */
+    private findSessions(terminals: CoreTerminal[]): void {
+        const live = terminals.filter(t => t.state === 'live' || t.state === undefined);
+        const panes = live.map(t => {
+            const agent = coreAgentOf(t);
+            return { pane_id: t.address, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: this.sessionOf(t, agent) };
+        });
+        const found = this.codex.find(panes).map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}` }));
+
+        const now = Date.now();
+        const piPanes = panes.filter(p => p.agent === 'pi' && !p.agent_session && p.cwd);
+        for (const id of this.pi.keys()) if (!piPanes.some(p => p.pane_id === id)) this.pi.delete(id);
+        const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
+        for (const p of piPanes) {
+            if (!this.pi.has(p.pane_id)) this.pi.set(p.pane_id, now);
+            const id = this.piSession(p.cwd!, this.pi.get(p.pane_id)! - 60_000, claimed);
+            if (id) found.push({ address: p.pane_id, value: `pi:id:${id}` });
+        }
+
+        for (const { address, value } of found) {
+            const t = live.find(x => x.address === address);
+            if (t) t.labels = { ...t.labels, [SESSION_LABEL]: value };
+            this.client.call('terminal.label', { terminal: address, labels: { [SESSION_LABEL]: value } }, 2_000).catch(() => {});
+        }
+    }
+
+    /** The one pi session begun in `cwd` since `since` that no terminal has, by its ID. */
+    private piSession(cwd: string, since: number, claimed: Set<string | undefined>): string | null {
+        const dir = path.join(this.home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
+        let names: string[];
+        try {
+            names = fs.readdirSync(dir);
+        } catch {
+            return null;
+        }
+        const fits = names
+            .map(n => {
+                const m = n.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([\w-]+)\.jsonl$/);
+                return m ? { id: m[6], at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) } : null;
+            })
+            .filter((f): f is { id: string; at: number } => !!f && f.at >= since && !claimed.has(f.id));
+        return fits.length === 1 ? fits[0].id : null;
+    }
+
+    // MARK: The layout doc
+
+    private layout(): Promise<{ value: HerdrAppLayout | null; version: number }> {
+        return this.client.call('doc.get', { name: LAYOUT_DOC }, 5_000) as Promise<{ value: HerdrAppLayout | null; version: number }>;
+    }
+
+    /** Changes the window: read, change, write if nobody wrote meanwhile, else again. */
+    private async editLayout<T>(change: (spaces: Layout) => T): Promise<T> {
+        for (let attempt = 0; ; attempt++) {
+            const doc = await this.layout();
+            const value: HerdrAppLayout = doc.value ?? { spaces: [] };
+            value.spaces ??= [];
+            const result = change(value.spaces);
+            try {
+                await this.client.call('doc.set', { name: LAYOUT_DOC, value, version: doc.version }, 5_000);
+                return result;
+            } catch (err) {
+                if (attempt >= 4 || !(err instanceof HerdrRpcError) || !/version|conflict|stale/.test(err.code + err.message)) throw err;
+            }
+        }
+    }
+
+    private async findSpace(id: string): Promise<Space> {
+        const space = (await this.layout()).value?.spaces?.find(s => s.id === fromCoreId(id));
+        if (!space) throw new HerdrRpcError('workspace_not_found', `no workspace ${id}`);
+        return space;
+    }
+
+    private async findTab(id: string): Promise<{ space: Space; tab: Tab }> {
+        for (const space of (await this.layout()).value?.spaces ?? []) {
+            const tab = space.tabs?.find(t => t.id === fromCoreId(id));
+            if (tab) return { space, tab };
+        }
+        throw new HerdrRpcError('tab_not_found', `no tab ${id}`);
+    }
+
+    /** Whether Herdr.app is open: it then adds and removes tabs for the terminals itself. */
+    private appRunning(): Promise<boolean> {
+        return new Promise(resolve => {
+            if (!fs.existsSync(this.appSocket)) return resolve(false);
+            const conn = net.createConnection(this.appSocket);
+            const done = (ok: boolean) => {
+                conn.destroy();
+                resolve(ok);
+            };
+            conn.setTimeout(1_000, () => done(false));
+            conn.on('connect', () => done(true));
+            conn.on('error', () => done(false));
+        });
+    }
+
+    // MARK: Terminals
+
+    private async terminal(id: string): Promise<CoreTerminal> {
+        return (await this.client.call('terminal.get', { terminal: fromCoreId(id) }, 5_000)) as CoreTerminal;
+    }
+
+    /** A shell in a new tab of `spaceId`, put in the window the way Herdr.app would. */
+    private async openShell(spaceId: string, cwd: string): Promise<string> {
+        const run = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels: { [SPACE_LABEL]: spaceId } }, 15_000)) as CoreTerminal;
+        if (!(await this.appRunning())) {
+            await this.editLayout(spaces => {
+                const space = spaces.find(s => s.id === spaceId);
+                const tabId = `tb${hex()}`;
+                space?.tabs?.push({
+                    id: tabId,
+                    name: '',
+                    root: {
+                        id: tabId,
+                        type: 'row',
+                        children: [{ id: `p${hex()}`, type: 'block', content: { terminal: run.address } }],
+                    } as unknown as Tab['root'],
+                });
+            });
+        }
+        return run.address;
+    }
+
+    /** Ends the terminals and, with Herdr.app closed, takes them out of the window too. */
+    private async closeTerminals(addresses: string[], tidy: (spaces: Layout) => void): Promise<void> {
+        // Removed too, as Herdr.app does: a closed tab leaves nothing behind.
+        await Promise.all(
+            addresses.map(a =>
+                this.client
+                    .call('terminal.kill', { terminal: a }, 15_000)
+                    .catch(() => {})
+                    .then(() => this.client.call('terminal.rm', { terminal: a }, 5_000).catch(() => {}))
+            )
+        );
+        if (!(await this.appRunning())) await this.editLayout(tidy);
+    }
+
+    // MARK: The old herdr's methods
+
+    async call(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+        const pane = typeof params.pane_id === 'string' ? fromCoreId(params.pane_id) : '';
+        switch (method) {
+            case 'ping':
+                return this.client.call('hello', {}, timeoutMs);
+
+            case 'pane.read': {
+                const r = (await this.client.call('terminal.read', { terminal: pane, lines: 0 }, timeoutMs)) as { text?: string };
+                return { read: { pane_id: params.pane_id, text: r?.text ?? '' } };
+            }
+
+            case 'pane.layout': {
+                const t = await this.terminal(pane);
+                return { layout: { panes: [{ pane_id: params.pane_id, rect: { x: 0, y: 0, width: t.cols ?? 80, height: t.rows ?? 24 } }] } };
+            }
+
+            case 'pane.send_keys':
+                return this.client.call('terminal.keys', { terminal: pane, keys: params.keys ?? [] }, timeoutMs);
+
+            case 'pane.send_text': {
+                const t = await this.terminal(pane);
+                await this.client.type(pane, String(params.text ?? ''), { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+                return { ok: true };
+            }
+
+            case 'pane.get': {
+                const t = await this.terminal(pane);
+                if (t.state && t.state !== 'live') throw new HerdrRpcError('pane_not_found', `pane ${params.pane_id} has ended`);
+                const agent = isShell(t) ? null : coreAgentOf(t);
+                const cwd = t.foreground?.cwd || t.cwd || null;
+                return { pane: { pane_id: params.pane_id, cwd, foreground_cwd: cwd, agent, agent_session: this.sessionOf(t, agent) } };
+            }
+
+            case 'pane.process_info': {
+                const t = await this.terminal(pane);
+                const fg = t.foreground;
+                return {
+                    process_info: {
+                        // The shell the terminal was started with, when it was.
+                        shell_pid: !t.argv?.length || SHELLS.has(path.basename(t.argv[0])) ? (t.pid ?? undefined) : isShell(t) ? fg?.pid : undefined,
+                        foreground_process_group_id: fg?.pid,
+                        foreground_processes: fg ? [{ pid: fg.pid, argv: fg.argv ?? [], cwd: fg.cwd }] : [],
+                    },
+                };
+            }
+
+            case 'agent.start':
+                return this.startAgent(pane, params);
+
+            case 'agent.prompt': {
+                const target = String(params.target ?? '');
+                const address = this.started.get(target) ?? fromCoreId(target);
+                return this.client.call('terminal.send', { terminal: address, text: String(params.text ?? '') }, timeoutMs);
+            }
+
+            case 'tab.create': {
+                const space = await this.findSpace(String(params.workspace_id ?? ''));
+                const address = await this.openShell(space.id, typeof params.cwd === 'string' && params.cwd ? params.cwd : space.folder || this.home);
+                return { tab: { workspace_id: coreId(space.id) }, root_pane: { pane_id: coreId(address) } };
+            }
+
+            case 'workspace.create': {
+                const cwd = typeof params.cwd === 'string' && params.cwd ? params.cwd : this.home;
+                const id = `sp${hex()}`;
+                await this.editLayout(spaces => {
+                    spaces.push({ id, folder: cwd, name: typeof params.label === 'string' ? params.label : '', tabs: [] });
+                });
+                const address = await this.openShell(id, cwd);
+                return { workspace: { workspace_id: coreId(id) }, root_pane: { pane_id: coreId(address) } };
+            }
+
+            case 'tab.rename':
+                await this.findTab(String(params.tab_id ?? ''));
+                return this.editLayout(spaces => {
+                    for (const s of spaces) for (const t of s.tabs ?? []) if (t.id === fromCoreId(String(params.tab_id))) t.name = String(params.label ?? '');
+                    return { ok: true };
+                });
+
+            case 'workspace.rename':
+                await this.findSpace(String(params.workspace_id ?? ''));
+                return this.editLayout(spaces => {
+                    for (const s of spaces) if (s.id === fromCoreId(String(params.workspace_id))) s.name = String(params.label ?? '');
+                    return { ok: true };
+                });
+
+            case 'tab.move': {
+                const { space } = await this.findTab(String(params.tab_id ?? ''));
+                return this.editLayout(spaces => {
+                    const s = spaces.find(x => x.id === space.id);
+                    const from = s?.tabs?.findIndex(t => t.id === fromCoreId(String(params.tab_id))) ?? -1;
+                    if (s?.tabs && from >= 0) s.tabs = moveTo(s.tabs, from, Number(params.insert_index) || 0);
+                    return { ok: true };
+                });
+            }
+
+            case 'workspace.move':
+                await this.findSpace(String(params.workspace_id ?? ''));
+                return this.editLayout(spaces => {
+                    const from = spaces.findIndex(s => s.id === fromCoreId(String(params.workspace_id)));
+                    const moved = moveTo(spaces, from, Number(params.insert_index) || 0);
+                    spaces.splice(0, spaces.length, ...moved);
+                    return { ok: true };
+                });
+
+            case 'tab.close': {
+                const { tab } = await this.findTab(String(params.tab_id ?? ''));
+                await this.closeTerminals(terminalsIn(tab.root), spaces => {
+                    for (const s of spaces) s.tabs = (s.tabs ?? []).filter(t => t.id !== tab.id);
+                    spaces.splice(0, spaces.length, ...spaces.filter(s => s.tabs?.length));
+                });
+                return { ok: true };
+            }
+
+            case 'workspace.close': {
+                const space = await this.findSpace(String(params.workspace_id ?? ''));
+                await this.closeTerminals(
+                    (space.tabs ?? []).flatMap(t => terminalsIn(t.root)),
+                    spaces => void spaces.splice(0, spaces.length, ...spaces.filter(s => s.id !== space.id))
+                );
+                return { ok: true };
+            }
+        }
+        throw new HerdrRpcError('method_not_found', `${method} is not available for Herdr.app panes`);
+    }
+
+    /**
+     * Types the agent's command at the pane's shell and waits until the
+     * agent is up, as herdr's `agent.start` does. The name it is given
+     * answers `agent.prompt` afterwards.
+     */
+    private async startAgent(pane: string, params: Record<string, unknown>): Promise<unknown> {
+        const kind = String(params.kind ?? '');
+        if (!/^[\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');
+        const t = await this.terminal(pane);
+        // The words herdr uses, which the phone and the restart wait out.
+        if (!isShell(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);
+        const args = Array.isArray(params.args) ? params.args.map(String) : [];
+        await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+        if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
+
+        const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);
+        let seenAt = 0;
+        while (Date.now() < deadline) {
+            await sleep(250);
+            const now = await this.terminal(pane).catch(() => null);
+            if (!now || isShell(now) || !coreAgentOf(now)) continue;
+            // Up once it reports a status, or after a moment if it never does.
+            seenAt ||= Date.now();
+            if (now.status?.state || Date.now() - seenAt > 2_500) return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };
+        }
+        throw new HerdrRpcError('timeout', `${kind} didn't start`);
+    }
+}
+
+/** Whether a call is for one of herdr-core's panes, tabs or workspaces. */
+export function isCoreCall(params: unknown, started: (name: string) => boolean = () => false): boolean {
+    const p = (params ?? {}) as Record<string, unknown>;
+    if ([p.pane_id, p.tab_id, p.workspace_id].some(isCoreId)) return true;
+    return isCoreId(p.target) || (typeof p.target === 'string' && started(p.target));
+}
+
+export { isCoreId };

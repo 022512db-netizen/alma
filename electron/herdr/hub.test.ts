@@ -87,4 +87,45 @@ describe('HerdrHub', () => {
         expect(initial[0]).toEqual({ type: 'herdr', online: false, reason: 'No herdr socket at ~/.config/herdr-missing/herdr.sock' });
         expect(client.snapshot).not.toHaveBeenCalled();
     });
+
+    it('shows Herdr.app beside the old herdr, and is online with either', async () => {
+        vi.useFakeTimers();
+        const corePane = { pane_id: 'hc:t1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'claude', agent_status: 'idle' };
+        const core = {
+            client: { socket: __filename, sockets: () => [__filename], subscribe: vi.fn(() => () => {}) },
+            snapshot: vi.fn(async () => ({ workspaces: [], tabs: [], panes: [corePane], layouts: [] })),
+        };
+        const missing = path.join(os.homedir(), '.config', 'herdr-missing', 'herdr.sock');
+        const old = { socket: missing, sockets: () => [missing], snapshot: vi.fn(), subscribe: vi.fn(() => () => {}) };
+        const hub = new HerdrHub(old as unknown as HerdrClient, core);
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(hub.isOnline()).toBe(true);
+        expect(hub.backends()).toEqual({ herdr: false, core: true });
+        expect((hub.currentSnapshot() as { panes: unknown[] }).panes).toEqual([corePane]);
+        expect(core.client.subscribe).toHaveBeenCalledTimes(1);
+        expect(old.subscribe).not.toHaveBeenCalled();
+
+        // Both answering: the old herdr's panes come first.
+        const both = new HerdrHub(fakeClient([pane('working')]), core);
+        both.start();
+        await vi.advanceTimersByTimeAsync(0);
+        hub.stop();
+        both.stop();
+        expect((both.currentSnapshot() as { panes: { pane_id: string }[] }).panes.map(p => p.pane_id)).toEqual(['w1:p1', 'hc:t1']);
+    });
+
+    it('keeps quiet about herdr-core when Herdr.app is not installed either', async () => {
+        vi.useFakeTimers();
+        const missing = path.join(os.homedir(), '.config', 'herdr-missing', 'herdr.sock');
+        const coreMissing = path.join(os.homedir(), '.local', 'state', 'herdr-core-missing', 'default.sock');
+        const old = { socket: missing, sockets: () => [missing], snapshot: vi.fn(), subscribe: vi.fn(() => () => {}) };
+        const core = { client: { socket: coreMissing, sockets: () => [coreMissing], subscribe: vi.fn(() => () => {}) }, snapshot: vi.fn() };
+        const hub = new HerdrHub(old as unknown as HerdrClient, core);
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        hub.stop();
+        expect(hub.whyOffline()).toBe('No herdr socket at ~/.config/herdr-missing/herdr.sock');
+        expect(core.snapshot).not.toHaveBeenCalled();
+    });
 });
