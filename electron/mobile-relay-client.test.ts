@@ -41,7 +41,7 @@ type FakeSocket = InstanceType<typeof FakeSocket>;
 vi.mock('ws', () => ({ default: FakeSocket }));
 vi.mock('./network', () => ({ getProxyNodeAgent: () => undefined }));
 
-import { MobileRelayClient, RELAY_CLOSE_REPLACED, REPLACED_MESSAGE } from './mobile-relay-client';
+import { MobileRelayClient, REGISTER_TIMEOUT_MESSAGE, RELAY_CLOSE_REPLACED, REPLACED_MESSAGE } from './mobile-relay-client';
 
 const flush = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -171,6 +171,42 @@ describe('MobileRelayClient replaced by another desktop', () => {
         await vi.advanceTimersByTimeAsync(15_000);
         expect(ws.pings).toBe(1);
         expect(next.pings).toBe(1);
+        client.stop();
+    });
+
+    it('drops a socket the relay never registers, says why, and keeps saying it while redialing', async () => {
+        const client = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false });
+        client.start();
+        await flush();
+        const ws = sockets[0];
+        expect(client.getStatus().state).toBe('connecting');
+        // Neither 'open' nor 'error' ever comes: a proxy that swallows the connection.
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(ws.terminated).toBe(true);
+        expect(client.getStatus()).toMatchObject({ state: 'error', lastError: REGISTER_TIMEOUT_MESSAGE });
+        await vi.advanceTimersByTimeAsync(1_000);
+        await flush();
+        expect(sockets).toHaveLength(2);
+        expect(client.getStatus()).toMatchObject({ state: 'error', lastError: REGISTER_TIMEOUT_MESSAGE });
+        sockets[1].emit('open');
+        sockets[1].emit('message', JSON.stringify({ t: 'registered' }));
+        expect(client.getStatus()).toMatchObject({ state: 'connected', lastError: null });
+        // A registered socket is not timed out later.
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(sockets[1].terminated).toBe(false);
+        client.stop();
+    });
+
+    it("keeps the relay's own rejection instead of the timeout's guess", async () => {
+        const client = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        client.start();
+        await flush();
+        sockets[0].emit('open');
+        sockets[0].emit('message', JSON.stringify({ t: 'error', message: 'Invalid relay token' }));
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(sockets[0].terminated).toBe(false);
+        expect(client.getStatus()).toMatchObject({ state: 'error', lastError: 'Invalid relay token' });
         client.stop();
     });
 });

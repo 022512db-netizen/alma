@@ -77,6 +77,15 @@ const RECONNECT_MAX_MS = 30_000;
  * drops the socket when a ping goes unanswered for a whole interval.
  */
 const HEARTBEAT_INTERVAL_MS = 15_000;
+/**
+ * A route that swallows the connection (a proxy or VPS that accepts it and
+ * never answers, a blackholed address) neither opened nor failed the socket,
+ * so the desktop said "Connecting…" forever with no error and no retry
+ * (Discord #bug-report: bigCat). A socket the relay has not registered within
+ * this long is dropped with a readable error and redialed.
+ */
+const REGISTER_TIMEOUT_MS = 20_000;
+export const REGISTER_TIMEOUT_MESSAGE = `The relay did not answer within ${REGISTER_TIMEOUT_MS / 1000} s; check this computer's network or proxy`;
 /** Relay close code: another agent registered the same pairing. */
 export const RELAY_CLOSE_REPLACED = 4000;
 export const REPLACED_MESSAGE = 'Another Alma desktop took over this pairing';
@@ -101,6 +110,7 @@ export class MobileRelayClient {
     private lastPhoneActivityAt: number | null = null;
     private stopped = true;
     private reconnectTimer: NodeJS.Timeout | null = null;
+    private registerTimer: NodeJS.Timeout | null = null;
     private reconnectDelay = RECONNECT_MIN_MS;
     private heartbeatTimer: NodeJS.Timeout | null = null;
     private httpAborts = new Map<string, AbortController>();
@@ -166,6 +176,7 @@ export class MobileRelayClient {
     stop(): void {
         this.stopped = true;
         this.stopHeartbeat();
+        this.clearRegisterTimer();
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -185,7 +196,9 @@ export class MobileRelayClient {
 
     private connect(): void {
         if (this.stopped) return;
-        this.setState('connecting');
+        // A retry after a failure keeps showing that failure until the relay
+        // registers us; flipping back to "Connecting…" hid why it kept failing.
+        if (this.state !== 'error') this.setState('connecting');
 
         void this.computeTokenHash()
             .then(tokenHash => this.openSocket(tokenHash))
@@ -223,6 +236,17 @@ export class MobileRelayClient {
             return;
         }
         this.ws = ws;
+        let timedOut = false;
+        this.clearRegisterTimer();
+        this.registerTimer = setTimeout(() => {
+            this.registerTimer = null;
+            if (this.ws !== ws) return;
+            timedOut = true;
+            console.warn(`[MobileRelay] ${REGISTER_TIMEOUT_MESSAGE}`);
+            // terminate() fires 'close', which schedules the reconnect.
+            ws.terminate();
+        }, REGISTER_TIMEOUT_MS);
+        this.registerTimer.unref?.();
 
         ws.on('open', () => {
             this.startHeartbeat(ws);
@@ -248,8 +272,13 @@ export class MobileRelayClient {
             if (this.ws !== ws) return;
             this.ws = null;
             this.stopHeartbeat();
+            this.clearRegisterTimer();
             if (code === RELAY_CLOSE_REPLACED) {
                 this.onReplaced();
+                return;
+            }
+            if (timedOut) {
+                this.onDisconnect(REGISTER_TIMEOUT_MESSAGE);
                 return;
             }
             this.onDisconnect(code === 1000 ? null : `Relay connection closed (${code}${reason?.length ? `: ${reason}` : ''})`);
@@ -283,6 +312,13 @@ export class MobileRelayClient {
             }
         }, HEARTBEAT_INTERVAL_MS);
         this.heartbeatTimer.unref?.();
+    }
+
+    private clearRegisterTimer(): void {
+        if (this.registerTimer) {
+            clearTimeout(this.registerTimer);
+            this.registerTimer = null;
+        }
     }
 
     private stopHeartbeat(): void {
@@ -367,6 +403,7 @@ export class MobileRelayClient {
     private handleFrame(frame: { t: string } & Record<string, unknown>): void {
         switch (frame.t) {
             case 'registered':
+                this.clearRegisterTimer();
                 this.lastError = null;
                 this.connectedAt = Date.now();
                 this.setState('connected');
@@ -374,6 +411,8 @@ export class MobileRelayClient {
                 console.log('[MobileRelay] Connected to relay server');
                 break;
             case 'error':
+                // The relay's own reason outranks the timeout's guess.
+                this.clearRegisterTimer();
                 this.lastError = String(frame.message || 'Relay error');
                 this.setState('error');
                 console.error('[MobileRelay] Relay rejected connection:', this.lastError);
