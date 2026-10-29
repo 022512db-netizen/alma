@@ -47,7 +47,8 @@ import { PermissionsScreen } from '@/components/permissions/PermissionsScreen';
 import { settingsApiService } from '@/services/settingsApiService';
 import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 import { TtsDownloadNotifications } from '@/components/tts/TtsDownloadNotifications';
-import { ScratchExpiryToasts } from '@/components/references/ScratchReferencesEntry';
+import { ScratchExpiryToasts, ScratchReferencesDialog } from '@/components/references/ScratchReferencesEntry';
+import { TimeCluesDialog } from '@/components/references/TimeCluesEntry';
 import { WindowCaptureHost } from '@/components/WindowCaptureDialog';
 
 // Component that conditionally renders the persistent sidebar based on route
@@ -384,6 +385,11 @@ function AppContent() {
                 {/* 「加入参考」expiry reminders: inside the router so the toast's
                     "keep as @" knows the current conversation. */}
                 {!isSubWindow && <ScratchExpiryToasts />}
+                {/* These two used to be permanent rows at the top of every sidebar.
+                    They are dialogs now, opened from the "..." menu and the command
+                    palette, so the thread list starts right under the titlebar. */}
+                {!isSubWindow && <TimeCluesDialog />}
+                {!isSubWindow && <ScratchReferencesDialog />}
             </HashRouter>
 
             {!isSubWindow && isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}

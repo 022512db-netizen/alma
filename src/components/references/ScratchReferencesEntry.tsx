@@ -215,11 +215,20 @@ export function ScratchExpiryToasts() {
     return null;
 }
 
-export function ScratchReferencesEntry() {
+export function ScratchReferencesDialog() {
     const { t } = useI18n();
     const threadId = useCurrentThreadId();
     const setPendingInsert = useSetAtom(pendingReferenceInsertAtom);
     const [open, setOpen] = useState(false);
+    // The sidebar row is gone; the "..." menu and the command palette both emit
+    // this action, so the dialog opens from wherever the person is.
+    useEffect(() => {
+        if (!window.moreMenu?.onAction) return;
+        return window.moreMenu.onAction(({ action }) => {
+            if (action !== 'open-references') return;
+            setOpen(true);
+        });
+    }, []);
     const [busyId, setBusyId] = useState<string | null>(null);
     const [now, setNow] = useState(() => Date.now());
     const [query, setQuery] = useState('');
@@ -374,26 +383,6 @@ export function ScratchReferencesEntry() {
 
     return (
         <>
-            {/* Same geometry as TimeCluesEntry: the two sit one under the other
-                in every sidebar mode. */}
-            <div className="shrink-0 px-2 pb-1">
-                <button
-                    type="button"
-                    onClick={() => setOpen(true)}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                    <Paperclip size={14} className="shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{t('references.scratch.title')}</span>
-                    {items.length > 0 && (
-                        <span
-                            className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] tabular-nums leading-4 text-foreground"
-                            aria-label={t('references.scratch.countBadge', { count: items.length })}
-                        >
-                            {items.length}
-                        </span>
-                    )}
-                </button>
-            </div>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent className="mt-[9vh] flex max-h-[82vh] max-w-[600px] flex-col self-start overflow-hidden">
                     <div className="contents" onKeyDown={onKeyDown}>

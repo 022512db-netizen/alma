@@ -1,6 +1,4 @@
 import * as React from 'react';
-import { TimeCluesEntry } from './references/TimeCluesEntry';
-import { ScratchReferencesEntry } from './references/ScratchReferencesEntry';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -1730,8 +1728,6 @@ export function ProjectSidebar({
                     style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 ></div>
 
-                <TimeCluesEntry />
-                <ScratchReferencesEntry />
                 <div className="flex-1 px-2.5 pb-2.5 pt-2 relative z-10 overflow-hidden flex flex-col">
                     {/* Scroll gradient indicators */}
                     <div
@@ -1824,7 +1820,12 @@ export function ProjectSidebar({
 
                     {!isSelectionMode && (
                         <div className="group/header mb-2 flex items-center justify-between px-2 py-0.5">
-                            <div className="flex items-center gap-1">
+                            {/* Same chevron+gap offset the PINNED title above gets
+                                from its collapse chevron (11px icon + gap-1), so the
+                                two section titles share a left edge. Hardcoding a
+                                px value drifts here: the root font-size is 13px, so
+                                gap-1 is 3.25px, not 4. */}
+                            <div className="flex items-center gap-1 pl-[calc(11px+0.25rem)]">
                                 <span className="text-[10.5px] font-semibold uppercase tracking-widest text-muted-foreground/70">
                                     {t('settings.appearance.sidebarProject', { defaultValue: 'Projects' })}
                                 </span>

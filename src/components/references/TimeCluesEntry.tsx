@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
-import { AlarmClock, ArrowUpRight, CalendarClock, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquare, Users, X } from 'lucide-react';
+import { AlarmClock, ArrowUpRight, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquare, Users, X } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { chatApiClient, referencesApiClient } from '@/services';
 import { dateRangeId, naturalDateRange, parseDateRangeId } from '@/lib/references/dateRange';
@@ -165,7 +165,7 @@ function ScheduledTaskRow({ task, currentThread, onOpen }: { task: TimeClueResul
     );
 }
 
-export function TimeCluesEntry() {
+export function TimeCluesDialog() {
     const { t, getCurrentLanguage } = useI18n();
     const locale = getCurrentLanguage();
     const location = useLocation();
@@ -185,7 +185,16 @@ export function TimeCluesEntry() {
     const [anchor, setAnchor] = useState<string | null>(null);
     const todayId = dateRangeId(today);
     const previousDay = useRef(todayId);
-    const { data: daily } = useSWR(['time-clues', todayId], () => referencesApiClient.timeClues(todayId), options);
+    // The sidebar row is gone; the "..." menu and the command palette both emit
+    // this action, so the dialog opens from wherever the person is.
+    useEffect(() => {
+        if (!window.moreMenu?.onAction) return;
+        return window.moreMenu.onAction(({ action }) => {
+            if (action !== 'open-time-clues') return;
+            setOffset(0);
+            setOpen(true);
+        });
+    }, []);
     const {
         data,
         error,
@@ -303,25 +312,6 @@ export function TimeCluesEntry() {
     };
     return (
         <>
-            {/* Owns its geometry so the entry sits at the same indent/width/top gap in every
-                sidebar mode; hosts mount it directly under the titlebar strip, not inside
-                their (differently padded) list containers. */}
-            <div className="shrink-0 px-2 pb-1 pt-2">
-                <button
-                    type="button"
-                    onClick={() => {
-                        setOffset(0);
-                        setOpen(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                    <CalendarClock size={14} className="shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{t('timeClues.title')}</span>
-                    {!!daily?.unread && (
-                        <span className="size-1.5 shrink-0 rounded-full bg-red-500" aria-label={t('timeClues.unread', { count: daily.unread })} />
-                    )}
-                </button>
-            </div>
             <Dialog open={open} onOpenChange={setOpen}>
                 {/* Anchored to the top, not centred: a centred dialog whose height
                     follows the list slides the range tabs up and down with every

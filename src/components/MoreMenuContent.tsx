@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Bomb, Camera, Cog, ImageIcon, MessageSquare, Music, Users } from 'lucide-react';
+import { Bomb, CalendarClock, Camera, Cog, ImageIcon, MessageSquare, Music, Paperclip, Users } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
@@ -102,6 +102,32 @@ export function MoreMenuContent({
                     >
                         <Users size={14} />
                         <span className="text-sm">Team</span>
+                    </Button>
+                    {/* These two used to be permanent rows at the top of every
+                        sidebar; they live here now (and in the command palette). */}
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start gap-2 px-2"
+                        onClick={() => {
+                            onClose();
+                            window.moreMenu.emit('open-time-clues');
+                        }}
+                    >
+                        <CalendarClock size={14} />
+                        <span className="text-sm">{t('timeClues.title')}</span>
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start gap-2 px-2"
+                        onClick={() => {
+                            onClose();
+                            window.moreMenu.emit('open-references');
+                        }}
+                    >
+                        <Paperclip size={14} />
+                        <span className="text-sm">{t('references.scratch.title')}</span>
                     </Button>
                 </>
             )}

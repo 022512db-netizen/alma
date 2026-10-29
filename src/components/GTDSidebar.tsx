@@ -1,6 +1,4 @@
 import * as React from 'react';
-import { TimeCluesEntry } from './references/TimeCluesEntry';
-import { ScratchReferencesEntry } from './references/ScratchReferencesEntry';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -1513,8 +1511,6 @@ export function GTDSidebar({
             )}
 
             {/* Virtualized scrollable content with sticky header overlay */}
-            <TimeCluesEntry />
-            <ScratchReferencesEntry />
             <div className="flex-1 flex flex-col relative z-10 min-h-0">
                 {/* Sticky header overlay - absolutely positioned, doesn't affect layout */}
                 {stickyHeaderIndex !== null && virtualItems[stickyHeaderIndex] && (
