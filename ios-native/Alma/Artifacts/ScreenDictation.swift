@@ -3,8 +3,10 @@
 // page both carry a microphone: tap it, talk, watch the words appear in
 // the pill, tap send (or the microphone again) and they land in whatever
 // has focus on the Mac, through the same `text` input a typed message
-// uses. Recognition is Apple's (Speech framework), in the phone's own
-// language, on the device when the language allows.
+// uses. The agent chat's composer takes the words the same way. Recognition
+// is Apple's, in the phone's own language: SpeechAnalyzer on iOS 26 and
+// later, which runs on the device with no model to ship, and the older
+// SFSpeechRecognizer before it.
 
 import AVFoundation
 import Observation
@@ -28,7 +30,7 @@ final class Dictation {
 
     var isActive: Bool { state == .starting || state == .listening }
 
-    @ObservationIgnored private var pipe: AudioPipe?
+    @ObservationIgnored private var pipe: (any DictationPipe)?
     @ObservationIgnored private var sample: Task<Void, Never>?
 
     // MARK: Lifecycle
@@ -43,14 +45,18 @@ final class Dictation {
             state = .failed("Allow Alma to use the microphone and speech recognition in Settings.")
             return
         }
-        guard let recognizer = Self.recognizer(), recognizer.isAvailable else {
+        let pipe: any DictationPipe
+        if #available(iOS 26, *), SpeechTranscriber.isAvailable, let locale = await Self.analyzerLocale() {
+            pipe = AnalyzerPipe(locale: locale)
+        } else if let recognizer = Self.recognizer(), recognizer.isAvailable {
+            pipe = AudioPipe(recognizer: recognizer)
+        } else {
             state = .failed("Speech recognition isn't available right now.")
             return
         }
-        let pipe = AudioPipe(recognizer: recognizer)
         self.pipe = pipe
         do {
-            try pipe.start(
+            try await pipe.start(
                 onText: { [weak self] text in Task { @MainActor in self?.transcript = text } },
                 onLevel: { [weak self] level in Task { @MainActor in self?.level = level } },
                 onError: { [weak self] message in
@@ -62,8 +68,11 @@ final class Dictation {
                 }
             )
         } catch {
-            self.pipe = nil
-            state = .failed(error.localizedDescription)
+            pipe.stop()
+            if self.pipe === pipe {
+                self.pipe = nil
+                state = .failed(error.localizedDescription)
+            }
             return
         }
         // start() may have been cancelled meanwhile.
@@ -118,6 +127,17 @@ final class Dictation {
         return SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     }
 
+    /// The phone's first language the on-device transcriber knows,
+    /// otherwise English.
+    @available(iOS 26, *)
+    private static func analyzerLocale() async -> Locale? {
+        let wanted = Locale.preferredLanguages.map(Locale.init(identifier:)) + [Locale.current]
+        for l in wanted {
+            if let match = await SpeechTranscriber.supportedLocale(equivalentTo: l) { return match }
+        }
+        return await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US"))
+    }
+
     #if DEBUG
     /// A listening pill with words arriving, for screenshot runs on a
     /// simulator that has no microphone.
@@ -148,26 +168,154 @@ final class Dictation {
 
 // MARK: - Audio → recognizer
 
-/// The microphone feeding a recognition request. Audio taps and
-/// recognition callbacks arrive off the main actor, so this lives outside
-/// it and reports through plain closures.
-private final class AudioPipe: @unchecked Sendable {
+/// The microphone feeding a recognizer. Audio taps and recognition
+/// callbacks arrive off the main actor, so pipes live outside it and
+/// report through plain closures.
+private protocol DictationPipe: AnyObject, Sendable {
+    func start(onText: @escaping @Sendable (String) -> Void,
+               onLevel: @escaping @Sendable (Double) -> Void,
+               onError: @escaping @Sendable (String) -> Void) async throws
+    func stop()
+}
+
+/// Loudness for the meter, every few buffers: enough for a meter, not a flood.
+private struct LevelGauge {
+    private var smoothed: Float = 0
+    private var buffers = 0
+
+    mutating func take(_ buffer: AVAudioPCMBuffer) -> Double? {
+        buffers &+= 1
+        guard buffers % 3 == 0, let data = buffer.floatChannelData?[0] else { return nil }
+        let n = Int(buffer.frameLength)
+        guard n > 0 else { return nil }
+        var sum: Float = 0
+        for i in 0..<n { sum += data[i] * data[i] }
+        let rms = sqrt(sum / Float(n))
+        // Speech sits around -40…-10 dBFS; map that onto 0…1.
+        let db = 20 * log10(max(rms, 1e-6))
+        let norm = min(1, max(0, (db + 45) / 35))
+        smoothed = smoothed * 0.6 + norm * 0.4
+        return Double(smoothed)
+    }
+}
+
+private func startRecordingSession() throws {
+    let session = AVAudioSession.sharedInstance()
+    try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
+    try session.setActive(true, options: .notifyOthersOnDeactivation)
+}
+
+/// iOS 26's on-device transcriber: words arrive while they are still being
+/// revised, then settle.
+@available(iOS 26, *)
+private final class AnalyzerPipe: DictationPipe, @unchecked Sendable {
+    private let locale: Locale
+    private let engine = AVAudioEngine()
+    private var input: AsyncStream<AnalyzerInput>.Continuation?
+    private var analyzer: SpeechAnalyzer?
+    private var results: Task<Void, Never>?
+    private var gauge = LevelGauge()
+    private var stopped = false
+
+    init(locale: Locale) { self.locale = locale }
+
+    func start(onText: @escaping @Sendable (String) -> Void,
+               onLevel: @escaping @Sendable (Double) -> Void,
+               onError: @escaping @Sendable (String) -> Void) async throws {
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+        // The language's model, once per phone; the system keeps it.
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await install.downloadAndInstall()
+        }
+        guard !stopped else { return }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+            throw NSError(domain: "Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "Speech recognition can't take this audio."])
+        }
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        self.analyzer = analyzer
+        let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
+        self.input = input
+
+        results = Task { [weak self] in
+            var settled = AttributedString()
+            do {
+                for try await result in transcriber.results {
+                    if result.isFinal {
+                        settled += result.text
+                        onText(String(settled.characters))
+                    } else {
+                        onText(String((settled + result.text).characters))
+                    }
+                }
+            } catch {
+                if self?.stopped == false { onError(error.localizedDescription) }
+            }
+        }
+
+        try startRecordingSession()
+        let mic = engine.inputNode
+        let micFormat = mic.outputFormat(forBus: 0)
+        guard micFormat.sampleRate > 0, micFormat.channelCount > 0,
+              let converter = AVAudioConverter(from: micFormat, to: format) else {
+            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input."])
+        }
+        mic.installTap(onBus: 0, bufferSize: 1024, format: micFormat) { [weak self] buffer, _ in
+            guard let self, !self.stopped else { return }
+            if let level = self.gauge.take(buffer) { onLevel(level) }
+            let ratio = format.sampleRate / micFormat.sampleRate
+            let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 16
+            guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
+            // The converter asks for input inside convert(), on this thread.
+            nonisolated(unsafe) var fed = false
+            nonisolated(unsafe) let source = buffer
+            var error: NSError?
+            converter.convert(to: out, error: &error) { _, status in
+                if fed {
+                    status.pointee = .noDataNow
+                    return nil
+                }
+                fed = true
+                status.pointee = .haveData
+                return source
+            }
+            if error == nil, out.frameLength > 0 { self.input?.yield(AnalyzerInput(buffer: out)) }
+        }
+        engine.prepare()
+        try engine.start()
+        try await analyzer.start(inputSequence: stream)
+    }
+
+    func stop() {
+        guard !stopped else { return }
+        stopped = true
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        input?.finish()
+        input = nil
+        results?.cancel()
+        results = nil
+        if let analyzer {
+            Task { await analyzer.cancelAndFinishNow() }
+        }
+        analyzer = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+private final class AudioPipe: DictationPipe, @unchecked Sendable {
     private let recognizer: SFSpeechRecognizer
     private let engine = AVAudioEngine()
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private var task: SFSpeechRecognitionTask?
     private var stopped = false
-    private var smoothed: Float = 0
-    private var buffers = 0
+    private var gauge = LevelGauge()
 
     init(recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
 
     func start(onText: @escaping @Sendable (String) -> Void,
                onLevel: @escaping @Sendable (Double) -> Void,
-               onError: @escaping @Sendable (String) -> Void) throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
+               onError: @escaping @Sendable (String) -> Void) async throws {
+        try startRecordingSession()
 
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
@@ -180,19 +328,7 @@ private final class AudioPipe: @unchecked Sendable {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self, !self.stopped else { return }
             self.request.append(buffer)
-            // Loudness every few buffers: enough for a meter, not a flood.
-            self.buffers &+= 1
-            guard self.buffers % 3 == 0, let data = buffer.floatChannelData?[0] else { return }
-            let n = Int(buffer.frameLength)
-            guard n > 0 else { return }
-            var sum: Float = 0
-            for i in 0..<n { sum += data[i] * data[i] }
-            let rms = sqrt(sum / Float(n))
-            // Speech sits around -40…-10 dBFS; map that onto 0…1.
-            let db = 20 * log10(max(rms, 1e-6))
-            let norm = min(1, max(0, (db + 45) / 35))
-            self.smoothed = self.smoothed * 0.6 + norm * 0.4
-            onLevel(Double(self.smoothed))
+            if let level = self.gauge.take(buffer) { onLevel(level) }
         }
         engine.prepare()
         try engine.start()
@@ -230,6 +366,10 @@ struct DictationPill: View {
     let dictation: Dictation
     let onSend: (String) -> Void
     var prominent = false
+    /// What the round button does with the words: type them on the
+    /// computer, or put them in a composer.
+    var sendSymbol = "arrow.up"
+    var sendLabel: LocalizedStringKey = "Type on the computer"
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -283,7 +423,7 @@ struct DictationPill: View {
                 Haptics.impact(.light)
                 onSend(text)
             } label: {
-                Image(systemName: "arrow.up")
+                Image(systemName: sendSymbol)
                     .font(.footnote.weight(.bold))
                     .foregroundStyle(prominent ? Color(white: 0.07) : .white)
                     .frame(width: 30, height: 30)
@@ -293,7 +433,7 @@ struct DictationPill: View {
             .buttonStyle(.pressable)
             .disabled(!canSend)
             .animation(Motion.snappy, value: canSend)
-            .accessibilityLabel("Type on the computer")
+            .accessibilityLabel(sendLabel)
             .padding(.trailing, 4)
         }
         .frame(minHeight: 36)

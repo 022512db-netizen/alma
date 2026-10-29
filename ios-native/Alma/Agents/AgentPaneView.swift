@@ -1124,6 +1124,7 @@ private struct AgentComposer: View {
     @State private var sending = false
     @State private var error: String?
     @State private var showKeys = false
+    @State private var dictation = Dictation()
 
     struct Attachment: Identifiable {
         let id = UUID()
@@ -1132,6 +1133,12 @@ private struct AgentComposer: View {
         var name: String?
         var path: String?
         var isVideo = false
+    }
+
+    /// An empty composer offers the microphone where Send would be.
+    private var showsMic: Bool {
+        dictation.state == .idle && !sending && attachments.isEmpty
+            && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var canSend: Bool {
@@ -1200,27 +1207,58 @@ private struct AgentComposer: View {
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
-                AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus) { images in
-                    for image in images.prefix(6) { Task { await attach(image) } }
+                if dictation.state != .idle {
+                    // Speaking: the words gather here, then go into the
+                    // field to read over and send.
+                    DictationPill(dictation: dictation, onSend: { words in
+                        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        text = typed.isEmpty ? words : typed + " " + words
+                    }, sendSymbol: "checkmark", sendLabel: "Use these words")
+                    .floatingChrome(Capsule(), interactive: false)
+                    .transition(.opacity)
+                } else {
+                    AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus) { images in
+                        for image in images.prefix(6) { Task { await attach(image) } }
+                    }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
                 }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
-                Button(action: submit) {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Circle())
-                        .floatingChrome(Circle(), tint: canSend ? Theme.accent : nil)
-                        .symbolEffect(.pulse, isActive: sending)
+                if showsMic {
+                    Button {
+                        Haptics.impact(.light)
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        Task { await dictation.start() }
+                    } label: {
+                        Image(systemName: "mic.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.Palette.primaryForeground)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                            .floatingChrome(Circle(), tint: Theme.accent)
+                    }
+                    .buttonStyle(.pressable)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .accessibilityLabel("Dictate")
+                } else if dictation.state == .idle {
+                    Button(action: submit) {
+                        Image(systemName: "arrow.up")
+                            .font(.body.weight(.bold))
+                            .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                            .floatingChrome(Circle(), tint: canSend ? Theme.accent : nil)
+                            .symbolEffect(.pulse, isActive: sending)
+                    }
+                    .buttonStyle(.pressable)
+                    .disabled(!canSend)
+                    .animation(Motion.snappy, value: canSend)
+                    .accessibilityLabel("Send")
                 }
-                .buttonStyle(.pressable)
-                .disabled(!canSend)
-                .animation(Motion.snappy, value: canSend)
-                .accessibilityLabel("Send")
             }
             .padding(.horizontal, Theme.Spacing.gutter)
+            .animation(Motion.snappy, value: dictation.state == .idle)
+            .animation(Motion.snappy, value: showsMic)
         }
         .padding(.bottom, 8)
         .animation(Motion.snappy, value: suggestion)
@@ -1240,6 +1278,7 @@ private struct AgentComposer: View {
             draftFocus += 1
             Task { await upload(UIImage(data: result.data), result.data, result.mediaType) }
         }
+        .onDisappear { dictation.cancel() }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
             picks = []
