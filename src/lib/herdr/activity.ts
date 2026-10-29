@@ -188,10 +188,12 @@ export interface Conversation {
     unread: boolean;
 }
 
-/** Asking first, then working, then the most recent. */
-const rank = (p: HerdrPane) => (p.agent === null ? 2 : p.agentStatus === 'blocked' ? 0 : p.agentStatus === 'working' ? 1 : 2);
-
-/** A host's conversations, one per tab, in the order the list shows them; `workspaceID` narrows to one project. */
+/**
+ * A host's conversations, one per tab, in herdr's own order: its workspaces
+ * as it lists them, each one's tabs as its tab bar has them. A tab that
+ * starts working or asks something stays where it is; `workspaceID`
+ * narrows to one project.
+ */
 export function conversations(s: HerdrSnapshot, a: ActivityState | null, workspaceID: string | null): Conversation[] {
     const list: Conversation[] = [];
     for (const tab of s.tabs) {
@@ -200,10 +202,7 @@ export function conversations(s: HerdrSnapshot, a: ActivityState | null, workspa
         if (!pane) continue;
         list.push({ tab, pane, title: conversationTitle(s, pane), time: a?.times[pane.id] ?? null, unread: isUnread(a, pane) });
     }
-    return stableSorted(list, (x, y) => {
-        const rx = rank(x.pane);
-        const ry = rank(y.pane);
-        if (rx !== ry) return rx < ry;
-        return (x.time ?? -1) > (y.time ?? -1);
-    });
+    const place = new Map(s.workspaces.map((w, i) => [w.id, i]));
+    const at = (c: Conversation) => place.get(c.tab.workspaceID) ?? s.workspaces.length;
+    return stableSorted(list, (x, y) => at(x) < at(y));
 }

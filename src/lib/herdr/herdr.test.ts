@@ -2,7 +2,8 @@
 // the iOS client's AgentScreenTests.
 
 import { describe, expect, it } from 'vitest';
-import { claudeSuggestion, moving } from './models';
+import { conversations } from './activity';
+import { claudeSuggestion, moving, type HerdrPane, type HerdrSnapshot } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
 import { reflow } from './terminal';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
@@ -192,5 +193,43 @@ describe('agents routes', () => {
         expect(agentsRoute(path)).toEqual({ host: 'a/b', pane: 'w1:p 2' });
         expect(isAgentsPath('/agentsx')).toBe(false);
         expect(agentsRoute('/agents')).toBeNull();
+    });
+});
+
+describe('conversations', () => {
+    const pane = (id: string, workspaceID: string, agentStatus: HerdrPane['agentStatus']): HerdrPane => ({
+        id,
+        workspaceID,
+        tabID: id,
+        cwd: null,
+        agent: 'claude',
+        title: id,
+        agentStatus,
+        sessionAgent: null,
+        sessionKind: null,
+        sessionID: null,
+    });
+    const s: HerdrSnapshot = {
+        version: null,
+        workspaces: [
+            { id: 'w1', label: 'one', tabCount: 2 },
+            { id: 'w2', label: 'two', tabCount: 2 },
+        ],
+        tabs: [
+            { id: 'c', workspaceID: 'w2', number: 1, label: 'c', agentStatus: 'idle' },
+            { id: 'a', workspaceID: 'w1', number: 1, label: 'a', agentStatus: 'idle' },
+            { id: 'd', workspaceID: 'w2', number: 2, label: 'd', agentStatus: 'blocked' },
+            { id: 'b', workspaceID: 'w1', number: 2, label: 'b', agentStatus: 'working' },
+        ],
+        panes: [pane('a', 'w1', 'idle'), pane('b', 'w1', 'working'), pane('c', 'w2', 'idle'), pane('d', 'w2', 'blocked')],
+    };
+    const recent = { times: { a: 1, b: 2, c: 3, d: 4 }, seen: {}, baseline: 0 };
+
+    it("keeps herdr's order whatever is working, asking or recent", () => {
+        expect(conversations(s, recent, null).map(c => c.tab.id)).toEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it('narrows to one project', () => {
+        expect(conversations(s, recent, 'w2').map(c => c.tab.id)).toEqual(['c', 'd']);
     });
 });
