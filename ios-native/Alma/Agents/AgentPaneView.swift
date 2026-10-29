@@ -911,6 +911,9 @@ private struct AgentPromptBanner: View {
                 }
             }
         }
+        // Its own height, always: a sheet coming and going squeezes the
+        // bottom inset for a pass, and Text then settles on fewer lines.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(14)
         .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
