@@ -160,7 +160,7 @@ final class AgentsModel {
         let r = try await backend.post("/api/herdr/rpc", json: ["method": .string(method), "params": .object(params)])
         let json = r.json
         if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error") }
-        guard r.isOK else { throw AgentError(message: "The Mac answered with HTTP \(r.status).") }
+        guard r.isOK else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
         return json?["result"] ?? .null
     }
 
@@ -242,7 +242,7 @@ final class AgentsModel {
 
     func setMuted(_ workspace: HerdrWorkspace, _ on: Bool) async throws {
         let r = try await backend.put("/api/herdr/mutes", json: ["workspace": .string(workspace.id), "muted": .bool(on)])
-        guard r.isOK, let list = r.json?["workspaces"]?.array else { throw AgentError(message: "The Mac answered with HTTP \(r.status).") }
+        guard r.isOK, let list = r.json?["workspaces"]?.array else { throw AgentError(message: "The computer answered with HTTP \(r.status).") }
         muted = Set(list.compactMap(\.string))
         // Its agents' notifications already on the lock screen go too.
         if on { AgentNotifications.remove(panes: Set(snapshot.panes.filter { $0.workspaceID == workspace.id }.map(\.id))) }
@@ -290,7 +290,7 @@ final class AgentsModel {
         let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": mimeType], body: data)
         guard r.isOK, let path = r.json?["path"]?.string else {
             // An older Alma on the Mac takes images only.
-            if r.status == 415, name != nil { throw AgentError(message: "Update Alma on your Mac to send files.") }
+            if r.status == 415, name != nil { throw AgentError(message: "Update Alma on your computer to send files.") }
             throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
         }
         return path
@@ -407,7 +407,7 @@ final class AgentChatModel {
                 return
             }
             guard let raw = json?["page"], let page = HerdrChatPage(raw) else {
-                if items.isEmpty { phase = .failed("The Mac answered with HTTP \(r.status).") }
+                if items.isEmpty { phase = .failed("The computer answered with HTTP \(r.status).") }
                 return
             }
             if mustReplace || items.isEmpty {

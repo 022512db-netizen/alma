@@ -230,7 +230,7 @@ struct SubagentDetailView: View {
 
     private func resumeCard(taskId: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("The Mac quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat.")
+            Text("The computer quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat.")
                 .font(.callout)
                 .foregroundStyle(Theme.Text.secondary)
                 .fixedSize(horizontal: false, vertical: true)

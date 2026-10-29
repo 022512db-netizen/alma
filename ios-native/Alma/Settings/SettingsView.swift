@@ -31,14 +31,14 @@ struct SettingsView: View {
     private var notificationsFooter: String {
         switch app.notificationStatus {
         case .denied:
-            "Alma can't tell you when a reply finishes or it has a question while you're away from your Mac."
+            "Alma can't tell you when a reply finishes or it has a question while you're away from your computer."
         case .authorized, .provisional, .ephemeral:
             // A `where` clause would bind to the last pattern only, so branch inside.
             app.pushCapable == false
-                ? "Notifications travel through Remote Access. Turn it on in Alma on your Mac (Settings → Remote Access) and pair again."
-                : "Alma tells you when a reply finishes or it has a question, while you're away from your Mac."
+                ? "Notifications travel through Remote Access. Turn it on in Alma on your computer (Settings → Remote Access) and pair again."
+                : "Alma tells you when a reply finishes or it has a question, while you're away from your computer."
         default:
-            "Alma tells you when a reply finishes or it has a question, while you're away from your Mac."
+            "Alma tells you when a reply finishes or it has a question, while you're away from your computer."
         }
     }
 
@@ -83,13 +83,13 @@ struct SettingsView: View {
                     Button {
                         adding = true
                     } label: {
-                        Label("Add a Mac", systemImage: "plus")
+                        Label("Add a Device", systemImage: "plus")
                     }
                 } header: {
-                    Text(app.pairings.count > 1 ? "Your Macs" : "Your Mac")
+                    Text(app.pairings.count > 1 ? "Your Devices" : "Your Device")
                 } footer: {
                     if app.pairings.count > 1 {
-                        Text("Alma shows one Mac at a time. Notifications arrive from all of them; tapping one opens its Mac.")
+                        Text("Alma shows one device at a time. Notifications arrive from all of them; tapping one opens its device.")
                     }
                 }
                 if let p = app.pairing {
@@ -97,7 +97,7 @@ struct SettingsView: View {
                         LabeledContent("Host", value: p.link.host)
                         LabeledContent("Encryption", value: p.link.e2e ? "End-to-end" : "Transport only")
                         LabeledContent("Paired", value: p.pairedAt.formatted(date: .abbreviated, time: .shortened))
-                        Button("Forget this Mac", role: .destructive) { forgetting = p }
+                        Button("Forget This Device", role: .destructive) { forgetting = p }
                             .foregroundStyle(.red)
                     }
                 }
@@ -156,7 +156,7 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .confirmationDialog(
-                "Forget \(forgetting?.title ?? "this Mac")?",
+                "Forget \(forgetting?.title ?? "this device")?",
                 isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
                 titleVisibility: .visible,
                 presenting: forgetting
@@ -221,7 +221,7 @@ private struct TerminalFontPicker: View {
                     .buttonStyle(.plain)
                 }
             } footer: {
-                Text("Every face has the Nerd Font symbols, so a prompt that draws icons on your Mac draws them here too.")
+                Text("Every face has the Nerd Font symbols, so a prompt that draws icons on your computer draws them here too.")
             }
         }
         .scrollContentBackground(.hidden)
@@ -243,11 +243,11 @@ private struct TerminalSchemePicker: View {
     var body: some View {
         List {
             Section {
-                row(.mac, title: "Same as Mac", subtitle: macSubtitle,
+                row(.mac, title: "Same as Computer", subtitle: macSubtitle,
                     preview: TerminalScheme.base46(named: dark ? TerminalScheme.macDarkTheme : TerminalScheme.macLightTheme) ?? .alma(dark: dark))
-                row(.alma, title: "Alma", subtitle: "Follows the phone's appearance", preview: .alma(dark: dark))
+                row(.alma, title: "Alma", subtitle: "Follows this device's appearance", preview: .alma(dark: dark))
             } footer: {
-                Text("Same as Mac paints the theme the Mac has chosen for this appearance, so both terminals look alike.")
+                Text("Same as Computer paints the theme the computer has chosen for this appearance, so both terminals look alike.")
             }
             Section("Dark") {
                 ForEach(TerminalScheme.darkSchemes) { scheme in
@@ -269,8 +269,8 @@ private struct TerminalSchemePicker: View {
 
     private var macSubtitle: String {
         let name = dark ? TerminalScheme.macDarkTheme : TerminalScheme.macLightTheme
-        guard let name else { return "The Mac uses Alma's stock look" }
-        return TerminalScheme.base46(named: name)?.title ?? "The Mac's theme is not on the phone yet"
+        guard let name else { return "The computer uses Alma's stock look" }
+        return TerminalScheme.base46(named: name)?.title ?? "The computer's theme is not here yet"
     }
 
     private func row(_ value: TerminalScheme.Choice, title: String, subtitle: String?, preview: TerminalScheme) -> some View {

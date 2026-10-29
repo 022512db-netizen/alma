@@ -140,7 +140,7 @@ struct BrowserLiveView: View {
     @ViewBuilder private var content: some View {
         if !live.connected, let err = live.lastError, live.frame == nil {
             ContentUnavailableView {
-                Label("Couldn't reach the Mac", systemImage: "wifi.exclamationmark")
+                Label("Couldn't reach the computer", systemImage: "wifi.exclamationmark")
             } description: { Text(err) } actions: {
                 Button("Try Again") { live.connect(threadId: ws.threadId) }
             }
@@ -148,7 +148,7 @@ struct BrowserLiveView: View {
             ContentUnavailableView {
                 Label("New Tab", systemImage: "plus.square")
             } description: {
-                Text("Enter an address above to open it in this tab on your Mac.")
+                Text("Enter an address above to open it in this tab on your computer.")
             }
         } else if !live.bound, live.activeTab != nil {
             // The tab exists on the Mac but its page is still mounting.
@@ -157,7 +157,7 @@ struct BrowserLiveView: View {
             ContentUnavailableView {
                 Label("Browser is closed", systemImage: "safari")
             } description: {
-                Text("Enter an address above to open it in Alma's browser on your Mac, or wait for Alma to browse.")
+                Text("Enter an address above to open it in Alma's browser on your computer, or wait for Alma to browse.")
             }
         } else if live.frame != nil || live.videoTrack != nil {
             ScrollView([.vertical], showsIndicators: false) {

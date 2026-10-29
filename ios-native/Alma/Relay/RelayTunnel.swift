@@ -118,7 +118,7 @@ actor RelayTunnel {
     static func dialFailureReason(status: Int?, error: Error) -> String {
         switch status {
         case 502?, 503?:
-            return "Your Mac isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
+            return "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
         case let code?:
             return "The relay refused the connection (HTTP \(code))."
         case nil:
@@ -742,7 +742,7 @@ actor RelayTunnel {
         // The edge answered; make sure the Mac still does too.
         if !uploading, !(await reachesMac(timeout: .seconds(6))) {
             guard epoch == myEpoch else { return }
-            fail("The Mac stopped answering through the relay")
+            fail("The computer stopped answering through the relay")
             return
         }
         Log.relay.info("tunnel alive after resume")
@@ -764,7 +764,7 @@ actor RelayTunnel {
         Log.relay.info("request \(id) silent for \(Self.stallProbeAfter); probing the Mac")
         if await reachesMac(timeout: Self.probeTimeout) { return }
         guard epoch == myEpoch else { return }
-        fail("The Mac stopped answering through the relay")
+        fail("The computer stopped answering through the relay")
     }
 
     /// True when any frame arrives from the Mac within `timeout` of sending
@@ -919,7 +919,7 @@ actor RelayTunnel {
     private func timeOutHead(_ id: String) {
         guard let call = httpCalls[id], call.head != nil else { return }
         Log.relay.error("request \(id) timed out waiting for the Mac")
-        failCall(id, RelayError.upstream("The Mac did not respond in time"))
+        failCall(id, RelayError.upstream("The computer did not respond in time"))
     }
 
     private func failCall(_ id: String, _ error: Error) {
@@ -952,7 +952,7 @@ actor RelayTunnel {
                 try? await Task.sleep(for: Self.headTimeout)
                 guard let self, await self.pendingOpens[id] != nil else { return }
                 Log.relay.error("socket \(id) open timed out")
-                await self.failOpen(id, RelayError.upstream("The Mac did not open the socket in time"))
+                await self.failOpen(id, RelayError.upstream("The computer did not open the socket in time"))
             }
         }
         return socket

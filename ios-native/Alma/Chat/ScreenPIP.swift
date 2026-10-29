@@ -13,7 +13,7 @@ struct ScreenPIP: View {
     @State private var zoom = PageZoom()
 
     var body: some View {
-        PIPFrame(label: "Mac screen", closeLabel: "Hide screen", onOpen: onOpen, onClose: onClose) {
+        PIPFrame(label: "Computer screen", closeLabel: "Hide screen", onOpen: onOpen, onClose: onClose) {
             if live.hasPicture {
                 ScreenStage(live: live, zoom: $zoom, interactive: false)
             } else {

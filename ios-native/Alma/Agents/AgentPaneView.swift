@@ -70,7 +70,7 @@ struct AgentPaneView: View {
                     } label: {
                         Image(systemName: "display")
                     }
-                    .accessibilityLabel("Control the Mac")
+                    .accessibilityLabel("Control the computer")
                 }
                 if pane.hasChat {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -102,7 +102,7 @@ struct AgentPaneView: View {
             .sheet(item: $desktop) { desktop in
                 NavigationStack {
                     ScreenLiveView(live: desktop)
-                        .navigationTitle("Mac")
+                        .navigationTitle("Computer")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
@@ -115,7 +115,7 @@ struct AgentPaneView: View {
         } else if app.agents?.connected == false || app.agents == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ContentUnavailableView("Pane closed", systemImage: "rectangle.slash", description: Text("This pane is no longer open on your Mac."))
+            ContentUnavailableView("Pane closed", systemImage: "rectangle.slash", description: Text("This pane is no longer open on your computer."))
         }
     }
 }
@@ -201,7 +201,7 @@ private struct AgentChatView: View {
                     case "transcript_not_found": Text("The agent hasn't written anything in this session yet.")
                     // An Alma on the Mac older than this agent's support.
                     case "unsupported_agent" where pane.agent == "pi" || pane.agent == "codex":
-                        Text("Update Alma on your Mac to read \(pane.agent == "pi" ? "pi" : "Codex")'s chats here. Use the screen view until then.")
+                        Text("Update Alma on your computer to read \(pane.agent == "pi" ? "pi" : "Codex")'s chats here. Use the screen view until then.")
                     default: Text("This pane's agent doesn't share a transcript. Use the screen view instead.")
                     }
                 }

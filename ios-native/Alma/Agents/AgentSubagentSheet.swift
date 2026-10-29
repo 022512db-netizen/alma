@@ -59,7 +59,7 @@ final class AgentSubagentModel {
                 return
             }
             guard let page = HerdrChatPage(json?["page"]) else {
-                if items.isEmpty { phase = r.status == 404 ? .outdated : .failed("The Mac answered with HTTP \(r.status).") }
+                if items.isEmpty { phase = r.status == 404 ? .outdated : .failed("The computer answered with HTTP \(r.status).") }
                 return
             }
             if page.items != items { items = page.items }
@@ -114,7 +114,7 @@ struct AgentSubagentSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header
                     Text(model.phase == .outdated
-                         ? "Update Alma on your Mac to follow the subagent's own steps. Its result is below."
+                         ? "Update Alma on your computer to follow the subagent's own steps. Its result is below."
                          : "This Claude Code version keeps no transcript for the subagent.")
                         .font(.footnote)
                         .foregroundStyle(Theme.Text.secondary)

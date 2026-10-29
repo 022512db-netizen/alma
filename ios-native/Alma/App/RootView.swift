@@ -34,7 +34,7 @@ struct RootView: View {
                 LocalRouteNote()
             }
         }
-        .alert("Connect this iPhone to Alma?", isPresented: Binding(get: { app.pendingPairingLink != nil }, set: { if !$0 { app.pendingPairingLink = nil } })) {
+        .alert("Connect Alma to this computer?", isPresented: Binding(get: { app.pendingPairingLink != nil }, set: { if !$0 { app.pendingPairingLink = nil } })) {
             Button("Connect") {
                 if let l = app.pendingPairingLink { try? app.pair(with: l) }
                 app.pendingPairingLink = nil
@@ -184,7 +184,7 @@ private struct LocalRouteNote: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("On your local Wi-Fi")
                             .font(.subheadline.weight(.semibold))
-                        Text("Straight to your Mac. Faster and smoother.")
+                        Text("Straight to your computer. Faster and smoother.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -1235,7 +1235,7 @@ struct ToolDetailSheet: View {
                 }
             case "approval-requested":
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                Text("Waiting for approval on your Mac")
+                Text("Waiting for approval on your computer")
             default:
                 ProgressView().controlSize(.small)
                 Text("Running")

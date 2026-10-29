@@ -328,7 +328,7 @@ enum AgentSort: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .herdr: "As on Mac"
+        case .herdr: "As on Computer"
         case .status: "Needs You First"
         case .name: "Name"
         }

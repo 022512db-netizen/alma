@@ -747,7 +747,7 @@ struct ChatView: View {
     /// Upload the marked-up image and send the edit instruction as a message,
     /// closing whatever presented the annotator once the upload is in.
     private func sendImageEdit(_ result: ImageAnnotation.Result, close: @MainActor () -> Void) async throws {
-        guard let api = app.api else { throw APIError(status: 0, message: "Not connected to the Mac.") }
+        guard let api = app.api else { throw APIError(status: 0, message: "Not connected to the computer.") }
         let uploaded = try await api.uploadImage(result.data, mediaType: result.mediaType)
         let text = ImageEditInstruction.build(marks: result.marks, note: result.note, sourcePath: uploaded.filePath)
         Haptics.notify(.success)
@@ -810,7 +810,7 @@ private struct LoadingHint: View {
             ProgressView()
             switch status {
             case .connecting:
-                Text("Connecting to your Mac…").font(.footnote).foregroundStyle(.secondary)
+                Text("Connecting to your computer…").font(.footnote).foregroundStyle(.secondary)
             case .offline(let msg):
                 Text(msg).font(.footnote).foregroundStyle(.secondary)
             case .online, .unpaired:
@@ -824,7 +824,7 @@ private struct EmptyThreadHint: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: "bubble.left.and.bubble.right").font(.title2).foregroundStyle(.tertiary)
-            Text("Ask your Mac anything.").font(.subheadline).foregroundStyle(.secondary)
+            Text("Ask your computer anything.").font(.subheadline).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
     }

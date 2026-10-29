@@ -26,7 +26,7 @@ struct TerminalTabView: View {
                 ContentUnavailableView {
                     Label("No terminals", systemImage: "terminal")
                 } description: {
-                    Text("Open one here and it opens on your Mac too, in this project.")
+                    Text("Open one here and it opens on your computer too, in this project.")
                 } actions: {
                     Button("New Terminal") {
                         Haptics.selection()

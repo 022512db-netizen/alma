@@ -1,6 +1,6 @@
 // Arrange projects for this phone. The list follows the Mac's sidebar
 // order until the reader drags something here; from then on the phone
-// keeps its own order (the Mac's is left alone) until "Restore Mac Order".
+// keeps its own order (the Mac's is left alone) until "Restore Computer Order".
 
 import SwiftUI
 
@@ -40,11 +40,11 @@ struct ProjectOrderView: View {
                     }
                 } footer: {
                     Text(followsMac
-                        ? "Following the order on your Mac. Drag to arrange projects for this iPhone only."
-                        : "Arranged on this iPhone. Your Mac keeps its own order.")
+                        ? "Following the order on your computer. Drag to arrange projects for this device only."
+                        : "Arranged on this device. Your computer keeps its own order.")
                 }
                 Section {
-                    Button("Restore Mac Order") {
+                    Button("Restore Computer Order") {
                         Haptics.selection()
                         withAnimation(Motion.snappy) { app.setPhoneProjectOrder(nil) }
                     }

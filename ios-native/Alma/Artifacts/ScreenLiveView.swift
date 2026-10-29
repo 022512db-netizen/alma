@@ -106,7 +106,7 @@ struct ScreenLiveView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? "Connecting…" }
         guard live.bound else { return live.lastError ?? "No display" }
-        if live.clipboardNotice { return "Copied from the Mac" }
+        if live.clipboardNotice { return "Copied from the computer" }
         return live.pictureStatus(detail: linkDetail)
     }
 
@@ -115,7 +115,7 @@ struct ScreenLiveView: View {
     @ViewBuilder private var content: some View {
         if !live.connected, let err = live.lastError, live.frame == nil {
             ContentUnavailableView {
-                Label("Couldn't reach the Mac", systemImage: "wifi.exclamationmark")
+                Label("Couldn't reach the computer", systemImage: "wifi.exclamationmark")
             } description: { Text(err) } actions: {
                 Button("Try Again") { live.reconnect() }
             }
@@ -204,7 +204,7 @@ struct ScreenKeyboardBar: View {
                     } label: { Image(systemName: "delete.left") }
                         .buttonStyle(.screenGlyph)
 
-                    TextField("Type on the Mac", text: $typed)
+                    TextField("Type on the computer", text: $typed)
                         .font(.subheadline)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -382,7 +382,7 @@ struct ScreenPasteButton: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             hasText = UIPasteboard.general.hasStrings
         }
-        .accessibilityLabel("Paste the phone's clipboard on the Mac")
+        .accessibilityLabel("Paste this device's clipboard on the computer")
     }
 }
 

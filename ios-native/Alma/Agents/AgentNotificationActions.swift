@@ -68,10 +68,10 @@ extension AppModel {
         Log.app.info("notification action \(action.rawValue) → pane \(paneID)")
         // Another paired Mac's agent: not switched to from the background.
         if let mac = info.mac, let key = pairing?.pushKey, key != mac {
-            return Self.couldNotAnswer(info, "It's on another Mac. Open Alma to answer.")
+            return Self.couldNotAnswer(info, "It's on another device. Open Alma to answer.")
         }
         resume()
-        guard let agents else { return Self.couldNotAnswer(info, "Alma isn't paired with this Mac.") }
+        guard let agents else { return Self.couldNotAnswer(info, "Alma isn't paired with this device.") }
         // The tunnel may have died while the phone slept: one more go.
         for attempt in 0..<2 {
             do {

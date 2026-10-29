@@ -293,7 +293,7 @@ struct DictationPill: View {
             .buttonStyle(.pressable)
             .disabled(!canSend)
             .animation(Motion.snappy, value: canSend)
-            .accessibilityLabel("Type on the Mac")
+            .accessibilityLabel("Type on the computer")
             .padding(.trailing, 4)
         }
         .frame(minHeight: 36)

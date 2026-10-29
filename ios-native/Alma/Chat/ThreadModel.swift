@@ -275,7 +275,7 @@ final class ThreadModel {
             sent = try await uploadInlineImages(files)
         } catch {
             Log.chat.error("send: image upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
-            fail("Couldn't send the photo to your Mac: \(error.localizedDescription)")
+            fail("Couldn't send the photo to your computer: \(error.localizedDescription)")
             return
         }
         // From here the text is kept on disk until the Mac acknowledges it.
@@ -408,7 +408,7 @@ final class ThreadModel {
             Log.chat.error("send \(e.id) restored from the outbox: never reached the Mac")
             ledger.merge(ChatMessage(optimisticId: e.id, threadId: threadId, text: e.text, files: []), into: &messages)
             pendingSend = PendingSend(optimisticId: e.id, text: e.text, files: [], attempt: Self.maxAutoResends)
-            lastError = "Your message didn't reach your Mac."
+            lastError = "Your message didn't reach your computer."
         }
     }
 
@@ -430,7 +430,7 @@ final class ThreadModel {
                 Log.chat.error("send \(id) never reached the Mac after \(p.attempt) resends; waiting for Retry")
                 pendingSend = p
                 isGenerating = false
-                lastError = "Your message didn't reach your Mac."
+                lastError = "Your message didn't reach your computer."
                 continue
             }
             Log.chat.error("send \(id) never reached the Mac; resending")

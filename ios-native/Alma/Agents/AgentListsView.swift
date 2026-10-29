@@ -46,7 +46,7 @@ struct SpacesView: View {
         .refreshable { app.agents?.kick() }
         .overlay {
             if snapshot.workspaces.isEmpty {
-                ContentUnavailableView("No workspaces", systemImage: "square.stack", description: Text("Open a folder on your Mac to start an agent in it."))
+                ContentUnavailableView("No workspaces", systemImage: "square.stack", description: Text("Open a folder on your computer to start an agent in it."))
             }
         }
     }
@@ -126,7 +126,7 @@ struct AllAgentsView: View {
         .refreshable { app.agents?.kick() }
         .overlay {
             if agents.isEmpty {
-                ContentUnavailableView("No agents", systemImage: "sparkle", description: Text("Agents running in herdr on your Mac show up here."))
+                ContentUnavailableView("No agents", systemImage: "sparkle", description: Text("Agents running in herdr on your computer show up here."))
             }
         }
     }
