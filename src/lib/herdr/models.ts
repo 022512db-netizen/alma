@@ -398,10 +398,11 @@ export function claudeSuggestion(ansi: string): string | null {
 }
 
 /** An agent a new tab can start; the value is its command. */
-export type AgentKind = 'claude' | 'pi';
+export type AgentKind = 'claude' | 'codex' | 'pi';
 
 export const AGENT_KINDS: { kind: AgentKind; title: string }[] = [
     { kind: 'claude', title: 'Claude Code' },
+    { kind: 'codex', title: 'Codex' },
     { kind: 'pi', title: 'pi' },
 ];
 
