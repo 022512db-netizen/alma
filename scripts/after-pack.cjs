@@ -61,6 +61,37 @@ function listDir(dir) {
     }
 }
 
+// A package named for one platform and CPU: `@esbuild/darwin-x64`,
+// `sqlite-vec-linux-arm64`, `@img/sharp-libvips-darwin-arm64`,
+// `@rollup/rollup-linux-x64-gnu`.
+const PLATFORM_PACKAGE = /(?:^|-)(darwin|linux|win32)-(x64|arm64|ia32|armv7l)(?:-|$)/;
+
+/** Package dirs under any node_modules in `root` built for another platform or CPU. */
+function findForeignPackages(root, platform, arch) {
+    const found = [];
+    const foreign = name => {
+        const m = PLATFORM_PACKAGE.exec(name);
+        if (!m) return false;
+        if (m[1] !== platform) return true;
+        return arch !== 'universal' && m[2] !== arch;
+    };
+    const walkModules = modulesDir => {
+        for (const name of listDir(modulesDir)) {
+            if (name.startsWith('.')) continue;
+            const pkgDirs = name.startsWith('@')
+                ? listDir(path.join(modulesDir, name)).map(sub => [`${name}/${sub}`, path.join(modulesDir, name, sub)])
+                : [[name, path.join(modulesDir, name)]];
+            for (const [pkgName, pkgDir] of pkgDirs) {
+                const base = pkgName.includes('/') ? pkgName.split('/')[1] : pkgName;
+                if (foreign(base)) found.push(pkgDir);
+                else walkModules(path.join(pkgDir, 'node_modules'));
+            }
+        }
+    };
+    walkModules(root);
+    return found;
+}
+
 async function afterPack(context) {
     if (process.env.ALMA_SKIP_AFTERPACK) return;
     const platform = context.electronPlatformName; // darwin | win32 | linux
@@ -90,6 +121,16 @@ async function afterPack(context) {
             freed += remove(unpackedModules, path.join(ortBin, platform, other));
             notes.push(`onnxruntime-node/${platform}/${other}`);
         }
+    }
+
+    // Per-platform optional packages (sherpa-onnx-darwin-arm64, @img/sharp-darwin-x64,
+    // @esbuild/darwin-arm64, ...). pnpm normally installs only the host's, but
+    // the mac x64 release is cross-built on an arm64 runner with both CPUs
+    // installed (the arm64 ones run the build itself), so the x64 app would
+    // otherwise carry a second, unloadable copy of each.
+    for (const dir of findForeignPackages(unpackedModules, platform, arch)) {
+        freed += remove(unpackedModules, dir);
+        notes.push(path.relative(unpackedModules, dir));
     }
 
     // better-sqlite3 vendors the sqlite sources to compile against; the runtime
