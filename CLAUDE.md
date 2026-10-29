@@ -68,6 +68,15 @@ stale snapshots. These rules are NON-NEGOTIABLE:
 - `pnpm preview` or `npm run preview` - Preview production build
 - `pnpm typecheck` or `npm run typecheck` - Run TypeScript type checking
 
+## Releasing (MUST follow)
+
+**写完就发版，不要等确认**——攒着不发会漏掉改动。
+
+1. 改动先合进 `main`（PR 的 CI 必须全绿：Unit tests / Native-runtime tests / Workers Builds）；
+2. 升 `package.json` 的 `version`，提交信息直接用版本号（例如 `0.4.239`）；
+3. `git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z`——tag 触发 `.github/workflows/release.yml`，它 dispatch 到 `yetone/alma-releases` 构建四平台并发布；
+4. 发完必须**独立核对**线上，不以 CI 绿灯为准：`pnpm verify:release --version X.Y.Z`（四份 feed 版本一致、每个 url 200 且字节数与 feed 一致），再确认 mac dmg 可挂载、`spctl` 公证通过。
+
 ## Project Architecture
 
 This is a React + TypeScript Electron desktop application built with Vite. The project follows a modern full-stack desktop app structure:
