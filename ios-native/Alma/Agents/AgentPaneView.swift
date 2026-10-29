@@ -66,15 +66,6 @@ struct AgentPaneView: View {
                         title(agents, pane, menu: false)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Haptics.selection()
-                        desktop = ScreenLiveModel(app: app)
-                    } label: {
-                        Image(systemName: "display")
-                    }
-                    .accessibilityLabel("Control the computer")
-                }
                 if pane.hasChat || agents.restarts[pane.id]?.running == true {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -86,6 +77,25 @@ struct AgentPaneView: View {
                         }
                         .accessibilityLabel(current == .chat ? "Show screen" : "Show chat")
                     }
+                }
+                // The folder lives here rather than under the title, where it
+                // ran under the buttons.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("More", systemImage: "ellipsis") {
+                        if let cwd = pane.cwd {
+                            Section(pane.shortCwd ?? cwd) {
+                                Button("Copy Path", systemImage: "doc.on.doc") {
+                                    UIPasteboard.general.string = cwd
+                                    Haptics.selection()
+                                }
+                            }
+                        }
+                        Button("Control the Computer", systemImage: "display") {
+                            Haptics.selection()
+                            desktop = ScreenLiveModel(app: app)
+                        }
+                    }
+                    .tint(Theme.Text.primary)
                 }
             }
             .environment(lightbox)
@@ -124,8 +134,10 @@ struct AgentPaneView: View {
 }
 
 extension AgentPaneView {
+    /// Centred between the back button and the two on the right, and no
+    /// wider than the room between them.
     private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool) -> some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 2) {
             HStack(spacing: 3) {
                 Text(agents.snapshot.name(of: pane)).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if menu {
@@ -134,9 +146,9 @@ extension AgentPaneView {
                         .foregroundStyle(Theme.Text.tertiary)
                 }
             }
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 AgentStatusDot(status: pane.agentStatus)
-                Text([agents.snapshot.workspace(pane.workspaceID)?.label, pane.agent == nil ? nil : pane.agentStatus.label, pane.shortCwd]
+                Text([pane.agent == nil ? nil : pane.agentStatus.label, agents.snapshot.workspace(pane.workspaceID)?.label]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption2)
                     .foregroundStyle(Theme.Text.secondary)
@@ -145,6 +157,7 @@ extension AgentPaneView {
             }
             .animation(Motion.snappy, value: pane.agentStatus)
         }
+        .frame(maxWidth: 150)
     }
 }
 
