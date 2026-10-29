@@ -139,7 +139,7 @@ struct AgentPaneView: View {
             .sheet(item: $files) { files in
                 AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? "Files")
             }
-            .sheet(item: $desktop) { desktop in
+            .pageSheet(item: $desktop) { desktop in
                 NavigationStack {
                     ScreenLiveView(live: desktop)
                         .navigationTitle("Computer")
