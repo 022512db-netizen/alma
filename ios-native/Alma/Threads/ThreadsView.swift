@@ -170,9 +170,16 @@ struct ThreadsView: View {
                                 if path.count > 1 {
                                     page(path[1]).id(path[1])
                                 } else {
-                                    ContentUnavailableView("No agent open", systemImage: "sparkles.rectangle.stack",
-                                                           description: Text("Pick a chat on the left."))
-                                        .background(Theme.Surface.background.ignoresSafeArea())
+                                    ContentUnavailableView {
+                                        Label {
+                                            Text("No agent open")
+                                        } icon: {
+                                            Image("HerdrMark").resizable().scaledToFit().frame(width: 48, height: 48)
+                                        }
+                                    } description: {
+                                        Text("Pick a chat on the left.")
+                                    }
+                                    .background(Theme.Surface.background.ignoresSafeArea())
                                 }
                             }
                             .navigationDestination(for: String.self) { page($0) }
