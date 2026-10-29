@@ -51,7 +51,6 @@ struct AgentsHomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.agentSidebarSelection) private var sidebarSelection
     @State private var renaming: HerdrTab?
-    @State private var newLabel = ""
     @State private var closing: HerdrTab?
     /// The workspace a new Claude tab is starting in.
     @State private var starting: String?
@@ -148,7 +147,7 @@ struct AgentsHomeView: View {
                 }
             }
         }
-        .modifier(TabDialogs(agents: agents, renaming: $renaming, newLabel: $newLabel, closing: $closing, startError: $startError))
+        .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, startError: $startError))
     }
 
     @ViewBuilder
@@ -236,10 +235,10 @@ struct AgentsHomeView: View {
                     .tint(.red)
             }
             .swipeActions(edge: .leading) {
-                Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
+                Button("Rename", systemImage: "pencil") { renaming = tab }
             }
             .contextMenu {
-                Button("Rename", systemImage: "pencil") { newLabel = tab.label; renaming = tab }
+                Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
@@ -375,11 +374,92 @@ struct AgentsHomeView: View {
     }
 }
 
+/// What the tab's agents named their sessions, the lead pane first: the
+/// names the rename sheet offers.
+private func sessionTitles(_ tab: HerdrTab, in snapshot: HerdrSnapshot) -> [String] {
+    let panes = snapshot.panes(in: tab)
+    let lead = panes.first { $0.agent != nil } ?? panes.first
+    var seen = Set<String>()
+    return ([lead].compactMap { $0 } + panes).compactMap { pane in
+        guard let title = pane.title?.trimmingCharacters(in: .whitespaces), !title.isEmpty,
+              !pane.titleIsAgentName, title != tab.label, seen.insert(title).inserted else { return nil }
+        return title
+    }
+}
+
+/// Rename a tab: type a name, or take one of the session titles in a tap.
+private struct RenameTabSheet: View {
+    let tab: HerdrTab
+    let titles: [String]
+    let rename: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var label: String
+    @FocusState private var focused: Bool
+
+    init(tab: HerdrTab, titles: [String], rename: @escaping (String) -> Void) {
+        self.tab = tab
+        self.titles = titles
+        self.rename = rename
+        _label = State(initialValue: tab.label)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $label, prompt: Text(tab.displayName))
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit(submit)
+                }
+                if !titles.isEmpty {
+                    Section("Session Title") {
+                        ForEach(titles.prefix(3), id: \.self) { title in
+                            Button { save(title) } label: {
+                                Label {
+                                    Text(title).foregroundStyle(Theme.Text.primary).lineLimit(2)
+                                } icon: {
+                                    Image(systemName: "text.cursor").foregroundStyle(Theme.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Rename Tab")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Rename", action: submit)
+                        .fontWeight(.semibold)
+                        .disabled(trimmed.isEmpty || trimmed == tab.label)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var trimmed: String { label.trimmingCharacters(in: .whitespaces) }
+
+    private func submit() {
+        guard !trimmed.isEmpty, trimmed != tab.label else { return }
+        save(trimmed)
+    }
+
+    private func save(_ name: String) {
+        Haptics.selection()
+        rename(name)
+        dismiss()
+    }
+}
+
 /// The rename, close and start-failure dialogs of the agents list.
 private struct TabDialogs: ViewModifier {
     let agents: AgentsModel?
     @Binding var renaming: HerdrTab?
-    @Binding var newLabel: String
     @Binding var closing: HerdrTab?
     @Binding var startError: String?
 
@@ -390,11 +470,12 @@ private struct TabDialogs: ViewModifier {
             } message: {
                 Text(startError ?? "")
             }
-            .alert("Rename tab", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Name", text: $newLabel)
-                Button("Cancel", role: .cancel) {}
-                Button("Rename") {
-                    if let tab = renaming { Task { try? await agents?.rename(tab, to: newLabel) } }
+            // A sheet, not an alert: iOS 26 lays an alert's text field out
+            // wider than the alert, and an alert has no room for the titles
+            // the tab's agents gave their sessions.
+            .sheet(item: $renaming) { tab in
+                RenameTabSheet(tab: tab, titles: agents.map { sessionTitles(tab, in: $0.snapshot) } ?? []) { label in
+                    Task { try? await agents?.rename(tab, to: label) }
                 }
             }
             // An alert, not a confirmation dialog: on iOS 26 that is a popover
