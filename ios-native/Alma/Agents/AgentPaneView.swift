@@ -99,7 +99,7 @@ struct AgentPaneView: View {
                                 }
                             }
                         }
-                        Button("Control the Computer", systemImage: "display") {
+                        Button("Control Computer", systemImage: "display") {
                             Haptics.selection()
                             desktop = ScreenLiveModel(app: app)
                         }
