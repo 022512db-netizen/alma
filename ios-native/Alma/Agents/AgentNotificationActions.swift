@@ -55,7 +55,7 @@ extension AgentsModel {
     }
 
     func reply(paneID: String, _ text: String) async throws {
-        try await rpc("agent.prompt", ["target": .string(paneID), "text": .string(text)])
+        try await prompt(paneID: paneID, text)
     }
 }
 

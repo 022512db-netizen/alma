@@ -168,7 +168,26 @@ final class AgentsModel {
     }
 
     func prompt(_ pane: HerdrPane, _ text: String) async throws {
-        try await rpc("agent.prompt", ["target": .string(pane.id), "text": .string(text)])
+        try await prompt(paneID: pane.id, text)
+    }
+
+    func prompt(paneID: String, _ text: String) async throws {
+        do {
+            try await rpc("agent.prompt", ["target": .string(paneID), "text": .string(text)])
+        } catch let e as AgentError where Self.notReady(e) {
+            // herdr never calls a pi it started with agent.start ready (its
+            // hook owns the state, so the screen isn't checked), and turns
+            // every prompt away. Paste it in and press Enter instead.
+            try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string("\u{1b}[200~\(text)\u{1b}[201~")])
+            try await Task.sleep(for: .milliseconds(150))
+            try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+        }
+    }
+
+    /// herdr's answer to a prompt for an agent it started but never saw
+    /// become ready.
+    nonisolated static func notReady(_ e: AgentError) -> Bool {
+        e.message.contains("is not an active named agent")
     }
 
     func sendKeys(_ pane: HerdrPane, _ keys: [String]) async throws {

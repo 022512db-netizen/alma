@@ -203,6 +203,7 @@ final class AgentStartTests: XCTestCase {
         XCTAssertFalse(AgentsModel.lacksMethod(AgentError(message: "agent did not become ready")))
         XCTAssertTrue(AgentsModel.shellNotReady(AgentError(message: "agent target pane w2:pK is not an available shell")))
         XCTAssertFalse(AgentsModel.shellNotReady(AgentError(message: "agent did not become ready")))
+        XCTAssertTrue(AgentsModel.notReady(AgentError(message: "agent w2:pT is not an active named agent")))
     }
 }
 
@@ -270,5 +271,22 @@ final class AgentStatusLineTests: XCTestCase {
     func testNoSpinner() {
         XCTAssertNil(AgentStatusLine.parse("⏺ Done.\n\n────\n❯\n────"))
         XCTAssertNil(AgentStatusLine.parse("plain shell $"))
+    }
+}
+
+final class HerdrPaneChatTests: XCTestCase {
+    private func pane(_ extra: String) -> HerdrPane? {
+        HerdrPane(JSONValue.parse(#"{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1""# + extra + "}")!)
+    }
+
+    /// A new Codex tab names no session until its first message; it opens
+    /// on the chat all the same, so that message can be sent from there.
+    func testNewCodexOpensChat() {
+        let fresh = pane(#","agent":"codex""#)
+        XCTAssertEqual(fresh?.hasChat, false)
+        XCTAssertEqual(fresh?.opensInChat, true)
+        XCTAssertEqual(pane(#","agent":"codex","agent_session":{"agent":"codex","kind":"id","value":"x"}"#)?.opensInChat, true)
+        XCTAssertEqual(pane("")?.opensInChat, false)
+        XCTAssertEqual(pane(#","agent":"gemini""#)?.opensInChat, false)
     }
 }
