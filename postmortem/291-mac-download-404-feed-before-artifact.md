@@ -93,7 +93,8 @@ ls dist-electron/ | xargs -P 4 -I {} sh -c 'aws s3 cp ...'
 1. **上传前对齐 feed**：解析每份 `latest-*.yml` 的 `files:` 块（只认该块，`releaseNotes` 是缩进块标量，其中的 `- url:` 行不能算产物），要求每个 url 都在 `dist-electron/` 里且非空，否则 `exit 1`；
 2. **产物先传、feed 后传**：拆成两批 `xargs`，安装包并发上传完成（任一失败即整步失败）后才上传 `.yml`；
 3. **上传后回读公开域名**：逐个文件 `HEAD https://updates.alma.now/<name>`，断言 `200` 且 `Content-Length` 等于本地 `stat` 字节数，最多重试 5 次；
-4. **校验 GitHub Release 资产**：`Create Release` 之后用 `gh api` 拉资产列表，断言每个待发文件都在且 size 一致。
+4. **校验 GitHub Release 资产**：`Create Release` 之后用 `gh api` 拉资产列表，断言每个待发文件都在且 size 一致；
+5. **公告前全平台收敛检查**（mac 腿，`announce: true`）：从公开域名拉 `latest.yml` / `latest-mac.yml` / `latest-linux.yml` / `latest-linux-arm64.yml`，要求每份 feed 的 `version:` 都是本次版本，且每个 `files:` 条目 `HEAD` 返回 200 且字节数与 feed 自报的 `size:` 一致，不通过就不发 Discord 公告。
 
 ### 3. 可复用的校验脚本（本仓库）
 
@@ -131,10 +132,10 @@ pnpm verify:release -- --local-dir dist-electron   # 上传前校验暂存目录
 - [x] GitHub Release 资产存在性 + size 校验
 - [x] `electron/release-feed.ts` + `scripts/verify-release-feed.ts` + `pnpm verify:release`
 - [x] 官网下载按钮静态 fallback + 8s 超时 + `allSettled` + `finally` 复原
+- [x] mac 腿在发公告前做全平台收敛检查（四份 feed 版本一致 + 逐个 url 回读 200 与 size），不通过则拒绝公告
 
 ### 待办
 
-- [ ] 在 `publish-platform.yml` 的 mac 腿（`announce: true`）末尾加一次**全平台**收敛检查：三份 feed 必须都报本次版本，且 `pnpm verify:release --version <v>` 全绿，通过后才发 Discord 公告
 - [ ] 把 `pnpm verify:release` 接进发布后的人工验收清单（与 `postmortem/231` 的“独立核对下载资源”条目合并）
 - [ ] 评估在官网加一次轻量 `HEAD` 探测（仅对当前架构按钮），把“feed 承诺了不存在的文件”也挡在用户之前
 
