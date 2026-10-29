@@ -64,10 +64,18 @@ export function AgentsPage({ screen = false }: { screen?: boolean }) {
     const activity = useActivity(store);
     useDirectRouteToast();
 
-    // The route names the computer: follow it.
+    // The route names the computer: follow it when the route changes. Not
+    // when the selection does: picking another computer in the sidebar
+    // selects it before the navigation away from this one's pane lands, and
+    // following the old route then switched straight back.
+    const followed = useRef<string | null>(null);
     useEffect(() => {
-        if (params.host && hosts.ready && hosts.selected !== params.host && hosts.hosts.some(h => h.id === params.host)) herdrHosts.select(params.host);
-    }, [params.host, hosts.ready, hosts.selected, hosts.hosts]);
+        if (!params.host) followed.current = null;
+        if (!params.host || !hosts.ready || followed.current === params.host) return;
+        if (!hosts.hosts.some(h => h.id === params.host)) return;
+        followed.current = params.host;
+        herdrHosts.select(params.host);
+    }, [params.host, hosts.ready, hosts.hosts]);
 
     // The pane as last seen: while the link is down, or herdr restarts, the
     // page keeps showing it instead of going blank.
