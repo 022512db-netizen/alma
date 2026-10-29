@@ -232,6 +232,7 @@ private struct AgentChatView: View {
             }
             .animation(Motion.settle, value: pane.agentStatus)
             .animation(Motion.settle, value: model.queued.isEmpty)
+            .readableColumn()
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
         .task(id: app.connectionGeneration) {
@@ -303,6 +304,7 @@ private struct AgentChatView: View {
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
+                .readableColumn()
                 .padding(.top, 12)
                 // The marker is the content's last pixel: one above the end
                 // padding made every pin to it pull the page back by that

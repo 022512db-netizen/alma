@@ -60,6 +60,9 @@ enum Theme {
     enum Spacing {
         static let gutter: CGFloat = 16
         static let messageGap: CGFloat = 18
+        /// The widest a conversation runs: on an iPad's full width a
+        /// line of text would cross the whole screen.
+        static let readable: CGFloat = 780
     }
 
     /// A colour that resolves per trait collection, like a CSS custom property
@@ -86,4 +89,12 @@ extension Font {
     /// Message body: the system text style so Dynamic Type applies.
     static let message = Font.body
     static let code = Font.system(.callout, design: .monospaced)
+}
+
+extension View {
+    /// A reading column: at most `Theme.Spacing.readable` wide, centred.
+    /// Narrower than that (every iPhone) it changes nothing.
+    func readableColumn() -> some View {
+        frame(maxWidth: Theme.Spacing.readable).frame(maxWidth: .infinity)
+    }
 }

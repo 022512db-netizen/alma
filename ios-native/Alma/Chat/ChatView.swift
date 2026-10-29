@@ -361,6 +361,7 @@ struct ChatView: View {
                     }
                     .padding(.top, 8)
                     .padding(.bottom, 8)
+                    .readableColumn()
                 }
                 .chatScrollEdges()
                 .background(Theme.Surface.background.ignoresSafeArea())
@@ -568,6 +569,7 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerView(model: model)
+                .readableColumn()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }

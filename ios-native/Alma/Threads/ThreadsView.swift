@@ -11,6 +11,10 @@ enum ThreadsLayout: String, CaseIterable {
 
 struct ThreadsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The open pages: on a phone the whole stack; on an iPad (two
+    /// columns) the first is the page beside the list and the rest are
+    /// stacked over it in the detail column.
     @State private var path: [String] = []
     @State private var query = ""
     @State private var showSettings = false
@@ -82,7 +86,9 @@ struct ThreadsView: View {
         // Open the page now; the server row is created behind it so a
         // slow relay never holds the tap.
         Haptics.impact(.light)
-        path.append(app.newDraftThread(workspaceId: workspaceId))
+        // Whatever was open beside the list on an iPad gives way; on a
+        // phone the list only shows with nothing open.
+        path = [app.newDraftThread(workspaceId: workspaceId)]
     }
 
     private func pulled(to y: CGFloat) {
@@ -109,175 +115,227 @@ struct ThreadsView: View {
         }
     }
 
+    /// Two columns: a regular-width iPad, the list beside the open page.
+    private var split: Bool { sizeClass == .regular }
+
+    /// The list's highlighted row on an iPad: the page beside it. Picking
+    /// a row opens that page alone, like the phone's list does.
+    private var selection: Binding<String?> {
+        Binding(get: { path.first }, set: { id in path = id.map { [$0] } ?? [] })
+    }
+
+    /// The pages stacked over the first one in the detail column.
+    private var detailPath: Binding<[String]> {
+        Binding(get: { Array(path.dropFirst()) }, set: { path = Array(path.prefix(1)) + $0 })
+    }
+
+    @ViewBuilder
+    private func page(_ id: String) -> some View {
+        if AgentRoute.isAgentPage(id) {
+            AgentRoute.page(for: id)
+        } else {
+            ChatView(model: app.threadModel(for: id))
+        }
+    }
+
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                if !app.threadsLoaded {
-                    ForEach(0..<6, id: \.self) { _ in
-                        ThreadRowSkeleton()
-                    }
-                    .listRowBackground(Color.clear)
-                } else if filtered.isEmpty {
-                    ContentUnavailableView(
-                        query.isEmpty ? "No chats yet" : "No results",
-                        systemImage: query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass",
-                        description: Text(query.isEmpty ? "Start one below." : "Try another search.")
-                    )
-                    .pullProbe(true) { pulled(to: $0) }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                } else if showsGroups {
-                    // Group titles are ordinary rows, not section headers: a
-                    // plain list pads a header like a cell on both sides and
-                    // pins it, which left every project floating in space.
-                    if !pinned.isEmpty {
-                        GroupHeader(title: "Pinned", count: nil, collapsed: nil, gap: GroupHeader.firstGap)
-                            .pullProbe(true) { pulled(to: $0) }
-                            .listRowInsets(Self.rowInsets)
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                        ForEach(pinned) { t in
-                            row(t, showProject: true, last: t.id == pinned.last?.id)
-                        }
-                    }
-                    let all = groups
-                    ForEach(Array(all.enumerated()), id: \.element.id) { i, g in
-                        let isCollapsed = isFolded(g)
-                        // A title right under another collapsed title has no
-                        // chats to close off, so it follows at the tight gap.
-                        let gap = i == 0 ? (pinned.isEmpty ? GroupHeader.firstGap : GroupHeader.groupGap)
-                            : (isFolded(all[i - 1]) ? GroupHeader.stackedGap : GroupHeader.groupGap)
-                        Button { setCollapsed(g.id, !isCollapsed) } label: {
-                            GroupHeader(title: g.title, count: g.threads.count, collapsed: isCollapsed,
-                                        gap: gap, muted: !g.isProject)
-                        }
-                        .buttonStyle(.pressableRow)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-                        .contextMenu {
-                            if g.isProject && app.status.isOnline {
-                                Button { newChat(in: g.id) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
-                            }
-                            Button { setCollapsed(g.id, !isCollapsed) } label: {
-                                Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
-                            }
-                            if g.isProject && projects.count > 1 {
-                                Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
+        Group {
+            if split {
+                NavigationSplitView {
+                    threadList
+                        .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
+                } detail: {
+                    NavigationStack(path: detailPath) {
+                        Group {
+                            if let first = path.first {
+                                page(first).id(first)
+                            } else {
+                                ContentUnavailableView("No chat open", systemImage: "bubble.left.and.text.bubble.right",
+                                                       description: Text("Pick a chat, or start a new one."))
+                                    .background(Theme.Surface.background.ignoresSafeArea())
                             }
                         }
-                        .pullProbe(pinned.isEmpty && i == 0) { pulled(to: $0) }
-                        .listRowInsets(Self.rowInsets)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        if !isCollapsed {
-                            ForEach(g.threads) { t in
-                                row(t, showProject: false, last: t.id == g.threads.last?.id)
-                            }
-                        }
-                    }
-                } else {
-                    ForEach(filtered) { t in row(t, showProject: true, probe: t.id == filtered.first?.id) }
-                }
-            }
-            .listStyle(.plain)
-            .listSectionSpacing(0)
-            // A plain list pads every row up to 44pt and centres it, which
-            // gave each title line a different gap above and below; the
-            // rows here size themselves.
-            .environment(\.defaultMinListRowHeight, 0)
-            .scrollContentBackground(.hidden)
-            .background(Theme.Surface.background.ignoresSafeArea())
-            .animation(Motion.snappy, value: layout)
-            .onChange(of: layout) { _, _ in Haptics.selection() }
-            .task {
-                #if DEBUG
-                // Headless screenshot runs: open a thread straight away.
-                if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { path.append(id) }
-                if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
-                if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
-                // Stand-in for tapping a notification (the headless simulator
-                // shows no banners): the same call the delegate makes.
-                if let id = ProcessInfo.processInfo.environment["ALMA_DEV_NOTIFY_THREAD"], !id.isEmpty {
-                    Task { try? await Task.sleep(for: .seconds(2)); app.open(threadId: id) }
-                }
-                #endif
-                // A notification tapped before this list existed (cold launch).
-                openRequestedThread()
-            }
-            .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-            .routeTitle("Alma")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                }
-                if app.agents?.available == true {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { path.append(AgentRoute.home) } label: {
-                            Image(systemName: "sparkles.rectangle.stack")
-                                .overlay(alignment: .topTrailing) {
-                                    if app.agents?.snapshot.anyBlocked == true {
-                                        Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
-                                    }
-                                }
-                        }
-                        .accessibilityLabel("Agents")
+                        .navigationDestination(for: String.self) { page($0) }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // Tap: a new chat. Hold: a new chat in a project.
-                    Menu {
-                        ForEach(projects) { ws in
-                            Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
-                        }
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    } primaryAction: {
-                        newChat(in: nil)
-                    }
-                    .disabled(!app.status.isOnline)
+            } else {
+                NavigationStack(path: $path) {
+                    threadList
+                        .navigationDestination(for: String.self) { page($0) }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                // Chrome above the list: the layout switch, and while
-                // refreshing, the spinner in the room it opens up. Pulling
-                // moves the list underneath, not this.
-                VStack(spacing: 0) {
-                    if app.threadsLoaded && !app.threads.isEmpty {
-                        Picker("Layout", selection: $layout) {
-                            ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .padding(.top, 2)
-                        .padding(.bottom, 6)
-                    }
-                    if refreshing {
-                        ProgressView().controlSize(.small).tint(Theme.Text.secondary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: refreshRoom)
-                            .transition(.opacity)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                // Rows scroll under this band. Kept inside the safe area:
-                // a background that spills upward would cover the title.
-                .background(Theme.Surface.background, ignoresSafeAreaEdges: [])
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
-            }
-            .navigationDestination(for: String.self) { id in
-                if AgentRoute.isAgentPage(id) {
-                    AgentRoute.page(for: id)
-                } else {
-                    ChatView(model: app.threadModel(for: id))
-                }
-            }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(isPresented: $reordering) { ProjectOrderView() }
-            .renameThreadAlert($rename)
         }
         .tint(Theme.accent)
+    }
+
+    private var threadList: some View {
+        Group {
+            if split {
+                List(selection: selection) { rows }
+            } else {
+                List { rows }
+            }
+        }
+        .listStyle(.plain)
+        .listSectionSpacing(0)
+        // A plain list pads every row up to 44pt and centres it, which
+        // gave each title line a different gap above and below; the
+        // rows here size themselves.
+        .environment(\.defaultMinListRowHeight, 0)
+        .scrollContentBackground(.hidden)
+        .background(Theme.Surface.background.ignoresSafeArea())
+        .animation(Motion.snappy, value: layout)
+        .onChange(of: layout) { _, _ in Haptics.selection() }
+        .task {
+            #if DEBUG
+            // Headless screenshot runs: open a thread straight away.
+            if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { path.append(id) }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
+            // Stand-in for tapping a notification (the headless simulator
+            // shows no banners): the same call the delegate makes.
+            if let id = ProcessInfo.processInfo.environment["ALMA_DEV_NOTIFY_THREAD"], !id.isEmpty {
+                Task { try? await Task.sleep(for: .seconds(2)); app.open(threadId: id) }
+            }
+            #endif
+            // A notification tapped before this list existed (cold launch).
+            openRequestedThread()
+        }
+        .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+        .routeTitle("Alma")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showSettings = true } label: { Image(systemName: "gearshape") }
+            }
+            if app.agents?.available == true {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { path = [AgentRoute.home] } label: {
+                        Image(systemName: "sparkles.rectangle.stack")
+                            .overlay(alignment: .topTrailing) {
+                                if app.agents?.snapshot.anyBlocked == true {
+                                    Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
+                                }
+                            }
+                    }
+                    .accessibilityLabel("Agents")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                // Tap: a new chat. Hold: a new chat in a project.
+                Menu {
+                    ForEach(projects) { ws in
+                        Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
+                    }
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                } primaryAction: {
+                    newChat(in: nil)
+                }
+                .disabled(!app.status.isOnline)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // Chrome above the list: the layout switch, and while
+            // refreshing, the spinner in the room it opens up. Pulling
+            // moves the list underneath, not this.
+            VStack(spacing: 0) {
+                if app.threadsLoaded && !app.threads.isEmpty {
+                    Picker("Layout", selection: $layout) {
+                        ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
+                }
+                if refreshing {
+                    ProgressView().controlSize(.small).tint(Theme.Text.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: refreshRoom)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            // Rows scroll under this band. Kept inside the safe area:
+            // a background that spills upward would cover the title.
+            .background(Theme.Surface.background, ignoresSafeAreaEdges: [])
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
+        }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $reordering) { ProjectOrderView() }
+        .renameThreadAlert($rename)
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        if !app.threadsLoaded {
+            ForEach(0..<6, id: \.self) { _ in
+                ThreadRowSkeleton()
+            }
+            .listRowBackground(Color.clear)
+        } else if filtered.isEmpty {
+            ContentUnavailableView(
+                query.isEmpty ? "No chats yet" : "No results",
+                systemImage: query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass",
+                description: Text(query.isEmpty ? "Start one below." : "Try another search.")
+            )
+            .pullProbe(true) { pulled(to: $0) }
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+        } else if showsGroups {
+            // Group titles are ordinary rows, not section headers: a
+            // plain list pads a header like a cell on both sides and
+            // pins it, which left every project floating in space.
+            if !pinned.isEmpty {
+                GroupHeader(title: "Pinned", count: nil, collapsed: nil, gap: GroupHeader.firstGap)
+                    .pullProbe(true) { pulled(to: $0) }
+                    .listRowInsets(Self.rowInsets)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                ForEach(pinned) { t in
+                    row(t, showProject: true, last: t.id == pinned.last?.id)
+                }
+            }
+            let all = groups
+            ForEach(Array(all.enumerated()), id: \.element.id) { i, g in
+                let isCollapsed = isFolded(g)
+                // A title right under another collapsed title has no
+                // chats to close off, so it follows at the tight gap.
+                let gap = i == 0 ? (pinned.isEmpty ? GroupHeader.firstGap : GroupHeader.groupGap)
+                    : (isFolded(all[i - 1]) ? GroupHeader.stackedGap : GroupHeader.groupGap)
+                Button { setCollapsed(g.id, !isCollapsed) } label: {
+                    GroupHeader(title: g.title, count: g.threads.count, collapsed: isCollapsed,
+                                gap: gap, muted: !g.isProject)
+                }
+                .buttonStyle(.pressableRow)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+                .contextMenu {
+                    if g.isProject && app.status.isOnline {
+                        Button { newChat(in: g.id) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
+                    }
+                    Button { setCollapsed(g.id, !isCollapsed) } label: {
+                        Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
+                    }
+                    if g.isProject && projects.count > 1 {
+                        Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
+                    }
+                }
+                .pullProbe(pinned.isEmpty && i == 0) { pulled(to: $0) }
+                .listRowInsets(Self.rowInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                if !isCollapsed {
+                    ForEach(g.threads) { t in
+                        row(t, showProject: false, last: t.id == g.threads.last?.id)
+                    }
+                }
+            }
+        } else {
+            ForEach(filtered) { t in row(t, showProject: true, probe: t.id == filtered.first?.id) }
+        }
     }
 }
 

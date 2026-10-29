@@ -73,6 +73,7 @@ struct FileChangesView: View {
 
 struct DiffView: View {
     let rows: [LineDiff.Row]
+    @State private var width: CGFloat = 0
 
     private static let font = Font.system(.footnote, design: .monospaced)
     private var gutterWidth: CGFloat {
@@ -94,8 +95,11 @@ struct DiffView: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .frame(minWidth: UIScreen.main.bounds.width - Theme.Spacing.gutter * 2, alignment: .leading)
+            .frame(minWidth: width, alignment: .leading)
         }
+        // At least as wide as the box: the screen's width overflowed a box
+        // in an iPad's narrower detail column.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Surface.code)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator.opacity(0.5)))
