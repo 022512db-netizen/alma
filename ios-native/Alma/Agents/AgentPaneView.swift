@@ -705,6 +705,47 @@ private struct AlmaBusy: View {
     }
 }
 
+/// What a pending question is about: the tool, what it does, the command
+/// and any warning, read off the panel above the question.
+private struct PromptContextView: View {
+    let context: PendingPrompt.Context
+    /// The whole command, on the screen, when it doesn't fit.
+    var showAll: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(context.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.Text.secondary)
+            ForEach(Array(context.detail.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.footnote).foregroundStyle(Theme.Text.primary)
+            }
+            if let command = context.command {
+                Text(command)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .onTapGesture(perform: showAll)
+                    .contextMenu {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command }
+                    }
+                    .accessibilityHint("Shows the screen")
+            }
+            ForEach(Array(context.notes.enumerated()), id: \.offset) { _, note in
+                Label(note, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 extension AnyTransition {
     /// Floating chrome arriving from, and leaving toward, the bottom edge.
     static var floatUp: AnyTransition {
@@ -748,6 +789,10 @@ private struct AgentPromptBanner: View {
                 .buttonStyle(.pressable)
                 .foregroundStyle(Theme.Text.secondary)
                 .accessibilityLabel("Show screen")
+            }
+            if let context = prompt?.context {
+                PromptContextView(context: context) { showScreen = true }
+                    .transition(.opacity)
             }
             if let prompt {
                 ForEach(Array(prompt.options.enumerated()), id: \.element.id) { index, option in

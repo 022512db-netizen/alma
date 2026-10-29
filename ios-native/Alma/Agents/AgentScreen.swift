@@ -233,8 +233,21 @@ struct PendingPrompt: Equatable, Sendable {
         var id: String { number }
     }
 
+    /// What the question is about, from the panel above it: the tool, what
+    /// it does and the command, so "Do you want to proceed?" isn't asked blind.
+    struct Context: Equatable, Sendable {
+        /// "Bash command · from the fork agent".
+        var title: String
+        /// "Clone plugins repo and fetch PR heads".
+        var detail: [String] = []
+        var command: String?
+        /// "Dangerous rm operation not ruled out …".
+        var notes: [String] = []
+    }
+
     var question: String?
     var options: [Option]
+    var context: Context?
     /// A multiple-choice question's closing row (`Submit`, or `Next` before
     /// another question): its label, and its row, after the options it follows.
     var submit: (label: String, row: Int)?
@@ -242,7 +255,7 @@ struct PendingPrompt: Equatable, Sendable {
     var cursor: Int?
 
     static func == (a: Self, b: Self) -> Bool {
-        a.question == b.question && a.options == b.options && a.cursor == b.cursor
+        a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -316,6 +329,9 @@ struct PendingPrompt: Equatable, Sendable {
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
         var prompt = PendingPrompt(question: question, options: best.options)
+        if let q = lines[..<best.start].lastIndex(where: { $0 == question }) {
+            prompt.context = context(raw, above: q)
+        }
         if let s = best.submit { prompt.submit = (s.label, s.after) }
         if best.submit?.selected == true {
             prompt.cursor = best.submit?.after
@@ -323,6 +339,75 @@ struct PendingPrompt: Equatable, Sendable {
             prompt.cursor = prompt.row(ofOption: i)
         }
         return prompt
+    }
+
+    /// The panel between the rule above the question and the question:
+    ///
+    ///     ──────────────────────────────
+    ///      Bash command · from the fork agent
+    ///      Clone plugins repo and fetch PR heads
+    ///     ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+    ///      │ cd ~/x && git clone -q https://github.com/a/plugins
+    ///      │ plugins-rr && git log --oneline -1
+    ///     ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+    ///      │ Dangerous rm operation not ruled out
+    ///
+    ///      Do you want to proceed?
+    ///
+    /// or the older box, with the command indented under the title.
+    static func context(_ raw: [String], above q: Int) -> Context? {
+        let rule: Set<Character> = ["─", "━", "═", "╭", "╮"]
+        var i = q - 1
+        while i >= 0, q - i <= 30 {
+            let t = raw[i].trimmingCharacters(in: .whitespaces)
+            if let f = t.first, rule.contains(f), t.allSatisfy(rule.contains) { break }
+            i -= 1
+        }
+        guard i >= 0, q - i <= 30 else { return nil }
+        let boxed = raw[i].trimmingCharacters(in: .whitespaces).hasPrefix("╭")
+
+        // Paragraphs, split at blank and dashed lines; quoted ones are `│ …`.
+        var blocks: [(quoted: Bool, indented: Bool, lines: [String])] = []
+        var open = false
+        for var line in raw[(i + 1)..<q] {
+            if boxed {
+                line = line.trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("│") { line.removeFirst() }
+                if line.hasSuffix("│") { line.removeLast() }
+            }
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty || t.allSatisfy({ "╌┄┈╍".contains($0) }) {
+                open = false
+                continue
+            }
+            let quoted = t.hasPrefix("│")
+            let text = quoted ? String(t.dropFirst()).trimmingCharacters(in: .whitespaces) : t
+            let indented = line.prefix { $0 == " " }.count >= 3
+            if open, let last = blocks.last, last.quoted == quoted {
+                blocks[blocks.count - 1].lines.append(text)
+            } else {
+                blocks.append((quoted, indented, [text]))
+                open = true
+            }
+        }
+        guard let head = blocks.first, !head.quoted, let title = head.lines.first else { return nil }
+        // The terminal wrapped a command at its width, between words.
+        let join: ([String]) -> String = { title.localizedCaseInsensitiveContains("command") ? $0.joined(separator: " ") : $0.joined(separator: "\n") }
+        var context = Context(title: title, detail: Array(head.lines.dropFirst()))
+        let rest = blocks.dropFirst()
+        if let c = rest.firstIndex(where: \.quoted) {
+            context.command = join(rest[c].lines)
+            for b in rest[..<c] { context.detail.append(b.lines.joined(separator: " ")) }
+            for b in rest[(c + 1)...] { context.notes.append(b.lines.joined(separator: " ")) }
+        } else if boxed, let first = rest.first, first.indented {
+            // The box: the command, then what it does.
+            context.command = first.lines[0]
+            context.detail += first.lines.dropFirst()
+            for b in rest.dropFirst() { context.notes.append(b.lines.joined(separator: " ")) }
+        } else {
+            return nil
+        }
+        return context
     }
 
     private struct Submit {

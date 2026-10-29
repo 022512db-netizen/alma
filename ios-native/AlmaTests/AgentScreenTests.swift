@@ -26,6 +26,41 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(p.cursor, 0)
         XCTAssertNil(p.submit)
         XCTAssertEqual(p.steps(to: p.row(ofOption: 2)), 2)
+        XCTAssertEqual(p.context, .init(title: "Bash command", detail: ["Remove the build folder"], command: "rm -rf build"))
+    }
+
+    func testCommandAboveTheQuestion() throws {
+        let screen = """
+        ✻ Waiting for 5 background agents to finish
+
+        ──────────────────────────────────────────────────────────────│staged.
+         Bash command · from the fork agent                           │Run `git add`
+         Clone plugins repo and fetch PR heads                        │see counts.
+        ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│
+         │ cd ~/magpie-wt/ && git clone -q https://github.com/a/plug    │───────────
+         │ plugins-rr && git log --oneline -1                           │ 167      }
+        ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│ 168   return
+         │ Dangerous rm operation not ruled out                         │ 169    }
+
+         Do you want to proceed?                                      │ 170 -  var
+         ❯ 1. Yes                                                     │ 170 +  var
+           2. No                                                      │     +IP
+
+         Esc to cancel · Tab to amend                                 │
+        """
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertEqual(p.question, "Do you want to proceed?")
+        XCTAssertEqual(p.options.map(\.label), ["Yes", "No"])
+        XCTAssertEqual(p.context, .init(
+            title: "Bash command · from the fork agent",
+            detail: ["Clone plugins repo and fetch PR heads"],
+            command: "cd ~/magpie-wt/ && git clone -q https://github.com/a/plug plugins-rr && git log --oneline -1",
+            notes: ["Dangerous rm operation not ruled out"]))
+    }
+
+    func testNoContextWithoutAPanel() throws {
+        let p = try XCTUnwrap(PendingPrompt.parse("Pick one\n❯ 1. Red\n  2. Blue"))
+        XCTAssertNil(p.context)
     }
 
     func testCursorFollowsTheMarker() throws {
