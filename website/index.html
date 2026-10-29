@@ -945,9 +945,12 @@
                 background: var(--border-dark);
             }
 
+            /* Dimmed while the update feed is in flight, but still clickable:
+               the href already points at the releases page, so a hung feed can
+               never leave a dead "Download" button on the page. */
             .download-btn[data-loading='true'] {
                 opacity: 0.5;
-                pointer-events: none;
+                cursor: progress;
             }
 
             .btn-label {
@@ -1396,11 +1399,11 @@
                         <h3>macOS</h3>
                     </div>
                     <div class="download-options">
-                        <a href="javascript:void(0)" class="download-btn" id="mac-arm64-dmg" data-loading="true">
+                        <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="mac-arm64-dmg" data-loading="true">
                             <span class="btn-label">Download</span>
                             <span class="btn-meta">Apple Silicon · .dmg</span>
                         </a>
-                        <a href="javascript:void(0)" class="download-btn" id="mac-x64-dmg" data-loading="true">
+                        <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="mac-x64-dmg" data-loading="true">
                             <span class="btn-label">Download</span>
                             <span class="btn-meta">Intel · .dmg</span>
                         </a>
@@ -1417,7 +1420,7 @@
                         <h3>Windows</h3>
                     </div>
                     <div class="download-options">
-                        <a href="javascript:void(0)" class="download-btn" id="win-x64-exe" data-loading="true">
+                        <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="win-x64-exe" data-loading="true">
                             <span class="btn-label">Download</span>
                             <span class="btn-meta">x64 · .exe</span>
                         </a>
@@ -1436,15 +1439,15 @@
                         <h3>Linux</h3>
                     </div>
                     <div class="download-options">
-                        <a href="javascript:void(0)" class="download-btn" id="linux-appimage" data-loading="true">
+                        <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-appimage" data-loading="true">
                             <span class="btn-label">Download AppImage</span>
                             <span class="btn-meta">x64</span>
                         </a>
-                        <a href="javascript:void(0)" class="download-btn" id="linux-deb" data-loading="true">
+                        <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-deb" data-loading="true">
                             <span class="btn-label">Download DEB</span>
                             <span class="btn-meta">x64</span>
                         </a>
-                        <a href="javascript:void(0)" class="download-btn" id="linux-rpm" data-loading="true">
+                        <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-rpm" data-loading="true">
                             <span class="btn-label">Download RPM</span>
                             <span class="btn-meta">x64</span>
                         </a>
@@ -1536,87 +1539,119 @@
 
             // Fetch download links from updates API
             const BASE_URL = 'https://updates.alma.now';
+            const RELEASES_PAGE = 'https://github.com/yetone/alma-releases/releases/latest';
 
-            async function fetchDownloadInfo() {
+            // Bounded feed request. A browser `fetch` to Cloudflare can hang for
+            // minutes on a slow or filtered network, and the old code had no
+            // timeout: the buttons kept `data-loading` (dead to clicks) and the
+            // page looked like its download links no longer existed.
+            async function fetchFeed(file) {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 8000);
                 try {
-                    const [macRes, winRes, linuxRes] = await Promise.all([
-                        fetch(`${BASE_URL}/latest-mac.yml`),
-                        fetch(`${BASE_URL}/latest.yml`),
-                        fetch(`${BASE_URL}/latest-linux.yml`),
-                    ]);
-
-                    const [macYaml, winYaml, linuxYaml] = await Promise.all([macRes.text(), winRes.text(), linuxRes.text()]);
-
-                    // Parse version
-                    const version = macYaml.match(/^version:\s*(.+)$/m)?.[1]?.trim();
-                    if (version) {
-                        document.getElementById('version-badge').textContent = `v${version}`;
-                    }
-
-                    // Parse files from yml
-                    const parseFiles = yaml => {
-                        const files = [];
-                        for (const line of yaml.split('\n')) {
-                            const match = line.match(/^\s*-\s*url:\s*(.+)$/);
-                            if (match) files.push(match[1].trim());
-                        }
-                        return files;
-                    };
-
-                    const macFiles = parseFiles(macYaml);
-                    const winFiles = parseFiles(winYaml);
-                    const linuxFiles = parseFiles(linuxYaml);
-
-                    // Update download buttons
-                    const setLink = (id, filename) => {
-                        const btn = document.getElementById(id);
-                        if (btn && filename) {
-                            btn.href = `${BASE_URL}/${filename}`;
-                            btn.removeAttribute('data-loading');
-                        }
-                    };
-
-                    setLink(
-                        'mac-arm64-dmg',
-                        macFiles.find(f => f.includes('arm64') && f.endsWith('.dmg'))
-                    );
-                    setLink(
-                        'mac-x64-dmg',
-                        macFiles.find(f => f.includes('x64') && f.endsWith('.dmg'))
-                    );
-                    setLink(
-                        'win-x64-exe',
-                        winFiles.find(f => f.endsWith('.exe'))
-                    );
-                    setLink(
-                        'linux-appimage',
-                        linuxFiles.find(f => f.endsWith('.AppImage'))
-                    );
-                    setLink(
-                        'linux-deb',
-                        linuxFiles.find(f => f.endsWith('.deb'))
-                    );
-                    setLink(
-                        'linux-rpm',
-                        linuxFiles.find(f => f.endsWith('.rpm'))
-                    );
-                    // The rpm target ships starting with the release after
-                    // 0.0.871 — hide the button while the feed predates it,
-                    // so it appears automatically once the first rpm is up.
-                    if (!linuxFiles.some(f => f.endsWith('.rpm'))) {
-                        document.getElementById('linux-rpm').style.display = 'none';
-                    }
-                } catch (error) {
-                    console.error('Failed to fetch download info:', error);
-                    document.getElementById('version-badge').textContent = 'Latest';
-                    document.querySelectorAll('.download-btn').forEach(btn => {
-                        btn.href = 'https://github.com/yetone/alma-releases/releases/latest';
-                        btn.removeAttribute('data-loading');
-                    });
+                    const res = await fetch(`${BASE_URL}/${file}`, { signal: controller.signal });
+                    if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
+                    return await res.text();
+                } finally {
+                    clearTimeout(timer);
                 }
             }
 
-            fetchDownloadInfo();
+            function parseFiles(yaml) {
+                const files = [];
+                for (const line of (yaml || '').split('\n')) {
+                    const match = line.match(/^\s*-\s*url:\s*(.+)$/);
+                    if (match) files.push(match[1].trim());
+                }
+                return files;
+            }
+
+            async function fetchDownloadInfo() {
+                const [macSettled, winSettled, linuxSettled] = await Promise.allSettled([
+                    fetchFeed('latest-mac.yml'),
+                    fetchFeed('latest.yml'),
+                    fetchFeed('latest-linux.yml'),
+                ]);
+
+                // Every platform resolves on its own: one broken feed must not
+                // take the other platforms' download links down with it.
+                const yamlOf = result => (result.status === 'fulfilled' ? result.value : '');
+                const macYaml = yamlOf(macSettled);
+                const winYaml = yamlOf(winSettled);
+                const linuxYaml = yamlOf(linuxSettled);
+
+                if (!macYaml && !winYaml && !linuxYaml) {
+                    console.error('Failed to fetch download info:', macSettled.reason, winSettled.reason, linuxSettled.reason);
+                }
+
+                // Parse version
+                const version = [macYaml, winYaml, linuxYaml]
+                    .map(yaml => yaml.match(/^version:\s*(.+)$/m)?.[1]?.trim())
+                    .find(Boolean);
+                if (version) {
+                    document.getElementById('version-badge').textContent = `v${version}`;
+                }
+
+                const macFiles = parseFiles(macYaml);
+                const winFiles = parseFiles(winYaml);
+                const linuxFiles = parseFiles(linuxYaml);
+
+                // An unmatched artifact keeps the releases-page fallback its
+                // markup already carries instead of becoming unclickable.
+                const setLink = (id, filename) => {
+                    const btn = document.getElementById(id);
+                    if (!btn) return;
+                    if (filename) {
+                        btn.href = `${BASE_URL}/${filename}`;
+                    } else {
+                        btn.href = RELEASES_PAGE;
+                    }
+                };
+
+                setLink(
+                    'mac-arm64-dmg',
+                    macFiles.find(f => f.includes('arm64') && f.endsWith('.dmg'))
+                );
+                setLink(
+                    'mac-x64-dmg',
+                    macFiles.find(f => f.includes('x64') && f.endsWith('.dmg'))
+                );
+                setLink(
+                    'win-x64-exe',
+                    winFiles.find(f => f.endsWith('.exe'))
+                );
+                setLink(
+                    'linux-appimage',
+                    linuxFiles.find(f => f.endsWith('.AppImage'))
+                );
+                setLink(
+                    'linux-deb',
+                    linuxFiles.find(f => f.endsWith('.deb'))
+                );
+                setLink(
+                    'linux-rpm',
+                    linuxFiles.find(f => f.endsWith('.rpm'))
+                );
+                // The rpm target ships starting with the release after
+                // 0.0.871 — hide the button while the feed predates it, so it
+                // appears automatically once the first rpm is up. Only trust
+                // a feed that actually answered.
+                if (linuxYaml && !linuxFiles.some(f => f.endsWith('.rpm'))) {
+                    document.getElementById('linux-rpm').style.display = 'none';
+                }
+            }
+
+            fetchDownloadInfo()
+                .catch(error => console.error('Failed to fetch download info:', error))
+                // Never leave a button dimmed-and-loading: whatever happened,
+                // the links on the page have to end up clickable.
+                .finally(() => {
+                    document.querySelectorAll('.download-btn[data-loading]').forEach(btn => {
+                        btn.removeAttribute('data-loading');
+                    });
+                    const badge = document.getElementById('version-badge');
+                    if (badge && badge.textContent === 'Loading...') badge.textContent = 'Latest';
+                });
 
             // Memory carousel
             (function () {
