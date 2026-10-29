@@ -10,6 +10,7 @@ import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import type { HerdrPane } from '@/lib/herdr/models';
+import { AnnotateDialog, type Annotated } from './AnnotateDialog';
 import { KeyStrip, KeysToggle } from './ScreenView';
 
 interface Attachment {
@@ -28,6 +29,8 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export interface ComposerHandle {
     focus(): void;
+    /** Mark up an image; it comes back as an attachment, with words for it. */
+    annotate(src: string): void;
 }
 
 export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: HerdrPane; placeholder: string; suggestion: string | null; onSent: () => void }>(
@@ -41,14 +44,30 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
         const [dragging, setDragging] = useState(false);
         const field = useRef<HTMLTextAreaElement>(null);
         const picker = useRef<HTMLInputElement>(null);
+        // The image being marked up, and the attachment it will replace.
+        const [annotating, setAnnotating] = useState<{ src: string; replace: string | null } | null>(null);
 
-        useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
+        useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), annotate: src => setAnnotating({ src, replace: null }) }), []);
+
+        const fit = () => {
+            const el = field.current;
+            if (!el) return;
+            el.style.height = 'auto';
+            el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+        };
 
         const canSend = !sending && attachments.every(a => a.path) && (!!text.trim() || attachments.length > 0);
 
-        const upload = async (file: Blob, mime: string, name: string | null, thumbnail: string | null) => {
+        const upload = async (file: Blob, mime: string, name: string | null, thumbnail: string | null, replace: string | null = null) => {
             const id = crypto.randomUUID();
-            setAttachments(list => (list.length >= MAX_ATTACHMENTS ? list : [...list, { id, thumbnail, name, path: null }]));
+            const added = { id, thumbnail, name, path: null };
+            setAttachments(list =>
+                replace && list.some(a => a.id === replace)
+                    ? list.map(a => (a.id === replace ? added : a))
+                    : list.length >= MAX_ATTACHMENTS
+                      ? list
+                      : [...list, added]
+            );
             try {
                 const path = await store.upload(file, mime, name ?? undefined);
                 setAttachments(list => list.map(a => (a.id === id ? { ...a, path } : a)));
@@ -70,6 +89,18 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                 const pasted = image && (!file.name || file.name === 'image.png');
                 void upload(file, file.type || 'application/octet-stream', pasted ? null : file.name, image ? URL.createObjectURL(file) : null);
             }
+        };
+
+        const annotated = ({ image, draft }: Annotated) => {
+            const replace = annotating?.replace ?? null;
+            setAnnotating(null);
+            setError(null);
+            void upload(image, 'image/png', null, URL.createObjectURL(image), replace);
+            if (draft) setText(old => (old.trim() ? `${old.trimEnd()}\n\n${draft}` : draft));
+            requestAnimationFrame(() => {
+                fit();
+                field.current?.focus();
+            });
         };
 
         const send = (message: string) => {
@@ -158,7 +189,15 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                             {attachments.map(a => (
                                 <div key={a.id} className="group relative shrink-0">
                                     {a.thumbnail ? (
-                                        <img src={a.thumbnail} alt="" className="size-14 rounded-xl border border-border/60 object-cover" />
+                                        <button
+                                            type="button"
+                                            disabled={!a.path}
+                                            onClick={() => a.thumbnail && setAnnotating({ src: a.thumbnail, replace: a.id })}
+                                            title={t('herdr.annotate.action')}
+                                            className="block cursor-pointer disabled:cursor-default"
+                                        >
+                                            <img src={a.thumbnail} alt="" className="size-14 rounded-xl border border-border/60 object-cover" />
+                                        </button>
                                     ) : (
                                         <div className="flex h-14 w-[84px] flex-col items-center justify-center gap-1 rounded-xl bg-muted/60 px-1.5">
                                             <FileText className="size-4 text-muted-foreground" />
@@ -188,9 +227,7 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                         value={text}
                         onChange={e => {
                             setText(e.target.value);
-                            const el = e.target;
-                            el.style.height = 'auto';
-                            el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+                            fit();
                         }}
                         onKeyDown={e => {
                             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -234,6 +271,7 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                         </Button>
                     </div>
                 </div>
+                <AnnotateDialog src={annotating?.src ?? null} onClose={() => setAnnotating(null)} onDone={annotated} />
                 <input
                     ref={picker}
                     type="file"

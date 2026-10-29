@@ -4803,6 +4803,16 @@
             "tooBig": "{{name}} は 30 MB を超えています。",
             "suggestionHint": "クリックで送信、右クリックで編集してから送信。"
         },
+        "annotate": {
+            "action": "注釈",
+            "title": "画像に注釈",
+            "header": "画像の注釈（番号は画像上の領域に対応）：",
+            "regionPlaceholder": "ここはどうしましたか？",
+            "notePlaceholder": "補足（任意）",
+            "hint": "画像の該当箇所を囲み、それぞれについて書き添えてください",
+            "add": "メッセージに追加",
+            "loadFailed": "画像を読み込めませんでした。"
+        },
         "restart": {
             "restart": "{{name}} を再起動",
             "restartDetail": "終了して同じセッションを開き直す",

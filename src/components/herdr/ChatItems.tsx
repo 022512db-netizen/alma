@@ -2,7 +2,7 @@
 // replies and thinking, and its tool calls. A port of the iOS client's
 // AgentChatItems and AgentSubagentSheet.
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useContext, useEffect, useState } from 'react';
 import {
     AlertCircle,
     Check,
@@ -16,6 +16,7 @@ import {
     Globe,
     ListChecks,
     Loader2,
+    PenLine,
     Pencil,
     Puzzle,
     Search,
@@ -30,6 +31,7 @@ import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
+import { AnnotateContext } from '@/lib/herdr/annotate';
 import type { HerdrBackend } from '@/lib/herdr/backend';
 import { firstString, imagePathsIn, mediaPath, parseChatPage, type HerdrChatItem, type HerdrQueuedMessage, type HerdrToolCall } from '@/lib/herdr/models';
 
@@ -41,19 +43,33 @@ export const displayQueued = (text: string) => text.replace(/<\/?pasted_content[
 const str = (v: any): string | null => (typeof v === 'string' ? v : null);
 
 function RemoteImage({ backend, src, maxHeight = 260 }: { backend: HerdrBackend; src: string; maxHeight?: number }) {
+    const { t } = useI18n();
+    const annotate = useContext(AnnotateContext);
     const url = backend.url(mediaPath(src));
     const [failed, setFailed] = useState(false);
     if (failed) return null;
     return (
-        <img
-            src={url}
-            alt=""
-            loading="lazy"
-            onError={() => setFailed(true)}
-            onClick={() => void window.lightboxWindow?.open?.({ images: [{ id: url, mediaType: 'image/png', url }], currentIndex: 0 })}
-            className="max-w-full cursor-zoom-in rounded-lg border border-border/60 bg-muted/40 object-contain"
-            style={{ maxHeight }}
-        />
+        <div className="group relative max-w-full">
+            <img
+                src={url}
+                alt=""
+                loading="lazy"
+                onError={() => setFailed(true)}
+                onClick={() => void window.lightboxWindow?.open?.({ images: [{ id: url, mediaType: 'image/png', url }], currentIndex: 0 })}
+                className="max-w-full cursor-zoom-in rounded-lg border border-border/60 bg-muted/40 object-contain"
+                style={{ maxHeight }}
+            />
+            {annotate && (
+                <button
+                    type="button"
+                    onClick={() => annotate(url)}
+                    className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11.5px] text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-black/75 focus-visible:opacity-100"
+                >
+                    <PenLine className="size-3" />
+                    {t('herdr.annotate.action')}
+                </button>
+            )}
+        </div>
     );
 }
 

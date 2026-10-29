@@ -4938,6 +4938,16 @@
             "tooBig": "{{name}} is over 30 MB.",
             "suggestionHint": "Click to send. Right-click to edit first."
         },
+        "annotate": {
+            "action": "Annotate",
+            "title": "Annotate image",
+            "header": "Marks on the image (numbers match the regions):",
+            "regionPlaceholder": "What about this spot?",
+            "notePlaceholder": "Anything else to say (optional)",
+            "hint": "Draw on the image where you mean, then say what each spot is about",
+            "add": "Add to message",
+            "loadFailed": "Couldn't load the image."
+        },
         "restart": {
             "restart": "Restart {{name}}",
             "restartDetail": "Quit and open the same session",

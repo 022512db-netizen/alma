@@ -2,6 +2,7 @@
 // the iOS client's AgentScreenTests.
 
 import { describe, expect, it } from 'vitest';
+import { annotationDraft } from './annotate';
 import { conversations } from './activity';
 import { claudeSuggestion, moving, type HerdrPane, type HerdrSnapshot } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
@@ -231,5 +232,21 @@ describe('conversations', () => {
 
     it('narrows to one project', () => {
         expect(conversations(s, recent, 'w2').map(c => c.tab.id)).toEqual(['c', 'd']);
+    });
+});
+
+describe('annotationDraft', () => {
+    it('lists labelled marks under the header, then the note', () => {
+        const marks = [
+            { index: 1, label: ' too tight ' },
+            { index: 2, label: '' },
+            { index: 21, label: 'misaligned' },
+        ];
+        expect(annotationDraft('Marks:', marks, ' fix both ')).toBe('Marks:\n① too tight\n21. misaligned\n\nfix both');
+    });
+
+    it('is only the note when no mark has words', () => {
+        expect(annotationDraft('Marks:', [{ index: 1, label: ' ' }], 'look here')).toBe('look here');
+        expect(annotationDraft('Marks:', [], '')).toBe('');
     });
 });

@@ -4921,6 +4921,16 @@
             "tooBig": "{{name}} 超过 30 MB。",
             "suggestionHint": "点击发送，右键可先编辑。"
         },
+        "annotate": {
+            "action": "标注",
+            "title": "标注图片",
+            "header": "图上的标注（序号对应图中区域）：",
+            "regionPlaceholder": "这里怎么了？",
+            "notePlaceholder": "补充说明（可选）",
+            "hint": "在图上圈出你说的地方，再写上每处是怎么回事",
+            "add": "加入消息",
+            "loadFailed": "图片加载失败。"
+        },
         "restart": {
             "restart": "重启 {{name}}",
             "restartDetail": "退出并重新打开同一会话",
