@@ -9,6 +9,10 @@ protocols:
 directories:
   buildResources: build
   output: dist-electron
+# Drops other platforms' prebuilt binaries and build-only sources out of the
+# packaged tree before signing. See scripts/after-pack.cjs (v0.4.232 shipped a
+# 1.65 GB bundle and spent 11-21 min per mac build copying it).
+afterPack: scripts/after-pack.cjs
 # Native deps are already rebuilt for Electron in postinstall via
 # @electron/rebuild 4.x (node-gyp 12, VS 2026 capable). electron-builder
 # 26.0.12's own rebuild path uses an @electron/node-gyp fork that cannot

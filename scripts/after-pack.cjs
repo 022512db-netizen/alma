@@ -1,0 +1,112 @@
+/**
+ * electron-builder `afterPack` hook: drop payload the app can never load.
+ *
+ * The packaged app is ~1.65 GB, and every byte of it is copied into app.asar,
+ * hashed for the .blockmap, signed, uploaded to Apple for notarization and
+ * shipped to users. A large slice of that is prebuilt binaries for OTHER
+ * platforms: `onnxruntime-node` alone carries ~180 MB of linux/win32/x64
+ * natives that a darwin-arm64 build never requires, and `better-sqlite3`
+ * ships the sqlite amalgamation sources it only needs at build time.
+ *
+ * v0.4.232 wall clock was 56 min; packaging was 11.7 min on the arm64 runner
+ * and 20.6 min on the x64 one, largely because of this tree.
+ *
+ * Everything pruned here is addressed by path at runtime
+ * (`onnxruntime-node/bin/napi-v3/<platform>/<arch>/…`), so removing the
+ * other platforms' directories cannot break a running app.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+// builder-util's Arch enum
+const ARCH_NAME = { 0: 'ia32', 1: 'x64', 2: 'armv7l', 3: 'arm64', 4: 'universal' };
+
+function dirSize(dir) {
+    let total = 0;
+    let entries;
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+        return 0;
+    }
+    for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        try {
+            if (entry.isDirectory()) total += dirSize(full);
+            else if (entry.isFile()) total += fs.statSync(full).size;
+        } catch {
+            /* raced or unreadable: it is going away anyway */
+        }
+    }
+    return total;
+}
+
+function remove(root, target) {
+    const resolved = path.resolve(target);
+    const rootResolved = path.resolve(root) + path.sep;
+    if (!resolved.startsWith(rootResolved)) {
+        throw new Error(`after-pack: refusing to delete outside node_modules: ${resolved}`);
+    }
+    const freed = dirSize(resolved);
+    fs.rmSync(resolved, { recursive: true, force: true });
+    return freed;
+}
+
+function listDir(dir) {
+    try {
+        return fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    } catch {
+        return [];
+    }
+}
+
+async function afterPack(context) {
+    if (process.env.ALMA_SKIP_AFTERPACK) return;
+    const platform = context.electronPlatformName; // darwin | win32 | linux
+    const arch = ARCH_NAME[context.arch] ?? 'unknown';
+
+    const resourcesDir =
+        platform === 'darwin'
+            ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+            : path.join(context.appOutDir, 'resources');
+
+    const unpackedModules = path.join(resourcesDir, 'app.asar.unpacked', 'node_modules');
+    if (!fs.existsSync(unpackedModules)) return;
+
+    let freed = 0;
+    const notes = [];
+
+    // onnxruntime-node/bin/napi-v3/<platform>/<arch>/{libonnxruntime*,onnxruntime_binding.node}
+    const ortBin = path.join(unpackedModules, 'onnxruntime-node', 'bin', 'napi-v3');
+    for (const other of listDir(ortBin)) {
+        if (other === platform) continue;
+        freed += remove(unpackedModules, path.join(ortBin, other));
+        notes.push(`onnxruntime-node/${other}`);
+    }
+    if (arch !== 'universal') {
+        for (const other of listDir(path.join(ortBin, platform))) {
+            if (other === arch) continue;
+            freed += remove(unpackedModules, path.join(ortBin, platform, other));
+            notes.push(`onnxruntime-node/${platform}/${other}`);
+        }
+    }
+
+    // better-sqlite3 vendors the sqlite sources to compile against; the runtime
+    // only needs build/Release/*.node and its prebuilt bin/.
+    const sqliteDeps = path.join(unpackedModules, 'better-sqlite3', 'deps');
+    if (fs.existsSync(sqliteDeps)) {
+        freed += remove(unpackedModules, sqliteDeps);
+        notes.push('better-sqlite3/deps');
+    }
+
+    if (freed > 0) {
+        console.log(
+            `  • pruned payload  freed=${(freed / 1e6).toFixed(1)} MB for ${platform}/${arch}` +
+                ` (${notes.join(', ')})`
+        );
+    }
+};
+
+module.exports = afterPack;
+module.exports.default = afterPack;
