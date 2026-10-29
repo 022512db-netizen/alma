@@ -447,7 +447,7 @@ private struct AlmaBusy: View {
                 .frame(width: side * 8, height: side * 4)
                 .offset(x: -CGFloat(frame % 8) * side, y: -CGFloat(frame / 8) * side)
                 .frame(width: side, height: side, alignment: .topLeading)
-                .clipShape(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous))
+                .clipped()
         }
         .accessibilityHidden(true)
     }
