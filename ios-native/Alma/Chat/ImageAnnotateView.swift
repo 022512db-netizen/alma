@@ -245,6 +245,9 @@ struct ImageAnnotateView: View {
     let onCancel: () -> Void
     /// Upload + send; throws to keep the page up with the error shown.
     let onApply: @MainActor (ImageAnnotation.Result) async throws -> Void
+    /// Hands the marked-up image to a message being written instead of
+    /// sending it: a mark alone is enough, the words can follow there.
+    var drafting = false
 
     private enum Editing: Equatable {
         case region(UUID)
@@ -265,7 +268,9 @@ struct ImageAnnotateView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var labeledCount: Int { regions.filter { !$0.label.trimmingCharacters(in: .whitespaces).isEmpty }.count }
-    private var canApply: Bool { !applying && (labeledCount > 0 || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+    private var canApply: Bool {
+        !applying && (labeledCount > 0 || (drafting && !regions.isEmpty) || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
     private var color: Color { Color(hex: colorHex) ?? .red }
 
     var body: some View {
@@ -334,9 +339,9 @@ struct ImageAnnotateView: View {
                     if applying {
                         ProgressView().controlSize(.small).tint(.white)
                     } else {
-                        Image(systemName: "paperplane.fill").font(.footnote.weight(.semibold))
+                        Image(systemName: drafting ? "text.badge.plus" : "paperplane.fill").font(.footnote.weight(.semibold))
                     }
-                    Text(applying ? "Sending" : "Apply").font(.subheadline.weight(.semibold))
+                    Text(drafting ? "Add" : applying ? "Sending" : "Apply").font(.subheadline.weight(.semibold))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
@@ -347,7 +352,7 @@ struct ImageAnnotateView: View {
             .floatingChrome(Capsule(), tint: Theme.accent.opacity(canApply ? 0.95 : 0.35))
             .disabled(!canApply)
             .animation(Motion.snappy, value: canApply)
-            .accessibilityLabel("Apply edit")
+            .accessibilityLabel(drafting ? "Add to message" : "Apply edit")
             .accessibilityHint(canApply ? "" : "Mark a spot and describe it first")
         }
         .padding(.horizontal, Theme.Spacing.gutter)
@@ -770,7 +775,8 @@ struct ImageAnnotateView: View {
         let image = image
         let regions = regions
         let marks = regions
-            .filter { !$0.label.trimmingCharacters(in: .whitespaces).isEmpty }
+            // A draft keeps unlabelled marks as numbered lines to fill in.
+            .filter { drafting || !$0.label.trimmingCharacters(in: .whitespaces).isEmpty }
             .map { ImageAnnotation.Result.Mark(index: $0.index, colorHex: $0.colorHex, label: $0.label.trimmingCharacters(in: .whitespaces)) }
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
@@ -844,6 +850,19 @@ enum ImageEditInstruction {
     }
 
     private static let circled = Array("①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳")
+
+    /// The marks and note as words for a message still being written, to an
+    /// agent that may change code rather than the picture: no edit card,
+    /// no instruction to edit the image itself.
+    static func draft(marks: [ImageAnnotation.Result.Mark], note: String) -> String {
+        let lang = Locale.preferredLanguages.first ?? "en"
+        let header = lang.hasPrefix("zh") ? "图上的标注（序号对应图中区域）：" : lang.hasPrefix("ja") ? "画像の注釈（番号は画像上の領域に対応）：" : "Marks on the image (numbers match the regions):"
+        let lines = marks.map { m in "\(m.index >= 1 && m.index <= 20 ? String(circled[m.index - 1]) : "\(m.index).") \(m.label)" }
+        var parts: [String] = []
+        if !lines.isEmpty { parts.append(([header] + lines).joined(separator: "\n")) }
+        if !note.isEmpty { parts.append(note) }
+        return parts.joined(separator: "\n\n")
+    }
 
     static func build(marks: [ImageAnnotation.Result.Mark], note: String, sourcePath: String?) -> String {
         let s = Strings.current

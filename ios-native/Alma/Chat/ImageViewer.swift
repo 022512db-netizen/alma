@@ -20,6 +20,12 @@ final class Lightbox {
         var urls: [String] = []
     }
     var item: Item?
+    /// An annotated image on its way to the message being written.
+    var draft: Draft?
+    struct Draft: Identifiable {
+        let id = UUID()
+        let result: ImageAnnotation.Result
+    }
     /// The conversation's images in reading order, asked for when one opens.
     @ObservationIgnored var gallery: @MainActor () -> [String] = { [] }
 
@@ -36,6 +42,8 @@ struct ImageLightboxView: View {
     /// Annotate & Edit: mark the image up and send it to the AI to change.
     /// Offered only where a chat can receive the result.
     var onEdit: (@MainActor (ImageAnnotation.Result) async throws -> Void)? = nil
+    /// The annotator adds to a message being written rather than sending.
+    var drafts = false
 
     @State private var annotating = false
     @State private var chromeHidden = false
@@ -51,9 +59,11 @@ struct ImageLightboxView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(item: Lightbox.Item, dismiss: @escaping () -> Void, onEdit: (@MainActor (ImageAnnotation.Result) async throws -> Void)? = nil) {
+    init(item: Lightbox.Item, dismiss: @escaping () -> Void, drafts: Bool = false,
+         onEdit: (@MainActor (ImageAnnotation.Result) async throws -> Void)? = nil) {
         self.item = item
         self.dismiss = dismiss
+        self.drafts = drafts
         self.onEdit = onEdit
         let urls = item.urls.isEmpty ? [item.url] : item.urls
         _index = State(initialValue: urls.firstIndex(of: item.url) ?? 0)
@@ -76,7 +86,7 @@ struct ImageLightboxView: View {
             if annotating, let onEdit, let current {
                 ImageAnnotateView(image: current, onCancel: {
                     withAnimation(Motion.snappy) { annotating = false }
-                }, onApply: onEdit)
+                }, onApply: onEdit, drafting: drafts)
                 .transition(.opacity)
                 .zIndex(1)
             } else {

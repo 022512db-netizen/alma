@@ -111,13 +111,28 @@ struct AgentPaneView: View {
             // Seen here, so its notification has done its job.
             .onAppear { AgentNotifications.remove(panes: [paneID]) }
             .fullScreenCover(item: $lightbox.item) { item in
-                ImageLightboxView(item: item, dismiss: { lightbox.item = nil })
+                // Annotate an image and the marked-up copy, with the notes,
+                // goes into the message field to send with what's typed.
+                ImageLightboxView(item: item, dismiss: { lightbox.item = nil }, drafts: true) { result in
+                    lightbox.draft = .init(result: result)
+                    lightbox.item = nil
+                }
             }
             #if DEBUG
             .onAppear {
                 // The desktop sheet for a simulator run: ALMA_DEV_SCREEN=desktop.
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "desktop", desktop == nil {
                     desktop = ScreenLiveModel(app: app)
+                }
+                // An annotated image handed to the field: ALMA_DEV_DRAFT=1.
+                if ProcessInfo.processInfo.environment["ALMA_DEV_DRAFT"] == "1", lightbox.draft == nil {
+                    let image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200)).image { c in
+                        UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+                    }
+                    lightbox.draft = .init(result: ImageAnnotation.Result(
+                        data: image.pngData() ?? Data(), mediaType: "image/png",
+                        marks: [.init(index: 1, colorHex: "#FF3B30", label: "Make this button bigger"), .init(index: 2, colorHex: "#007AFF", label: "")],
+                        note: "Keep the colors"))
                 }
             }
             #endif
@@ -1055,7 +1070,11 @@ private struct AgentComposer: View {
     var focusRequest = 0
     var onSent: () -> Void = {}
 
+    /// Carries an image annotated in the viewer to this field.
+    @Environment(Lightbox.self) private var lightbox
+
     @State private var text = ""
+    @State private var draftFocus = 0
     @State private var picks: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
@@ -1138,7 +1157,7 @@ private struct AgentComposer: View {
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
-                AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest) { images in
+                AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus) { images in
                     for image in images.prefix(6) { Task { await attach(image) } }
                 }
                     .padding(.horizontal, 14)
@@ -1169,6 +1188,14 @@ private struct AgentComposer: View {
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls.prefix(6) { Task { await attach(file: url) } }
+        }
+        .onChange(of: lightbox.draft?.id, initial: true) {
+            guard let result = lightbox.draft?.result else { return }
+            lightbox.draft = nil
+            let words = ImageEditInstruction.draft(marks: result.marks, note: result.note)
+            text = [text.trimmingCharacters(in: .whitespacesAndNewlines), words].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            draftFocus += 1
+            Task { await upload(UIImage(data: result.data), result.data, result.mediaType) }
         }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
