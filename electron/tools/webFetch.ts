@@ -75,6 +75,16 @@ const createFetchWindow = async (): Promise<BrowserWindow> => {
         // Window is still "shown" to avoid anti-bot detection
         x: -99999,
         y: -99999,
+        // macOS pulls a titled window back until 40px of it is on the display,
+        // so the "off-screen" window sat at (-1240, 30): an invisible window
+        // that Stage Manager and Mission Control arranged like any other,
+        // leaving a hole between the user's windows (Discord: 小石堆).
+        // Frameless + enableLargerThanScreen keeps it at -99999.
+        frame: false,
+        enableLargerThanScreen: true,
+        focusable: false,
+        skipTaskbar: true,
+        hasShadow: false,
         opacity: 0,
         show: false,
         title: 'WebFetch',
