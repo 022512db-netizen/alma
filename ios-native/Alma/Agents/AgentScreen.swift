@@ -610,7 +610,7 @@ struct AgentScreenView: View {
         return max(12, Int((viewport.width - Self.inset * 2) / cell))
     }
 
-    var body: some View {
+    private var screen: some View {
         ScrollViewReader { proxy in
             ScrollView(widthMode == .original ? [.horizontal, .vertical] : .vertical) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -627,11 +627,9 @@ struct AgentScreenView: View {
             .defaultScrollAnchor(.bottomLeading)
             .onChange(of: feed.lineCount) { _, _ in proxy.scrollTo("end", anchor: .bottomLeading) }
             .softScrollEdges()
-            // Fill the page whatever the text's width: the columns a
-            // reflowed screen takes come from this size.
+            // Fill the page whatever the text's width.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Surface.background)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
             .gesture(
                 MagnifyGesture()
                     .onChanged { value in
@@ -647,6 +645,17 @@ struct AgentScreenView: View {
                     }
                     .onEnded { _ in pinchBase = nil }
             )
+        }
+    }
+
+    var body: some View {
+        // The size comes from a reader, which takes the room it is offered
+        // and nothing more. Read off the scroll view, it was a loop: the
+        // grid is as wide as the size says, so after a turn from landscape
+        // the old width held the scroll view open and the page stayed
+        // wider than the phone, cut off on both sides.
+        GeometryReader { geo in
+            screen.onChange(of: geo.size, initial: true) { _, size in viewport = size }
         }
         .overlay(alignment: .top) {
             // The size while pinching, gone when the fingers lift.
