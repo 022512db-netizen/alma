@@ -124,7 +124,26 @@ struct ThreadsView: View {
     /// The list's highlighted row on an iPad: the page beside it. Picking
     /// a row opens that page alone, like the phone's list does.
     private var selection: Binding<String?> {
-        Binding(get: { path.first }, set: { id in path = id.map { [$0] } ?? [] })
+        Binding(get: { path.first }, set: { id in steady { path = id.map { [$0] } ?? [] } })
+    }
+
+    /// The split view's visibility as shown or hidden only. On a pick the
+    /// system writes `.doubleColumn` over `.all`, which mean the same with
+    /// two columns, and iPadOS 27 animates that change as the sidebar
+    /// shrinking and growing back. Only a real show or hide gets through.
+    private var columnsShown: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { columns }, set: { v in
+            let shown = v != .detailOnly
+            if shown != (columns != .detailOnly) { columns = shown ? .all : .detailOnly }
+        })
+    }
+
+    /// Swaps the page beside the list in place, the way Mail does: no
+    /// animation for the columns to pick up and play out.
+    private func steady(_ change: () -> Void) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t, change)
     }
 
     /// The pages stacked over the first one in the detail column.
@@ -151,7 +170,7 @@ struct ThreadsView: View {
     }
 
     private var agentSelection: Binding<String?> {
-        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in path = [AgentRoute.home] + (id.map { [$0] } ?? []) })
+        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in steady { path = [AgentRoute.home] + (id.map { [$0] } ?? []) } })
     }
 
     private var agentsDetailPath: Binding<[String]> {
@@ -161,7 +180,7 @@ struct ThreadsView: View {
     var body: some View {
         Group {
             if split {
-                NavigationSplitView(columnVisibility: $columns) {
+                NavigationSplitView(columnVisibility: columnsShown) {
                     Group {
                         if inAgents { agentsList } else { threadList }
                     }
