@@ -40,7 +40,7 @@ struct AgentPaneView: View {
         if let agents = app.agents, let pane = agents.snapshot.pane(paneID) ?? held(agents) {
             // herdr forgets the session for a moment while a restart has the agent
             // quit; stay on the chat through it.
-            let current = mode ?? (pane.hasChat || agents.restarts[pane.id]?.running == true ? .chat : .screen)
+            let current = mode ?? (pane.opensInChat || agents.restarts[pane.id]?.running == true ? .chat : .screen)
             Group {
                 switch current {
                 case .chat:
@@ -67,7 +67,7 @@ struct AgentPaneView: View {
                         title(agents, pane, menu: false)
                     }
                 }
-                if pane.hasChat || agents.restarts[pane.id]?.running == true {
+                if pane.opensInChat || agents.restarts[pane.id]?.running == true {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             Haptics.selection()
@@ -306,6 +306,7 @@ private struct AgentChatView: View {
                 } description: {
                     switch code {
                     case "transcript_not_found": Text("The agent hasn't written anything in this session yet.")
+                    case "no_agent_session" where pane.opensInChat: Text("Send \(pane.agentName) a message to start.")
                     // An Alma on the Mac older than this agent's support.
                     case "unsupported_agent" where pane.agent == "pi" || pane.agent == "codex":
                         Text("Update Alma on your computer to read \(pane.agent == "pi" ? "pi" : "Codex")'s chats here. Use the screen view until then.")

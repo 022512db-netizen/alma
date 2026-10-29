@@ -99,6 +99,13 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         ((sessionAgent == "claude" || sessionAgent == "codex") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
     }
 
+    /// Whether the pane opens as a chat: one with a session, or a new one
+    /// whose agent keeps chats. Codex names its session only with the
+    /// first message, so its new tab starts with an empty chat to write in.
+    var opensInChat: Bool {
+        hasChat || agent == "claude" || agent == "codex" || agent == "pi"
+    }
+
     /// Whether the Mac can quit the agent and open its session again.
     var canRestart: Bool { hasChat && agent != nil }
 
