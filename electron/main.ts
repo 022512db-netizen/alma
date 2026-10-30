@@ -1300,7 +1300,7 @@ function installApplicationMenu() {
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-async function createWindow() {
+async function createWindow(options: { hidden?: boolean } = {}) {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
     installApplicationMenu();
@@ -1313,7 +1313,9 @@ async function createWindow() {
     const isMac = process.platform === 'darwin';
 
     mainWinSquareCorners = isRetroThemeActiveMode();
-    const startHidden = !app.isPackaged && process.env.ALMA_START_HIDDEN === '1';
+    // A theme swap builds the replacement window hidden and shows it only once
+    // it has painted, so the old window is never visibly gone.
+    const startHidden = (!app.isPackaged && process.env.ALMA_START_HIDDEN === '1') || options.hidden === true;
     win = new BrowserWindow({
         width: savedState?.width || defaultWidth,
         height: savedState?.height || defaultHeight,
@@ -1374,7 +1376,7 @@ async function createWindow() {
         if (savedState?.isMaximized && !startHidden) {
             win.maximize();
         }
-    } else {
+    } else if (!options.hidden) {
         win.once('ready-to-show', () => {
             if (!win || win.isDestroyed()) return;
             // Restore maximized BEFORE show to avoid a visible resize.
@@ -1698,6 +1700,8 @@ ipcMain.handle('window-is-fullscreen', event => {
 // window was created with; the renderer pings after applying a theme.
 let mainWinSquareCorners = false;
 let settingsWinSquareCorners = false;
+// Guards against a second swap starting from a rapid light/dark toggle.
+let cornerSwapInFlight = false;
 
 ipcMain.handle('window-sync-corner-style', async () => {
     if (process.platform !== 'darwin') return;
@@ -1709,27 +1713,60 @@ ipcMain.handle('window-sync-corner-style', async () => {
         if (wasVisible) await openSettingsWindow();
     }
 
-    // The main window is titled (native traffic lights) for modern themes and
-    // borderless for retro ones; it must be rebuilt whenever the ACTIVE mode's
-    // theme crosses that line — including a light/dark flip when only one
-    // slot is retro. ThemeContext calls this on every effective-theme change.
-    if (win && !win.isDestroyed() && mainWinSquareCorners !== isRetroThemeActiveMode() && !win.isFullScreen()) {
-        const old = win;
-        const url = old.webContents.getURL();
-        saveWindowState(old);
-        old.destroy();
-        win = null;
-        await createWindow();
+    // The main window keeps native traffic lights for modern themes and a
+    // sharp silhouette for retro ones; `roundedCorners` is a creation-time
+    // option, so crossing that line still needs a new window. What it must NOT
+    // do is show the user a close followed by an open: build the replacement
+    // hidden, let it paint, then drop the old one.
+    //
+    // (A live AppKit corner swap was tried and measured first: setting the
+    // theme frame's layer radius to 0 clips the layer but does NOT remove the
+    // window's rounded silhouette — only creating it with roundedCorners:false
+    // does. Hence the swap stays.)
+    const target = win;
+    if (!target || target.isDestroyed() || mainWinSquareCorners === isRetroThemeActiveMode()) return;
+    if (target.isFullScreen()) return;
+    if (cornerSwapInFlight) return;
+    cornerSwapInFlight = true;
+    try {
+        const url = target.webContents.getURL();
+        const wasMaximized = target.isMaximized();
+        saveWindowState(target);
+        if (!app.isPackaged) console.log(`[CornerStyle] swapping window hidden -> ${isRetroThemeActiveMode() ? 'square' : 'rounded'}`);
+        // Build the replacement FIRST, hidden, and only then drop the old one.
+        await createWindow({ hidden: true });
+        const revived = win;
+        if (!revived || revived.isDestroyed()) {
+            // Creation failed outright — keep the old window rather than
+            // leaving the app windowless.
+            if (!target.isDestroyed()) target.show();
+            return;
+        }
+        await new Promise<void>(resolve => {
+            if (revived.isVisible()) return resolve();
+            const done = () => resolve();
+            revived.once('ready-to-show', done);
+            // Never hang the swap on a renderer that fails to paint.
+            setTimeout(done, 4000);
+        });
+        if (!revived.isDestroyed()) {
+            // createWindow() skips the maximize step for hidden windows.
+            if (wasMaximized) revived.maximize();
+            revived.show();
+            revived.focus();
+        }
         // Restore the route the user was on (hash routing — client side).
         const hash = url?.includes('#') ? url.slice(url.indexOf('#')) : '';
-        if (hash && win) {
-            const target: BrowserWindow = win;
-            target.webContents.once('did-finish-load', () => {
-                if (!target.isDestroyed()) {
-                    target.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash.slice(1))}`).catch(() => {});
+        if (hash) {
+            revived.webContents.once('did-finish-load', () => {
+                if (!revived.isDestroyed()) {
+                    revived.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash.slice(1))}`).catch(() => {});
                 }
             });
         }
+        if (!target.isDestroyed()) target.destroy();
+    } finally {
+        cornerSwapInFlight = false;
     }
 });
 
