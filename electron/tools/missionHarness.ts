@@ -15,6 +15,7 @@ import { createTask, type TaskRecord, type TaskResult, type SubagentType } from 
 import { executeAgentWithCurrentModel } from './agentExecutor';
 import { syncTaskStatusToCrew, syncTaskResultToCrew } from './agentCrewService';
 import { buildPlannerPrompt, buildGeneratorPrompt, buildEvaluatorPrompt, buildSummaryPrompt } from './harnessPrompts';
+import { gradeEvaluation } from './harnessGrading';
 import {
     getMissionArtifactDir,
     writeSpecArtifact,
@@ -390,13 +391,7 @@ async function runEvaluation(
     let feedbackSummary: string | null;
 
     if (evalData?.grades && Array.isArray(evalData.grades)) {
-        grades = evalData.grades.map(g => ({
-            criterionId: g.criterionId || 'unknown',
-            passed: Boolean(g.passed),
-            score: typeof g.score === 'number' ? g.score : 0,
-            feedback: g.feedback || 'No feedback provided',
-        }));
-        overallPassed = typeof evalData.overallPassed === 'boolean' ? evalData.overallPassed : grades.every(g => g.passed);
+        ({ grades, overallPassed } = gradeEvaluation(criteria, evalData));
         feedbackSummary = evalData.feedbackSummary || null;
     } else {
         // Evaluator didn't write the file — treat as failure
