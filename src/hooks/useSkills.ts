@@ -94,6 +94,7 @@ export function useSkills(workspacePath?: string) {
     const personalSkills = data?.filter(skill => skill.source === 'personal') ?? [];
     const claudeCodeSkills = data?.filter(skill => skill.source === 'claude-code') ?? [];
     const codexSkills = data?.filter(skill => skill.source === 'codex') ?? [];
+    const agentsSkills = data?.filter(skill => skill.source === 'agents') ?? [];
     const marketplaceSkills = data?.filter(skill => skill.source === 'marketplace') ?? [];
     const projectSkills = data?.filter(skill => skill.source === 'project') ?? [];
 
@@ -104,6 +105,7 @@ export function useSkills(workspacePath?: string) {
         personalSkills,
         claudeCodeSkills,
         codexSkills,
+        agentsSkills,
         marketplaceSkills,
         projectSkills,
         isLoading,

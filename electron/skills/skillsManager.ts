@@ -21,7 +21,14 @@ export interface SkillMetadata {
 }
 
 // Skill source types
-export type SkillSource = 'personal' | 'project' | 'claude-code' | 'codex' | 'marketplace' | 'bundled';
+export type SkillSource = 'personal' | 'project' | 'claude-code' | 'codex' | 'agents' | 'marketplace' | 'bundled';
+
+/**
+ * The other tools' skill folders Alma reads by default. Someone who assigns
+ * skills per agent elsewhere (magpie) turns a folder off as a whole instead of
+ * disabling its skills one by one (Discord: sunset).
+ */
+export type ExternalSkillFolder = 'claudeCode' | 'codex' | 'agents' | 'claudePlugins';
 
 // Claude Code installed plugins JSON structure
 interface InstalledPluginsJson {
@@ -94,10 +101,12 @@ class SkillsManager {
     private claudePluginsPath: string;
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
+    private getDisabledFolders: () => ExternalSkillFolder[] = () => [];
 
     // Cache management: avoid re-scanning filesystem on every message
     private lastLoadTime = 0;
     private lastWorkspacePath: string | undefined = undefined;
+    private lastDisabledFolders = '';
     private static readonly CACHE_TTL_MS = 30_000; // 30 seconds
 
     constructor() {
@@ -119,6 +128,11 @@ class SkillsManager {
     setDBCallbacks(getStates: GetSkillStatesCallback, saveState: SaveSkillStateCallback): void {
         this.getSkillStates = getStates;
         this.saveSkillState = saveState;
+    }
+
+    /** Where to read which external skill folders are turned off. */
+    setDisabledFoldersSource(getDisabled: () => ExternalSkillFolder[]): void {
+        this.getDisabledFolders = getDisabled;
     }
 
     /**
@@ -417,8 +431,15 @@ class SkillsManager {
     }
 
     async loadSkills(workspacePath?: string): Promise<Skill[]> {
-        // Return cached skills if still valid (same workspace, within TTL)
-        if (this.skills.size > 0 && Date.now() - this.lastLoadTime < SkillsManager.CACHE_TTL_MS && workspacePath === this.lastWorkspacePath) {
+        const disabled = new Set(this.getDisabledFolders());
+        const disabledKey = [...disabled].sort().join(',');
+        // Return cached skills if still valid (same workspace and folders, within TTL)
+        if (
+            this.skills.size > 0 &&
+            Date.now() - this.lastLoadTime < SkillsManager.CACHE_TTL_MS &&
+            workspacePath === this.lastWorkspacePath &&
+            disabledKey === this.lastDisabledFolders
+        ) {
             return Array.from(this.skills.values());
         }
 
@@ -438,19 +459,19 @@ class SkillsManager {
         console.log(`[Skills] Found ${personalSkills.length} personal skills`);
 
         // Scan Claude Code skills
-        const claudeCodeSkills = await this.scanSkillsDirectory(this.claudeCodeSkillsPath, 'claude-code');
+        const claudeCodeSkills = disabled.has('claudeCode') ? [] : await this.scanSkillsDirectory(this.claudeCodeSkillsPath, 'claude-code');
         console.log(`[Skills] Found ${claudeCodeSkills.length} Claude Code skills`);
 
         // Scan OpenAI Codex CLI skills (~/.codex/skills/)
-        const codexSkills = await this.scanSkillsDirectory(this.codexSkillsPath, 'codex');
+        const codexSkills = disabled.has('codex') ? [] : await this.scanSkillsDirectory(this.codexSkillsPath, 'codex');
         console.log(`[Skills] Found ${codexSkills.length} Codex CLI skills`);
 
         // Scan agent skills (skills.sh ecosystem: ~/.agents/skills/)
-        const agentSkills = await this.scanSkillsDirectory(this.agentSkillsPath, 'claude-code');
+        const agentSkills = disabled.has('agents') ? [] : await this.scanSkillsDirectory(this.agentSkillsPath, 'agents');
         console.log(`[Skills] Found ${agentSkills.length} agent skills (skills.sh)`);
 
         // Scan marketplace plugins for skills
-        const marketplaceSkills = await this.scanMarketplacePlugins();
+        const marketplaceSkills = disabled.has('claudePlugins') ? [] : await this.scanMarketplacePlugins();
         console.log(`[Skills] Found ${marketplaceSkills.length} marketplace skills`);
 
         // Scan project skills if workspace provided — <ws>/.claude/skills,
@@ -554,6 +575,7 @@ class SkillsManager {
         // Update cache metadata
         this.lastLoadTime = Date.now();
         this.lastWorkspacePath = workspacePath;
+        this.lastDisabledFolders = disabledKey;
 
         console.log(`[Skills] Loaded ${this.skills.size} total skills`);
 

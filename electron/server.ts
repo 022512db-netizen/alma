@@ -26097,6 +26097,15 @@ Never:
                 databaseService.upsertSkillState(state);
             }
         );
+        skillsManager.setDisabledFoldersSource(() => {
+            try {
+                const row = databaseService.getSettings();
+                const folders = row ? JSON.parse(row.settingsData)?.skillFolders : undefined;
+                return (['claudeCode', 'codex', 'agents', 'claudePlugins'] as const).filter(folder => folders?.[folder] === false);
+            } catch {
+                return [];
+            }
+        });
         skillsManager.loadSkills().catch(error => {
             console.error('[Skills] Background initialization failed:', error);
         });

@@ -231,6 +231,9 @@ export interface AppSettings {
         minToolCalls: number; // Minimum tool calls to trigger analysis (default: 5)
     };
 
+    // Other tools' skill folders Alma reads; false turns one off (default: all on)
+    skillFolders?: Partial<Record<'claudeCode' | 'codex' | 'agents' | 'claudePlugins', boolean>>;
+
     // Tool model settings
     toolModel: {
         model?: string; // Tool model for fast operations like title generation (format: providerId:modelId)

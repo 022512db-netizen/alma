@@ -1,6 +1,6 @@
 // Skill type definitions matching backend
 
-export type SkillSource = 'personal' | 'project' | 'claude-code' | 'codex' | 'marketplace' | 'bundled';
+export type SkillSource = 'personal' | 'project' | 'claude-code' | 'codex' | 'agents' | 'marketplace' | 'bundled';
 
 export interface Skill {
     id: string;

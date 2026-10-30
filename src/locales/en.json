@@ -553,7 +553,8 @@
             "project": "Project Skills",
             "noSkills": "No skills available",
             "selectedCount": "{{count}} skills",
-            "autoSelectedSkills": "Auto-selected skills:"
+            "autoSelectedSkills": "Auto-selected skills:",
+            "agents": "Agent Skills"
         },
         "mcp": {
             "button": "MCP Servers",
@@ -1918,6 +1919,11 @@
             "bundledSkills": "Built-in Skills",
             "personalSkills": "Personal Skills",
             "claudeCodeSkills": "Claude Code Skills",
+            "agentsSkills": "Agent Skills",
+            "folders": {
+                "title": "Skill folders from other tools",
+                "description": "Alma also reads the skills you installed for these tools. Turn a folder off to stop loading its skills in Alma; the folder itself is left alone."
+            },
             "marketplaceSkills": "Marketplace Skills",
             "projectSkills": "Project Skills",
             "viewContent": "View Content",

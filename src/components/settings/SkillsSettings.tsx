@@ -26,6 +26,15 @@ import type { Skill } from '@/types/skill';
 import type { AppSettings } from '@/types';
 import { PathChip } from './PathChip';
 
+type SkillFolder = keyof NonNullable<AppSettings['skillFolders']>;
+
+const SKILL_FOLDERS: { folder: SkillFolder; labelKey: string; label: string; path: string }[] = [
+    { folder: 'claudeCode', labelKey: 'settings.skills.claudeCodeSkills', label: 'Claude Code Skills', path: '~/.claude/skills' },
+    { folder: 'codex', labelKey: 'settings.skills.codexSkills', label: 'Codex CLI', path: '~/.codex/skills' },
+    { folder: 'agents', labelKey: 'settings.skills.agentsSkills', label: 'Agent Skills', path: '~/.agents/skills' },
+    { folder: 'claudePlugins', labelKey: 'settings.skills.marketplaceSkills', label: 'Marketplace Skills', path: '~/.claude/plugins' },
+];
+
 interface SkillsSettingsProps {
     settings?: AppSettings;
     onUpdate?: (updates: Partial<AppSettings>) => void;
@@ -39,6 +48,7 @@ export function SkillsSettings({ settings, onUpdate }: SkillsSettingsProps) {
         personalSkills,
         claudeCodeSkills,
         codexSkills,
+        agentsSkills,
         marketplaceSkills,
         projectSkills,
         isLoading,
@@ -101,17 +111,22 @@ export function SkillsSettings({ settings, onUpdate }: SkillsSettingsProps) {
         [searchQuery]
     );
 
+    // A folder turned off shows no skills right away; the list reloads without it once saved.
+    const skillFolders = settings?.skillFolders;
+    const folderOn = useCallback((folder: SkillFolder) => skillFolders?.[folder] !== false, [skillFolders]);
     const filteredBundled = useMemo(() => filterSkills(bundledSkills), [filterSkills, bundledSkills]);
     const filteredPersonal = useMemo(() => filterSkills(personalSkills), [filterSkills, personalSkills]);
-    const filteredClaudeCode = useMemo(() => filterSkills(claudeCodeSkills), [filterSkills, claudeCodeSkills]);
-    const filteredCodex = useMemo(() => filterSkills(codexSkills), [filterSkills, codexSkills]);
-    const filteredMarketplace = useMemo(() => filterSkills(marketplaceSkills), [filterSkills, marketplaceSkills]);
+    const filteredClaudeCode = useMemo(() => (folderOn('claudeCode') ? filterSkills(claudeCodeSkills) : []), [filterSkills, claudeCodeSkills, folderOn]);
+    const filteredCodex = useMemo(() => (folderOn('codex') ? filterSkills(codexSkills) : []), [filterSkills, codexSkills, folderOn]);
+    const filteredAgents = useMemo(() => (folderOn('agents') ? filterSkills(agentsSkills) : []), [filterSkills, agentsSkills, folderOn]);
+    const filteredMarketplace = useMemo(() => (folderOn('claudePlugins') ? filterSkills(marketplaceSkills) : []), [filterSkills, marketplaceSkills, folderOn]);
     const filteredProject = useMemo(() => filterSkills(projectSkills), [filterSkills, projectSkills]);
     const totalFiltered =
         filteredBundled.length +
         filteredPersonal.length +
         filteredClaudeCode.length +
         filteredCodex.length +
+        filteredAgents.length +
         filteredMarketplace.length +
         filteredProject.length;
 
@@ -258,6 +273,28 @@ export function SkillsSettings({ settings, onUpdate }: SkillsSettingsProps) {
                 </Card>
             )}
 
+            {/* Other tools' skill folders */}
+            {settings && onUpdate && (
+                <Card id="skill-folders" className="mr-4">
+                    <CardHeader className="pb-3">
+                        <CardTitle className="text-sm">{t('settings.skills.folders.title')}</CardTitle>
+                        <CardDescription className="text-xs">{t('settings.skills.folders.description')}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="pt-0 space-y-2">
+                        {SKILL_FOLDERS.map(({ folder, labelKey, label, path }) => (
+                            <div key={folder} className="flex items-center gap-3">
+                                <span className="flex-1 text-left text-sm">{t(labelKey, label)}</span>
+                                <PathChip path={path} className="max-w-[200px]" />
+                                <Switch
+                                    checked={folderOn(folder)}
+                                    onCheckedChange={checked => onUpdate({ skillFolders: { ...skillFolders, [folder]: checked } })}
+                                />
+                            </div>
+                        ))}
+                    </CardContent>
+                </Card>
+            )}
+
             {/* Header */}
             <div className="flex items-center justify-between pr-4">
                 <div>
@@ -367,6 +404,20 @@ export function SkillsSettings({ settings, onUpdate }: SkillsSettingsProps) {
                                     </Badge>
                                 </div>
                                 <div className="space-y-2">{filteredCodex.map(renderSkillCard)}</div>
+                            </div>
+                        )}
+
+                        {/* Agent Skills (skills.sh) */}
+                        {filteredAgents.length > 0 && (
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Terminal size={14} />
+                                    <span>{t('settings.skills.agentsSkills', 'Agent Skills')}</span>
+                                    <Badge variant="secondary" className="text-xs">
+                                        {filteredAgents.length}
+                                    </Badge>
+                                </div>
+                                <div className="space-y-2">{filteredAgents.map(renderSkillCard)}</div>
                             </div>
                         )}
 

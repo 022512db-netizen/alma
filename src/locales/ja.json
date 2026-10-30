@@ -520,7 +520,8 @@
             "project": "プロジェクトスキル",
             "noSkills": "利用可能なスキルがありません",
             "selectedCount": "{{count}}個のスキル",
-            "autoSelectedSkills": "自動選択されたスキル:"
+            "autoSelectedSkills": "自動選択されたスキル:",
+            "agents": "Agent Skills"
         },
         "mcp": {
             "button": "MCPサーバー",
@@ -1805,6 +1806,11 @@
             "bundledSkills": "内蔵スキル",
             "personalSkills": "個人スキル",
             "claudeCodeSkills": "Claude Code スキル",
+            "agentsSkills": "Agent Skills",
+            "folders": {
+                "title": "他のツールのスキルフォルダ",
+                "description": "Alma はこれらのツール用にインストールしたスキルも読み込みます。オフにしたフォルダのスキルは Alma で読み込まれなくなります。フォルダ自体は変更されません。"
+            },
             "marketplaceSkills": "マーケットプレイススキル",
             "projectSkills": "プロジェクトスキル",
             "viewContent": "内容を表示",

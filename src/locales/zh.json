@@ -551,7 +551,8 @@
             "project": "项目技能",
             "noSkills": "暂无可用技能",
             "selectedCount": "{{count}} 个技能",
-            "autoSelectedSkills": "自动选择的技能："
+            "autoSelectedSkills": "自动选择的技能：",
+            "agents": "Agent Skills"
         },
         "mcp": {
             "button": "MCP 服务器",
@@ -1916,6 +1917,11 @@
             "bundledSkills": "内置技能",
             "personalSkills": "个人技能",
             "claudeCodeSkills": "Claude Code 技能",
+            "agentsSkills": "Agent Skills",
+            "folders": {
+                "title": "其他工具的技能目录",
+                "description": "Alma 默认也会读取你给这些工具装的技能。关掉某个目录，Alma 就不再加载里面的技能，目录本身不受影响。"
+            },
             "marketplaceSkills": "应用商店技能",
             "projectSkills": "项目技能",
             "viewContent": "查看内容",

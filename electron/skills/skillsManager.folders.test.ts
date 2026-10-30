@@ -1,0 +1,41 @@
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const home = await vi.hoisted(async () => {
+    const nodeFs = await import('fs');
+    const nodeOs = await import('os');
+    const nodePath = await import('path');
+    return nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'alma-skill-folders-'));
+});
+vi.mock('electron', () => ({ app: { getPath: () => home, getAppPath: () => home, isPackaged: false } }));
+
+import { skillsManager, type ExternalSkillFolder } from './skillsManager';
+
+function writeSkill(dir: string, name: string) {
+    fs.mkdirSync(path.join(home, dir, name), { recursive: true });
+    fs.writeFileSync(path.join(home, dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} skill\n---\nbody\n`);
+}
+
+describe('external skill folders', () => {
+    writeSkill('.claude/skills', 'from-claude');
+    writeSkill('.codex/skills', 'from-codex');
+    writeSkill('.agents/skills', 'from-agents');
+    afterAll(() => fs.rmSync(home, { recursive: true, force: true }));
+
+    let disabled: ExternalSkillFolder[] = [];
+    skillsManager.setDisabledFoldersSource(() => disabled);
+    const sources = async () => Object.fromEntries((await skillsManager.loadSkills()).map(s => [s.name, s.source]));
+
+    it('labels ~/.agents/skills as agent skills, not Claude Code', async () => {
+        expect(await sources()).toMatchObject({ 'from-claude': 'claude-code', 'from-codex': 'codex', 'from-agents': 'agents' });
+    });
+
+    it('stops reading a folder that is turned off, without waiting for the cache', async () => {
+        disabled = ['codex', 'agents'];
+        const loaded = await sources();
+        expect(loaded['from-claude']).toBe('claude-code');
+        expect(loaded).not.toHaveProperty('from-codex');
+        expect(loaded).not.toHaveProperty('from-agents');
+    });
+});
