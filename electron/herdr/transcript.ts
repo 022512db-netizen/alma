@@ -199,7 +199,8 @@ export class HerdrTranscript {
             // The recap Claude Code writes when the user comes back to an idle
             // session: where things stand and what's next.
             if (recap && e?.type === 'system' && e.subtype === 'away_summary' && !e.isSidechain) {
-                const text = typeof e.content === 'string' ? e.content.trim() : '';
+                // Claude Code ends each recap with a hint for its own UI.
+                const text = typeof e.content === 'string' ? e.content.replace(/\s*\(disable recaps in \/config\)\s*$/, '').trim() : '';
                 if (text) out.push({ id: e.uuid ?? '', kind: 'recap', time: e.timestamp || undefined, text: truncate(text, 4000) });
                 continue;
             }

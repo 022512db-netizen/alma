@@ -153,7 +153,7 @@ describe('HerdrTranscript', () => {
         const { transcript } = writeTranscript(
             `{"type":"user","uuid":"u1","message":{"role":"user","content":"ship it"}}`,
             `{"type":"system","subtype":"turn_duration","uuid":"d1","durationMs":1000}`,
-            `{"type":"system","subtype":"away_summary","uuid":"r1","content":"  Shipped 0.4.257; next I'll check the build.  ","timestamp":"2026-10-30T10:00:00.000Z"}`,
+            `{"type":"system","subtype":"away_summary","uuid":"r1","content":"  Shipped 0.4.257; next I'll check the build. (disable recaps in /config) ","timestamp":"2026-10-30T10:00:00.000Z"}`,
             `{"type":"system","subtype":"away_summary","uuid":"r2","isSidechain":true,"content":"a subagent's"}`,
             `{"type":"user","uuid":"u2","message":{"role":"user","content":"thanks"}}`
         );
