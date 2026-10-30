@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { isShadowRootName, resolveInsideWorkspace } from './workspaceShadow';
 import fs from 'node:fs/promises';
-import { watch as fsWatch, type FSWatcher } from 'node:fs';
+import { watch as fsWatch, type Dirent, type FSWatcher } from 'node:fs';
 import { resolveHostIdForPath } from './remote/remoteHostService';
 import { getRemoteDaemon } from './remote/daemonManager';
 
@@ -311,16 +311,16 @@ export function buildFileTreeShared(workspacePath: string, options: BuildFileTre
 }
 
 // Build file tree for a workspace directory
-export async function buildFileTree(
-    workspacePath: string,
-    relativePath: string = '',
-    options: BuildFileTreeOptions = {},
-    budget: { left: number; warned?: boolean } = { left: options.maxEntries ?? FILE_TREE_MAX_ENTRIES }
-): Promise<FileTreeNode[]> {
+//
+// Breadth-first: past the entry cap, what is cut is the deepest level, never
+// a later sibling. Depth-first, one big early folder spent the whole cap and
+// every top-level folder after it went missing (Discord: Ethan).
+export async function buildFileTree(workspacePath: string, relativePath: string = '', options: BuildFileTreeOptions = {}): Promise<FileTreeNode[]> {
     const { showHiddenFiles = false } = options;
+    const maxEntries = options.maxEntries ?? FILE_TREE_MAX_ENTRIES;
 
     // Remote workspace: the daemon walks the whole tree host-side in one round
-    // trip. Only checked at the top-level call — local recursion skips the lookup.
+    // trip.
     if (relativePath === '') {
         const hostId = resolveHostIdForPath(workspacePath);
         if (hostId) {
@@ -328,95 +328,94 @@ export async function buildFileTree(
         }
     }
 
-    const fullPath = path.join(workspacePath, relativePath);
-    const entries = await fs.readdir(fullPath, { withFileTypes: true });
-
-    const nodes: FileTreeNode[] = [];
-
-    for (const entry of entries) {
-        if (budget.left <= 0) {
-            if (!budget.warned) {
-                budget.warned = true;
-                console.warn(`[FileTree] ${workspacePath}: over ${options.maxEntries ?? FILE_TREE_MAX_ENTRIES} entries, tree truncated`);
-            }
-            break;
-        }
-
-        // Skip hidden files unless showHiddenFiles is enabled
-        if (!showHiddenFiles && entry.name.startsWith('.')) {
-            continue;
-        }
-
-        // Always skip common build directories
-        // `.alma-snapshots` is Alma's own object store (hundreds of thousands of
-        // files in a busy workspace) and `.git` is git's: neither is the user's
-        // tree, even with hidden files shown.
-        if (
-            entry.name === 'node_modules' ||
-            entry.name === 'dist' ||
-            entry.name === 'build' ||
-            entry.name === '.next' ||
-            entry.name === '.cache' ||
-            entry.name === '.alma-snapshots' ||
-            entry.name === '.git'
-        ) {
-            continue;
-        }
-
-        // Shadow trees left by the join() bug above: a mirror of the machine's
-        // filesystem root sitting at the workspace root. Skipped rather than
-        // deleted — they are on the user's disk, and removing files nobody
-        // asked us to remove is a worse failure than showing none.
-        if (entry.isDirectory() && isShadowRootName(entry.name, relativePath === '' ? 0 : 1)) {
-            console.warn(
-                `[FileTree] Skipping shadow directory ${path.join(workspacePath, entry.name)} — an absolute path was folded into this workspace. Safe to delete.`
-            );
-            continue;
-        }
-
-        const entryRelativePath = path.join(relativePath, entry.name);
-        const entryFullPath = path.join(fullPath, entry.name);
-
-        if (entry.isDirectory()) {
-            budget.left--;
-            const children = await buildFileTree(workspacePath, entryRelativePath, options, budget);
-            nodes.push({
-                name: entry.name,
-                path: entryRelativePath,
-                type: 'directory',
-                children,
-            });
-        } else if (entry.isFile()) {
-            budget.left--;
+    const root: FileTreeNode[] = [];
+    let left = maxEntries;
+    let level: { relativePath: string; nodes: FileTreeNode[] }[] = [{ relativePath, nodes: root }];
+    while (level.length > 0 && left > 0) {
+        const next: typeof level = [];
+        for (const dir of level) {
+            if (left <= 0) break;
+            const fullPath = path.join(workspacePath, dir.relativePath);
+            let entries: Dirent[];
             try {
-                const stats = await fs.stat(entryFullPath);
-                nodes.push({
-                    name: entry.name,
-                    path: entryRelativePath,
-                    type: 'file',
-                    size: stats.size,
-                    modifiedAt: stats.mtime.toISOString(),
-                });
-            } catch {
-                // Skip files we can't stat
-                nodes.push({
-                    name: entry.name,
-                    path: entryRelativePath,
-                    type: 'file',
-                });
+                entries = await fs.readdir(fullPath, { withFileTypes: true });
+            } catch (err) {
+                // The root must exist; a subfolder that vanished or is unreadable is shown empty.
+                if (dir.nodes === root) throw err;
+                continue;
             }
+            for (const entry of entries) {
+                if (left <= 0) break;
+
+                // Skip hidden files unless showHiddenFiles is enabled
+                if (!showHiddenFiles && entry.name.startsWith('.')) {
+                    continue;
+                }
+
+                // Always skip common build directories
+                // `.alma-snapshots` is Alma's own object store (hundreds of thousands of
+                // files in a busy workspace) and `.git` is git's: neither is the user's
+                // tree, even with hidden files shown.
+                if (
+                    entry.name === 'node_modules' ||
+                    entry.name === 'dist' ||
+                    entry.name === 'build' ||
+                    entry.name === '.next' ||
+                    entry.name === '.cache' ||
+                    entry.name === '.alma-snapshots' ||
+                    entry.name === '.git'
+                ) {
+                    continue;
+                }
+
+                // Shadow trees left by the join() bug above: a mirror of the machine's
+                // filesystem root sitting at the workspace root. Skipped rather than
+                // deleted — they are on the user's disk, and removing files nobody
+                // asked us to remove is a worse failure than showing none.
+                if (entry.isDirectory() && isShadowRootName(entry.name, dir.relativePath === '' ? 0 : 1)) {
+                    console.warn(
+                        `[FileTree] Skipping shadow directory ${path.join(workspacePath, entry.name)} — an absolute path was folded into this workspace. Safe to delete.`
+                    );
+                    continue;
+                }
+
+                const entryRelativePath = path.join(dir.relativePath, entry.name);
+
+                if (entry.isDirectory()) {
+                    left--;
+                    const children: FileTreeNode[] = [];
+                    dir.nodes.push({ name: entry.name, path: entryRelativePath, type: 'directory', children });
+                    next.push({ relativePath: entryRelativePath, nodes: children });
+                } else if (entry.isFile()) {
+                    left--;
+                    try {
+                        const stats = await fs.stat(path.join(fullPath, entry.name));
+                        dir.nodes.push({
+                            name: entry.name,
+                            path: entryRelativePath,
+                            type: 'file',
+                            size: stats.size,
+                            modifiedAt: stats.mtime.toISOString(),
+                        });
+                    } catch {
+                        // Skip files we can't stat
+                        dir.nodes.push({ name: entry.name, path: entryRelativePath, type: 'file' });
+                    }
+                }
+            }
+            // Sort: directories first, then files, both alphabetically
+            dir.nodes.sort((a, b) => {
+                if (a.type !== b.type) {
+                    return a.type === 'directory' ? -1 : 1;
+                }
+                return a.name.localeCompare(b.name);
+            });
         }
+        level = next;
     }
+    if (left <= 0) console.warn(`[FileTree] ${workspacePath}: over ${maxEntries} entries, tree truncated`);
 
-    // Sort: directories first, then files, both alphabetically
-    nodes.sort((a, b) => {
-        if (a.type !== b.type) {
-            return a.type === 'directory' ? -1 : 1;
-        }
-        return a.name.localeCompare(b.name);
-    });
-
-    return nodes;
+    return root;
 }
 
 // Default text-preview size limit. Above this we refuse to read the whole file into a

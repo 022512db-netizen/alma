@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { shouldIgnore } from './fileWatcher';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildFileTree, shouldIgnore } from './fileWatcher';
 
 describe('file watcher ignore rules', () => {
     it('ignores build and VCS directories by whole segment', () => {
@@ -19,5 +22,27 @@ describe('file watcher ignore rules', () => {
         expect(shouldIgnore('src/layout/index.tsx')).toBe(false);
         expect(shouldIgnore('builder/config.ts')).toBe(false);
         expect(shouldIgnore('16.银行对账单[打印]及银行流水/2025年银行对账单（全年12个月合并版）.pdf')).toBe(false);
+    });
+});
+
+describe('buildFileTree', () => {
+    it('cuts the deepest level at the entry cap, not later top-level folders', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filetree-'));
+        try {
+            for (const dir of ['a', 'b', 'c']) fs.mkdirSync(path.join(root, dir));
+            for (let i = 0; i < 10; i++) fs.writeFileSync(path.join(root, 'a', `f${i}.txt`), '');
+            fs.writeFileSync(path.join(root, 'c', 'last.txt'), '');
+            fs.writeFileSync(path.join(root, 'top.txt'), '');
+
+            const tree = await buildFileTree(root, '', { maxEntries: 6 });
+            expect(tree.map(n => n.name)).toEqual(['a', 'b', 'c', 'top.txt']);
+            expect(tree[0].children).toHaveLength(2);
+
+            const full = await buildFileTree(root);
+            expect(full[0].children).toHaveLength(10);
+            expect(full[2].children?.map(n => n.path)).toEqual([path.join('c', 'last.txt')]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
     });
 });
