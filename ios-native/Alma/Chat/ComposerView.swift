@@ -49,6 +49,10 @@ struct ComposerView: View {
         let filename: String
     }
 
+    /// Unsent attachments per thread, beside the text ComposerDrafts keeps,
+    /// so leaving the chat doesn't drop them. Held while the app runs.
+    @MainActor private static var keptAttachments: [String: [ComposerAttachment]] = [:]
+
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
@@ -171,7 +175,11 @@ struct ComposerView: View {
             // Text being edited is the old message, not the draft.
             if model.editing == nil, let draftKey { ComposerDrafts.save(draftKey, ComposerReferences.materialize(new, tokens: tokens)) }
         }
-        .onAppear { if text.isEmpty, model.editing == nil { restoreDraft() } }
+        .onChange(of: attachments.map(\.id)) {
+            guard model.editing == nil, let draftKey else { return }
+            Self.keptAttachments[draftKey] = attachments.isEmpty ? nil : attachments
+        }
+        .onAppear { if text.isEmpty, attachments.isEmpty, model.editing == nil { restoreDraft() } }
         .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .any(of: [.images, .videos]))
@@ -352,9 +360,11 @@ struct ComposerView: View {
         focused = false
     }
 
-    /// Put the thread's unsent text back into the field.
+    /// Put the thread's unsent text and attachments back into the field.
     private func restoreDraft() {
-        guard let draftKey, let saved = ComposerDrafts.load(draftKey) else { return }
+        guard let draftKey else { return }
+        if attachments.isEmpty, let kept = Self.keptAttachments[draftKey] { attachments = kept }
+        guard let saved = ComposerDrafts.load(draftKey) else { return }
         let (plain, refs) = ComposerReferences.unmaterialize(saved)
         tokens = refs
         text = plain

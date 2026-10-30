@@ -1120,6 +1120,46 @@ private struct AgentPromptBanner: View {
 // MARK: - Composer
 
 /// Text and photos for the agent.
+/// What's typed and attached in an agent's composer but not sent, per pane,
+/// so leaving the chat and coming back finds it there. The text is also
+/// kept across launches; attachments (already on the computer, or still
+/// going up) last while the app runs.
+@MainActor
+private enum AgentComposerDrafts {
+    private static let key = "agent.composer.drafts"
+    private static var kept: [String: (text: String, attachments: [AgentComposer.Attachment])] = [:]
+
+    static func load(_ pane: String) -> (text: String, attachments: [AgentComposer.Attachment]) {
+        if let draft = kept[pane] { return draft }
+        let text = (UserDefaults.standard.dictionary(forKey: key) as? [String: String])?[pane] ?? ""
+        return (text, [])
+    }
+
+    static func save(_ pane: String, text: String, attachments: [AgentComposer.Attachment]) {
+        kept[pane] = text.isEmpty && attachments.isEmpty ? nil : (text, attachments)
+        saveText(pane, text)
+    }
+
+    static func saveText(_ pane: String, _ text: String) {
+        let d = UserDefaults.standard
+        var all = (d.dictionary(forKey: key) as? [String: String]) ?? [:]
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard all.removeValue(forKey: pane) != nil else { return }
+        } else {
+            guard all[pane] != text else { return }
+            all[pane] = text
+        }
+        d.set(all, forKey: key)
+    }
+
+    /// An upload that ends after the composer has gone lands in the kept draft.
+    static func patch(_ pane: String, _ change: (inout [AgentComposer.Attachment]) -> Void) {
+        guard var draft = kept[pane] else { return }
+        change(&draft.attachments)
+        kept[pane] = draft.text.isEmpty && draft.attachments.isEmpty ? nil : draft
+    }
+}
+
 private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane
@@ -1143,6 +1183,7 @@ private struct AgentComposer: View {
     @State private var error: String?
     @State private var showKeys = false
     @State private var dictation = Dictation()
+    @State private var restored = false
 
     struct Attachment: Identifiable {
         let id = UUID()
@@ -1297,7 +1338,18 @@ private struct AgentComposer: View {
             draftFocus += 1
             Task { await upload(UIImage(data: result.data), result.data, result.mediaType) }
         }
-        .onDisappear { dictation.cancel() }
+        .onAppear {
+            guard !restored else { return }
+            restored = true
+            let draft = AgentComposerDrafts.load(pane.id)
+            if text.isEmpty { text = draft.text }
+            if attachments.isEmpty { attachments = draft.attachments }
+        }
+        .onChange(of: text) { AgentComposerDrafts.saveText(pane.id, text) }
+        .onDisappear {
+            dictation.cancel()
+            AgentComposerDrafts.save(pane.id, text: text, attachments: attachments)
+        }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
             picks = []
@@ -1392,9 +1444,9 @@ private struct AgentComposer: View {
             attachments[i].name = video.name
             attachment = attachments[i]
             let path = try await agents.upload(file: video.url, mimeType: "video/mp4", name: video.name)
-            if let i = attachments.firstIndex(where: { $0.id == attachment.id }) { attachments[i].path = path }
+            uploaded(attachment.id, path)
         } catch {
-            attachments.removeAll { $0.id == attachment.id }
+            dropped(attachment.id)
             self.error = error.localizedDescription
         }
     }
@@ -1434,11 +1486,24 @@ private struct AgentComposer: View {
         Haptics.selection()
         do {
             let path = try await agents.upload(body, mimeType: mime, name: name)
-            if let i = attachments.firstIndex(where: { $0.id == attachment.id }) { attachments[i].path = path }
+            uploaded(attachment.id, path)
         } catch {
-            attachments.removeAll { $0.id == attachment.id }
+            dropped(attachment.id)
             self.error = error.localizedDescription
         }
+    }
+
+    /// Lands in the field, or in the kept draft if the chat was left meanwhile.
+    private func uploaded(_ id: UUID, _ path: String) {
+        if let i = attachments.firstIndex(where: { $0.id == id }) { attachments[i].path = path }
+        AgentComposerDrafts.patch(pane.id) { list in
+            if let i = list.firstIndex(where: { $0.id == id }) { list[i].path = path }
+        }
+    }
+
+    private func dropped(_ id: UUID) {
+        attachments.removeAll { $0.id == id }
+        AgentComposerDrafts.patch(pane.id) { $0.removeAll { $0.id == id } }
     }
 
     private func submit() {

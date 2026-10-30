@@ -57,6 +57,33 @@ declare global {
     }
 }
 
+// The unsent new chat: what's typed, its @ references and attachments,
+// kept when the page is left so coming back finds it. The text also
+// survives a restart; attachments last as long as the window.
+const NEW_CHAT_DRAFT_KEY = 'alma.newChat.draft';
+let newChatDraft: { input: string; referenceTokens: ComposerReferenceToken[]; attachedFiles: AttachmentDraft[] } | null = null;
+
+function loadNewChatDraft() {
+    if (newChatDraft) return newChatDraft;
+    let input = '';
+    try {
+        input = localStorage.getItem(NEW_CHAT_DRAFT_KEY) ?? '';
+    } catch {
+        // storage unavailable: the draft lasts only while the window does
+    }
+    return { input, referenceTokens: [], attachedFiles: [] };
+}
+
+function saveNewChatDraft(draft: NonNullable<typeof newChatDraft>) {
+    newChatDraft = draft.input || draft.attachedFiles.length ? draft : null;
+    try {
+        if (draft.input) localStorage.setItem(NEW_CHAT_DRAFT_KEY, draft.input);
+        else localStorage.removeItem(NEW_CHAT_DRAFT_KEY);
+    } catch {
+        // storage unavailable: the draft lasts only while the window does
+    }
+}
+
 export function Main() {
     const { t } = useI18n();
     const navigate = useNavigate();
@@ -104,10 +131,16 @@ export function Main() {
         }
     }, [settings?.chat?.defaultSkillSelection]);
 
-    const [input, setInput] = useState('');
-    const [referenceTokens, setReferenceTokens] = useState<ComposerReferenceToken[]>([]);
-    const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
+    const [initialDraft] = useState(loadNewChatDraft);
+    const [input, setInput] = useState(initialDraft.input);
+    const [referenceTokens, setReferenceTokens] = useState<ComposerReferenceToken[]>(initialDraft.referenceTokens);
+    const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>(initialDraft.attachedFiles);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    // Mid-submit the composer is emptied for the hand-off; the draft keeps
+    // its contents until the thread exists, and a failed submit restores them.
+    useEffect(() => {
+        if (!isSubmitting) saveNewChatDraft({ input, referenceTokens, attachedFiles });
+    }, [input, referenceTokens, attachedFiles, isSubmitting]);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
 
     // Enabled-skill lookup for the submit-time skills snapshot and the
@@ -649,6 +682,7 @@ export function Main() {
                 // VirtualizedMessageList's user-d{depth} keying preserves
                 // React identity across the optimistic→real swap, so that
                 // first-mount decision sticks for the lifetime of the card.
+                saveNewChatDraft({ input: '', referenceTokens: [], attachedFiles: [] });
                 navigate(`/chat/${finalThread.id}`);
                 setTimeout(() => {
                     chatThreadManager.focusThread(finalThread.id);

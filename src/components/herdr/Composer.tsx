@@ -2,7 +2,7 @@
 // and the message carries their paths there. A port of the iOS client's
 // AgentComposer.
 
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ArrowUp, FileText, Loader2, Paperclip, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,45 @@ const MAX_FILE = 30_000_000;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+// What's typed and attached but not sent, per pane, so leaving the page (or
+// the pane) and coming back finds it still there. Attachments live only as
+// long as the window; the text is kept across restarts too.
+interface Draft {
+    text: string;
+    attachments: Attachment[];
+}
+const drafts = new Map<string, Draft>();
+const TEXT_KEY = (key: string) => `herdr.composer.draft:${key}`;
+
+function loadDraft(key: string): Draft {
+    const kept = drafts.get(key);
+    if (kept) return kept;
+    let text = '';
+    try {
+        text = localStorage.getItem(TEXT_KEY(key)) ?? '';
+    } catch {
+        // storage unavailable: the draft lasts only while the window does
+    }
+    return { text, attachments: [] };
+}
+
+function saveDraft(key: string, draft: Draft) {
+    if (draft.text || draft.attachments.length) drafts.set(key, draft);
+    else drafts.delete(key);
+    try {
+        if (draft.text) localStorage.setItem(TEXT_KEY(key), draft.text);
+        else localStorage.removeItem(TEXT_KEY(key));
+    } catch {
+        // storage unavailable: the draft lasts only while the window does
+    }
+}
+
+/** An upload that finishes after the composer has gone lands in the kept draft. */
+function patchDraftAttachments(key: string, change: (list: Attachment[]) => Attachment[]) {
+    const kept = drafts.get(key);
+    if (kept) saveDraft(key, { ...kept, attachments: change(kept.attachments) });
+}
+
 export interface ComposerHandle {
     focus(): void;
     /** Mark up an image; it comes back as an attachment, with words for it. */
@@ -40,8 +79,23 @@ export interface ComposerHandle {
 export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: HerdrPane; placeholder: string; suggestion: string | null; onSent: () => void }>(
     function Composer({ store, pane, placeholder, suggestion, onSent }, ref) {
         const { t } = useI18n();
-        const [text, setText] = useState('');
-        const [attachments, setAttachments] = useState<Attachment[]>([]);
+        const draftKey = `${store.backend.hostId}:${pane.id}`;
+        const [initial] = useState(() => loadDraft(draftKey));
+        const [text, setText] = useState(initial.text);
+        const [attachments, setAttachmentsState] = useState<Attachment[]>(initial.attachments);
+        const mounted = useRef(true);
+        useEffect(() => {
+            mounted.current = true;
+            return () => {
+                mounted.current = false;
+            };
+        }, []);
+        useEffect(() => saveDraft(draftKey, { text, attachments }), [draftKey, text, attachments]);
+        // Upload results may come back after the composer unmounts; then they patch the kept draft.
+        const setAttachments = (change: (list: Attachment[]) => Attachment[]) => {
+            if (mounted.current) setAttachmentsState(change);
+            else patchDraftAttachments(draftKey, change);
+        };
         const [sending, setSending] = useState(false);
         const [error, setError] = useState<string | null>(null);
         const [showKeys, setShowKeys] = useState(false);
@@ -68,6 +122,11 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
             el.style.height = 'auto';
             el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
         };
+
+        // A restored draft needs its height up front, not on the first keystroke.
+        useEffect(() => {
+            if (initial.text) fit();
+        }, [initial]);
 
         const canSend = !sending && attachments.every(a => a.path) && (!!text.trim() || attachments.length > 0);
 
@@ -126,7 +185,7 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                 try {
                     await store.prompt(pane, message);
                     setText('');
-                    setAttachments([]);
+                    setAttachments(() => []);
                     onSent();
                 } catch (e) {
                     setError(errorText(e));
