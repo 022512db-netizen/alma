@@ -29,12 +29,25 @@ export function SidebarSideToggle({ className }: { className?: string }) {
         const thumb = thumbRef.current;
         if (!thumb) return;
         const at = (side: boolean) => (side ? 'translateX(100%)' : 'translateX(0)');
-        if (!thumb.style.transform && shownAgents !== null && shownAgents !== agents) {
-            thumb.style.transform = at(shownAgents);
-            void thumb.offsetWidth; // commit the start so the change transitions
-        }
-        thumb.style.transform = at(agents);
+        const from = shownAgents;
         shownAgents = agents;
+        if (thumb.style.transform || from === null || from === agents) {
+            thumb.style.transform = at(agents);
+            return;
+        }
+        // A new sidebar: start at the side it came from, and slide only once
+        // that has been painted. Alma's sidebar takes long enough to mount
+        // that a transition started now would be over before the first frame.
+        thumb.style.transform = at(from);
+        let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => {
+                thumb.style.transform = at(agents);
+            });
+        });
+        return () => {
+            cancelAnimationFrame(frame);
+            thumb.style.transform = at(agents);
+        };
     }, [agents]);
 
     useEffect(() => {
@@ -68,12 +81,22 @@ export function SidebarSideToggle({ className }: { className?: string }) {
                     agents === side ? 'opacity-100' : 'opacity-60 grayscale group-hover:opacity-90'
                 )}
             />
-            <span>{label}</span>
-            {!!badge && (
-                <span className="min-w-4 rounded-full bg-foreground/[0.08] px-1 text-[10px] font-semibold leading-4 text-foreground/80 tabular-nums">
-                    {badge}
-                </span>
-            )}
+            {/* The count hangs off the label, outside the layout, so the
+                icon and name sit in the same place with or without it. */}
+            <span className="relative">
+                {label}
+                {badge !== undefined && (
+                    <span
+                        aria-hidden={!badge}
+                        className={cn(
+                            'absolute top-1/2 left-full ml-1.5 min-w-4 -translate-y-1/2 rounded-full bg-foreground/[0.08] px-1 text-center text-[10px] font-semibold leading-4 text-foreground/80 tabular-nums transition-[opacity,scale] duration-200',
+                            badge ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
+                        )}
+                    >
+                        {badge || null}
+                    </span>
+                )}
+            </span>
         </button>
     );
 
