@@ -149,3 +149,15 @@ export const AUTO_TOOL_SELECTION = '__auto__' as const;
 export type ToolSelectionMode = ToolKey[] | typeof AUTO_TOOL_SELECTION;
 // Extended type that also supports MCP tools (format: serverName__toolName)
 export type ExtendedToolSelectionMode = (ToolKey | string)[] | typeof AUTO_TOOL_SELECTION;
+
+/**
+ * The MCP servers whose tools a selection contains. A default of "All tools"
+ * carries every enabled server's tools, so the picker must show those servers
+ * as selected; otherwise its "Select all", which follows the selected servers,
+ * offers 18 tools while the chat is sending 113 (Discord: Margma).
+ */
+export function mcpServersOfTools(tools: ExtendedToolSelectionMode, mcpTools: ReadonlyArray<{ id: string; serverName: string }>): string[] {
+    if (tools === AUTO_TOOL_SELECTION) return [];
+    const selected = new Set(tools);
+    return [...new Set(mcpTools.filter(tool => selected.has(tool.id)).map(tool => tool.serverName))];
+}

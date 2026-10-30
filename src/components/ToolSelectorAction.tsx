@@ -248,9 +248,14 @@ export const ToolSelectorPanel = memo(function ToolSelectorPanel({
                 }
             } else {
                 onMCPServersChange(selectedMCPServers.filter(id => id !== serverId));
+                // The chat sends the selected tool ids, not the servers: drop this server's tools too.
+                const serverToolIds = new Set(allMcpTools.filter(tool => tool.serverName === serverId).map(tool => tool.id));
+                if (toolsArray.some(id => serverToolIds.has(id))) {
+                    onChange(toolsArray.filter(id => !serverToolIds.has(id)));
+                }
             }
         },
-        [selectedMCPServers, onMCPServersChange, allMcpTools, mutateMCPTools]
+        [selectedMCPServers, onMCPServersChange, allMcpTools, mutateMCPTools, toolsArray, onChange]
     );
 
     const handleSelectAllMCPServers = useCallback(() => {

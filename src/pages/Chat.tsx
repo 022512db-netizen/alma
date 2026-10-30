@@ -80,7 +80,7 @@ import { rememberFastMode } from '@/lib/lastFastMode';
 import { DebugPanelToggle } from '@/components/DebugPanelToggle';
 import { DebugPanel } from '@/components/DebugPanel';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
-import { sortToolKeys, AUTO_TOOL_SELECTION, ALL_TOOL_KEYS } from '@/constants/tools';
+import { sortToolKeys, AUTO_TOOL_SELECTION, ALL_TOOL_KEYS, mcpServersOfTools } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useChristmas } from '@/contexts/ChristmasContext';
@@ -247,6 +247,9 @@ export function Chat({
         () => allMcpTools.filter(t => enabledMCPServerNames.has(t.serverName)).map(t => t.id),
         [allMcpTools, enabledMCPServerNames]
     );
+    // Read through a ref so the thread-entry effect below doesn't re-run when the tool list loads.
+    const mcpServersOfToolsRef = useRef((tools: ExtendedToolSelectionMode) => mcpServersOfTools(tools, allMcpTools));
+    mcpServersOfToolsRef.current = tools => mcpServersOfTools(tools, allMcpTools);
     const {
         updateStreamingFile,
         removeStreamingFile,
@@ -1042,8 +1045,9 @@ export function Chat({
                     delete (window as any).__pendingThreadState;
                 } else {
                     // Prefer persisted tools from database, then session state, then default from settings
-                    setSelectedTools(persistedTools ?? state.selectedTools ?? getDefaultToolSelection());
-                    setSelectedMCPServers(state.selectedMCPServers ?? []);
+                    const tools = persistedTools ?? state.selectedTools ?? getDefaultToolSelection();
+                    setSelectedTools(tools);
+                    setSelectedMCPServers(state.selectedMCPServers?.length ? state.selectedMCPServers : mcpServersOfToolsRef.current(tools));
                     // If thread has persisted or saved tools state, mark as user-modified to prevent auto-switch
                     userHasModifiedToolsRef.current = persistedTools !== undefined || state.selectedTools !== undefined;
                 }
@@ -1068,9 +1072,10 @@ export function Chat({
             setInput('');
             setLocalIsLoading(false);
             setAttachedFiles([]);
-            setSelectedTools(getDefaultToolSelection());
+            const defaultTools = getDefaultToolSelection();
+            setSelectedTools(defaultTools);
             setToolsCompactView(false);
-            setSelectedMCPServers([]);
+            setSelectedMCPServers(mcpServersOfToolsRef.current(defaultTools));
             userHasModifiedToolsRef.current = false;
             setReasoningEffort(getLastReasoningEffort());
             setQueuedMessages([]);

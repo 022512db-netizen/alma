@@ -34,7 +34,7 @@ import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/
 import { ReferenceOpenListener } from '@/components/references/ReferenceOpenListener';
 import { segmentUserText } from '@/lib/references/userText';
 import { ReferenceChip } from '@/components/references/ReferenceChip';
-import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
+import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, mcpServersOfTools, type ExtendedToolSelectionMode } from '@/constants/tools';
 import { workspaceApiClient, apiClient, chatApiClient } from '@/services';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
@@ -197,8 +197,10 @@ export function Main() {
     }, [composerPrefill, setComposerPrefill]);
 
     useEffect(() => {
-        setSelectedTools(getDefaultToolSelection());
-    }, [getDefaultToolSelection]);
+        const tools = getDefaultToolSelection();
+        setSelectedTools(tools);
+        setSelectedMCPServers(mcpServersOfTools(tools, allMcpTools));
+    }, [getDefaultToolSelection, allMcpTools]);
 
     useEffect(() => {
         setSelectedSkillIds(getDefaultSkillSelection());
