@@ -180,8 +180,18 @@ struct AgentsHomeView: View {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
                     if sidebarSelection != nil {
-                        RouteHeading(title: current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1) {
-                            spaceMenu(snapshot)
+                        HStack(spacing: 10) {
+                            // The herdr ram: these are herdr's agents, not
+                            // Alma's chats, which this sidebar shows otherwise.
+                            Image("HerdrMark")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 26, height: 26)
+                                .foregroundStyle(Theme.Text.primary)
+                                .accessibilityLabel("herdr")
+                            RouteHeading(title: current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1) {
+                                spaceMenu(snapshot)
+                            }
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
@@ -214,6 +224,10 @@ struct AgentsHomeView: View {
                 .textCase(nil)
                 .foregroundStyle(Theme.Text.primary)
                 .listRowInsets(EdgeInsets())
+                // A sidebar list sets its headers in further than its rows,
+                // past what listRowInsets clears; line the title, the bar and
+                // the cards up with the chats below.
+                .padding(.leading, sidebarSelection != nil ? -16 : 0)
                 .padding(.bottom, 4)
             }
         }
