@@ -222,7 +222,8 @@ struct HerdrToolCall: Hashable, Sendable {
 }
 
 struct HerdrChatItem: Identifiable, Hashable, Sendable {
-    enum Kind: String, Sendable { case user, assistant, thinking, tool, notice }
+    /// `recap`: Claude Code's summary of where an idle session stands.
+    enum Kind: String, Sendable { case user, assistant, thinking, tool, notice, recap }
 
     var id: String
     var kind: Kind

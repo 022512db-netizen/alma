@@ -13,6 +13,7 @@ struct AgentChatItemView: View {
         case .thinking: ThinkingView(text: item.text ?? "")
         case .tool: if let tool = item.tool { AgentToolCard(tool: tool) }
         case .notice: NoticeView(text: item.text ?? "")
+        case .recap: RecapView(text: item.text ?? "")
         }
     }
 }
@@ -160,7 +161,7 @@ extension HerdrChatItem {
         case .user: paths = images.map(\.url) + HerdrMedia.imagePaths(in: text ?? "")
         case .assistant: paths = HerdrMedia.imagePaths(in: text ?? "")
         case .tool: paths = tool?.resultImages.map(\.url) ?? []
-        case .thinking, .notice: paths = []
+        case .thinking, .notice, .recap: paths = []
         }
         return paths.map(HerdrMedia.url(for:))
     }
@@ -302,6 +303,27 @@ private struct NoticeView: View {
             .padding(.vertical, 6)
             .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .frame(maxWidth: .infinity)
+    }
+}
+
+/// Claude Code's recap of an idle session: where things stand and what's next.
+private struct RecapView: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Recap", systemImage: "clock.arrow.circlepath")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.Text.secondary)
+            Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                .font(.subheadline)
+                .foregroundStyle(Theme.Text.primary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

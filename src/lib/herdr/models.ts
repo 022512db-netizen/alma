@@ -286,7 +286,8 @@ export interface HerdrToolCall {
     done: boolean;
 }
 
-export type ChatItemKind = 'user' | 'assistant' | 'thinking' | 'tool' | 'notice';
+/** `recap`: Claude Code's summary of where an idle session stands, written when the user comes back. */
+export type ChatItemKind = 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'recap';
 
 export interface HerdrChatItem {
     id: string;
@@ -310,7 +311,7 @@ export interface HerdrChatPage {
     end: number;
 }
 
-const KINDS = new Set<ChatItemKind>(['user', 'assistant', 'thinking', 'tool', 'notice']);
+const KINDS = new Set<ChatItemKind>(['user', 'assistant', 'thinking', 'tool', 'notice', 'recap']);
 
 function parseImage(j: Json): HerdrImage | null {
     const url = str(j?.url);

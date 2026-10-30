@@ -4919,6 +4919,7 @@
             "unsupportedAgent": "请更新电脑上的 Alma，才能在这里阅读 {{name}} 的对话。在此之前请使用屏幕视图。",
             "queued_other": "{{count}} 条排队中",
             "sentWhileWorking": "在工作中发送",
+            "recap": "回顾",
             "thinking": "思考",
             "toBottom": "滚动到底部"
         },

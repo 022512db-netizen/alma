@@ -14,6 +14,7 @@ import {
     Clock,
     FilePen,
     FileText,
+    History,
     Globe,
     ListChecks,
     Loader2,
@@ -148,6 +149,20 @@ function NoticeView({ text }: { text: string }) {
             >
                 <span className={cn('select-text whitespace-pre-wrap break-words', !open && 'line-clamp-4')}>{text.trim()}</span>
             </button>
+        </div>
+    );
+}
+
+/** Claude Code's recap of an idle session: where things stand and what's next. */
+function RecapView({ text }: { text: string }) {
+    const { t } = useI18n();
+    return (
+        <div className="rounded-xl border border-border/60 bg-muted/40 px-3.5 py-2.5">
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                <History className="size-3.5" />
+                {t('herdr.chat.recap')}
+            </div>
+            <p className="select-text whitespace-pre-wrap break-words text-left text-[13px] leading-relaxed text-foreground/90">{text.trim()}</p>
         </div>
     );
 }
@@ -288,6 +303,8 @@ export const ChatItemView = memo(function ChatItemView({ backend, paneID, item }
             return item.tool ? <ToolCard backend={backend} paneID={paneID} tool={item.tool} /> : null;
         case 'notice':
             return <NoticeView text={item.text ?? ''} />;
+        case 'recap':
+            return <RecapView text={item.text ?? ''} />;
     }
 });
 

@@ -4936,6 +4936,7 @@
             "queued_one": "Queued",
             "queued_other": "{{count}} queued",
             "sentWhileWorking": "Sent while working",
+            "recap": "Recap",
             "thinking": "Thinking",
             "toBottom": "Scroll to bottom"
         },

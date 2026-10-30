@@ -149,6 +149,19 @@ describe('HerdrTranscript', () => {
         expect(items.map(i => `${i.kind}:${i.text}`)).toEqual(['user:hi', 'notice:Context compacted', 'user:next']);
     });
 
+    it("shows Claude Code's recap of an idle session", () => {
+        const { transcript } = writeTranscript(
+            `{"type":"user","uuid":"u1","message":{"role":"user","content":"ship it"}}`,
+            `{"type":"system","subtype":"turn_duration","uuid":"d1","durationMs":1000}`,
+            `{"type":"system","subtype":"away_summary","uuid":"r1","content":"  Shipped 0.4.257; next I'll check the build.  ","timestamp":"2026-10-30T10:00:00.000Z"}`,
+            `{"type":"system","subtype":"away_summary","uuid":"r2","isSidechain":true,"content":"a subagent's"}`,
+            `{"type":"user","uuid":"u2","message":{"role":"user","content":"thanks"}}`
+        );
+        const items = transcript.readBefore(-1, 100).items;
+        expect(items.map(i => `${i.kind}:${i.text}`)).toEqual(['user:ship it', "recap:Shipped 0.4.257; next I'll check the build.", 'user:thanks']);
+        expect(items[1].time).toBe('2026-10-30T10:00:00.000Z');
+    });
+
     it('rejects session ids that could escape the projects folder', () => {
         expect(validSessionId('../../etc')).toBe(false);
         expect(validSessionId('2a184e99-29cd-41e0-9adf-62910c2de46b')).toBe(true);

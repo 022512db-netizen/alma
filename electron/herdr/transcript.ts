@@ -6,7 +6,7 @@ import path from 'path';
 /** One row of the chat the phone draws for an agent pane. */
 export interface HerdrChatItem {
     id: string;
-    kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'notice';
+    kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'recap';
     time?: string;
     text?: string;
     images?: HerdrChatImage[];
@@ -171,9 +171,12 @@ export class HerdrTranscript {
             const line = buf.subarray(pos, nl);
             pos = nl + 1;
             const queued = line.indexOf('"queued_command"') >= 0;
-            if (!queued && line.indexOf('"message"') < 0) continue;
+            const recap = line.indexOf('"away_summary"') >= 0;
+            if (!queued && !recap && line.indexOf('"message"') < 0) continue;
             let e: {
                 type?: string;
+                subtype?: string;
+                content?: unknown;
                 uuid?: string;
                 timestamp?: string;
                 isSidechain?: boolean;
@@ -191,6 +194,13 @@ export class HerdrTranscript {
             if (queued && e?.type === 'attachment' && !e.isSidechain) {
                 const item = this.queuedItem(e.uuid ?? '', e.timestamp || undefined, e.attachment);
                 if (item) out.push(item);
+                continue;
+            }
+            // The recap Claude Code writes when the user comes back to an idle
+            // session: where things stand and what's next.
+            if (recap && e?.type === 'system' && e.subtype === 'away_summary' && !e.isSidechain) {
+                const text = typeof e.content === 'string' ? e.content.trim() : '';
+                if (text) out.push({ id: e.uuid ?? '', kind: 'recap', time: e.timestamp || undefined, text: truncate(text, 4000) });
                 continue;
             }
             if (!e || (e.isSidechain && !this.sidechain) || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) continue;
