@@ -24,6 +24,7 @@ import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { WindowControls } from '@/components/WindowControls';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ImageAnnotator, type ImageAnnotatorHandle, type AnnotationTool, type RegionInfo } from '@/components/ImageAnnotator';
+import { annotationDraft } from '@/lib/herdr/annotate';
 
 // Annotation palette — high-contrast colors that read on most images.
 const ANNO_COLORS = ['#ef4444', '#f59e0b', '#84cc16', '#06b6d4', '#d946ef', '#ffffff'];
@@ -109,6 +110,8 @@ interface GalleryImage {
     url?: string; // Direct URL - if provided, skip API fetch
     /** Mermaid source of a rasterized diagram — switches annotate-to-edit into "rewrite the mermaid code" mode. */
     mermaidSource?: string;
+    /** The herdr agent chat the image came from: the marked image and its notes go back to that chat's composer. */
+    herdrChat?: string;
 }
 
 interface LightboxParams {
@@ -162,8 +165,8 @@ export function LightboxWindow() {
     const [overallNote, setOverallNote] = useState('');
     const [annoState, setAnnoState] = useState<{ canUndo: boolean; canRedo: boolean; regions: RegionInfo[] }>({ canUndo: false, canRedo: false, regions: [] });
     const [isApplying, setIsApplying] = useState(false);
-    // The image must belong to a thread for us to send the edit back into the conversation.
-    const canAnnotate = !!imageMetadata?.threadId && !!imageUrl && !loadError;
+    // The image must belong to a thread or a herdr chat for us to send the edit back into the conversation.
+    const canAnnotate = !!(imageMetadata?.threadId || imageMetadata?.herdrChat) && !!imageUrl && !loadError;
     const labeledCount = annoState.regions.filter(r => r.label.trim()).length;
 
     const exitAnnotate = useCallback(() => {
@@ -185,12 +188,24 @@ export function LightboxWindow() {
     }, [currentIndex]);
 
     const handleApplyEdit = useCallback(async () => {
-        if (!annotatorRef.current || !imageMetadata?.threadId || isApplying) return;
+        if (!annotatorRef.current || !(imageMetadata?.threadId || imageMetadata?.herdrChat) || isApplying) return;
         if (labeledCount === 0 && !overallNote.trim()) return; // nothing to apply
         setIsApplying(true);
         try {
             const dataUrl = annotatorRef.current.flatten();
             if (!dataUrl) throw new Error('Failed to flatten annotations');
+            if (imageMetadata.herdrChat) {
+                // An agent in a terminal: the marked image and the notes go into
+                // its composer for the user to finish and send, as on iOS.
+                await window.lightboxWindow?.annotateForHerdr?.({
+                    chat: imageMetadata.herdrChat,
+                    image: dataUrl,
+                    draft: annotationDraft(t('herdr.annotate.header'), annoState.regions, overallNote),
+                });
+                window.lightboxWindow?.close?.();
+                return;
+            }
+            if (!imageMetadata.threadId) return;
             const blob = await (await fetch(dataUrl)).blob();
             // Upload the annotated PNG to the local gallery cache, reusing the same endpoint the
             // composer uses. The response's filePath is the on-disk location, which we embed in
@@ -645,10 +660,10 @@ export function LightboxWindow() {
                             variant="ghost"
                             className="text-white/80 hover:text-white hover:bg-white/10 gap-1.5 h-8"
                             onClick={() => setAnnotateMode(true)}
-                            title={t('chat.imageAnnotate.buttonTitle')}
+                            title={imageMetadata?.herdrChat ? t('herdr.annotate.title') : t('chat.imageAnnotate.buttonTitle')}
                         >
                             <Wand2 className="w-4 h-4" />
-                            <span className="text-sm">{t('chat.imageAnnotate.button')}</span>
+                            <span className="text-sm">{imageMetadata?.herdrChat ? t('herdr.annotate.action') : t('chat.imageAnnotate.button')}</span>
                         </Button>
                     )}
                     <Button
@@ -864,7 +879,7 @@ export function LightboxWindow() {
                                 }
                             >
                                 {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-                                {t('chat.imageAnnotate.apply')}
+                                {imageMetadata?.herdrChat ? t('herdr.annotate.add') : t('chat.imageAnnotate.apply')}
                                 {labeledCount > 0 ? ` (${labeledCount})` : ''}
                             </Button>
                         </div>

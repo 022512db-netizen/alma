@@ -57,14 +57,16 @@ function RemoteImage({ backend, src, maxHeight = 260 }: { backend: HerdrBackend;
                 alt=""
                 loading="lazy"
                 onError={() => setFailed(true)}
-                onClick={() => void window.lightboxWindow?.open?.({ images: [{ id: url, mediaType: 'image/png', url }], currentIndex: 0 })}
+                onClick={() =>
+                    void window.lightboxWindow?.open?.({ images: [{ id: url, mediaType: 'image/png', url, herdrChat: annotate?.chat }], currentIndex: 0 })
+                }
                 className="max-w-full cursor-zoom-in rounded-lg border border-border/60 bg-muted/40 object-contain"
                 style={{ maxHeight }}
             />
             {annotate && (
                 <button
                     type="button"
-                    onClick={() => annotate(url)}
+                    onClick={() => annotate.open(url)}
                     className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11.5px] text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-black/75 focus-visible:opacity-100"
                 >
                     <PenLine className="size-3" />

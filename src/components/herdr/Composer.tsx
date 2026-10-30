@@ -33,6 +33,8 @@ export interface ComposerHandle {
     focus(): void;
     /** Mark up an image; it comes back as an attachment, with words for it. */
     annotate(src: string): void;
+    /** Takes an image already marked up elsewhere (the lightbox) as if from the annotate dialog. */
+    attachAnnotated(annotated: Annotated): void;
 }
 
 export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: HerdrPane; placeholder: string; suggestion: string | null; onSent: () => void }>(
@@ -49,7 +51,16 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
         // The image being marked up, and the attachment it will replace.
         const [annotating, setAnnotating] = useState<{ src: string; replace: string | null } | null>(null);
 
-        useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), annotate: src => setAnnotating({ src, replace: null }) }), []);
+        const attachAnnotated = useRef<(annotated: Annotated) => void>(() => {});
+        useImperativeHandle(
+            ref,
+            () => ({
+                focus: () => field.current?.focus(),
+                annotate: src => setAnnotating({ src, replace: null }),
+                attachAnnotated: annotated => attachAnnotated.current(annotated),
+            }),
+            []
+        );
 
         const fit = () => {
             const el = field.current;
@@ -104,6 +115,8 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                 field.current?.focus();
             });
         };
+
+        attachAnnotated.current = annotated;
 
         const send = (message: string) => {
             if (!message || sending) return;

@@ -210,6 +210,7 @@ interface Window {
                 createdAt?: string;
                 url?: string;
                 mermaidSource?: string;
+                herdrChat?: string;
             }>;
             currentIndex: number;
             totalCount?: number;
@@ -228,6 +229,7 @@ interface Window {
                 createdAt?: string;
                 url?: string;
                 mermaidSource?: string;
+                herdrChat?: string;
             }>;
             currentIndex: number;
             totalCount?: number;
@@ -236,6 +238,7 @@ interface Window {
         close: () => Promise<void>;
         navigateToThread: (threadId: string) => Promise<string>;
         editImageInThread: (params: { threadId: string; imageUrl: string; mediaType: string; instruction: string }) => Promise<void>;
+        annotateForHerdr: (params: { chat: string; image: string; draft: string }) => Promise<string>;
         onUpdate: (
             callback: (params: {
                 images: Array<{

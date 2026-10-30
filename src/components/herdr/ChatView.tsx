@@ -2,12 +2,12 @@
 // the agent is doing and the composer below. A port of the iOS client's
 // AgentChatView.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Loader2, MessageSquareDashed, RotateCw, SquareTerminal } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks/useI18n';
-import { AnnotateContext } from '@/lib/herdr/annotate';
+import { AnnotateContext, type LightboxAnnotation } from '@/lib/herdr/annotate';
 import { useChat } from '@/lib/herdr/hooks';
 import type { AgentsStore, AgentRestart } from '@/lib/herdr/agentsStore';
 import { claudeSuggestion, paneAgentName, paneOpensAsChat, type HerdrChatItem, type HerdrPane } from '@/lib/herdr/models';
@@ -52,7 +52,23 @@ export function ChatView({
     const [suggestion, setSuggestion] = useState<string | null>(null);
     const [sent, setSent] = useState(0);
     const composer = useRef<ComposerHandle>(null);
-    const annotate = useCallback((src: string) => composer.current?.annotate(src), []);
+    // This chat's name to the lightbox, which hands a marked-up image back by it.
+    const lightboxChat = useId();
+    const annotate = useMemo(() => ({ open: (src: string) => composer.current?.annotate(src), chat: lightboxChat }), [lightboxChat]);
+    useEffect(() => {
+        const ipc = window.ipcRenderer;
+        if (!ipc) return;
+        const take = (_: unknown, a: LightboxAnnotation) => {
+            if (a?.chat !== lightboxChat || !a.image) return;
+            void fetch(a.image)
+                .then(r => r.blob())
+                .then(image => composer.current?.attachAnnotated({ image, draft: a.draft ?? '' }));
+        };
+        ipc.on('herdr-annotated', take);
+        return () => {
+            ipc.off('herdr-annotated', take);
+        };
+    }, [lightboxChat]);
     const scroller = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const [atBottom, setAtBottom] = useState(true);

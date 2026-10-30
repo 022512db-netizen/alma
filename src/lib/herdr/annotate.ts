@@ -17,5 +17,16 @@ export function annotationDraft(header: string, marks: { index: number; label: s
     return parts.join('\n\n');
 }
 
-/** Opens the composer's annotate dialog on a transcript image; null where there is no composer. */
-export const AnnotateContext = createContext<((src: string) => void) | null>(null);
+/**
+ * Marking up a transcript image, where the chat has a composer to take it:
+ * `open` brings up the annotate dialog; `chat` names the chat to the
+ * lightbox, whose own annotate mode hands the result back here.
+ */
+export const AnnotateContext = createContext<{ open: (src: string) => void; chat: string } | null>(null);
+
+/** What the lightbox sends back: the marked image as a data URL and the composer draft. */
+export interface LightboxAnnotation {
+    chat: string;
+    image: string;
+    draft: string;
+}

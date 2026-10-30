@@ -3980,6 +3980,7 @@ interface GalleryImageMeta {
     url?: string; // Direct URL - if provided, skip API fetch
     /** Mermaid source of a rasterized diagram — switches annotate-to-edit into "rewrite the mermaid code" mode. */
     mermaidSource?: string;
+    herdrChat?: string;
 }
 
 type LightboxParams = { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean; annotate?: boolean };
@@ -4113,6 +4114,16 @@ ipcMain.handle('lightbox-edit-image-in-thread', (_, params: { threadId: string; 
         return 'sent';
     }
     return 'failed';
+});
+
+// A herdr chat image marked up in the lightbox goes back to that chat's composer.
+ipcMain.handle('lightbox-herdr-annotated', (_, params: { chat: string; image: string; draft: string }) => {
+    if (!win || win.isDestroyed()) return 'failed';
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.send('herdr-annotated', params);
+    return 'sent';
 });
 
 // Live Coding window management IPC handlers

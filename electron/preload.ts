@@ -559,6 +559,8 @@ interface GalleryImageMeta {
     url?: string; // Direct URL - if provided, skip API fetch
     /** Mermaid source of a rasterized diagram — switches annotate-to-edit into "rewrite the mermaid code" mode. */
     mermaidSource?: string;
+    /** The herdr agent chat the image came from: annotating hands the marked image back to its composer. */
+    herdrChat?: string;
 }
 
 interface LightboxParams {
@@ -577,6 +579,7 @@ contextBridge.exposeInMainWorld('lightboxWindow', {
     navigateToThread: (threadId: string) => ipcRenderer.invoke('lightbox-navigate-to-thread', threadId),
     editImageInThread: (params: { threadId: string; imageUrl: string; mediaType: string; instruction: string }) =>
         ipcRenderer.invoke('lightbox-edit-image-in-thread', params),
+    annotateForHerdr: (params: { chat: string; image: string; draft: string }) => ipcRenderer.invoke('lightbox-herdr-annotated', params),
     onUpdate: (callback: (params: LightboxParams) => void) => {
         const handler = (_: IpcRendererEvent, params: LightboxParams) => callback(params);
         ipcRenderer.on('lightbox-update', handler);
