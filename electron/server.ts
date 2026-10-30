@@ -53,7 +53,6 @@ import {
     wrapLanguageModel,
     LanguageModel,
     SystemModelMessage,
-    UserModelMessage,
     type TextStreamPart,
     type ToolSet,
     type StepResult,
@@ -69,6 +68,7 @@ import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
+import { placeTurnContexts } from './turnContext';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
@@ -20911,27 +20911,6 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 modelMessages = stripImagesForNonVisionModel(modelMessages, turnVisionInput);
                 attemptSentImages = messagesContainImages(modelMessages);
 
-                // Prepend memory context to the last user message's content
-                // This improves prompt caching:
-                // - instructions (system prompt) stays stable and cacheable
-                // - older conversation history stays stable and cacheable
-                // - only memoryContext + latest user message are new each request
-                // NOTE: We prepend to the user message content instead of inserting a
-                // separate system message, because Claude models reject system messages
-                // that are separated by user/assistant messages.
-                if (memoryContext) {
-                    const lastUserIndex = modelMessages.findLastIndex(m => m.role === 'user');
-                    if (lastUserIndex >= 0) {
-                        const lastUserMsg = modelMessages[lastUserIndex] as UserModelMessage;
-                        if (typeof lastUserMsg.content === 'string') {
-                            lastUserMsg.content = `${memoryContext}\n\n${lastUserMsg.content}`;
-                        } else if (Array.isArray(lastUserMsg.content)) {
-                            lastUserMsg.content = [{ type: 'text' as const, text: memoryContext }, ...lastUserMsg.content];
-                        }
-                        console.log('Prepended memory context to last user message');
-                    }
-                }
-
                 console.log('Model messages after conversion:', modelMessages.length, 'messages');
 
                 // Set thread as generating and update the model (skip model persist for ephemeral switches like image gen)
@@ -21586,48 +21565,22 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     }
                 }
 
-                // Inject dynamic context (date, emotion, fatigue) as a system message before the last user turn
-                // This keeps the main system prompt stable for better prompt caching
-                if (dynamicContext && modelMessages.length > 0) {
-                    // Find the last user message index
-                    let lastUserIdx = -1;
-                    for (let i = modelMessages.length - 1; i >= 0; i--) {
-                        if (modelMessages[i].role === 'user') {
-                            lastUserIdx = i;
-                            break;
-                        }
-                    }
-                    if (lastUserIdx >= 0) {
-                        // AI SDK v7 rejects system-role entries inside `messages`
-                        // outright (InvalidPromptError — instructions is the only
-                        // system channel), so the old "unshift a system message for
-                        // backends that require system-first" branch is gone; the
-                        // context block is merged into the last user message for
-                        // every provider.
-                        {
-                            // Prepend as context block to the last user message.
-                            // Handle both string content and parts-array content
-                            // (Vercel AI SDK ModelMessage.content can be either;
-                            // the renderer chat builds parts arrays).
-                            const lastUserMsg = modelMessages[lastUserIdx] as any;
-                            const contextBlock = `[Context: ${dynamicContext}]\n\n`;
-                            if (typeof lastUserMsg.content === 'string') {
-                                lastUserMsg.content = `${contextBlock}${lastUserMsg.content}`;
-                            } else if (Array.isArray(lastUserMsg.content)) {
-                                const firstTextIdx = lastUserMsg.content.findIndex((p: any) => p?.type === 'text' && typeof p.text === 'string');
-                                if (firstTextIdx >= 0) {
-                                    const part = lastUserMsg.content[firstTextIdx];
-                                    lastUserMsg.content = [
-                                        ...lastUserMsg.content.slice(0, firstTextIdx),
-                                        { ...part, text: `${contextBlock}${part.text}` },
-                                        ...lastUserMsg.content.slice(firstTextIdx + 1),
-                                    ];
-                                } else {
-                                    // No text part — prepend one so context still lands
-                                    lastUserMsg.content = [{ type: 'text', text: contextBlock.trimEnd() }, ...lastUserMsg.content];
-                                }
-                            }
-                        }
+                // Retrieved memories and the dynamic context (date, emotion, fatigue,
+                // file memory, activity) go in front of the user message they were
+                // computed for, and every earlier user message gets back the context
+                // it was sent with, so the history is byte-identical across turns and
+                // the prompt cache holds. AI SDK v7 rejects system-role entries inside
+                // `messages`, so the user message is the only place for it.
+                {
+                    const placed = placeTurnContexts(
+                        modelMessages,
+                        normalizedMessages.filter(m => m.role === 'user').map(m => m.id),
+                        databaseService.getTurnContexts(threadId),
+                        { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext }
+                    );
+                    if (placed?.isNew) {
+                        const currentUserId = normalizedMessages.findLast(m => m.role === 'user')?.id;
+                        if (currentUserId) databaseService.saveTurnContext(threadId, currentUserId, placed.context);
                     }
                 }
 

@@ -1,0 +1,95 @@
+/**
+ * The per-turn context Alma puts in front of a user message (retrieved
+ * memories, and the `[Context: …]` block with the date, MEMORY.md, the daily
+ * notes, activity) is part of what the model saw for that turn, so it is kept
+ * and replayed byte for byte on every later request.
+ *
+ * Injecting it only into the newest user message and rebuilding older ones
+ * from the database without it changed the history on every turn: the cached
+ * prefix ended at the previous user message, and after a long tool loop the
+ * provider's lookback could not reach an earlier cache point, so a long thread
+ * paid for its whole history again each turn (Discord: Margma).
+ */
+import type { ModelMessage, UserModelMessage } from 'ai';
+
+export interface TurnContext {
+    /** Retrieved memories, a text part of its own. */
+    memory: string;
+    /** The body of the `[Context: …]` block. */
+    dynamic: string;
+}
+
+/** Put a turn's context into its user message, in the layout the model first saw. */
+export function applyTurnContext(message: UserModelMessage, context: TurnContext): void {
+    if (context.memory) {
+        if (typeof message.content === 'string') {
+            message.content = `${context.memory}\n\n${message.content}`;
+        } else if (Array.isArray(message.content)) {
+            message.content = [{ type: 'text' as const, text: context.memory }, ...message.content];
+        }
+    }
+    if (!context.dynamic) return;
+    const contextBlock = `[Context: ${context.dynamic}]\n\n`;
+    if (typeof message.content === 'string') {
+        message.content = `${contextBlock}${message.content}`;
+    } else if (Array.isArray(message.content)) {
+        const firstTextIdx = message.content.findIndex(p => p?.type === 'text' && typeof p.text === 'string');
+        if (firstTextIdx >= 0) {
+            const part = message.content[firstTextIdx] as { type: 'text'; text: string };
+            message.content = [
+                ...message.content.slice(0, firstTextIdx),
+                { ...part, text: `${contextBlock}${part.text}` },
+                ...message.content.slice(firstTextIdx + 1),
+            ];
+        } else {
+            message.content = [{ type: 'text', text: contextBlock.trimEnd() }, ...message.content];
+        }
+    }
+}
+
+/**
+ * Apply the saved contexts to the earlier user messages and decide the current
+ * one: its saved context when it has one (a continuation or a retry), else the
+ * fresh one, minus the file memory and retrieved memories when an earlier turn
+ * in the history already carries the same text. Returns the current turn's
+ * context and whether it is new and should be saved.
+ *
+ * User UI messages and user model messages pair up by order; when their counts
+ * differ the pairing is unknown, and only the last user message gets context.
+ */
+export function placeTurnContexts(
+    modelMessages: ModelMessage[],
+    userMessageIds: string[],
+    saved: ReadonlyMap<string, TurnContext>,
+    fresh: TurnContext & { fileMemory: string }
+): { context: TurnContext; isNew: boolean } | null {
+    const userModelMessages = modelMessages.filter((m): m is UserModelMessage => m.role === 'user');
+    const last = userModelMessages.at(-1);
+    const currentId = userMessageIds.at(-1);
+    if (!last || !currentId) return null;
+
+    const earlier: TurnContext[] = [];
+    if (userModelMessages.length === userMessageIds.length) {
+        for (let i = 0; i < userModelMessages.length - 1; i++) {
+            const context = saved.get(userMessageIds[i]);
+            if (!context) continue;
+            applyTurnContext(userModelMessages[i], context);
+            earlier.push(context);
+        }
+    }
+
+    const kept = saved.get(currentId);
+    let context: TurnContext;
+    if (kept) {
+        context = kept;
+    } else {
+        let { memory, dynamic } = fresh;
+        if (fresh.fileMemory && earlier.some(c => c.dynamic.includes(fresh.fileMemory))) {
+            dynamic = dynamic.replace(fresh.fileMemory, '');
+        }
+        if (memory && earlier.some(c => c.memory === memory)) memory = '';
+        context = { memory, dynamic };
+    }
+    applyTurnContext(last, context);
+    return { context, isNew: !kept };
+}

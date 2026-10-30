@@ -1336,6 +1336,21 @@ export class DatabaseService {
             this.sqlite.exec('ALTER TABLE scratch_references ADD COLUMN cited_at TEXT');
         } catch {}
 
+        // The context injected in front of each user message, replayed verbatim
+        // on later turns so the prompt cache prefix holds (see turnContext.ts).
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS turn_contexts (
+                message_id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                memory TEXT NOT NULL,
+                dynamic TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_turn_contexts_thread ON turn_contexts (thread_id)');
+        } catch {}
+
         // 结晶 (crystallization): the pre-object stage of @-objects.
         // crystal_terms is the PASSIVE ledger — appellations the user keeps
         // using, counted with dispersion, NO object identity until nucleus.
@@ -4488,6 +4503,9 @@ export class DatabaseService {
 
         // Reap reference links/snippets that originate in this thread
         this.deleteReferenceDataForThread(id);
+        try {
+            this.sqlite?.prepare('DELETE FROM turn_contexts WHERE thread_id = ?').run(id);
+        } catch {}
 
         // Then delete the thread
         const result = this.db.delete(chatThreads).where(eq(chatThreads.id, id)).run();
@@ -5274,6 +5292,26 @@ export class DatabaseService {
         try {
             this.sqlite.prepare('DELETE FROM reference_links WHERE message_id = ?').run(messageId);
         } catch {}
+    }
+
+    getTurnContexts(threadId: string): Map<string, { memory: string; dynamic: string }> {
+        const contexts = new Map<string, { memory: string; dynamic: string }>();
+        if (!this.sqlite) return contexts;
+        const rows = this.sqlite.prepare('SELECT message_id, memory, dynamic FROM turn_contexts WHERE thread_id = ?').all(threadId) as {
+            message_id: string;
+            memory: string;
+            dynamic: string;
+        }[];
+        for (const row of rows) contexts.set(row.message_id, { memory: row.memory, dynamic: row.dynamic });
+        return contexts;
+    }
+
+    /** The first context sent with a message wins; a retry replays it. */
+    saveTurnContext(threadId: string, messageId: string, context: { memory: string; dynamic: string }): void {
+        if (!this.sqlite) return;
+        this.sqlite
+            .prepare('INSERT OR IGNORE INTO turn_contexts (message_id, thread_id, memory, dynamic, created_at) VALUES (?, ?, ?, ?, ?)')
+            .run(messageId, threadId, context.memory, context.dynamic, new Date().toISOString());
     }
 
     deleteReferenceDataForThread(threadId: string): void {
