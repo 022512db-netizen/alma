@@ -14,6 +14,8 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
 
     /// The title goes in the screen's own heading instead of the bar.
     var inHeading = false
+    /// An image asset before the title, naming whose screen it is.
+    var mark: String?
 
     func body(content: Content) -> some View {
         content
@@ -24,10 +26,10 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
                         // Holds the place, or the bar draws the title itself.
                         Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
                     } else if menuShown {
-                        Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route) }
+                        Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, mark: mark) }
                             .buttonStyle(.plain)
                     } else {
-                        RouteTitleLabel(title: title, chevron: false, route: route)
+                        RouteTitleLabel(title: title, chevron: false, route: route, mark: mark)
                     }
                 }
             }
@@ -41,9 +43,18 @@ private struct RouteTitleLabel: View {
     let chevron: Bool
     let route: TunnelRoute?
     var large = false
+    var mark: String?
 
     var body: some View {
         HStack(spacing: large ? 7 : 5) {
+            if let mark {
+                Image(mark)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: large ? 26 : 20, height: large ? 26 : 20)
+                    .padding(.trailing, large ? 3 : 1)
+                    .accessibilityHidden(true)
+            }
             Text(title).font(large ? .title2.weight(.bold) : .headline).lineLimit(1)
             if chevron {
                 Image(systemName: "chevron.down").font(.system(size: large ? 12 : 9, weight: .bold)).foregroundStyle(.secondary)
@@ -69,15 +80,16 @@ struct RouteHeading<MenuContent: View>: View {
     @Environment(AppModel.self) private var app
     let title: String
     let menuShown: Bool
+    var mark: String?
     @ViewBuilder let menu: () -> MenuContent
 
     var body: some View {
         Group {
             if menuShown {
-                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, large: true) }
+                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, large: true, mark: mark) }
                     .buttonStyle(.plain)
             } else {
-                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, large: true)
+                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, large: true, mark: mark)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,7 +116,7 @@ extension View {
     }
 
     /// The same, the title opening `menu` while `menuShown`.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading))
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, mark: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark))
     }
 }

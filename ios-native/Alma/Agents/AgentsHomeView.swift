@@ -91,7 +91,7 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: sidebarSelection != nil) {
+        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: sidebarSelection != nil, mark: "HerdrMark") {
             spaceMenu(snapshot)
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -180,18 +180,8 @@ struct AgentsHomeView: View {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
                     if sidebarSelection != nil {
-                        HStack(spacing: 10) {
-                            // The herdr ram: these are herdr's agents, not
-                            // Alma's chats, which this sidebar shows otherwise.
-                            Image("HerdrMark")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 26, height: 26)
-                                .foregroundStyle(Theme.Text.primary)
-                                .accessibilityLabel("herdr")
-                            RouteHeading(title: current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1) {
-                                spaceMenu(snapshot)
-                            }
+                        RouteHeading(title: current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, mark: "HerdrMark") {
+                            spaceMenu(snapshot)
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
@@ -204,6 +194,9 @@ struct AgentsHomeView: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Theme.Text.secondary)
                                 .padding(.horizontal, Theme.Spacing.gutter)
+                                // On a phone the label sits with the section
+                                // titles below, inside the groups' edge.
+                                .padding(.leading, sidebarSelection == nil ? 16 : 0)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 // Separate glass, not one container: a container
                                 // melts shapes this close into a single sheet.
@@ -224,10 +217,11 @@ struct AgentsHomeView: View {
                 .textCase(nil)
                 .foregroundStyle(Theme.Text.primary)
                 .listRowInsets(EdgeInsets())
-                // A sidebar list sets its headers in further than its rows,
-                // past what listRowInsets clears; line the title, the bar and
-                // the cards up with the chats below.
-                .padding(.leading, sidebarSelection != nil ? -16 : 0)
+                // Both list styles set headers 16pt further in than
+                // listRowInsets clears. In the iPad's sidebar that lines the
+                // title, the bar and the cards up with the chats; on a phone
+                // it lines the chips and cards up with the groups' edge.
+                .padding(.leading, -16)
                 .padding(.bottom, 4)
             }
         }
