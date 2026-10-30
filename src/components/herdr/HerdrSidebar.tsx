@@ -616,7 +616,7 @@ function ConversationList({
                     <div className="px-[8px] pb-[6px] text-left text-[11.5px] font-semibold leading-[17px] text-foreground/45">
                         {t('herdr.sidebar.needsYou')}
                     </div>
-                    <div className="scrollbar-none -mx-[8px] flex gap-[6px] overflow-x-auto px-[8px] pb-[2px]" onWheel={sideways}>
+                    <div className="flex flex-col gap-[4px]">
                         {urgent.map(c => (
                             <NeedsYouCard
                                 key={c.tab.id}
@@ -661,12 +661,6 @@ function ConversationList({
     );
 }
 
-/** A mouse wheel moves a sideways strip sideways. */
-function sideways(e: React.WheelEvent<HTMLDivElement>) {
-    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    e.currentTarget.scrollLeft += e.deltaY;
-}
-
 const STATUS_DOT: Record<string, string> = { blocked: 'bg-orange-500', done: 'bg-emerald-500', working: 'bg-foreground/40' };
 
 function StatusDot({ status }: { status: string }) {
@@ -678,7 +672,8 @@ function StatusDot({ status }: { status: string }) {
     );
 }
 
-/** One click to show a single space, as the phone's chip bar does. A dot marks one with an agent waiting on you. */
+/** One click to show a single space, as the phone's chip bar does, but wrapped so every space is in sight
+ *  without scrolling sideways. A dot marks one with an agent waiting on you. */
 function WorkspaceBar({
     workspaces,
     selected,
@@ -697,11 +692,6 @@ function WorkspaceBar({
     onMute: (ws: HerdrWorkspace, on: boolean) => void;
 }) {
     const { t } = useI18n();
-    const bar = React.useRef<HTMLDivElement>(null);
-    // A space chosen elsewhere comes into view on the bar.
-    useEffect(() => {
-        bar.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
-    }, [selected]);
     const chip = (id: string | null, label: string, ws?: HerdrWorkspace) => {
         const on = selected === id;
         return (
@@ -711,7 +701,7 @@ function WorkspaceBar({
                 aria-pressed={on}
                 onClick={() => onSelect(id)}
                 className={cn(
-                    'flex h-[26px] max-w-[160px] shrink-0 items-center gap-[5px] rounded-full px-[11px] text-[12.5px] transition-colors',
+                    'flex h-[26px] min-w-0 max-w-full items-center gap-[5px] rounded-full px-[11px] text-[12.5px] transition-colors',
                     on ? 'bg-foreground font-semibold text-background' : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.1]'
                 )}
             >
@@ -722,7 +712,7 @@ function WorkspaceBar({
         );
     };
     return (
-        <div ref={bar} className="scrollbar-none -mx-[8px] flex shrink-0 gap-[6px] overflow-x-auto px-[8px] pt-[2px] pb-[2px]" onWheel={sideways}>
+        <div className="flex shrink-0 flex-wrap gap-[6px] pt-[2px] pb-[2px]">
             {chip(null, t('herdr.sidebar.all'))}
             {workspaces.map(ws => (
                 <ContextMenu key={ws.id}>
@@ -750,7 +740,7 @@ function WorkspaceBar({
     );
 }
 
-/** An agent asking a question or just finished: a card on the phone's "Needs You" strip. */
+/** An agent asking a question or just finished: a card under the phone's "Needs You", stacked to fit a sidebar. */
 function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: boolean; space: string; onOpen: () => void }) {
     const { t } = useI18n();
     const blocked = c.pane.agentStatus === 'blocked';
@@ -760,16 +750,18 @@ function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: b
             onClick={onOpen}
             aria-current={active || undefined}
             className={cn(
-                'flex h-[76px] w-[138px] shrink-0 flex-col items-start rounded-[12px] border px-[10px] py-[8px] text-left transition-colors',
+                'flex w-full flex-col rounded-[10px] border px-[10px] py-[7px] text-left transition-colors',
                 active ? 'border-foreground/20 bg-foreground/[0.07]' : 'border-foreground/[0.08] bg-foreground/[0.025] hover:bg-foreground/[0.05]'
             )}
         >
-            <span className="flex items-center gap-[5px] text-[11px] leading-[15px] text-foreground/50">
-                <StatusDot status={c.pane.agentStatus} />
-                {blocked ? t('herdr.sidebar.needsInput') : t('herdr.sidebar.done')}
+            <span className="flex w-full items-center gap-[8px]">
+                <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold leading-[18px] text-foreground">{c.title}</span>
+                <span className="flex shrink-0 items-center gap-[5px] text-[11px] leading-[15px] text-foreground/50">
+                    <StatusDot status={c.pane.agentStatus} />
+                    {blocked ? t('herdr.sidebar.needsInput') : t('herdr.sidebar.done')}
+                </span>
             </span>
-            <span className="mt-[3px] w-full truncate text-left text-[13px] font-semibold leading-[18px] text-foreground">{c.title}</span>
-            <span className="mt-auto w-full truncate text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
+            <span className="mt-[1px] w-full truncate text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
         </button>
     );
 }
