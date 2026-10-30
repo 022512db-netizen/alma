@@ -70,6 +70,10 @@ enum LanCandidateStore {
 /// The phone's current network, as far as LAN-direct cares.
 struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
     /// The path runs over Wi-Fi or wired Ethernet, where the Mac may be.
+    /// A VPN on the phone (Surge, Clash, a WireGuard tunnel) puts its own
+    /// `.other` interface on the path; the phone is still on the Wi-Fi under
+    /// it, so a path through a tunnel counts when a Wi-Fi or Ethernet
+    /// interface is up. The probe keeps cellular out either way.
     let local: Bool
     /// Tells one network from another: the local interfaces and their
     /// gateways. SSIDs need an entitlement; a gateway change is close enough.
@@ -77,10 +81,11 @@ struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
 
     init(_ path: NWPath) {
         let satisfied = path.status == .satisfied
-        local = satisfied && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
-        let interfaces = path.availableInterfaces
-            .filter { $0.type == .wifi || $0.type == .wiredEthernet }
-            .map(\.name)
+        let lanInterfaces = path.availableInterfaces.filter { $0.type == .wifi || $0.type == .wiredEthernet }
+        let overLan = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
+        let tunnelOverLan = path.usesInterfaceType(.other) && !lanInterfaces.isEmpty
+        local = satisfied && (overLan || tunnelOverLan)
+        let interfaces = lanInterfaces.map(\.name)
         let gateways = path.gateways.map { "\($0)" }.sorted()
         key = satisfied ? (interfaces + ["gw"] + gateways).joined(separator: ",") : "offline"
     }
