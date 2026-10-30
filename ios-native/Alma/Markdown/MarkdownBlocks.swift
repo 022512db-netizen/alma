@@ -115,9 +115,10 @@ struct MarkdownText: View {
                 if block.isCode {
                     CodeBlockView(source: block.text, streaming: streaming && block.id == blocks.count - 1)
                 } else {
-                    Markdown(CJKStrong.rescue(block.text))
+                    Markdown(WebLinks.decorate(CJKStrong.rescue(block.text)))
                         .markdownTheme(.alma)
                         .markdownImageProvider(AlmaImageProvider())
+                        .markdownInlineImageProvider(AlmaInlineImageProvider())
                         .markdownTextStyle(\.code) {
                             FontFamilyVariant(.monospaced)
                             FontSize(.em(0.9))

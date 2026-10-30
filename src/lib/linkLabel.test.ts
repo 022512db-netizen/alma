@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeUrl, isBareUrlText, linkHost } from './linkLabel';
+import { describeUrl, isBareUrlText, linkHost, splitLinks } from './linkLabel';
 
 describe('linkHost', () => {
     it('returns the hostname without www for http(s) links', () => {
@@ -55,5 +55,24 @@ describe('describeUrl', () => {
     });
     it('returns the input untouched when it is not a URL', () => {
         expect(describeUrl('not a url')).toBe('not a url');
+    });
+});
+
+describe('splitLinks', () => {
+    it('cuts plain text into words and links', () => {
+        expect(splitLinks('https://github.com/Guuuu233/claude-tui-boost 我觉得这个功能')).toEqual([
+            { url: 'https://github.com/Guuuu233/claude-tui-boost' },
+            { text: ' 我觉得这个功能' },
+        ]);
+    });
+    it('keeps sentence punctuation and CJK text out of the link', () => {
+        expect(splitLinks('see https://example.com/a.')).toEqual([{ text: 'see ' }, { url: 'https://example.com/a' }, { text: '.' }]);
+        expect(splitLinks('看https://example.com/a，然后')).toEqual([{ text: '看' }, { url: 'https://example.com/a' }, { text: '，然后' }]);
+        expect(splitLinks('(https://example.com/x)')).toEqual([{ text: '(' }, { url: 'https://example.com/x' }, { text: ')' }]);
+        expect(splitLinks('https://en.wikipedia.org/wiki/Foo_(bar)')).toEqual([{ url: 'https://en.wikipedia.org/wiki/Foo_(bar)' }]);
+    });
+    it('leaves text without links whole', () => {
+        expect(splitLinks('no links here')).toEqual([{ text: 'no links here' }]);
+        expect(splitLinks('')).toEqual([]);
     });
 });

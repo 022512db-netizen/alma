@@ -29,11 +29,13 @@ import {
 } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
 import { CodeBlock } from '@/components/ai-elements/code-block';
+import { WebLink } from '@/components/ai-elements/web-link';
 import { ITEM, RISE, Reveal } from './motion';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
+import { splitLinks } from '@/lib/linkLabel';
 import { AnnotateContext } from '@/lib/herdr/annotate';
 import type { HerdrBackend } from '@/lib/herdr/backend';
 import { firstString, imagePathsIn, mediaPath, parseChatPage, type HerdrChatItem, type HerdrQueuedMessage, type HerdrToolCall } from '@/lib/herdr/models';
@@ -78,6 +80,23 @@ function RemoteImage({ backend, src, maxHeight = 260 }: { backend: HerdrBackend;
     );
 }
 
+/** Typed text with its links made clickable, each behind its site's favicon. */
+function LinkedText({ text }: { text: string }) {
+    return (
+        <>
+            {splitLinks(text).map((part, i) =>
+                'url' in part ? (
+                    <WebLink key={i} href={part.url} title={part.url}>
+                        {part.url}
+                    </WebLink>
+                ) : (
+                    part.text
+                )
+            )}
+        </>
+    );
+}
+
 function UserBubble({ backend, item }: { backend: HerdrBackend; item: HerdrChatItem }) {
     const { t } = useI18n();
     const text = item.text ?? '';
@@ -89,7 +108,7 @@ function UserBubble({ backend, item }: { backend: HerdrBackend; item: HerdrChatI
             ))}
             {text && (
                 <div className="max-w-full select-text whitespace-pre-wrap break-words rounded-2xl bg-muted px-3.5 py-2.5 text-[14px] leading-[1.55] text-foreground">
-                    {displayQueued(text)}
+                    <LinkedText text={displayQueued(text)} />
                 </div>
             )}
             {item.queued && (

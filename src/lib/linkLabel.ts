@@ -82,3 +82,34 @@ export function describeUrl(href: string): string {
     if (segments.length === 2) return `${host}/${head}/${tail}`.length <= MAX_LABEL_LENGTH ? `${host}/${head}/${tail}` : `${host}/…/${tail}`;
     return `${host}/…/${tail}`;
 }
+
+// An http(s) address inside plain text. It stops at whitespace, at brackets
+// and quotes, and at CJK punctuation, since a URL typed into Chinese or
+// Japanese text runs straight into the next word.
+const URL_IN_TEXT = /https?:\/\/[^\s<>"'`，。！？；：、（）【】《》「」『』“”‘’]+/gi;
+
+/**
+ * Plain text cut into its words and its http(s) links, so a message typed by
+ * hand can show its links as links. Punctuation that ends the sentence stays
+ * out of the link, and so does a closing bracket the link didn't open.
+ */
+export function splitLinks(text: string): ({ text: string } | { url: string })[] {
+    const out: ({ text: string } | { url: string })[] = [];
+    let cursor = 0;
+    for (const m of text.matchAll(URL_IN_TEXT)) {
+        let url = m[0];
+        for (;;) {
+            const last = url.at(-1)!;
+            if (/[.,;:!?*_~]/.test(last)) url = url.slice(0, -1);
+            else if (last === ')' && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1);
+            else if (last === ']' && !url.includes('[')) url = url.slice(0, -1);
+            else break;
+        }
+        if (!linkHost(url)) continue;
+        if (m.index > cursor) out.push({ text: text.slice(cursor, m.index) });
+        out.push({ url });
+        cursor = m.index + url.length;
+    }
+    if (cursor < text.length) out.push({ text: text.slice(cursor) });
+    return out;
+}

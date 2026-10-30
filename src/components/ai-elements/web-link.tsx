@@ -39,7 +39,8 @@ const SiteFavicon = memo(function SiteFavicon({ host }: { host: string }) {
             decoding="async"
             draggable={false}
             onError={onError}
-            className={cn(glyph, 'rounded-[3px] object-contain')}
+            // A light plate in dark mode, so a dark mark (GitHub's) still reads.
+            className={cn(glyph, 'rounded-[3px] object-contain dark:bg-white dark:p-px')}
         />
     );
 });

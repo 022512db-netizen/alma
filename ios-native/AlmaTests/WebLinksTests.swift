@@ -1,0 +1,70 @@
+import SwiftUI
+import XCTest
+@testable import Alma
+
+/// Links in chat text: found in typed text, and given a favicon in markdown.
+final class WebLinksTests: XCTestCase {
+    func testSplitsTypedTextIntoWordsAndLinks() {
+        let url = URL(string: "https://github.com/Guuuu233/claude-tui-boost")!
+        XCTAssertEqual(WebLinks.split("https://github.com/Guuuu233/claude-tui-boost 我觉得这个功能"), [
+            .link(url, host: "github.com"),
+            .text(" 我觉得这个功能"),
+        ])
+    }
+
+    func testKeepsSentencePunctuationAndCJKTextOutOfTheLink() {
+        let a = URL(string: "https://example.com/a")!
+        XCTAssertEqual(WebLinks.split("see https://example.com/a."), [.text("see "), .link(a, host: "example.com"), .text(".")])
+        XCTAssertEqual(WebLinks.split("看https://example.com/a，然后"), [.text("看"), .link(a, host: "example.com"), .text("，然后")])
+        let x = URL(string: "https://example.com/x")!
+        XCTAssertEqual(WebLinks.split("(https://example.com/x)"), [.text("("), .link(x, host: "example.com"), .text(")")])
+        let wiki = URL(string: "https://en.wikipedia.org/wiki/Foo_(bar)")!
+        XCTAssertEqual(WebLinks.split("https://en.wikipedia.org/wiki/Foo_(bar)"), [.link(wiki, host: "en.wikipedia.org")])
+        XCTAssertEqual(WebLinks.split("no links here"), [.text("no links here")])
+    }
+
+    func testDescribesBareURLsShortly() {
+        XCTAssertEqual(WebLinks.describe(URL(string: "https://www.github.com/yetone/alma")!), "github.com/yetone/alma")
+        XCTAssertEqual(WebLinks.describe(URL(string: "https://example.com/")!), "example.com")
+    }
+
+    func testPutsAFaviconBeforeEveryMarkdownLink() {
+        let mark = WebLinks.mark("github.com")
+        XCTAssertEqual(WebLinks.decorate("see [alma](https://github.com/yetone/alma) now"), "see \(mark)[alma](https://github.com/yetone/alma) now")
+        XCTAssertEqual(WebLinks.decorate("<https://github.com/x>"), "\(mark)<https://github.com/x>")
+        XCTAssertEqual(WebLinks.decorate("看https://github.com/x。"), "看\(mark)<https://github.com/x>。")
+    }
+
+    func testLeavesCodeImagesAndDestinationsAlone() {
+        XCTAssertEqual(WebLinks.decorate("run `curl https://github.com/x`"), "run `curl https://github.com/x`")
+        XCTAssertEqual(WebLinks.decorate("![shot](https://github.com/x.png)"), "![shot](https://github.com/x.png)")
+        let badge = "[![b](https://img.shields.io/b.svg)](https://github.com/x)"
+        XCTAssertEqual(WebLinks.decorate(badge), badge)
+        XCTAssertEqual(WebLinks.decorate("[1]: https://github.com/x"), "[1]: https://github.com/x")
+        XCTAssertEqual(WebLinks.decorate("plain text"), "plain text")
+    }
+
+    /// Draws a bubble with a link to a PNG, to look at by eye.
+    @MainActor
+    func testRendersABubble() async throws {
+        let out = ProcessInfo.processInfo.environment["WEBLINKS_SHOT"] ?? NSTemporaryDirectory() + "weblinks.png"
+        _ = await Favicons.shared.glyph(for: "github.com")
+        for scheme in [ColorScheme.dark, .light] {
+            let view = LinkedText(text: "https://github.com/Guuuu233/claude-tui-boost 我觉得这个功能要彻底做在Magpie内部，见 https://example.com/docs 。")
+                .font(.message)
+                .foregroundStyle(Theme.Bubble.userText)
+                .tint(Theme.Bubble.userText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                .frame(width: 340)
+                .padding(16)
+                .background(Color(uiColor: .systemBackground))
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let png = try XCTUnwrap(renderer.uiImage?.pngData())
+            try png.write(to: URL(fileURLWithPath: out.replacingOccurrences(of: ".png", with: "-\(scheme == .dark ? "dark" : "light").png")))
+        }
+    }
+}

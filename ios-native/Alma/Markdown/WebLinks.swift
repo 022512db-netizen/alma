@@ -1,0 +1,256 @@
+import MarkdownUI
+import os
+import SwiftUI
+import UIKit
+
+/// Web links in chat, the way the desktop shows them: the site's favicon in
+/// front of the link, sitting in the line like a glyph. Typed text gets its
+/// links found and made tappable; markdown gets a favicon before each link.
+enum WebLinks {
+    enum Part: Equatable {
+        case text(String)
+        case link(URL, host: String)
+    }
+
+    // An http(s) address inside plain text. It stops at whitespace, at
+    // brackets and quotes, and at CJK punctuation, since a URL typed into
+    // Chinese or Japanese text runs straight into the next word.
+    private static let urlInText = try! NSRegularExpression(
+        pattern: #"https?://[^\s<>"'`，。！？；：、（）【】《》「」『』“”‘’]+"#,
+        options: [.caseInsensitive]
+    )
+
+    /// The hostname a link belongs to, without `www.`.
+    static func host(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// The links in `text` with the punctuation that ends the sentence, or a
+    /// closing bracket the link didn't open, left out.
+    static func matches(in text: String) -> [(range: Range<String.Index>, url: URL, host: String)] {
+        let ns = text as NSString
+        return urlInText.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            var s = ns.substring(with: m.range)
+            while let last = s.last {
+                if ".,;:!?*_~".contains(last) {
+                    s.removeLast()
+                } else if last == ")", s.filter({ $0 == "(" }).count < s.filter({ $0 == ")" }).count {
+                    s.removeLast()
+                } else if last == "]", !s.contains("[") {
+                    s.removeLast()
+                } else {
+                    break
+                }
+            }
+            guard let start = Range(m.range, in: text)?.lowerBound,
+                  let url = URL(string: s), let host = host(of: url) else { return nil }
+            return (start..<text.index(start, offsetBy: s.count), url, host)
+        }
+    }
+
+    /// Plain text cut into its words and its links.
+    static func split(_ text: String) -> [Part] {
+        var out: [Part] = []
+        var cursor = text.startIndex
+        for m in matches(in: text) {
+            if m.range.lowerBound > cursor { out.append(.text(String(text[cursor..<m.range.lowerBound]))) }
+            out.append(.link(m.url, host: m.host))
+            cursor = m.range.upperBound
+        }
+        if cursor < text.endIndex { out.append(.text(String(text[cursor...]))) }
+        return out
+    }
+
+    /// A short readable label for a bare URL: `host/path`, with the middle of
+    /// a long path folded into `…` so the last segment survives. The desktop's
+    /// describeUrl.
+    static func describe(_ url: URL) -> String {
+        guard let host = host(of: url) else { return url.absoluteString }
+        let segments = url.path.split(separator: "/").map(String.init).filter {
+            $0.range(of: #"^index\.[a-z]+$"#, options: [.regularExpression, .caseInsensitive]) == nil
+        }
+        guard let last = segments.last else { return host }
+        let maxLabel = 48, maxTail = 28
+        let full = ([host] + segments).joined(separator: "/")
+        if full.count <= maxLabel { return full }
+        let tail = last.count > maxTail ? String(last.prefix(maxTail - 1)) + "…" : last
+        if segments.count == 1 { return "\(host)/\(tail)" }
+        let head = segments[0]
+        let withHead = segments.count == 2 ? "\(host)/\(head)/\(tail)" : "\(host)/\(head)/…/\(tail)"
+        return withHead.count <= maxLabel ? withHead : "\(host)/…/\(tail)"
+    }
+
+    /// Markdown with a favicon image put in front of every web link: written
+    /// links, `<autolinks>`, and bare URLs (made `<autolinks>` so they still
+    /// link with the image right before them). Code spans are left alone.
+    static func decorate(_ markdown: String) -> String {
+        guard markdown.contains("http") else { return markdown }
+        var out = ""
+        for piece in codeSpans.splitKeepingMatches(markdown) {
+            if piece.isMatch { out += piece.text; continue }
+            out += decorateProse(piece.text)
+        }
+        return out
+    }
+
+    private static let codeSpans = try! NSRegularExpression(pattern: #"(`+)[\s\S]*?\1"#)
+    // An image (kept as is), a written link, an <autolink>, or a bare URL.
+    private static let prose = try! NSRegularExpression(
+        pattern: #"!\[[^\]]*\]\([^)]*\)|\[[^\[\]]*\]\((https?://[^)\s]+)(?:\s+"[^"]*")?\)|<(https?://[^>\s]+)>|https?://[^\s<>"'`，。！？；：、（）【】《》「」『』“”‘’]+"#,
+        options: [.caseInsensitive]
+    )
+
+    static func mark(_ host: String) -> String { "![](favicon://\(host))" }
+
+    private static func decorateProse(_ text: String) -> String {
+        let ns = text as NSString
+        var out = ""
+        var cursor = 0
+        for m in prose.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
+            cursor = m.range.location + m.range.length
+            let whole = ns.substring(with: m.range)
+            if whole.hasPrefix("!") {
+                out += whole
+            } else if m.range(at: 1).location != NSNotFound || m.range(at: 2).location != NSNotFound {
+                let group = m.range(at: 1).location != NSNotFound ? m.range(at: 1) : m.range(at: 2)
+                if let url = URL(string: ns.substring(with: group)), let host = host(of: url) {
+                    out += mark(host)
+                }
+                out += whole
+            } else {
+                // A bare URL. One inside a link's destination, an attribute or
+                // a reference definition isn't text to decorate.
+                let before = m.range.location > 0 ? ns.substring(with: NSRange(location: m.range.location - 1, length: 1)) : ""
+                let lineStart = ns.substring(to: m.range.location).split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
+                guard !"(<\"'=".contains(before), lineStart.range(of: #"^\s*\[[^\]]+\]:\s*$"#, options: .regularExpression) == nil,
+                      let found = matches(in: whole).first, found.range.lowerBound == whole.startIndex else {
+                    out += whole
+                    continue
+                }
+                out += mark(found.host) + "<" + String(whole[found.range]) + ">" + String(whole[found.range.upperBound...])
+            }
+        }
+        out += ns.substring(from: cursor)
+        return out
+    }
+}
+
+private extension NSRegularExpression {
+    func splitKeepingMatches(_ text: String) -> [(text: String, isMatch: Bool)] {
+        let ns = text as NSString
+        var out: [(String, Bool)] = []
+        var cursor = 0
+        for m in matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            if m.range.location > cursor { out.append((ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)), false)) }
+            out.append((ns.substring(with: m.range), true))
+            cursor = m.range.location + m.range.length
+        }
+        if cursor < ns.length { out.append((ns.substring(from: cursor), false)) }
+        return out
+    }
+}
+
+/// Favicons, fetched once per host and drawn as a small glyph on a light
+/// rounded plate, so a dark mark (GitHub's) still reads on a dark bubble.
+final class Favicons: Sendable {
+    static let shared = Favicons()
+
+    private let state = OSAllocatedUnfairLock<[String: UIImage]>(initialState: [:])
+    private let inflight = OSAllocatedUnfairLock<[String: Task<UIImage, Never>]>(initialState: [:])
+
+    /// The glyph, if it has been fetched already.
+    func cached(_ host: String) -> UIImage? { state.withLock { $0[host] } }
+
+    func glyph(for host: String) async -> UIImage {
+        if let done = cached(host) { return done }
+        let task = inflight.withLock { tasks in
+            if let task = tasks[host] { return task }
+            let task = Task { await Self.fetch(host) }
+            tasks[host] = task
+            return task
+        }
+        let image = await task.value
+        state.withLock { $0[host] = image }
+        inflight.withLock { $0[host] = nil }
+        return image
+    }
+
+    private static func fetch(_ host: String) async -> UIImage {
+        let domain = host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? host
+        for source in ["https://www.google.com/s2/favicons?domain=\(domain)&sz=64", "https://\(domain)/favicon.ico"] {
+            guard let url = URL(string: source),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let icon = UIImage(data: data) else { continue }
+            return draw(icon)
+        }
+        return draw(nil)
+    }
+
+    static let side: CGFloat = 16
+    private static let gap: CGFloat = 4
+
+    private static func draw(_ icon: UIImage?) -> UIImage {
+        let plate = CGRect(x: 0, y: 0, width: side, height: side)
+        return UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { ctx in
+            let path = UIBezierPath(roundedRect: plate, cornerRadius: 4)
+            UIColor.white.setFill()
+            path.fill()
+            UIColor(white: 0, alpha: 0.08).setStroke()
+            let edge = UIBezierPath(roundedRect: plate.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 3.75)
+            edge.lineWidth = 0.5
+            edge.stroke()
+            ctx.cgContext.saveGState()
+            path.addClip()
+            if let icon {
+                icon.draw(in: plate.insetBy(dx: 2, dy: 2))
+            } else if let globe = UIImage(systemName: "globe")?.withTintColor(.systemGray, renderingMode: .alwaysOriginal) {
+                let size = globe.size.applying(.init(scaleX: 11 / max(globe.size.width, globe.size.height), y: 11 / max(globe.size.width, globe.size.height)))
+                globe.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
+            }
+            ctx.cgContext.restoreGState()
+        }
+    }
+}
+
+/// Markdown's inline images, with `favicon://host` drawn from Favicons.
+struct AlmaInlineImageProvider: InlineImageProvider {
+    func image(with url: URL, label: String) async throws -> Image {
+        if url.scheme == "favicon", let host = url.host {
+            return Image(uiImage: await Favicons.shared.glyph(for: host))
+        }
+        return try await DefaultInlineImageProvider().image(with: url, label: label)
+    }
+}
+
+/// Typed text with its links made tappable, each behind its site's favicon.
+struct LinkedText: View {
+    let text: String
+    @State private var glyphs: [String: UIImage] = [:]
+
+    var body: some View {
+        let parts = WebLinks.split(text)
+        parts.reduce(Text(verbatim: "")) { line, part in
+            switch part {
+            case .text(let words):
+                return Text("\(line)\(Text(verbatim: words))")
+            case .link(let url, let host):
+                var label = AttributedString(WebLinks.describe(url))
+                label.link = url
+                label.underlineStyle = .single
+                guard let glyph = glyphs[host] ?? Favicons.shared.cached(host) else {
+                    return Text("\(line)\(Text(label))")
+                }
+                return Text("\(line)\(Text(Image(uiImage: glyph)).baselineOffset(-3))\(Text(label))")
+            }
+        }
+        .task(id: text) {
+            for case .link(_, host: let host) in parts where glyphs[host] == nil {
+                glyphs[host] = await Favicons.shared.glyph(for: host)
+            }
+        }
+    }
+}

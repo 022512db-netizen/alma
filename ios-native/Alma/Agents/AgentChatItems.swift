@@ -199,9 +199,12 @@ private struct UserBubble: View {
                 ForEach(item.images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 220) }
                 ForEach(HerdrMedia.imagePaths(in: item.text ?? ""), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0), maxHeight: 220) }
                 if let text = item.text, !text.isEmpty {
-                    Text(text)
+                    LinkedText(text: text)
                         .font(.message)
                         .foregroundStyle(Theme.Bubble.userText)
+                        // Links in the bubble's own colour, underlined, as
+                        // Messages does; the accent is lost on the bubble.
+                        .tint(Theme.Bubble.userText)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
