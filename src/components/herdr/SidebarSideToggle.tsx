@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MessageSquare, SquareTerminal } from 'lucide-react';
+import almaIcon from '@/assets/alma-icon.png';
+import herdrIcon from '@/assets/herdr-icon.png';
 import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import { isAgentsPath, lastSidePath, useNeedsYouCount, useRememberSidePaths } from '@/lib/herdr/hooks';
@@ -46,21 +47,30 @@ export function SidebarSideToggle({ className }: { className?: string }) {
         return () => window.removeEventListener('keydown', onKey);
     }, [agents, navigate]);
 
-    const segment = (side: boolean, label: string, Icon: typeof MessageSquare, badge?: number) => (
+    // Each side by its own app's icon; the side not shown fades back.
+    const segment = (side: boolean, label: string, icon: string, badge?: number) => (
         <button
             type="button"
             role="radio"
             aria-checked={agents === side}
             onClick={() => agents !== side && navigate(lastSidePath(side))}
             className={cn(
-                'relative z-10 flex h-[26px] flex-1 items-center justify-center gap-1.5 rounded-[7px] text-[12px] font-medium transition-colors duration-200',
+                'group relative z-10 flex h-7 flex-1 items-center justify-center gap-[7px] rounded-[8px] text-[12.5px] font-medium tracking-[-0.005em] transition-[color,transform] duration-200 active:scale-[0.97]',
                 agents === side ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
             )}
         >
-            <Icon className="size-3.5" strokeWidth={1.75} />
+            <img
+                src={icon}
+                alt=""
+                draggable={false}
+                className={cn(
+                    '-my-1 size-[18px] shrink-0 transition-[opacity,filter] duration-200',
+                    agents === side ? 'opacity-100' : 'opacity-60 grayscale group-hover:opacity-90'
+                )}
+            />
             <span>{label}</span>
             {!!badge && (
-                <span className="ml-0.5 min-w-4 rounded-full bg-foreground/10 px-1 text-[10.5px] font-semibold leading-4 text-foreground tabular-nums">
+                <span className="min-w-4 rounded-full bg-foreground/[0.08] px-1 text-[10px] font-semibold leading-4 text-foreground/80 tabular-nums">
                     {badge}
                 </span>
             )}
@@ -73,15 +83,15 @@ export function SidebarSideToggle({ className }: { className?: string }) {
                 role="radiogroup"
                 aria-label={t('herdr.toggle.label')}
                 title={t('herdr.toggle.shortcut')}
-                className="relative flex rounded-[9px] bg-black/[0.06] p-[2px] dark:bg-black/[0.22]"
+                className="relative flex rounded-[10px] bg-foreground/[0.045] p-[2px] ring-1 ring-foreground/[0.04] ring-inset"
             >
                 <span
                     ref={thumbRef}
                     aria-hidden
-                    className="absolute top-[2px] bottom-[2px] left-[2px] w-[calc(50%-2px)] rounded-[7px] bg-background shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition-transform duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none dark:bg-muted dark:shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
+                    className="absolute top-[2px] bottom-[2px] left-[2px] w-[calc(50%-2px)] rounded-[8px] bg-background shadow-[0_1px_2px_rgba(0,0,0,0.08),0_0_0_0.5px_rgba(0,0,0,0.06)] transition-transform duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none dark:bg-white/[0.09] dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),inset_0_0.5px_0_rgba(255,255,255,0.06)]"
                 />
-                {segment(false, 'Alma', MessageSquare)}
-                {segment(true, 'Herdr', SquareTerminal, agents ? 0 : waiting)}
+                {segment(false, 'Alma', almaIcon)}
+                {segment(true, 'Herdr', herdrIcon, agents ? 0 : waiting)}
             </div>
         </div>
     );
