@@ -388,7 +388,9 @@ export function HerdrSidebar({
                 </Popover>
             </div>
 
-            <nav
+            {/* layoutScroll: the active row's highlight slides true while the list is scrolled. */}
+            <motion.nav
+                layoutScroll
                 aria-label={t('herdr.sidebar.agentsOn', { name: hostName(host) })}
                 className={cn('relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-[8px] pb-[10px]', agents && !agents.live && 'opacity-60')}
             >
@@ -406,7 +408,7 @@ export function HerdrSidebar({
                         fail={fail}
                     />
                 </MotionConfig>
-            </nav>
+            </motion.nav>
 
             {!collapsed && (
                 <div
@@ -864,10 +866,14 @@ function ConversationRow({
                     onClick={onOpen}
                     title={[project, shortCwd(c.pane.cwd)].filter(Boolean).join(' · ') || undefined}
                     className={cn(
-                        'flex h-[32px] shrink-0 items-center gap-[8px] rounded-[7px] px-[8px] text-left text-[13.5px] leading-[20px] transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.985]',
-                        active ? 'bg-foreground/[0.07] text-foreground' : 'text-foreground/[0.78] hover:bg-foreground/[0.035]'
+                        'relative isolate flex h-[32px] shrink-0 items-center gap-[8px] rounded-[7px] px-[8px] text-left text-[13.5px] leading-[20px] transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.985]',
+                        active ? 'text-foreground' : 'text-foreground/[0.78] hover:bg-foreground/[0.035]'
                     )}
                 >
+                    {/* One highlight that glides from the row left to the row chosen, as the space chips' pill does. */}
+                    {active && (
+                        <motion.span layoutId="herdr-active-row" transition={SPRING} className="absolute inset-0 -z-10 rounded-[7px] bg-foreground/[0.07]" />
+                    )}
                     <span className={cn('min-w-0 flex-1 truncate text-left', c.unread && 'font-semibold text-foreground')}>{c.title}</span>
                     {muted && <BellOff className="size-[12px] shrink-0 text-foreground/30" />}
                     <AnimatePresence initial={false} mode="popLayout">
