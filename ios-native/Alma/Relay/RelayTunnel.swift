@@ -105,8 +105,17 @@ actor RelayTunnel {
     /// isn't there costs at most this before the relay is dialled.
     static let lanProbeTimeout: Duration = .milliseconds(700)
     static let lanHandshakeTimeout: Duration = .seconds(3)
-    /// While on the relay over Wi-Fi, how often to look for the Mac nearby.
+    /// While on the relay over Wi-Fi, when to look for the Mac nearby: soon
+    /// after falling back (a Mac that is restarting answers again within
+    /// seconds), then every `lanUpgradeInterval`.
+    static let lanUpgradeDelays: [Duration] = [.seconds(10), .seconds(20), .seconds(30)]
     static let lanUpgradeInterval: Duration = .seconds(60)
+    /// A direct road that answered waits this long for a moment with nothing
+    /// mid-flight on the relay before this round gives up. Sampling a busy
+    /// tunnel once a minute instead kept the phone on the relay for good.
+    static let lanSwitchWait: Duration = .seconds(15)
+    /// A big frame handed to the relay this recently may still be draining.
+    static let switchSendGrace: Duration = .seconds(5)
     /// A network where the direct road just failed (the Mac is elsewhere,
     /// Local Network permission denied) is not tried again on connect for
     /// this long, so a relay connect never pays the probe twice in a row.
@@ -555,18 +564,15 @@ actor RelayTunnel {
     private func afterReady(epoch e: Int) async {
         await refreshLanCandidates()
         guard epoch == e, route == .relay else { return }
-        // The sockets that just (re)dialled are still opening; let them land
-        // so the first look isn't skipped as busy.
-        for _ in 0..<5 where !isIdle {
-            try? await Task.sleep(for: .seconds(1))
-            guard epoch == e else { return }
-        }
         await tryDirect(trigger: "ready")
         guard epoch == e, route == .relay else { return }
         lanUpgrade?.cancel()
         lanUpgrade = Task(priority: .utility) { [weak self] in
+            var round = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: Self.lanUpgradeInterval)
+                let delays = Self.lanUpgradeDelays
+                try? await Task.sleep(for: round < delays.count ? delays[round] : Self.lanUpgradeInterval)
+                round += 1
                 guard !Task.isCancelled, let self, await self.epoch == e else { return }
                 await self.tryDirect(trigger: "periodic")
             }
@@ -595,16 +601,12 @@ actor RelayTunnel {
     }
 
     /// On the relay over Wi-Fi/Ethernet: if the Mac answers directly, move
-    /// onto the direct road. Built before the relay is let go, and only
-    /// while nothing is mid-flight, so the switch costs the sockets one
-    /// quick redial and loses no request.
+    /// onto the direct road. Built before the relay is let go, and switched
+    /// to only once nothing is mid-flight, so the switch costs the sockets
+    /// one quick redial and loses no request.
     private func tryDirect(trigger: String) async {
         guard case .ready = state, route == .relay, !tryingDirect else { return }
         guard let net = network.current, net.local, let candidates = LanCandidateStore.load(code: code) else { return }
-        guard isIdle else {
-            Log.relay.debug("direct check (\(trigger)) skipped: requests in flight")
-            return
-        }
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
@@ -624,8 +626,8 @@ actor RelayTunnel {
             return
         }
         lanFailures[net.key] = nil
-        guard epoch == myEpoch, case .ready = state, route == .relay, isIdle else {
-            Log.relay.info("direct check (\(trigger)): reachable via \(host), but the tunnel got busy; staying on the relay")
+        guard await waitForSwitchWindow(epoch: myEpoch) else {
+            Log.relay.info("direct check (\(trigger)): reachable via \(host), but the tunnel stayed busy; staying on the relay for now")
             link.cancel()
             return
         }
@@ -635,10 +637,23 @@ actor RelayTunnel {
         install(link)
     }
 
-    /// No request waiting on the Mac and no upload draining: a switch now
-    /// fails nothing. Open sockets are fine, they redial.
-    private var isIdle: Bool {
-        httpCalls.isEmpty && pendingOpens.isEmpty && !uploading
+    /// Waits up to `lanSwitchWait` for `canSwitchRoute`; false if the
+    /// tunnel stayed busy or stopped being the relay meanwhile.
+    private func waitForSwitchWindow(epoch myEpoch: Int) async -> Bool {
+        let deadline = ContinuousClock.now + Self.lanSwitchWait
+        while true {
+            guard epoch == myEpoch, case .ready = state, route == .relay else { return false }
+            if canSwitchRoute { return true }
+            guard ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// No request waiting on the Mac and no big frame still draining: a
+    /// switch now fails nothing. Open sockets are fine, they redial.
+    private var canSwitchRoute: Bool {
+        let draining = lastBulkSend.map { ContinuousClock.now - $0 < Self.switchSendGrace } ?? false
+        return httpCalls.isEmpty && pendingOpens.isEmpty && !draining
     }
 
     private func watchNetwork() {
@@ -746,6 +761,9 @@ actor RelayTunnel {
             return
         }
         Log.relay.info("tunnel alive after resume")
+        // Back in the app, maybe back home: look for the Mac nearby now
+        // rather than at the next periodic check.
+        if route == .relay { Task(priority: .utility) { [weak self] in await self?.tryDirect(trigger: "resume") } }
     }
 
     /// A big frame went out recently and may still be draining ahead of
