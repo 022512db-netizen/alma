@@ -75,6 +75,9 @@ final class AppModel {
     /// silent while the reader is looking at it. Compared by `threadId`,
     /// which follows a draft into its adopted server id.
     weak var visibleThread: ThreadModel?
+    /// The agent pane on screen right now (chat or screen), likewise:
+    /// its "finished" and "needs you" pushes stay silent while it is shown.
+    @ObservationIgnored var visibleAgentPane: String?
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
     /// A thread a tapped notification opened, whose page should land on the

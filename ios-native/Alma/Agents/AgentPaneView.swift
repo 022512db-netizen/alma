@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 struct AgentPaneView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
     let paneID: String
     @State private var mode: Mode?
     /// Images in the chat open here, full screen, to zoom and pan.
@@ -108,8 +109,25 @@ struct AgentPaneView: View {
                 }
             }
             .environment(lightbox)
-            // Seen here, so its notification has done its job.
-            .onAppear { AgentNotifications.remove(panes: [paneID]) }
+            // Seen here, so its notification has done its job, and new
+            // ones stay quiet while it is shown (PushCenter).
+            .onAppear {
+                app.visibleAgentPane = paneID
+                AgentNotifications.remove(panes: [paneID])
+            }
+            .onChange(of: paneID) { old, new in
+                // The iPad's detail column can keep this view for another pane.
+                if app.visibleAgentPane == old { app.visibleAgentPane = new }
+                AgentNotifications.remove(panes: [new])
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // Back from the background on this pane: what arrived
+                // meanwhile is about what's on screen.
+                if phase == .active { AgentNotifications.remove(panes: [paneID]) }
+            }
+            .onDisappear {
+                if app.visibleAgentPane == paneID { app.visibleAgentPane = nil }
+            }
             .fullScreenCover(item: $lightbox.item) { item in
                 // Annotate an image and the marked-up copy, with the notes,
                 // goes into the message field to send with what's typed.

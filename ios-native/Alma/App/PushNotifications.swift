@@ -105,10 +105,16 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     ) {
         let info = PushInfo(notification.request.content.userInfo)
         DispatchQueue.main.async {
-            // The reader is looking at that very conversation: the reply is
-            // already on screen, a banner over it would be noise.
+            // The reader is looking at that very conversation (or agent
+            // pane): the reply is already on screen, a banner over it would
+            // be noise.
             let onScreen = MainActor.assumeIsolated {
-                info != nil && UIApplication.shared.applicationState == .active && AppDelegate.app?.visibleThread?.threadId == info?.threadId
+                guard let info, UIApplication.shared.applicationState == .active, let app = AppDelegate.app else { return false }
+                if let pane = info.paneId {
+                    let sameMac = info.mac == nil || app.pairing?.pushKey == info.mac
+                    return sameMac && app.visibleAgentPane == pane
+                }
+                return app.visibleThread?.threadId == info.threadId
             }
             completionHandler(onScreen ? [] : [.banner, .list, .sound])
         }
