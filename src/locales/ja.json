@@ -3903,6 +3903,8 @@
         "importedCookies": "{{app}} から {{n}} 個の Cookie をインポート",
         "importedCookiesDesc": "ログインを反映するためプレビューを再読み込みしています。",
         "importProfileFailed": "ブラウザプロファイルをインポートできません",
+        "browserDesktopOnly": "アプリ内ブラウザは Alma デスクトップ版でのみ使えます。",
+        "openInNewTab": "{{url}} を新しいタブで開く",
         "openedByAgent": "エージェントが開きました",
         "closeTab": "タブを閉じる",
         "pinTab": "タブを固定",

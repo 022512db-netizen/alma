@@ -4059,6 +4059,8 @@
         "importedCookies": "Imported {{n}} cookies from {{app}}",
         "importedCookiesDesc": "Reloading the preview so your logins take effect.",
         "importProfileFailed": "Could not import browser profile",
+        "browserDesktopOnly": "The in-app browser only works in the Alma desktop app.",
+        "openInNewTab": "Open {{url}} in a new tab",
         "openedByAgent": "Opened by agent",
         "closeTab": "Close tab",
         "pinTab": "Pin tab",
