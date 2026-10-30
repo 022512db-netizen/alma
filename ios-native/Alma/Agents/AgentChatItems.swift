@@ -77,6 +77,7 @@ private struct AgentStepsGroup: View {
                         Text(running.map { $0.summary ?? $0.name } ?? Self.summary(tools))
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .shimmer(active: running != nil)
                         if running == nil, tools.contains(where: \.isError) {
                             Image(systemName: "exclamationmark.circle").font(.caption)
                         }
