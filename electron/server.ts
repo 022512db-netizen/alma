@@ -69,6 +69,7 @@ import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { placeTurnContexts } from './turnContext';
+import { DAILY_NOTE_MAX_CHARS, tailOfDailyNote } from './dailyNotes';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
@@ -19654,7 +19655,7 @@ RULES:
                         if (fs.existsSync(dailyPath)) {
                             const content = fs.readFileSync(dailyPath, 'utf-8').trim();
                             if (content) {
-                                parts.push(`## ${label}'s Notes (${dateStr})\n${content}`);
+                                parts.push(`## ${label}'s Notes (${dateStr})\n${tailOfDailyNote(content, DAILY_NOTE_MAX_CHARS[label], dailyPath)}`);
                             }
                         }
                     }
