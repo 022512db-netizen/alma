@@ -15,6 +15,16 @@ struct AgentsActivityAttributes: ActivityAttributes {
         var agent: String
         var title: String
         var status: String
+        /// The agents listed, those waiting on the user first, then those at
+        /// work, at most three. A Mac older than the list sends none.
+        var agents: [Agent]? = nil
+
+        struct Agent: Codable, Hashable, Sendable {
+            var title: String
+            var workspace: String
+            var agent: String
+            var status: String
+        }
 
         var active: Bool { working + blocked > 0 }
     }

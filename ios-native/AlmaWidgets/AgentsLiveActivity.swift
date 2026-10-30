@@ -45,21 +45,48 @@ struct AgentsLiveActivity: Widget {
     }
 }
 
+/// A small header, then the agents one per row: what each works on, and
+/// how it stands.
 private struct LockScreenView: View {
     let state: AgentsActivityAttributes.ContentState
 
     var body: some View {
-        HStack(spacing: 12) {
-            StatusMark(state: state)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(state.headline).font(.headline).lineLimit(1)
-                Text(state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image("AlmaMark")
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 16, height: 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                Text("Alma").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Counts(state: state, compact: true)
             }
-            Spacer(minLength: 8)
-            Counts(state: state)
+            ForEach(Array(state.rows.enumerated()), id: \.offset) { _, row in
+                AgentRow(agent: row)
+            }
         }
         .foregroundStyle(.white)
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+    }
+}
+
+private struct AgentRow: View {
+    let agent: AgentsActivityAttributes.ContentState.Agent
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: agent.symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(agent.tint)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(agent.headline).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(agent.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
 
@@ -102,21 +129,72 @@ private struct StatusMark: View {
 
 private struct Counts: View {
     let state: AgentsActivityAttributes.ContentState
+    var compact = false
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            if state.blocked > 0 {
-                Text("\(state.blocked) waiting").foregroundStyle(.orange)
-            }
-            if state.working > 0 {
-                Text("\(state.working) working").foregroundStyle(.secondary)
+        Group {
+            if compact {
+                HStack(spacing: 6) { lines }
+            } else {
+                VStack(alignment: .trailing, spacing: 2) { lines }
             }
         }
         .font(.caption.weight(.medium).monospacedDigit())
     }
+
+    @ViewBuilder
+    private var lines: some View {
+        if state.blocked > 0 {
+            Text("\(state.blocked) waiting").foregroundStyle(.orange)
+        }
+        if state.working > 0 {
+            Text("\(state.working) working").foregroundStyle(.secondary)
+        }
+    }
+}
+
+extension AgentsActivityAttributes.ContentState.Agent {
+    var symbol: String {
+        switch status {
+        case "blocked": "hand.raised.fill"
+        case "working": "rays"
+        default: "checkmark.circle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch status {
+        case "blocked": .orange
+        case "working": .white
+        default: .green
+        }
+    }
+
+    var headline: String {
+        if !title.isEmpty { return title }
+        let who = [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
+        return who.isEmpty ? "Agents" : who
+    }
+
+    var detail: String {
+        let what = switch status {
+        case "blocked": "Needs your input"
+        case "working": "Working"
+        default: "All done"
+        }
+        let who = [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
+        return title.isEmpty || who.isEmpty ? what : "\(what) · \(who)"
+    }
 }
 
 extension AgentsActivityAttributes.ContentState {
+    /// What the lock screen lists; a Mac older than the list gives the one agent.
+    var rows: [Agent] {
+        if active, let agents, !agents.isEmpty { return agents }
+        if !active { return [Agent(title: "", workspace: "", agent: "", status: "done")] }
+        return [Agent(title: title, workspace: workspace, agent: agent, status: status)]
+    }
+
     var tint: Color { !active ? .green : blocked > 0 ? .orange : .cyan }
 
     var headline: String {

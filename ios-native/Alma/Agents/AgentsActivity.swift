@@ -9,19 +9,30 @@ import Foundation
 import UIKit
 
 extension AgentsActivityAttributes.ContentState {
+    static let listed = 3
+
     /// The Mac's rule (`activityState` in electron/herdr/live-activity.ts).
     init(_ snap: HerdrSnapshot) {
         let agents = snap.panes.filter { $0.agent != nil }
         let blocked = agents.filter { $0.agentStatus == .blocked }
         let working = agents.filter { $0.agentStatus == .working }
         let top = blocked.first ?? working.first
+        func row(_ p: HerdrPane) -> Agent {
+            Agent(
+                title: snap.tab(p.tabID)?.displayName ?? "",
+                workspace: snap.workspace(p.workspaceID)?.label ?? "",
+                agent: p.agent?.capitalized ?? "",
+                status: p.agentStatus.rawValue
+            )
+        }
         self.init(
             working: working.count,
             blocked: blocked.count,
             workspace: top.flatMap { snap.workspace($0.workspaceID)?.label } ?? "",
             agent: top?.agent?.capitalized ?? "",
             title: top.flatMap { snap.tab($0.tabID)?.displayName } ?? "",
-            status: top?.agentStatus.rawValue ?? "idle"
+            status: top?.agentStatus.rawValue ?? "idle",
+            agents: (blocked + working).prefix(Self.listed).map(row)
         )
     }
 }

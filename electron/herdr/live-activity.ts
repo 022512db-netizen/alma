@@ -17,7 +17,20 @@ export interface HerdrActivityState {
     agent: string;
     title: string;
     status: string;
+    /** The agents listed, those waiting on the user first, then those at work. */
+    agents: HerdrActivityAgent[];
 }
+
+export interface HerdrActivityAgent {
+    title: string;
+    workspace: string;
+    agent: string;
+    status: string;
+}
+
+/** As many as the lock screen has room for; the payload stays far under Apple's 4 KB. */
+const LISTED = 3;
+const TITLE_MAX = 80;
 
 export interface HerdrActivityToken {
     token: string;
@@ -42,16 +55,26 @@ export function activityState(snapshot: unknown): HerdrActivityState {
     const agents = (snap.panes ?? []).filter(p => p.agent);
     const blocked = agents.filter(p => p.agent_status === 'blocked');
     const working = agents.filter(p => p.agent_status === 'working');
-    const top = blocked[0] ?? working[0];
-    const tab = top && snap.tabs?.find(t => t.tab_id === top.tab_id);
-    const agent = top?.agent ?? '';
+    const row = (p: NonNullable<Snap['panes']>[number]): HerdrActivityAgent => {
+        const tab = snap.tabs?.find(t => t.tab_id === p.tab_id);
+        const agent = p.agent ?? '';
+        return {
+            title: (tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '').slice(0, TITLE_MAX),
+            workspace: snap.workspaces?.find(w => w.workspace_id === p.workspace_id)?.label || '',
+            agent: agent ? agent.charAt(0).toUpperCase() + agent.slice(1) : '',
+            status: p.agent_status ?? 'idle',
+        };
+    };
+    const listed = [...blocked, ...working].slice(0, LISTED).map(row);
+    const top = listed[0];
     return {
         working: working.length,
         blocked: blocked.length,
-        workspace: (top && snap.workspaces?.find(w => w.workspace_id === top.workspace_id)?.label) || '',
-        agent: agent ? agent.charAt(0).toUpperCase() + agent.slice(1) : '',
-        title: tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '',
-        status: top?.agent_status ?? 'idle',
+        workspace: top?.workspace ?? '',
+        agent: top?.agent ?? '',
+        title: top?.title ?? '',
+        status: top?.status ?? 'idle',
+        agents: listed,
     };
 }
 

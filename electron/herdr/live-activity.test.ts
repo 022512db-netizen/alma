@@ -21,9 +21,13 @@ describe('activityState', () => {
             agent: 'Claude',
             title: 'fix tests',
             status: 'blocked',
+            agents: [
+                { title: 'fix tests', workspace: 'alma', agent: 'Claude', status: 'blocked' },
+                { title: 'Tab 1', workspace: 'alma', agent: 'Claude', status: 'working' },
+            ],
         });
         expect(activityState(snap(['working'])).title).toBe('Tab 1');
-        expect(activityState(null)).toMatchObject({ working: 0, blocked: 0, status: 'idle' });
+        expect(activityState(null)).toMatchObject({ working: 0, blocked: 0, status: 'idle', agents: [] });
     });
 });
 
