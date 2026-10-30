@@ -199,7 +199,7 @@ export function KeyStrip({ send }: { send: (keys: string[]) => void }) {
                     key={k.label}
                     type="button"
                     onClick={() => send(k.keys)}
-                    className="min-w-[38px] shrink-0 rounded-full border border-border/70 bg-background px-3 py-1 font-mono text-[12px] font-medium text-foreground transition-colors hover:bg-muted"
+                    className="min-w-[38px] shrink-0 rounded-full border border-border/70 bg-background px-3 py-1 font-mono text-[12px] font-medium text-foreground transition-[background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.94]"
                 >
                     {k.label}
                 </button>

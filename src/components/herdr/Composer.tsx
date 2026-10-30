@@ -4,6 +4,7 @@
 
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { ArrowUp, FileText, Loader2, Paperclip, Sparkles, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { useI18n } from '@/hooks/useI18n';
@@ -12,6 +13,7 @@ import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import type { HerdrPane } from '@/lib/herdr/models';
 import { AnnotateDialog, type Annotated } from './AnnotateDialog';
 import { KeyStrip, KeysToggle } from './ScreenView';
+import { ENTER, LEAVE, Reveal, SPRING } from './motion';
 
 interface Attachment {
     id: string;
@@ -146,37 +148,46 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                 }}
             >
                 {showKeys && <KeyStrip send={keys => void store.sendKeys(pane, keys).catch(() => {})} />}
-                {suggestion && !text && !attachments.length && (
-                    <ContextMenu>
-                        <ContextMenuTrigger asChild>
-                            <button
-                                type="button"
-                                disabled={sending}
-                                onClick={() => send(suggestion)}
-                                title={t('herdr.composer.suggestionHint')}
-                                className="group flex w-full items-center gap-2 rounded-[12px] bg-background px-3.5 py-2 text-left text-[13px] text-foreground/80 shadow-[0_0_0_0.5px_var(--border)] transition-colors hover:text-foreground animate-in fade-in slide-in-from-bottom-1 dark:bg-foreground/[0.04]"
-                            >
-                                <Sparkles className="size-3.5 shrink-0 text-muted-foreground" />
-                                <span className="line-clamp-2 min-w-0 flex-1 text-left">{suggestion}</span>
-                                <ArrowUp className="size-4 shrink-0 rounded-full bg-foreground/[0.07] p-0.5 text-muted-foreground" strokeWidth={2.5} />
-                            </button>
-                        </ContextMenuTrigger>
-                        <ContextMenuContent>
-                            <ContextMenuItem className="focus:bg-muted focus:text-foreground" onSelect={() => send(suggestion)}>
-                                {t('herdr.composer.send')}
-                            </ContextMenuItem>
-                            <ContextMenuItem
-                                className="focus:bg-muted focus:text-foreground"
-                                onSelect={() => {
-                                    setText(suggestion);
-                                    requestAnimationFrame(() => field.current?.focus());
-                                }}
-                            >
-                                {t('herdr.composer.edit')}
-                            </ContextMenuItem>
-                        </ContextMenuContent>
-                    </ContextMenu>
-                )}
+                <AnimatePresence initial={false}>
+                    {suggestion && !text && !attachments.length && (
+                        <motion.div
+                            key={suggestion}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0, transition: ENTER }}
+                            exit={{ opacity: 0, transition: LEAVE }}
+                        >
+                            <ContextMenu>
+                                <ContextMenuTrigger asChild>
+                                    <button
+                                        type="button"
+                                        disabled={sending}
+                                        onClick={() => send(suggestion)}
+                                        title={t('herdr.composer.suggestionHint')}
+                                        className="group flex w-full items-center gap-2 rounded-[12px] bg-background px-3.5 py-2 text-left text-[13px] text-foreground/80 shadow-[0_0_0_0.5px_var(--border)] transition-[color,transform] duration-150 ease-out hover:text-foreground active:scale-[0.99] dark:bg-foreground/[0.04]"
+                                    >
+                                        <Sparkles className="size-3.5 shrink-0 text-muted-foreground" />
+                                        <span className="line-clamp-2 min-w-0 flex-1 text-left">{suggestion}</span>
+                                        <ArrowUp className="size-4 shrink-0 rounded-full bg-foreground/[0.07] p-0.5 text-muted-foreground" strokeWidth={2.5} />
+                                    </button>
+                                </ContextMenuTrigger>
+                                <ContextMenuContent>
+                                    <ContextMenuItem className="focus:bg-muted focus:text-foreground" onSelect={() => send(suggestion)}>
+                                        {t('herdr.composer.send')}
+                                    </ContextMenuItem>
+                                    <ContextMenuItem
+                                        className="focus:bg-muted focus:text-foreground"
+                                        onSelect={() => {
+                                            setText(suggestion);
+                                            requestAnimationFrame(() => field.current?.focus());
+                                        }}
+                                    >
+                                        {t('herdr.composer.edit')}
+                                    </ContextMenuItem>
+                                </ContextMenuContent>
+                            </ContextMenu>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
                 {error && <div className="px-1 text-left text-[12px] text-destructive">{error}</div>}
                 <div
                     className={cn(
@@ -184,10 +195,18 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                         dragging && 'outline-1 outline-dashed outline-foreground/40'
                     )}
                 >
-                    {attachments.length > 0 && (
-                        <div className="flex gap-2 overflow-x-auto px-3 pt-3">
+                    <Reveal open={attachments.length > 0} className="relative flex gap-2 overflow-x-auto px-3 pt-3">
+                        <AnimatePresence initial={false} mode="popLayout">
                             {attachments.map(a => (
-                                <div key={a.id} className="group relative shrink-0">
+                                <motion.div
+                                    key={a.id}
+                                    layout="position"
+                                    initial={{ opacity: 0, scale: 0.9 }}
+                                    animate={{ opacity: 1, scale: 1, transition: ENTER }}
+                                    exit={{ opacity: 0, scale: 0.9, transition: LEAVE }}
+                                    transition={{ layout: SPRING }}
+                                    className="group relative shrink-0"
+                                >
                                     {a.thumbnail ? (
                                         <button
                                             type="button"
@@ -217,10 +236,10 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                                     >
                                         <X className="size-3" strokeWidth={2.5} />
                                     </button>
-                                </div>
+                                </motion.div>
                             ))}
-                        </div>
-                    )}
+                        </AnimatePresence>
+                    </Reveal>
                     <textarea
                         ref={field}
                         rows={1}
@@ -262,7 +281,7 @@ export const Composer = forwardRef<ComposerHandle, { store: AgentsStore; pane: H
                         <Button
                             type="button"
                             size="icon-sm"
-                            className="size-7 rounded-full bg-foreground text-background shadow-none hover:bg-foreground/85 disabled:bg-foreground/[0.08] disabled:text-muted-foreground disabled:opacity-100"
+                            className="size-7 rounded-full bg-foreground text-background shadow-none transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/85 active:scale-[0.9] disabled:bg-foreground/[0.08] disabled:text-muted-foreground disabled:opacity-100"
                             disabled={!canSend}
                             onClick={submit}
                             aria-label={t('herdr.composer.send')}

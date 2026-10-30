@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Loader2, MessageSquareDashed, RotateCw, SquareTerminal } from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks/useI18n';
 import { AnnotateContext } from '@/lib/herdr/annotate';
@@ -13,6 +14,7 @@ import { claudeSuggestion, paneAgentName, type HerdrChatItem, type HerdrPane } f
 import { ChatItemView, QueuedStack, StepsGroup } from './ChatItems';
 import { Composer, type ComposerHandle } from './Composer';
 import { PromptBanner, RestartBar, WorkingBar } from './PaneBars';
+import { ENTER, LEAVE, RISE, SPRING } from './motion';
 
 /** Within this of the end, the view follows new items. */
 const BOTTOM_SLACK = 60;
@@ -151,16 +153,34 @@ export function ChatView({
         }
         return out;
     }, [items]);
-    const renderGroup = (group: HerdrChatItem[]) => (
-        <div key={group[0].id} className="flex flex-col gap-4">
+    // What was on screen once the transcript first showed: anything after it
+    // arrived live and rises into place; the history and older pages just appear.
+    const known = useRef<Set<string> | null>(null);
+    useEffect(() => {
+        if (!groups.length) return;
+        const set = (known.current ??= new Set());
+        for (const group of groups) set.add(group[0].id);
+    }, [groups]);
+    let lastKnown = -1;
+    if (known.current) groups.forEach((group, i) => known.current?.has(group[0].id) && (lastKnown = i));
+    const renderGroup = (group: HerdrChatItem[], i: number) => (
+        <motion.div
+            key={group[0].id}
+            initial={known.current && i > lastKnown ? { opacity: 0, y: 10 } : false}
+            animate={{ opacity: 1, y: 0, transition: { duration: 0.32, ease: ENTER.ease } }}
+            className="flex flex-col gap-4"
+        >
             {group[0].kind === 'tool' || group[0].kind === 'thinking' ? (
                 <StepsGroup backend={store.backend} paneID={pane.id} items={group} />
             ) : (
                 <ChatItemView backend={store.backend} paneID={pane.id} item={group[0]} />
             )}
             {anchored && group.some(item => item.id === anchored.afterItemID) && <RestartLine restart={anchored} />}
-        </div>
+        </motion.div>
     );
+
+    const bar =
+        restart && restart.phase.kind !== 'done' ? 'restart' : pane.agentStatus === 'blocked' ? 'prompt' : pane.agentStatus === 'working' ? 'working' : null;
 
     const unavailable =
         phase.kind === 'unavailable'
@@ -173,95 +193,125 @@ export function ChatView({
 
     return (
         <AnnotateContext.Provider value={annotate}>
-            <div className="flex min-h-0 flex-1 flex-col">
-                <div className="relative flex min-h-0 flex-1 flex-col">
-                    <div
-                        ref={scroller}
-                        onScroll={e => {
-                            const el = e.currentTarget;
-                            const near = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK;
-                            following.current = near;
-                            if (near !== atBottom) setAtBottom(near);
-                            if (el.scrollTop < 200 && state?.hasOlder) loadOlder();
-                        }}
-                        className="min-h-0 flex-1 overflow-y-auto"
-                    >
-                        <div className="mx-auto flex w-full max-w-[728px] flex-col gap-[18px] px-6 pt-6 pb-6">
-                            {state?.hasOlder && (
-                                <button
-                                    type="button"
-                                    onClick={loadOlder}
-                                    className="mx-auto flex h-7 items-center text-[12px] text-muted-foreground hover:text-foreground"
-                                >
-                                    {state.loadingOlder ? <Loader2 className="size-3.5 animate-spin" /> : t('herdr.chat.loadEarlier')}
-                                </button>
-                            )}
-                            {phase.kind === 'loading' && !items.length && (
-                                <div className="flex justify-center pt-16">
-                                    <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                                </div>
-                            )}
-                            {(unavailable || phase.kind === 'failed') && !items.length && (
-                                <div className="flex flex-col items-center gap-2 pt-16 text-center">
-                                    <MessageSquareDashed className="size-6 text-muted-foreground/70" strokeWidth={1.5} />
-                                    <div className="max-w-[340px] text-[13px] text-muted-foreground">
-                                        {unavailable ?? (phase.kind === 'failed' ? phase.message : '')}
+            <MotionConfig reducedMotion="user">
+                <div className="flex min-h-0 flex-1 flex-col">
+                    <div className="relative flex min-h-0 flex-1 flex-col">
+                        <div
+                            ref={scroller}
+                            onScroll={e => {
+                                const el = e.currentTarget;
+                                const near = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK;
+                                following.current = near;
+                                if (near !== atBottom) setAtBottom(near);
+                                if (el.scrollTop < 200 && state?.hasOlder) loadOlder();
+                            }}
+                            className="min-h-0 flex-1 overflow-y-auto"
+                        >
+                            <div className="mx-auto flex w-full max-w-[728px] flex-col gap-[18px] px-6 pt-6 pb-6">
+                                {state?.hasOlder && (
+                                    <button
+                                        type="button"
+                                        onClick={loadOlder}
+                                        className="mx-auto flex h-7 items-center text-[12px] text-muted-foreground hover:text-foreground"
+                                    >
+                                        {state.loadingOlder ? <Loader2 className="size-3.5 animate-spin" /> : t('herdr.chat.loadEarlier')}
+                                    </button>
+                                )}
+                                {phase.kind === 'loading' && !items.length && (
+                                    <div className="flex justify-center pt-16">
+                                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
                                     </div>
-                                    <Button type="button" variant="outline" size="sm" className="mt-1" onClick={onShowScreen}>
-                                        <SquareTerminal className="size-3.5" />
-                                        {t('herdr.pane.showScreen')}
-                                    </Button>
-                                </div>
-                            )}
-                            {groups.map(renderGroup)}
-                            <QueuedStack queued={state?.queued ?? []} />
+                                )}
+                                {(unavailable || phase.kind === 'failed') && !items.length && (
+                                    <div className="flex flex-col items-center gap-2 pt-16 text-center">
+                                        <MessageSquareDashed className="size-6 text-muted-foreground/70" strokeWidth={1.5} />
+                                        <div className="max-w-[340px] text-[13px] text-muted-foreground">
+                                            {unavailable ?? (phase.kind === 'failed' ? phase.message : '')}
+                                        </div>
+                                        <Button type="button" variant="outline" size="sm" className="mt-1" onClick={onShowScreen}>
+                                            <SquareTerminal className="size-3.5" />
+                                            {t('herdr.pane.showScreen')}
+                                        </Button>
+                                    </div>
+                                )}
+                                {groups.map(renderGroup)}
+                                <QueuedStack queued={state?.queued ?? []} />
+                            </div>
                         </div>
+
+                        <AnimatePresence initial={false}>
+                            {!atBottom && (
+                                <motion.div
+                                    key="to-bottom"
+                                    initial={{ opacity: 0, scale: 0.9, y: 6 }}
+                                    animate={{ opacity: 1, scale: 1, y: 0, transition: ENTER }}
+                                    exit={{ opacity: 0, scale: 0.9, y: 6, transition: LEAVE }}
+                                    className="absolute bottom-3 left-1/2 z-10 -ml-4"
+                                >
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="icon-sm"
+                                        onClick={toBottom}
+                                        aria-label={t('herdr.chat.toBottom')}
+                                        className="rounded-full bg-background shadow-md transition-transform duration-150 ease-out active:scale-[0.92]"
+                                    >
+                                        <ArrowDown className="size-4" />
+                                    </Button>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
                     </div>
 
-                    {!atBottom && (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon-sm"
-                            onClick={toBottom}
-                            aria-label={t('herdr.chat.toBottom')}
-                            className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-background shadow-md animate-in fade-in"
-                        >
-                            <ArrowDown className="size-4" />
-                        </Button>
-                    )}
-                </div>
-
-                <div className="mx-auto flex w-full max-w-[728px] flex-col gap-2.5 px-6 pb-[18px]">
-                    {restart && restart.phase.kind !== 'done' ? (
-                        <RestartBar
-                            restart={restart}
-                            onShowScreen={onShowScreen}
-                            onDismiss={() => store.dismissRestart(pane.id)}
-                            onRetry={() => {
-                                store.dismissRestart(pane.id);
-                                store.restartAgent(pane, restart.thenPrompt);
+                    <div className="mx-auto flex w-full max-w-[728px] flex-col px-6 pb-[18px]">
+                        {/* The bar above the composer opens room for itself and rises into it,
+                        and one bar handing over to another crossfades in place. */}
+                        <AnimatePresence initial={false}>
+                            {bar && (
+                                <motion.div
+                                    key="bar"
+                                    initial={{ height: 0, opacity: 0 }}
+                                    animate={{ height: 'auto', opacity: 1, transition: { height: SPRING, opacity: ENTER } }}
+                                    exit={{ height: 0, opacity: 0, transition: { height: SPRING, opacity: LEAVE } }}
+                                    className="-mx-2 -mt-2 shrink-0 overflow-hidden px-2 pt-2 pb-2.5"
+                                >
+                                    <AnimatePresence initial={false} mode="popLayout">
+                                        <motion.div key={bar} {...RISE}>
+                                            {bar === 'restart' && restart ? (
+                                                <RestartBar
+                                                    restart={restart}
+                                                    onShowScreen={onShowScreen}
+                                                    onDismiss={() => store.dismissRestart(pane.id)}
+                                                    onRetry={() => {
+                                                        store.dismissRestart(pane.id);
+                                                        store.restartAgent(pane, restart.thenPrompt);
+                                                    }}
+                                                />
+                                            ) : bar === 'prompt' ? (
+                                                <PromptBanner store={store} pane={pane} onChat={() => composer.current?.focus()} />
+                                            ) : (
+                                                <WorkingBar store={store} pane={pane} activity={activity} turnStart={turnStart} />
+                                            )}
+                                        </motion.div>
+                                    </AnimatePresence>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                        <Composer
+                            ref={composer}
+                            store={store}
+                            pane={pane}
+                            placeholder={t('herdr.composer.placeholder', { name: agent })}
+                            suggestion={pane.agentStatus === 'working' || pane.agentStatus === 'blocked' ? null : suggestion}
+                            onSent={() => {
+                                setSuggestion(null);
+                                setSent(n => n + 1);
+                                following.current = true;
                             }}
                         />
-                    ) : pane.agentStatus === 'blocked' ? (
-                        <PromptBanner store={store} pane={pane} onChat={() => composer.current?.focus()} />
-                    ) : pane.agentStatus === 'working' ? (
-                        <WorkingBar store={store} pane={pane} activity={activity} turnStart={turnStart} />
-                    ) : null}
-                    <Composer
-                        ref={composer}
-                        store={store}
-                        pane={pane}
-                        placeholder={t('herdr.composer.placeholder', { name: agent })}
-                        suggestion={pane.agentStatus === 'working' || pane.agentStatus === 'blocked' ? null : suggestion}
-                        onSent={() => {
-                            setSuggestion(null);
-                            setSent(n => n + 1);
-                            following.current = true;
-                        }}
-                    />
+                    </div>
                 </div>
-            </div>
+            </MotionConfig>
         </AnnotateContext.Provider>
     );
 }

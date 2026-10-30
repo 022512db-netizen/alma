@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Bell, BellOff, ChevronDown, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, SquarePen, SquareTerminal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
@@ -30,6 +31,7 @@ import { SidebarSideToggle } from './SidebarSideToggle';
 import { HostRouteLine, useHostName, useRouteLook } from './HostRouteLine';
 import { AddComputerDialog, CloseConfirm, ManageComputersDialog, NewWorkspaceDialog, RenameDialog } from './HerdrDialogs';
 import { useShortTime } from './time';
+import { ENTER, ITEM, LEAVE, SPRING } from './motion';
 
 interface HerdrSidebarProps {
     className?: string;
@@ -389,18 +391,20 @@ export function HerdrSidebar({
                 aria-label={t('herdr.sidebar.agentsOn', { name: hostName(host) })}
                 className={cn('relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-[8px] pb-[10px]', agents && !agents.live && 'opacity-60')}
             >
-                <ConversationList
-                    agents={agents}
-                    host={host}
-                    store={store}
-                    project={project}
-                    activePaneID={activePaneID}
-                    onProject={setProject}
-                    onOpen={openPane}
-                    onNewWorkspace={() => setNewWorkspace(true)}
-                    onPending={setPending}
-                    fail={fail}
-                />
+                <MotionConfig reducedMotion="user">
+                    <ConversationList
+                        agents={agents}
+                        host={host}
+                        store={store}
+                        project={project}
+                        activePaneID={activePaneID}
+                        onProject={setProject}
+                        onOpen={openPane}
+                        onNewWorkspace={() => setNewWorkspace(true)}
+                        onPending={setPending}
+                        fail={fail}
+                    />
+                </MotionConfig>
             </nav>
 
             {!collapsed && (
@@ -611,51 +615,73 @@ function ConversationList({
                     onMute={(ws, on) => void store?.setMuted({ workspace: ws }, on).catch(fail(t('herdr.menu.muteFailed')))}
                 />
             )}
-            {urgent.length > 0 && (
-                <div className="mb-[2px] mt-[10px]">
-                    <div className="px-[8px] pb-[6px] text-left text-[11.5px] font-semibold leading-[17px] text-foreground/45">
-                        {t('herdr.sidebar.needsYou')}
-                    </div>
-                    <div className="flex flex-col gap-[4px]">
-                        {urgent.map(c => (
-                            <NeedsYouCard
-                                key={c.tab.id}
-                                c={c}
-                                active={c.tab.id === activeTab}
-                                space={findWorkspace(s, c.tab.workspaceID)?.label ?? ''}
-                                onOpen={() => onOpen(c.pane.id)}
-                            />
-                        ))}
-                    </div>
-                </div>
-            )}
+            <AnimatePresence initial={false}>
+                {urgent.length > 0 && (
+                    <motion.div
+                        key="needs-you"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1, transition: { height: SPRING, opacity: ENTER } }}
+                        exit={{ height: 0, opacity: 0, transition: { height: SPRING, opacity: LEAVE } }}
+                        className="shrink-0 overflow-hidden"
+                    >
+                        <div className="mb-[2px] pt-[10px]">
+                            <div className="px-[8px] pb-[6px] text-left text-[11.5px] font-semibold leading-[17px] text-foreground/45">
+                                {t('herdr.sidebar.needsYou')}
+                            </div>
+                            <div className="relative flex flex-col gap-[4px]">
+                                <AnimatePresence initial={false} mode="popLayout">
+                                    {urgent.map(c => (
+                                        <motion.div key={c.tab.id} layout="position" {...ITEM}>
+                                            <NeedsYouCard
+                                                c={c}
+                                                active={c.tab.id === activeTab}
+                                                space={findWorkspace(s, c.tab.workspaceID)?.label ?? ''}
+                                                onOpen={() => onOpen(c.pane.id)}
+                                            />
+                                        </motion.div>
+                                    ))}
+                                </AnimatePresence>
+                            </div>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
             {list.length === 0 ? (
                 <Placeholder title={t('herdr.sidebar.nothingHere')} />
             ) : (
-                groups.map(({ ws, items }) => (
-                    <React.Fragment key={ws.id}>
-                        {!project && (
-                            <div className="px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 first:pt-[4px]">
+                // One flat keyed list, so a space chosen, a tab opened or closed, makes
+                // the rest close ranks rather than jump.
+                <AnimatePresence initial={false} mode="popLayout">
+                    {groups.flatMap(({ ws, items }) => [
+                        project ? (
+                            <motion.div key={`gap:${ws.id}`} layout="position" {...ITEM} className="h-[8px] shrink-0" />
+                        ) : (
+                            <motion.div
+                                key={`ws:${ws.id}`}
+                                layout="position"
+                                {...ITEM}
+                                className="shrink-0 px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 first:pt-[4px]"
+                            >
                                 <span className="block truncate text-left">{ws.label}</span>
-                            </div>
-                        )}
-                        {project && <div className="h-[8px] shrink-0" />}
-                        {items.map(c => (
-                            <ConversationRow
-                                key={c.tab.id}
-                                c={c}
-                                now={now}
-                                active={c.tab.id === activeTab}
-                                project={project ? null : ws.label}
-                                muted={!!agents.mutedTabs?.has(c.tab.id) || !!mutedSpaces?.has(c.tab.workspaceID)}
-                                tabMuted={agents.mutedTabs ? agents.mutedTabs.has(c.tab.id) : null}
-                                onOpen={() => onOpen(c.pane.id)}
-                                onPending={onPending}
-                                onMute={on => void store?.setMuted({ tab: c.tab }, on).catch(fail(t('herdr.menu.muteFailed')))}
-                            />
-                        ))}
-                    </React.Fragment>
-                ))
+                            </motion.div>
+                        ),
+                        ...items.map(c => (
+                            <motion.div key={c.tab.id} layout="position" {...ITEM} className="flex shrink-0 flex-col">
+                                <ConversationRow
+                                    c={c}
+                                    now={now}
+                                    active={c.tab.id === activeTab}
+                                    project={project ? null : ws.label}
+                                    muted={!!agents.mutedTabs?.has(c.tab.id) || !!mutedSpaces?.has(c.tab.workspaceID)}
+                                    tabMuted={agents.mutedTabs ? agents.mutedTabs.has(c.tab.id) : null}
+                                    onOpen={() => onOpen(c.pane.id)}
+                                    onPending={onPending}
+                                    onMute={on => void store?.setMuted({ tab: c.tab }, on).catch(fail(t('herdr.menu.muteFailed')))}
+                                />
+                            </motion.div>
+                        )),
+                    ])}
+                </AnimatePresence>
             )}
         </>
     );
@@ -701,13 +727,19 @@ function WorkspaceBar({
                 aria-pressed={on}
                 onClick={() => onSelect(id)}
                 className={cn(
-                    'flex h-[26px] min-w-0 max-w-full items-center gap-[5px] rounded-full px-[11px] text-[12.5px] transition-colors',
-                    on ? 'bg-foreground font-semibold text-background' : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.1]'
+                    // One weight either way: a chip that grew bolder when chosen would push its neighbours.
+                    'relative flex h-[26px] min-w-0 max-w-full items-center gap-[5px] rounded-full px-[11px] text-[12.5px] font-medium transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.96]',
+                    on ? 'text-background' : 'bg-foreground/[0.06] text-foreground/75 hover:bg-foreground/[0.1]'
                 )}
             >
-                {ws && waiting(ws.id) && <StatusDot status="blocked" />}
-                <span className="truncate text-left">{label}</span>
-                {ws && muted?.has(ws.id) && <BellOff className={cn('size-[11px] shrink-0', on ? 'text-background/70' : 'text-foreground/40')} />}
+                {on && <motion.span layoutId="herdr-space-chip" transition={SPRING} className="absolute inset-0 rounded-full bg-foreground" />}
+                {ws && waiting(ws.id) && (
+                    <span className="relative">
+                        <StatusDot status="blocked" />
+                    </span>
+                )}
+                <span className="relative truncate text-left">{label}</span>
+                {ws && muted?.has(ws.id) && <BellOff className={cn('relative size-[11px] shrink-0', on ? 'text-background/70' : 'text-foreground/40')} />}
             </button>
         );
     };
@@ -750,7 +782,7 @@ function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: b
             onClick={onOpen}
             aria-current={active || undefined}
             className={cn(
-                'flex w-full flex-col rounded-[10px] border px-[10px] py-[7px] text-left transition-colors',
+                'flex w-full flex-col rounded-[10px] border px-[10px] py-[7px] text-left transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.98]',
                 active ? 'border-foreground/20 bg-foreground/[0.07]' : 'border-foreground/[0.08] bg-foreground/[0.025] hover:bg-foreground/[0.05]'
             )}
         >
@@ -792,6 +824,8 @@ function ConversationRow({
     const { t } = useI18n();
     const shortTime = useShortTime();
     const status = c.pane.agent ? c.pane.agentStatus : null;
+    // What sits at the row's end, so a change of state crossfades rather than snaps.
+    const accessory = status === 'blocked' || status === 'working' || status === 'done' ? status : 'time';
     return (
         <ContextMenu>
             <ContextMenuTrigger asChild>
@@ -801,24 +835,34 @@ function ConversationRow({
                     onClick={onOpen}
                     title={[project, shortCwd(c.pane.cwd)].filter(Boolean).join(' · ') || undefined}
                     className={cn(
-                        'flex h-[32px] shrink-0 items-center gap-[8px] rounded-[7px] px-[8px] text-left text-[13.5px] leading-[20px] transition-colors',
+                        'flex h-[32px] shrink-0 items-center gap-[8px] rounded-[7px] px-[8px] text-left text-[13.5px] leading-[20px] transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.985]',
                         active ? 'bg-foreground/[0.07] text-foreground' : 'text-foreground/[0.78] hover:bg-foreground/[0.035]'
                     )}
                 >
                     <span className={cn('min-w-0 flex-1 truncate text-left', c.unread && 'font-semibold text-foreground')}>{c.title}</span>
                     {muted && <BellOff className="size-[12px] shrink-0 text-foreground/30" />}
-                    {status === 'blocked' ? (
-                        <span className="flex shrink-0 items-center gap-[5px] text-[11.5px] text-foreground/55">
-                            <StatusDot status="blocked" />
-                            {t('herdr.sidebar.needsInput')}
-                        </span>
-                    ) : status === 'working' ? (
-                        <Loader2 className="size-[12px] shrink-0 animate-spin text-foreground/40" aria-label={t('herdr.sidebar.working')} />
-                    ) : status === 'done' ? (
-                        <StatusDot status="done" />
-                    ) : c.time !== null ? (
-                        <span className="shrink-0 text-[11.5px] tabular-nums text-foreground/[0.28]">{shortTime(c.time, now)}</span>
-                    ) : null}
+                    <AnimatePresence initial={false} mode="popLayout">
+                        <motion.span
+                            key={accessory}
+                            initial={{ opacity: 0, scale: 0.8 }}
+                            animate={{ opacity: 1, scale: 1, transition: ENTER }}
+                            exit={{ opacity: 0, scale: 0.8, transition: LEAVE }}
+                            className="flex shrink-0 items-center"
+                        >
+                            {status === 'blocked' ? (
+                                <span className="flex items-center gap-[5px] text-[11.5px] text-foreground/55">
+                                    <StatusDot status="blocked" />
+                                    {t('herdr.sidebar.needsInput')}
+                                </span>
+                            ) : status === 'working' ? (
+                                <Loader2 className="size-[12px] animate-spin text-foreground/40" aria-label={t('herdr.sidebar.working')} />
+                            ) : status === 'done' ? (
+                                <StatusDot status="done" />
+                            ) : c.time !== null ? (
+                                <span className="text-[11.5px] tabular-nums text-foreground/[0.28]">{shortTime(c.time, now)}</span>
+                            ) : null}
+                        </motion.span>
+                    </AnimatePresence>
                 </button>
             </ContextMenuTrigger>
             <ContextMenuContent className="w-52">

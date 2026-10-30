@@ -3,6 +3,7 @@
 // AgentChatItems and AgentSubagentSheet.
 
 import { memo, useContext, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
     AlertCircle,
     Check,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
 import { CodeBlock } from '@/components/ai-elements/code-block';
+import { ITEM, RISE, Reveal } from './motion';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useI18n } from '@/hooks/useI18n';
@@ -112,20 +114,20 @@ function ThinkingView({ text }: { text: string }) {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     return (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col">
             <button
                 type="button"
                 onClick={() => setOpen(o => !o)}
                 className="flex w-fit items-center gap-1 text-[12.5px] text-muted-foreground transition-colors hover:text-foreground"
             >
                 {t('herdr.chat.thinking')}
-                <ChevronRight className={cn('size-3 transition-transform duration-150', open && 'rotate-90')} strokeWidth={2.5} />
+                <ChevronRight className={cn('size-3 transition-transform duration-200 ease-out', open && 'rotate-90')} strokeWidth={2.5} />
             </button>
-            {open && (
+            <Reveal open={open} className="pt-1.5">
                 <div className="select-text whitespace-pre-wrap border-l-2 border-border pl-2.5 text-[12.5px] italic leading-relaxed text-muted-foreground">
                     {text}
                 </div>
-            )}
+            </Reveal>
         </div>
     );
 }
@@ -343,7 +345,7 @@ export function StepsGroup({ backend, paneID, items }: { backend: HerdrBackend; 
         );
     }
     return (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col">
             <button
                 type="button"
                 aria-expanded={open}
@@ -353,23 +355,18 @@ export function StepsGroup({ backend, paneID, items }: { backend: HerdrBackend; 
                 {running && <Loader2 className="mr-0.5 size-3 shrink-0 animate-spin" />}
                 <span className="min-w-0 truncate text-left">{running ? (running.summary ?? running.name) : summary}</span>
                 {tools.some(tool => tool.isError) && !running && <AlertCircle className="ml-0.5 size-3 shrink-0" />}
-                <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
+                <ChevronRight className={cn('size-3 shrink-0 transition-transform duration-200 ease-out', open && 'rotate-90')} />
             </button>
-            {open ? (
-                <div className="flex flex-col gap-2 pb-1">
-                    {items.map(item => (
-                        <ChatItemView key={item.id} backend={backend} paneID={paneID} item={item} />
-                    ))}
-                </div>
-            ) : (
-                images.length > 0 && (
-                    <div className="flex gap-2 overflow-x-auto">
-                        {images.map(img => (
-                            <RemoteImage key={img.url} backend={backend} src={img.url} maxHeight={200} />
-                        ))}
-                    </div>
-                )
-            )}
+            <Reveal open={open} className="flex flex-col gap-2 pt-2 pb-1">
+                {items.map(item => (
+                    <ChatItemView key={item.id} backend={backend} paneID={paneID} item={item} />
+                ))}
+            </Reveal>
+            <Reveal open={!open && images.length > 0} className="flex gap-2 overflow-x-auto pt-2">
+                {images.map(img => (
+                    <RemoteImage key={img.url} backend={backend} src={img.url} maxHeight={200} />
+                ))}
+            </Reveal>
         </div>
     );
 }
@@ -377,22 +374,30 @@ export function StepsGroup({ backend, paneID, items }: { backend: HerdrBackend; 
 /** Messages sent while the agent works, until it takes them in. */
 export function QueuedStack({ queued }: { queued: HerdrQueuedMessage[] }) {
     const { t } = useI18n();
-    if (!queued.length) return null;
     return (
-        <div className="flex flex-col items-end gap-1.5 pl-12">
-            <span className="flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground">
-                <Clock className="size-3" />
-                {t('herdr.chat.queued', { count: queued.length })}
-            </span>
-            {queued.map(q => (
-                <div
-                    key={q.id}
-                    className="line-clamp-3 max-w-full rounded-2xl border border-border/70 bg-background/80 px-3 py-2 text-[13px] text-muted-foreground animate-in fade-in slide-in-from-bottom-2"
-                >
-                    {displayQueued(q.text)}
-                </div>
-            ))}
-        </div>
+        <AnimatePresence initial={false}>
+            {queued.length > 0 && (
+                <motion.div key="queued" {...RISE} className="relative flex flex-col items-end gap-1.5 pl-12">
+                    <span className="flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground">
+                        <Clock className="size-3" />
+                        {t('herdr.chat.queued', { count: queued.length })}
+                    </span>
+                    <AnimatePresence initial={false} mode="popLayout">
+                        {queued.map(q => (
+                            <motion.div
+                                key={q.id}
+                                layout="position"
+                                {...ITEM}
+                                style={{ originX: 1 }}
+                                className="line-clamp-3 max-w-full rounded-2xl border border-border/70 bg-background/80 px-3 py-2 text-[13px] text-muted-foreground"
+                            >
+                                {displayQueued(q.text)}
+                            </motion.div>
+                        ))}
+                    </AnimatePresence>
+                </motion.div>
+            )}
+        </AnimatePresence>
     );
 }
 

@@ -43,8 +43,7 @@ function AlmaBusy() {
     return <span aria-hidden className="alma-busy size-6 shrink-0" style={{ backgroundImage: `url(${almaBusyUrl})` }} />;
 }
 
-const BAR =
-    'flex items-center gap-2.5 rounded-full border border-border/70 bg-background/95 py-1.5 pr-1.5 pl-3.5 shadow-sm backdrop-blur animate-in fade-in slide-in-from-bottom-2';
+const BAR = 'flex items-center gap-2.5 rounded-full border border-border/70 bg-background/95 py-1.5 pr-1.5 pl-3.5 shadow-sm backdrop-blur';
 
 export function WorkingBar({ store, pane, activity, turnStart }: { store: AgentsStore; pane: HerdrPane; activity: string | null; turnStart: Date | null }) {
     const { t } = useI18n();
@@ -87,7 +86,7 @@ export function RestartBar({
     const phase = restart.phase;
     if (phase.kind === 'failed') {
         return (
-            <div className="flex flex-col gap-2.5 rounded-2xl border border-destructive/30 bg-background/95 p-3 shadow-sm animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-destructive/30 bg-background/95 p-3 shadow-sm">
                 <div className="flex items-start gap-2">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
                     <span className="flex-1 text-left text-[13px]">{phase.message}</span>
@@ -316,7 +315,7 @@ export function PromptBanner({ store, pane, onChat }: { store: AgentsStore; pane
     const ready = !!prompt?.options.some(o => o.checked === true);
 
     return (
-        <div className="flex flex-col gap-2 rounded-[14px] bg-background px-1.5 pt-3 pb-1.5 shadow-[0_0_0_0.5px_var(--border),0_1px_3px_rgba(0,0,0,0.04)] animate-in fade-in slide-in-from-bottom-2 dark:bg-foreground/[0.04]">
+        <div className="flex flex-col gap-2 rounded-[14px] bg-background px-1.5 pt-3 pb-1.5 shadow-[0_0_0_0.5px_var(--border),0_1px_3px_rgba(0,0,0,0.04)] dark:bg-foreground/[0.04]">
             <div className="flex items-center gap-2 pr-1.5 pl-3">
                 <span className="min-w-0 flex-1 text-left text-[13.5px]">{prompt?.question ?? t('herdr.prompt.waiting')}</span>
                 <Button
