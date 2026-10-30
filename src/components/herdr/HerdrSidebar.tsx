@@ -31,7 +31,7 @@ import { SidebarSideToggle } from './SidebarSideToggle';
 import { HostRouteLine, useHostName, useRouteLook } from './HostRouteLine';
 import { AddComputerDialog, CloseConfirm, ManageComputersDialog, NewWorkspaceDialog, RenameDialog } from './HerdrDialogs';
 import { useShortTime } from './time';
-import { ENTER, ITEM, LEAVE, SPRING } from './motion';
+import { ENTER, ITEM, LEAVE, Reveal, SPRING } from './motion';
 
 interface HerdrSidebarProps {
     className?: string;
@@ -46,6 +46,7 @@ interface HerdrSidebarProps {
 }
 
 const projectKey = (host: string) => `alma.herdr.project.${host}`;
+const NEEDS_YOU_FOLDED = 'alma.herdr.needsYouFolded';
 
 function readStored(key: string): string | null {
     try {
@@ -560,6 +561,13 @@ function ConversationList({
     const activity = useActivity(store);
     const now = useNow(60_000);
     const list = useMemo(() => (agents ? conversations(agents.snapshot, activity, project?.id ?? null) : []), [agents, activity, project]);
+    // Folded, "Needs You" keeps to its one header line; the same agents are in the list below.
+    const [folded, setFolded] = useState(() => readStored(NEEDS_YOU_FOLDED) === '1');
+    const fold = () =>
+        setFolded(f => {
+            writeStored(NEEDS_YOU_FOLDED, f ? null : '1');
+            return !f;
+        });
 
     if (!agents || agents.available === null) {
         const failing = host?.status && (host.status.state === 'error' || host.status.state === 'closed');
@@ -624,11 +632,32 @@ function ConversationList({
                         exit={{ height: 0, opacity: 0, transition: { height: SPRING, opacity: LEAVE } }}
                         className="shrink-0 overflow-hidden"
                     >
-                        <div className="mb-[2px] pt-[10px]">
-                            <div className="px-[8px] pb-[6px] text-left text-[11.5px] font-semibold leading-[17px] text-foreground/45">
-                                {t('herdr.sidebar.needsYou')}
-                            </div>
-                            <div className="relative flex flex-col gap-[4px]">
+                        <div className="mb-[2px] pt-[7px]">
+                            <button
+                                type="button"
+                                aria-expanded={!folded}
+                                onClick={fold}
+                                className="flex w-full items-center gap-[6px] rounded-[6px] px-[8px] py-[3px] text-left text-[11.5px] font-semibold leading-[17px] text-foreground/45 transition-colors hover:text-foreground/70"
+                            >
+                                <span className="text-left">{t('herdr.sidebar.needsYou')}</span>
+                                <AnimatePresence initial={false}>
+                                    {folded && (
+                                        <motion.span
+                                            key="count"
+                                            initial={{ opacity: 0, scale: 0.8 }}
+                                            animate={{ opacity: 1, scale: 1, transition: ENTER }}
+                                            exit={{ opacity: 0, scale: 0.8, transition: LEAVE }}
+                                            className="flex items-center gap-[5px] font-normal tabular-nums"
+                                        >
+                                            {urgent.some(c => c.pane.agentStatus === 'blocked') && <StatusDot status="blocked" />}
+                                            {urgent.length}
+                                        </motion.span>
+                                    )}
+                                </AnimatePresence>
+                                <span className="flex-1" />
+                                <ChevronDown className={cn('size-[12px] shrink-0 transition-transform duration-200 ease-out', folded && '-rotate-90')} />
+                            </button>
+                            <Reveal open={!folded} className="relative flex flex-col gap-[4px] pt-[3px]">
                                 <AnimatePresence initial={false} mode="popLayout">
                                     {urgent.map(c => (
                                         <motion.div key={c.tab.id} layout="position" {...ITEM}>
@@ -641,7 +670,7 @@ function ConversationList({
                                         </motion.div>
                                     ))}
                                 </AnimatePresence>
-                            </div>
+                            </Reveal>
                         </div>
                     </motion.div>
                 )}
