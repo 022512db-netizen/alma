@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { annotationDraft } from './annotate';
 import { conversations } from './activity';
-import { claudeSuggestion, moving, paneOpensAsChat, type HerdrPane, type HerdrSnapshot } from './models';
+import { claudeSuggestion, moving, paneOpensAsChat, tabMoveOffset, type HerdrPane, type HerdrSnapshot } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
 import { reflow } from './terminal';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
@@ -281,5 +281,33 @@ describe('paneOpensAsChat', () => {
 
     it('opens an agent with a transcript as a chat', () => {
         expect(paneOpensAsChat(pane('pi', { sessionAgent: 'pi', sessionKind: 'id', sessionID: 'x' }))).toBe(true);
+    });
+});
+
+describe('tabMoveOffset', () => {
+    const all = ['a', 'b', 'h', 'c', 'd'];
+    // herdr applies the offset as moving() does; the shown order must come out.
+    const lands = (moved: string, order: string[]) => {
+        const offset = tabMoveOffset(all, moved, order);
+        expect(offset).not.toBeNull();
+        return moving(
+            moved,
+            offset!,
+            all,
+            t => t,
+            () => true
+        ).filter(t => order.includes(t));
+    };
+
+    it('puts a dragged tab where it was dropped, hidden tabs and all', () => {
+        expect(lands('a', ['b', 'c', 'a', 'd'])).toEqual(['b', 'c', 'a', 'd']);
+        expect(lands('d', ['d', 'a', 'b', 'c'])).toEqual(['d', 'a', 'b', 'c']);
+        expect(lands('a', ['b', 'c', 'd', 'a'])).toEqual(['b', 'c', 'd', 'a']);
+        expect(lands('c', ['a', 'c', 'b', 'd'])).toEqual(['a', 'c', 'b', 'd']);
+    });
+
+    it('asks for nothing when the tab is back where it was', () => {
+        expect(tabMoveOffset(all, 'b', ['a', 'b', 'c', 'd'])).toBeNull();
+        expect(tabMoveOffset(all, 'x', ['a', 'b'])).toBeNull();
     });
 });

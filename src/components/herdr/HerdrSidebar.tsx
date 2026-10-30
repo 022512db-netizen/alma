@@ -1,8 +1,8 @@
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, Reorder, motion } from 'framer-motion';
 import { Bell, BellOff, ChevronDown, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, SquarePen, SquareTerminal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
@@ -22,6 +22,7 @@ import {
     shortCwd,
     snapshotPanes,
     snapshotTabs,
+    tabMoveOffset,
     tabDisplayName,
     type AgentKind,
     type HerdrTab,
@@ -680,41 +681,139 @@ function ConversationList({
             {list.length === 0 ? (
                 <Placeholder title={t('herdr.sidebar.nothingHere')} />
             ) : (
-                // One flat keyed list, so a space chosen, a tab opened or closed, makes
+                // Keyed throughout, so a space chosen, a tab opened or closed, makes
                 // the rest close ranks rather than jump.
                 <AnimatePresence initial={false} mode="popLayout">
-                    {groups.flatMap(({ ws, items }) => [
-                        project ? (
-                            <motion.div key={`gap:${ws.id}`} layout="position" {...ITEM} className="h-[8px] shrink-0" />
-                        ) : (
-                            <motion.div
-                                key={`ws:${ws.id}`}
-                                layout="position"
-                                {...ITEM}
-                                className="shrink-0 px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 first:pt-[4px]"
+                    {groups.map(({ ws, items }) => (
+                        <motion.div key={`ws:${ws.id}`} layout="position" {...ITEM} className="group/space flex shrink-0 flex-col">
+                            {project ? (
+                                <div className="h-[8px] shrink-0" />
+                            ) : (
+                                <div className="shrink-0 px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 group-first/space:pt-[4px]">
+                                    <span className="block truncate text-left">{ws.label}</span>
+                                </div>
+                            )}
+                            <SpaceRows
+                                items={items}
+                                tabIDs={snapshotTabs(s, ws.id).map(tab => tab.id)}
+                                onMove={
+                                    store
+                                        ? (tab, offset) =>
+                                              void store.moveTab(tab, offset).catch(e => toast.error(t('herdr.menu.moveFailed', { error: errorText(e) })))
+                                        : null
+                                }
                             >
-                                <span className="block truncate text-left">{ws.label}</span>
-                            </motion.div>
-                        ),
-                        ...items.map(c => (
-                            <motion.div key={c.tab.id} layout="position" {...ITEM} className="flex shrink-0 flex-col">
-                                <ConversationRow
-                                    c={c}
-                                    now={now}
-                                    active={c.tab.id === activeTab}
-                                    project={project ? null : ws.label}
-                                    muted={!!agents.mutedTabs?.has(c.tab.id) || !!mutedSpaces?.has(c.tab.workspaceID)}
-                                    tabMuted={agents.mutedTabs ? agents.mutedTabs.has(c.tab.id) : null}
-                                    onOpen={() => onOpen(c.pane.id)}
-                                    onPending={onPending}
-                                    onMute={on => void store?.setMuted({ tab: c.tab }, on).catch(fail(t('herdr.menu.muteFailed')))}
-                                />
-                            </motion.div>
-                        )),
-                    ])}
+                                {c => (
+                                    <ConversationRow
+                                        c={c}
+                                        now={now}
+                                        active={c.tab.id === activeTab}
+                                        project={project ? null : ws.label}
+                                        muted={!!agents.mutedTabs?.has(c.tab.id) || !!mutedSpaces?.has(c.tab.workspaceID)}
+                                        tabMuted={agents.mutedTabs ? agents.mutedTabs.has(c.tab.id) : null}
+                                        onOpen={() => onOpen(c.pane.id)}
+                                        onPending={onPending}
+                                        onMute={on => void store?.setMuted({ tab: c.tab }, on).catch(fail(t('herdr.menu.muteFailed')))}
+                                    />
+                                )}
+                            </SpaceRows>
+                        </motion.div>
+                    ))}
                 </AnimatePresence>
             )}
         </>
+    );
+}
+
+/**
+ * A space's rows, in herdr's order. Dragging one moves it among them: the
+ * others make way as it goes, and the drop is one tab.move to herdr.
+ */
+function SpaceRows({
+    items,
+    tabIDs,
+    onMove,
+    children,
+}: {
+    items: Conversation[];
+    /** Every tab of the space in herdr's order, the ones not listed too. */
+    tabIDs: string[];
+    onMove: ((tab: HerdrTab, offset: number) => void) | null;
+    children: (c: Conversation) => React.ReactNode;
+}) {
+    // The order while a row is dragged; herdr's otherwise.
+    const [order, setOrder] = useState<string[] | null>(null);
+    const [dragging, setDragging] = useState<string | null>(null);
+    const latest = useRef<string[] | null>(null);
+    // A drag ends with a click on the row it let go of; that isn't an open.
+    const dragged = useRef(false);
+
+    const byID = new Map(items.map(c => [c.tab.id, c]));
+    const shown = order ? [...order.flatMap(id => byID.get(id) ?? []), ...items.filter(c => !order.includes(c.tab.id))] : items;
+    const ids = shown.map(c => c.tab.id);
+
+    if (!onMove || items.length < 2) {
+        return (
+            <AnimatePresence initial={false} mode="popLayout">
+                {items.map(c => (
+                    <motion.div key={c.tab.id} layout="position" {...ITEM} className="flex shrink-0 flex-col">
+                        {children(c)}
+                    </motion.div>
+                ))}
+            </AnimatePresence>
+        );
+    }
+
+    return (
+        <Reorder.Group
+            as="div"
+            axis="y"
+            values={ids}
+            onReorder={next => {
+                latest.current = next;
+                setOrder(next);
+            }}
+            className="flex flex-col"
+        >
+            <AnimatePresence initial={false} mode="popLayout">
+                {shown.map(c => (
+                    <Reorder.Item
+                        key={c.tab.id}
+                        value={c.tab.id}
+                        as="div"
+                        layout="position"
+                        {...ITEM}
+                        whileDrag={{ scale: 1.02 }}
+                        onDragStart={() => {
+                            dragged.current = true;
+                            latest.current = ids;
+                            setOrder(ids);
+                            setDragging(c.tab.id);
+                        }}
+                        onDragEnd={() => {
+                            const offset = latest.current && tabMoveOffset(tabIDs, c.tab.id, latest.current);
+                            if (offset != null) onMove(c.tab, offset);
+                            latest.current = null;
+                            setOrder(null);
+                            setDragging(null);
+                            setTimeout(() => (dragged.current = false));
+                        }}
+                        onClickCapture={e => {
+                            if (!dragged.current) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                        }}
+                        className={cn(
+                            'relative flex shrink-0 flex-col rounded-[7px]',
+                            dragging === c.tab.id &&
+                                'z-10 bg-background shadow-[0_4px_14px_-4px_rgba(0,0,0,0.25),0_0_0_0.5px_rgba(0,0,0,0.08)] dark:bg-sidebar dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.6),0_0_0_0.5px_rgba(255,255,255,0.08)]'
+                        )}
+                    >
+                        {children(c)}
+                    </Reorder.Item>
+                ))}
+            </AnimatePresence>
+        </Reorder.Group>
     );
 }
 

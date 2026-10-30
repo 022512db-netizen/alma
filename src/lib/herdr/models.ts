@@ -269,6 +269,24 @@ export function moving<T>(moved: string, offset: number, items: T[], id: (t: T) 
     return items.map(t => (inGroup(t) ? group[i++] : t));
 }
 
+/**
+ * Where tab.move should put `moved` so it lands as it does in `order`, the
+ * order the list shows: before the next one shown, or after the one before
+ * it. `all` is every tab of the space in herdr's order, shown or not. null
+ * when the order shown is the one it already has.
+ */
+export function tabMoveOffset(all: string[], moved: string, order: string[]): number | null {
+    const at = order.indexOf(moved);
+    const from = all.indexOf(moved);
+    if (at < 0 || from < 0) return null;
+    const before = all.filter(id => order.includes(id));
+    if (before.every((id, i) => id === order[i])) return null;
+    const next = order[at + 1];
+    const prev = order[at - 1];
+    const offset = next !== undefined ? all.indexOf(next) : prev !== undefined ? all.indexOf(prev) + 1 : -1;
+    return offset < 0 ? null : offset;
+}
+
 // MARK: - Chat
 
 export interface HerdrImage {
