@@ -190,25 +190,28 @@ final class Favicons: Sendable {
         return draw(nil)
     }
 
-    static let side: CGFloat = 16
+    /// A body line's cap height. Text stands an inline image on the baseline
+    /// and takes no offset for one inside markdown, so a plate this tall is
+    /// what centres on the text beside it, letters and CJK alike.
+    static let side: CGFloat = 13
     private static let gap: CGFloat = 4
 
     private static func draw(_ icon: UIImage?) -> UIImage {
         let plate = CGRect(x: 0, y: 0, width: side, height: side)
         return UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { ctx in
-            let path = UIBezierPath(roundedRect: plate, cornerRadius: 4)
+            let path = UIBezierPath(roundedRect: plate, cornerRadius: 3)
             UIColor.white.setFill()
             path.fill()
             UIColor(white: 0, alpha: 0.08).setStroke()
-            let edge = UIBezierPath(roundedRect: plate.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 3.75)
+            let edge = UIBezierPath(roundedRect: plate.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 2.75)
             edge.lineWidth = 0.5
             edge.stroke()
             ctx.cgContext.saveGState()
             path.addClip()
             if let icon {
-                icon.draw(in: plate.insetBy(dx: 2, dy: 2))
+                icon.draw(in: plate.insetBy(dx: 1.5, dy: 1.5))
             } else if let globe = UIImage(systemName: "globe")?.withTintColor(.systemGray, renderingMode: .alwaysOriginal) {
-                let size = globe.size.applying(.init(scaleX: 11 / max(globe.size.width, globe.size.height), y: 11 / max(globe.size.width, globe.size.height)))
+                let size = globe.size.applying(.init(scaleX: 9 / max(globe.size.width, globe.size.height), y: 9 / max(globe.size.width, globe.size.height)))
                 globe.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
             }
             ctx.cgContext.restoreGState()
@@ -244,7 +247,7 @@ struct LinkedText: View {
                 guard let glyph = glyphs[host] ?? Favicons.shared.cached(host) else {
                     return Text("\(line)\(Text(label))")
                 }
-                return Text("\(line)\(Text(Image(uiImage: glyph)).baselineOffset(-3))\(Text(label))")
+                return Text("\(line)\(Image(uiImage: glyph))\(Text(label))")
             }
         }
         .task(id: text) {
