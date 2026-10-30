@@ -1235,7 +1235,8 @@ private struct AgentComposer: View {
                     .floatingChrome(Capsule(), interactive: false)
                     .transition(.opacity)
                 } else {
-                    AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus) { images in
+                    AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
+                                       onReturn: { if canSend { submit() } }) { images in
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .padding(.horizontal, 14)

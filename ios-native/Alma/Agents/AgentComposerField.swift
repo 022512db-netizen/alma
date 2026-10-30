@@ -12,6 +12,8 @@ struct AgentComposerField: UIViewRepresentable {
     var maxLines = 8
     /// Raised to put the cursor in the field.
     var focusRequest = 0
+    /// Return on a hardware keyboard; Shift-Return still breaks the line.
+    var onReturn: (() -> Void)? = nil
     var onPasteImages: ([UIImage]) -> Void
 
     func makeUIView(context: Context) -> PastingTextView {
@@ -67,6 +69,15 @@ struct AgentComposerField: UIViewRepresentable {
             focusRequest = parent.focusRequest
         }
 
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            // The on-screen keyboard's Return types a newline as before; a
+            // hardware one, as on a Mac, sends.
+            guard text == "\n", let view = view as? PastingTextView, view.hardwareReturn, let onReturn = parent.onReturn else { return true }
+            view.hardwareReturn = false
+            onReturn()
+            return false
+        }
+
         func textViewDidChange(_ view: UITextView) {
             parent.text = view.text
             (view as? PastingTextView)?.updatePlaceholder()
@@ -78,6 +89,27 @@ struct AgentComposerField: UIViewRepresentable {
 final class PastingTextView: UITextView {
     var onPasteImages: (([UIImage]) -> Void)?
     let placeholder = UILabel()
+    /// A bare Return is down on a hardware keyboard, with no word being
+    /// composed: the newline it is about to type is a send instead. While
+    /// an input method composes, Return commits the word, not a newline.
+    var hardwareReturn = false
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if let key = presses.first(where: { $0.key?.keyCode == .keyboardReturnOrEnter })?.key {
+            hardwareReturn = key.modifierFlags.isDisjoint(with: [.shift, .alternate, .control, .command]) && markedTextRange == nil
+        }
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.key?.keyCode == .keyboardReturnOrEnter }) { hardwareReturn = false }
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.key?.keyCode == .keyboardReturnOrEnter }) { hardwareReturn = false }
+        super.pressesCancelled(presses, with: event)
+    }
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)

@@ -117,6 +117,21 @@ struct ComposerView: View {
                     .lineLimit(1...6)
                     .font(.message)
                     .focused($focused)
+                    // Return on a hardware keyboard sends, as on a Mac;
+                    // Shift-Return breaks the line. The on-screen keyboard
+                    // types no key presses, and Return that commits a word
+                    // being composed is left to the input method.
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard press.modifiers.isDisjoint(with: [.option, .control, .command]), !TextComposition.isComposing else { return .ignored }
+                        TextComposition.keepEditing()
+                        if press.modifiers.contains(.shift) {
+                            TextComposition.insertNewline()
+                            return .handled
+                        }
+                        // Never Stop: an empty field's Return does nothing.
+                        if canSend { primaryAction() }
+                        return .handled
+                    }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
@@ -657,4 +672,36 @@ struct CameraPicker: UIViewControllerRepresentable {
             parent.dismiss()
         }
     }
+}
+
+/// The text field being typed in, for what SwiftUI's TextField doesn't
+/// expose: whether an input method is composing, and a line break.
+@MainActor enum TextComposition {
+    private static weak var found: UIResponder?
+
+    private static var firstResponder: UIResponder? {
+        found = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.alma_reportFirstResponder), to: nil, from: nil, for: nil)
+        return found
+    }
+
+    /// A word an input method (pinyin, kana) is still composing: Return
+    /// then commits it rather than sending.
+    static var isComposing: Bool { (firstResponder as? UITextInput)?.markedTextRange != nil }
+
+    /// Break the line at the cursor.
+    static func insertNewline() { (firstResponder as? UIKeyInput)?.insertText("\n") }
+
+    /// A vertical TextField ends editing on a hardware Return even when the
+    /// key press is handled; put the cursor back once it has.
+    static func keepEditing() {
+        guard let field = firstResponder else { return }
+        DispatchQueue.main.async { if !field.isFirstResponder { field.becomeFirstResponder() } }
+    }
+
+    fileprivate static func report(_ responder: UIResponder) { found = responder }
+}
+
+extension UIResponder {
+    @objc fileprivate func alma_reportFirstResponder() { TextComposition.report(self) }
 }
