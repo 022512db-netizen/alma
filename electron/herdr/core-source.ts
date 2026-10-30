@@ -1,3 +1,4 @@
+import { execFile } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import net from 'net';
@@ -45,6 +46,14 @@ function isShell(t: CoreTerminal | undefined): boolean {
     return SHELLS.has(name);
 }
 
+/** `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; null when it isn't that. */
+export function parseEtime(raw: string): number | null {
+    const m = raw.trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
+    if (!m) return null;
+    const [, d, h, min, sec] = m.map(x => Number(x ?? 0));
+    return (((d * 24 + h) * 60 + min) * 60 + sec) * 1000;
+}
+
 /** Moves `list[from]` to `offset`, counted as a list's onMove counts it: before the item is taken out. */
 function moveTo<T>(list: T[], from: number, offset: number): T[] {
     const out = [...list];
@@ -72,6 +81,8 @@ export class HerdrCoreSource {
     private started = new Map<string, string>();
     private codex: CodexSessionFinder;
     private pi = new Map<string, number>();
+    /** When pi processes began, by pid; null while asking or when ps can't say. */
+    private piStarts = new Map<number, number | null>();
     private claudeFiles = new Map<number, { mtime: number; id: string | null }>();
 
     constructor(
@@ -138,17 +149,24 @@ export class HerdrCoreSource {
         const live = terminals.filter(t => t.state === 'live' || t.state === undefined);
         const panes = live.map(t => {
             const agent = coreAgentOf(t);
-            return { pane_id: t.address, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: this.sessionOf(t, agent) };
+            const pid = t.foreground?.pid ?? null;
+            return { pane_id: t.address, pid, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: this.sessionOf(t, agent) };
         });
         const found = this.codex.find(panes).map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}` }));
 
         const now = Date.now();
         const piPanes = panes.filter(p => p.agent === 'pi' && !p.agent_session && p.cwd);
         for (const id of this.pi.keys()) if (!piPanes.some(p => p.pane_id === id)) this.pi.delete(id);
+        for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         for (const p of piPanes) {
             if (!this.pi.has(p.pane_id)) this.pi.set(p.pane_id, now);
-            const id = this.piSession(p.cwd!, this.pi.get(p.pane_id)! - 60_000, claimed);
+            if (p.pid && !this.piStarts.has(p.pid)) this.askStart(p.pid);
+            // pi names its session file for when it began, which is when its
+            // process did. Lacking that, when Alma first saw it: right only
+            // for a pi Alma was already watching start.
+            const began = (p.pid && this.piStarts.get(p.pid)) || this.pi.get(p.pane_id)!;
+            const id = this.piSession(p.cwd!, began - 60_000, claimed);
             if (id) found.push({ address: p.pane_id, value: `pi:id:${id}` });
         }
 
@@ -157,6 +175,15 @@ export class HerdrCoreSource {
             if (t) t.labels = { ...t.labels, [SESSION_LABEL]: value };
             this.client.call('terminal.label', { terminal: address, labels: { [SESSION_LABEL]: value } }, 2_000).catch(() => {});
         }
+    }
+
+    private askStart(pid: number): void {
+        this.piStarts.set(pid, null);
+        if (process.platform === 'win32') return;
+        execFile('ps', ['-o', 'etime=', '-p', String(pid)], { timeout: 2_000 }, (err, out) => {
+            const age = err ? null : parseEtime(String(out));
+            if (this.piStarts.has(pid)) this.piStarts.set(pid, age === null ? null : Date.now() - age);
+        });
     }
 
     /** The one pi session begun in `cwd` since `since` that no terminal has, by its ID. */

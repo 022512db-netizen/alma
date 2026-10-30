@@ -5,7 +5,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
-import { HerdrCoreSource, isCoreCall } from './core-source';
+import { HerdrCoreSource, isCoreCall, parseEtime } from './core-source';
 
 const home = os.homedir();
 
@@ -296,5 +296,16 @@ describe('HerdrCoreSource', () => {
         expect(core.doc.value?.spaces?.[0].tabs?.map(t => t.id)).toEqual([tabIds[0].slice(3)]);
         await source.call('workspace.close', { workspace_id: ws.workspace.workspace_id }, 1_000);
         expect(core.doc.value?.spaces).toEqual([]);
+    });
+});
+
+describe('parseEtime', () => {
+    it("reads ps's elapsed time in each of its shapes", () => {
+        expect(parseEtime('  00:07\n')).toBe(7_000);
+        expect(parseEtime('12:34')).toBe((12 * 60 + 34) * 1000);
+        expect(parseEtime('01:02:03')).toBe((3600 + 120 + 3) * 1000);
+        expect(parseEtime('2-01:00:00')).toBe(49 * 3600 * 1000);
+        expect(parseEtime('')).toBeNull();
+        expect(parseEtime('ELAPSED')).toBeNull();
     });
 });
