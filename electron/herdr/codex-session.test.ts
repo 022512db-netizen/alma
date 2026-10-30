@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CodexSessionFinder } from './codex-session';
+import { CodexSessionFinder, parseCodexCommand } from './codex-session';
 
 const dirs: string[] = [];
 
@@ -70,5 +70,49 @@ describe('CodexSessionFinder', () => {
         t += 30_000;
         rollout(dir, 'new', '/p', NOW + 5_000);
         expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'new' }]);
+    });
+
+    it('tells panes in one folder apart by their Codex process', () => {
+        const dir = home();
+        rollout(dir, 'a-thread', '/p', NOW - 600_000 + 3_000);
+        rollout(dir, 'b-thread', '/p', NOW - 2_000);
+        const procs = [
+            { paneId: 'w1:a', started: NOW - 600_000 },
+            { paneId: 'w1:b', started: NOW - 4_000 },
+            { paneId: 'w1:c', started: NOW },
+        ];
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs
+        );
+        const found = finder.find([codex('w1:a', '/p'), codex('w1:b', '/p'), codex('w1:c', '/p')]);
+        // w1:c started after both threads and hasn't written its own yet.
+        expect(found).toEqual([
+            { paneId: 'w1:b', sessionId: 'b-thread' },
+            { paneId: 'w1:a', sessionId: 'a-thread' },
+        ]);
+    });
+
+    it('names the thread a pane resumed', () => {
+        const dir = home();
+        const id = '01a18dc8-bc13-7761-8ba1-d864c3c68b4c';
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 'w1:a', started: NOW, resume: id }]
+        );
+        expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: id }]);
+    });
+});
+
+describe('parseCodexCommand', () => {
+    it('reads the pane and resumed thread', () => {
+        expect(parseCodexCommand('codex TERM=xterm HERDR_ENV=1 HERDR_PANE_ID=w2:pZ HOME=/u')).toEqual({ paneId: 'w2:pZ' });
+        expect(parseCodexCommand('codex resume 01a18dc8-bc13-7761-8ba1-d864c3c68b4c HERDR_PANE_ID=w2:pZ')).toEqual({
+            paneId: 'w2:pZ',
+            resume: '01a18dc8-bc13-7761-8ba1-d864c3c68b4c',
+        });
+        expect(parseCodexCommand('codex app-server')).toBeNull();
     });
 });

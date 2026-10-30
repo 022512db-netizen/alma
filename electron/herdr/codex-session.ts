@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -12,6 +13,11 @@ import path from 'path';
  * chat. This finds the rollout instead: a Codex TUI thread in the pane's
  * folder, started around when the pane first showed Codex, that no other
  * pane has. Only an answer that fits one pane alone is given.
+ *
+ * Several Codex tabs in one folder all fit the same thread that way, so the
+ * pane's own Codex process comes first: its environment names the pane
+ * (HERDR_PANE_ID), and its thread is the one it resumed or the first one
+ * started after it.
  */
 
 interface Pane {
@@ -19,6 +25,14 @@ interface Pane {
     cwd?: string | null;
     agent?: string | null;
     agent_session?: { agent?: string; value?: string } | null;
+}
+
+/** A running Codex inside a herdr pane. */
+export interface CodexProcess {
+    paneId: string;
+    started: number;
+    /** The thread `codex resume <id>` opened. */
+    resume?: string;
 }
 
 interface Rollout {
@@ -29,16 +43,22 @@ interface Rollout {
 
 /** How long before the pane showed Codex its thread may have started. */
 const LEAD_MS = 60_000;
+/** How long before its process started a thread may say it started (ps drops the fraction of a second). */
+const PROCESS_SLACK_MS = 1_000;
+/** How long one look at the running processes is reused. */
+const PROCESS_TTL_MS = 5_000;
 
 export class CodexSessionFinder {
     /** When each Codex pane without a session was first seen. */
     private firstSeen = new Map<string, number>();
     private metas = new Map<string, Rollout | null>();
     private reported = new Set<string>();
+    private procs: { at: number; list: CodexProcess[] } | null = null;
 
     constructor(
         private readonly home = os.homedir(),
         private readonly now = () => Date.now(),
+        private readonly processes: () => CodexProcess[] = codexProcesses
     ) {}
 
     /** The sessions to report for this snapshot's panes, as pane → thread ID. */
@@ -51,30 +71,74 @@ export class CodexSessionFinder {
         for (const p of waiting) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, t);
 
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
-        const since = Math.min(...this.firstSeen.values()) - LEAD_MS;
+        const own = this.processesOf(ids, t);
+        const since = Math.min(...this.firstSeen.values(), ...[...own.values()].map(p => p.started)) - LEAD_MS;
         const rollouts = this.recent(since).filter(r => !claimed.has(r.id) && !this.reported.has(r.id));
-        const fits = new Map(
-            waiting.map(p => {
-                const seen = this.firstSeen.get(p.pane_id) ?? t;
-                return [p.pane_id, rollouts.filter(r => r.cwd === p.cwd && r.started >= seen - LEAD_MS)] as const;
-            }),
-        );
         const out: { paneId: string; sessionId: string }[] = [];
+        const give = (paneId: string, sessionId: string) => {
+            this.reported.add(sessionId);
+            claimed.add(sessionId);
+            out.push({ paneId, sessionId });
+        };
+
+        // Panes whose Codex process is known: the newest picks first, so an
+        // older Codex never takes a thread a newer one started.
+        for (const p of [...own.values()].sort((a, b) => b.started - a.started)) {
+            if (p.resume) {
+                if (!claimed.has(p.resume)) give(p.paneId, p.resume);
+                continue;
+            }
+            const cwd = waiting.find(w => w.pane_id === p.paneId)?.cwd;
+            const first = rollouts
+                .filter(r => r.cwd === cwd && r.started >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id))
+                .sort((a, b) => a.started - b.started)[0];
+            if (first) give(p.paneId, first.id);
+        }
+
+        const fits = new Map(
+            waiting
+                .filter(p => !own.has(p.pane_id))
+                .map(p => {
+                    const seen = this.firstSeen.get(p.pane_id) ?? t;
+                    return [p.pane_id, rollouts.filter(r => r.cwd === p.cwd && r.started >= seen - LEAD_MS && !claimed.has(r.id))] as const;
+                })
+        );
         for (const [paneId, list] of fits) {
             if (list.length !== 1) continue;
             const id = list[0].id;
             // Another pane that could have it too: neither is sure.
             if ([...fits].some(([other, l]) => other !== paneId && l.some(r => r.id === id))) continue;
-            this.reported.add(id);
-            out.push({ paneId, sessionId: id });
+            give(paneId, id);
         }
         return out;
     }
 
-    /** Codex TUI rollouts written since `since`, from today's and yesterday's folders. */
+    /** The Codex process of each of these panes, the newest when there are several. */
+    private processesOf(ids: Set<string>, t: number): Map<string, CodexProcess> {
+        if (!this.procs || t - this.procs.at > PROCESS_TTL_MS) {
+            let list: CodexProcess[] = [];
+            try {
+                list = this.processes();
+            } catch {
+                /* fall back to timing alone */
+            }
+            this.procs = { at: t, list };
+        }
+        const out = new Map<string, CodexProcess>();
+        for (const p of this.procs.list) {
+            if (!ids.has(p.paneId)) continue;
+            const had = out.get(p.paneId);
+            if (!had || p.started > had.started) out.set(p.paneId, p);
+        }
+        return out;
+    }
+
+    /** Codex TUI rollouts written since `since`, from the day folders since then. */
     private recent(since: number): Rollout[] {
         const root = path.join(this.home, '.codex', 'sessions');
-        const days = new Set([0, 1].map(back => dayDir(new Date(this.now() - back * 86_400_000))));
+        const days = new Set<string>();
+        // A day of slack: the folders go by local date, the threads by UTC.
+        for (let d = this.now(); d >= since - 86_400_000; d -= 86_400_000) days.add(dayDir(new Date(d)));
         const out: Rollout[] = [];
         for (const day of days) {
             const dir = path.join(root, day);
@@ -130,4 +194,68 @@ export function readMeta(file: string): Rollout | null {
     } finally {
         if (fd !== undefined) fs.closeSync(fd);
     }
+}
+
+/**
+ * The Codex processes running in herdr panes, from their environment:
+ * `ps -E` on macOS, /proc on Linux. Elsewhere none are known.
+ */
+export function codexProcesses(): CodexProcess[] {
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return [];
+    let pids: string[];
+    try {
+        pids = execFileSync('pgrep', ['codex'], { encoding: 'utf8', timeout: 2_000 }).split('\n').filter(Boolean);
+    } catch {
+        return [];
+    }
+    if (pids.length === 0) return [];
+    const out: CodexProcess[] = [];
+    if (process.platform === 'darwin') {
+        let text: string;
+        try {
+            text = execFileSync('ps', ['-ww', '-E', '-o', 'lstart=,command=', '-p', pids.join(',')], { encoding: 'utf8', timeout: 2_000 });
+        } catch (err) {
+            // ps fails when one of the PIDs is gone, yet prints the rest.
+            text = String((err as { stdout?: unknown }).stdout ?? '');
+        }
+        for (const line of text.split('\n')) {
+            // lstart is a fixed 24 characters: "Sat Oct 31 01:08:22 2026".
+            const started = Date.parse(line.slice(0, 24));
+            const parsed = parseCodexCommand(line.slice(25));
+            if (Number.isFinite(started) && parsed) out.push({ ...parsed, started });
+        }
+        return out;
+    }
+    const boot = linuxBootTime();
+    const tick = 100; // USER_HZ on every Linux that matters
+    for (const pid of pids) {
+        try {
+            const env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+            const argv = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+            const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+            const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+            const started = boot + (Number(fields[19]) / tick) * 1000;
+            const parsed = parseCodexCommand([...argv, ...env].join(' '));
+            if (Number.isFinite(started) && parsed) out.push({ ...parsed, started });
+        } catch {
+            /* gone, or not ours */
+        }
+    }
+    return out;
+}
+
+/** The pane and resumed thread in a Codex command line followed by its environment. */
+export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'> | null {
+    const pane = /(?:^|\s)HERDR_PANE_ID=(\S+)/.exec(command)?.[1];
+    if (!pane) return null;
+    const resume = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(command)?.[1];
+    return resume ? { paneId: pane, resume } : { paneId: pane };
+}
+
+function linuxBootTime(): number {
+    const line = fs
+        .readFileSync('/proc/stat', 'utf8')
+        .split('\n')
+        .find(l => l.startsWith('btime '));
+    return Number(line?.split(' ')[1]) * 1000;
 }
