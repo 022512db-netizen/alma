@@ -2,22 +2,7 @@ import * as React from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import {
-    Bell,
-    BellOff,
-    Check,
-    ChevronDown,
-    ChevronRight,
-    Loader2,
-    MoreHorizontal,
-    Pencil,
-    Plus,
-    RefreshCw,
-    Settings2,
-    SquarePen,
-    SquareTerminal,
-    X,
-} from 'lucide-react';
+import { Bell, BellOff, ChevronDown, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, SquarePen, SquareTerminal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { Button } from '@/components/ui/button';
@@ -58,7 +43,6 @@ interface HerdrSidebarProps {
     maxWidth?: number;
 }
 
-const EARLIER_KEY = 'alma.herdr.earlierOpen';
 const projectKey = (host: string) => `alma.herdr.project.${host}`;
 
 function readStored(key: string): string | null {
@@ -119,18 +103,11 @@ export function HerdrSidebar({
     const [hostMenu, setHostMenu] = useState(false);
     const [moreMenu, setMoreMenu] = useState(false);
     const [newTabMenu, setNewTabMenu] = useState(false);
-    const [projectMenu, setProjectMenu] = useState(false);
     const [adding, setAdding] = useState(false);
     const [managing, setManaging] = useState(false);
     const [newWorkspace, setNewWorkspace] = useState(false);
     const [pending, setPending] = useState<Pending>(null);
     const [starting, setStarting] = useState(false);
-    const [earlierOpen, setEarlierOpen] = useState(() => readStored(EARLIER_KEY) === '1');
-    const toggleEarlier = () =>
-        setEarlierOpen(open => {
-            writeStored(EARLIER_KEY, open ? null : '1');
-            return !open;
-        });
 
     // One project at a time, or all of them, remembered per computer.
     const [projects, setProjects] = useState<Record<string, string | null>>({});
@@ -408,39 +385,6 @@ export function HerdrSidebar({
                 </Popover>
             </div>
 
-            {workspaces.length > 1 && (
-                <div className="relative z-10 mx-[8px] mb-[5px] flex shrink-0">
-                    <Popover open={projectMenu} onOpenChange={setProjectMenu}>
-                        <PopoverTrigger asChild>
-                            <button
-                                type="button"
-                                className="flex h-[22px] min-w-0 items-center gap-[3px] rounded-[6px] px-[8px] text-left text-[12px] text-foreground/45 transition-colors hover:text-foreground data-[state=open]:text-foreground"
-                            >
-                                <span className="truncate text-left">{project ? project.label : t('herdr.sidebar.allProjects')}</span>
-                                <ChevronDown className="size-[11px] shrink-0" />
-                            </button>
-                        </PopoverTrigger>
-                        <PopoverContent align="start" className="w-56 p-1">
-                            <div role="menu" className="max-h-80 overflow-y-auto">
-                                {[null, ...workspaces].map(w => (
-                                    <button
-                                        key={w?.id ?? ''}
-                                        type="button"
-                                        role="menuitemradio"
-                                        aria-checked={(project?.id ?? null) === (w?.id ?? null)}
-                                        className={menuItem}
-                                        onClick={() => (setProjectMenu(false), setProject(w?.id ?? null))}
-                                    >
-                                        <span className="min-w-0 flex-1 truncate text-left">{w ? w.label : t('herdr.sidebar.allProjects')}</span>
-                                        {(project?.id ?? null) === (w?.id ?? null) && <Check className="size-3.5 shrink-0 text-foreground" />}
-                                    </button>
-                                ))}
-                            </div>
-                        </PopoverContent>
-                    </Popover>
-                </div>
-            )}
-
             <nav
                 aria-label={t('herdr.sidebar.agentsOn', { name: hostName(host) })}
                 className={cn('relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-[8px] pb-[10px]', agents && !agents.live && 'opacity-60')}
@@ -451,8 +395,7 @@ export function HerdrSidebar({
                     store={store}
                     project={project}
                     activePaneID={activePaneID}
-                    earlierOpen={earlierOpen}
-                    onToggleEarlier={toggleEarlier}
+                    onProject={setProject}
                     onOpen={openPane}
                     onNewWorkspace={() => setNewWorkspace(true)}
                     onPending={setPending}
@@ -585,16 +528,13 @@ function HostNeedsCount({ id }: { id: string }) {
     return <span className="rounded-[5px] bg-muted px-1.5 text-[11px] font-medium tabular-nums text-foreground">{n}</span>;
 }
 
-type Section = 'today' | 'yesterday' | 'earlier';
-
 function ConversationList({
     agents,
     host,
     store,
     project,
     activePaneID,
-    earlierOpen,
-    onToggleEarlier,
+    onProject,
     onOpen,
     onNewWorkspace,
     onPending,
@@ -605,8 +545,7 @@ function ConversationList({
     store: AgentsStore | null;
     project: HerdrWorkspace | null;
     activePaneID: string | null;
-    earlierOpen: boolean;
-    onToggleEarlier: () => void;
+    onProject: (id: string | null) => void;
     onOpen: (paneID: string) => void;
     onNewWorkspace: () => void;
     onPending: (p: Pending) => void;
@@ -649,66 +588,189 @@ function ConversationList({
             </Placeholder>
         );
     }
-    if (list.length === 0) return <Placeholder title={t('herdr.sidebar.nothingHere')} />;
 
-    const today = new Date(now);
-    today.setHours(0, 0, 0, 0);
-    const startOfToday = today.getTime();
-    const startOfYesterday = startOfToday - 86_400_000;
-    // What is asking or working is happening now, whatever its last message says.
-    const sectionOf = (c: Conversation): Section =>
-        (c.pane.agent && (c.pane.agentStatus === 'blocked' || c.pane.agentStatus === 'working')) || (c.time !== null && c.time >= startOfToday)
-            ? 'today'
-            : c.time !== null && c.time >= startOfYesterday
-              ? 'yesterday'
-              : 'earlier';
-    const sections: Record<Section, Conversation[]> = { today: [], yesterday: [], earlier: [] };
-    for (const c of list) sections[sectionOf(c)].push(c);
     const activeTab = activePaneID ? findPane(s, activePaneID)?.tabID : null;
-    // The open conversation stays in sight even when it is an old one.
-    const showEarlier = earlierOpen || sections.earlier.some(c => c.tab.id === activeTab);
-
-    const rows = (items: Conversation[]) =>
-        items.map(c => (
-            <ConversationRow
-                key={c.tab.id}
-                c={c}
-                now={now}
-                active={c.tab.id === activeTab}
-                project={project ? null : (findWorkspace(s, c.tab.workspaceID)?.label ?? null)}
-                muted={!!agents.mutedTabs?.has(c.tab.id) || !!agents.muted?.has(c.tab.workspaceID)}
-                tabMuted={agents.mutedTabs ? agents.mutedTabs.has(c.tab.id) : null}
-                onOpen={() => onOpen(c.pane.id)}
-                onPending={onPending}
-                onMute={on => void store?.setMuted({ tab: c.tab }, on).catch(fail(t('herdr.menu.muteFailed')))}
-            />
-        ));
-
-    const heading = (label: string) => (
-        <div className="px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 first:pt-[4px]">{label}</div>
-    );
+    const mutedSpaces = agents.muted ?? null;
+    // Questions first, then finished agents, as the phone shows them.
+    const urgent = [...list.filter(c => c.pane.agent && c.pane.agentStatus === 'blocked'), ...list.filter(c => c.pane.agent && c.pane.agentStatus === 'done')];
+    // Every space with its tabs in herdr's order; a lone one is already named by its chip.
+    const groups = (project ? [project] : s.workspaces)
+        .map(ws => ({ ws, items: list.filter(c => c.tab.workspaceID === ws.id) }))
+        .filter(g => g.items.length > 0 || project);
 
     return (
         <>
-            {sections.today.length > 0 && heading(t('herdr.sidebar.today'))}
-            {rows(sections.today)}
-            {sections.yesterday.length > 0 && heading(t('herdr.sidebar.yesterday'))}
-            {rows(sections.yesterday)}
-            {sections.earlier.length > 0 && (
-                <button
-                    type="button"
-                    aria-expanded={showEarlier}
-                    onClick={onToggleEarlier}
-                    className="flex items-center gap-[4px] px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 transition-colors first:pt-[4px] hover:text-foreground"
-                >
-                    {t('herdr.sidebar.earlier')}
-                    <span aria-hidden>·</span>
-                    <span className="tabular-nums">{sections.earlier.length}</span>
-                    <ChevronRight className={cn('size-[11px] transition-transform', showEarlier && 'rotate-90')} />
-                </button>
+            {s.workspaces.length > 1 && (
+                <WorkspaceBar
+                    workspaces={s.workspaces}
+                    selected={project?.id ?? null}
+                    waiting={id => s.panes.some(p => p.workspaceID === id && p.agent && p.agentStatus === 'blocked')}
+                    muted={mutedSpaces}
+                    onSelect={onProject}
+                    onPending={onPending}
+                    onMute={(ws, on) => void store?.setMuted({ workspace: ws }, on).catch(fail(t('herdr.menu.muteFailed')))}
+                />
             )}
-            {showEarlier && rows(sections.earlier)}
+            {urgent.length > 0 && (
+                <div className="mb-[2px] mt-[10px]">
+                    <div className="px-[8px] pb-[6px] text-left text-[11.5px] font-semibold leading-[17px] text-foreground/45">
+                        {t('herdr.sidebar.needsYou')}
+                    </div>
+                    <div className="scrollbar-none -mx-[8px] flex gap-[6px] overflow-x-auto px-[8px] pb-[2px]" onWheel={sideways}>
+                        {urgent.map(c => (
+                            <NeedsYouCard
+                                key={c.tab.id}
+                                c={c}
+                                active={c.tab.id === activeTab}
+                                space={findWorkspace(s, c.tab.workspaceID)?.label ?? ''}
+                                onOpen={() => onOpen(c.pane.id)}
+                            />
+                        ))}
+                    </div>
+                </div>
+            )}
+            {list.length === 0 ? (
+                <Placeholder title={t('herdr.sidebar.nothingHere')} />
+            ) : (
+                groups.map(({ ws, items }) => (
+                    <React.Fragment key={ws.id}>
+                        {!project && (
+                            <div className="px-[8px] pt-[14px] pb-[5px] text-left text-[11.5px] leading-[17px] text-foreground/45 first:pt-[4px]">
+                                <span className="block truncate text-left">{ws.label}</span>
+                            </div>
+                        )}
+                        {project && <div className="h-[8px] shrink-0" />}
+                        {items.map(c => (
+                            <ConversationRow
+                                key={c.tab.id}
+                                c={c}
+                                now={now}
+                                active={c.tab.id === activeTab}
+                                project={project ? null : ws.label}
+                                muted={!!agents.mutedTabs?.has(c.tab.id) || !!mutedSpaces?.has(c.tab.workspaceID)}
+                                tabMuted={agents.mutedTabs ? agents.mutedTabs.has(c.tab.id) : null}
+                                onOpen={() => onOpen(c.pane.id)}
+                                onPending={onPending}
+                                onMute={on => void store?.setMuted({ tab: c.tab }, on).catch(fail(t('herdr.menu.muteFailed')))}
+                            />
+                        ))}
+                    </React.Fragment>
+                ))
+            )}
         </>
+    );
+}
+
+/** A mouse wheel moves a sideways strip sideways. */
+function sideways(e: React.WheelEvent<HTMLDivElement>) {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.currentTarget.scrollLeft += e.deltaY;
+}
+
+const STATUS_DOT: Record<string, string> = { blocked: 'bg-orange-500', done: 'bg-emerald-500', working: 'bg-foreground/40' };
+
+function StatusDot({ status }: { status: string }) {
+    return (
+        <span className="relative flex size-[7px] shrink-0">
+            {status === 'blocked' && <span className={cn('absolute inset-0 animate-ping rounded-full opacity-40 motion-reduce:hidden', STATUS_DOT[status])} />}
+            <span className={cn('relative size-[7px] rounded-full', STATUS_DOT[status])} />
+        </span>
+    );
+}
+
+/** One click to show a single space, as the phone's chip bar does. A dot marks one with an agent waiting on you. */
+function WorkspaceBar({
+    workspaces,
+    selected,
+    waiting,
+    muted,
+    onSelect,
+    onPending,
+    onMute,
+}: {
+    workspaces: HerdrWorkspace[];
+    selected: string | null;
+    waiting: (id: string) => boolean;
+    muted: ReadonlySet<string> | null;
+    onSelect: (id: string | null) => void;
+    onPending: (p: Pending) => void;
+    onMute: (ws: HerdrWorkspace, on: boolean) => void;
+}) {
+    const { t } = useI18n();
+    const bar = React.useRef<HTMLDivElement>(null);
+    // A space chosen elsewhere comes into view on the bar.
+    useEffect(() => {
+        bar.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    }, [selected]);
+    const chip = (id: string | null, label: string, ws?: HerdrWorkspace) => {
+        const on = selected === id;
+        return (
+            <button
+                key={id ?? ''}
+                type="button"
+                aria-pressed={on}
+                onClick={() => onSelect(id)}
+                className={cn(
+                    'flex h-[26px] max-w-[160px] shrink-0 items-center gap-[5px] rounded-full px-[11px] text-[12.5px] transition-colors',
+                    on ? 'bg-foreground font-semibold text-background' : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.1]'
+                )}
+            >
+                {ws && waiting(ws.id) && <StatusDot status="blocked" />}
+                <span className="truncate text-left">{label}</span>
+                {ws && muted?.has(ws.id) && <BellOff className={cn('size-[11px] shrink-0', on ? 'text-background/70' : 'text-foreground/40')} />}
+            </button>
+        );
+    };
+    return (
+        <div ref={bar} className="scrollbar-none -mx-[8px] flex shrink-0 gap-[6px] overflow-x-auto px-[8px] pt-[2px] pb-[2px]" onWheel={sideways}>
+            {chip(null, t('herdr.sidebar.all'))}
+            {workspaces.map(ws => (
+                <ContextMenu key={ws.id}>
+                    <ContextMenuTrigger asChild>{chip(ws.id, ws.label, ws)}</ContextMenuTrigger>
+                    <ContextMenuContent className="w-52">
+                        <ContextMenuItem onSelect={() => onPending({ kind: 'renameWorkspace', ws })}>
+                            <Pencil className="mr-2 size-4" />
+                            {t('herdr.menu.renameWorkspace')}
+                        </ContextMenuItem>
+                        {muted && (
+                            <ContextMenuItem onSelect={() => onMute(ws, !muted.has(ws.id))}>
+                                {muted.has(ws.id) ? <Bell className="mr-2 size-4" /> : <BellOff className="mr-2 size-4" />}
+                                {muted.has(ws.id) ? t('herdr.menu.unmuteWorkspace') : t('herdr.menu.muteWorkspace')}
+                            </ContextMenuItem>
+                        )}
+                        <ContextMenuSeparator />
+                        <ContextMenuItem className="text-destructive focus:text-destructive" onSelect={() => onPending({ kind: 'closeWorkspace', ws })}>
+                            <X className="mr-2 size-4" />
+                            {t('herdr.menu.closeWorkspace')}
+                        </ContextMenuItem>
+                    </ContextMenuContent>
+                </ContextMenu>
+            ))}
+        </div>
+    );
+}
+
+/** An agent asking a question or just finished: a card on the phone's "Needs You" strip. */
+function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: boolean; space: string; onOpen: () => void }) {
+    const { t } = useI18n();
+    const blocked = c.pane.agentStatus === 'blocked';
+    return (
+        <button
+            type="button"
+            onClick={onOpen}
+            aria-current={active || undefined}
+            className={cn(
+                'flex h-[76px] w-[138px] shrink-0 flex-col items-start rounded-[12px] border px-[10px] py-[8px] text-left transition-colors',
+                active ? 'border-foreground/20 bg-foreground/[0.07]' : 'border-foreground/[0.08] bg-foreground/[0.025] hover:bg-foreground/[0.05]'
+            )}
+        >
+            <span className="flex items-center gap-[5px] text-[11px] leading-[15px] text-foreground/50">
+                <StatusDot status={c.pane.agentStatus} />
+                {blocked ? t('herdr.sidebar.needsInput') : t('herdr.sidebar.done')}
+            </span>
+            <span className="mt-[3px] w-full truncate text-left text-[13px] font-semibold leading-[18px] text-foreground">{c.title}</span>
+            <span className="mt-auto w-full truncate text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
+        </button>
     );
 }
 
@@ -754,16 +816,14 @@ function ConversationRow({
                     <span className={cn('min-w-0 flex-1 truncate text-left', c.unread && 'font-semibold text-foreground')}>{c.title}</span>
                     {muted && <BellOff className="size-[12px] shrink-0 text-foreground/30" />}
                     {status === 'blocked' ? (
-                        <span
-                            className={cn(
-                                'shrink-0 rounded-full px-[7px] text-[11px] leading-[18px] font-medium text-foreground',
-                                active ? 'bg-background shadow-[0_0_0_0.5px_var(--border)]' : 'bg-foreground/[0.07]'
-                            )}
-                        >
-                            {t('herdr.sidebar.needsYou')}
+                        <span className="flex shrink-0 items-center gap-[5px] text-[11.5px] text-foreground/55">
+                            <StatusDot status="blocked" />
+                            {t('herdr.sidebar.needsInput')}
                         </span>
                     ) : status === 'working' ? (
-                        <span className="shrink-0 text-[11.5px] text-foreground/45">{t('herdr.sidebar.working')}</span>
+                        <Loader2 className="size-[12px] shrink-0 animate-spin text-foreground/40" aria-label={t('herdr.sidebar.working')} />
+                    ) : status === 'done' ? (
+                        <StatusDot status="done" />
                     ) : c.time !== null ? (
                         <span className="shrink-0 text-[11.5px] tabular-nums text-foreground/[0.28]">{shortTime(c.time, now)}</span>
                     ) : null}

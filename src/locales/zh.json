@@ -4818,6 +4818,9 @@
             "yesterday": "昨天",
             "earlier": "更早",
             "allProjects": "全部项目",
+            "all": "全部",
+            "needsInput": "等你回复",
+            "done": "已完成",
             "working": "进行中…",
             "nothingHere": "这里还没有对话"
         },

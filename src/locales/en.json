@@ -4834,6 +4834,9 @@
             "yesterday": "Yesterday",
             "earlier": "Earlier",
             "allProjects": "All projects",
+            "all": "All",
+            "needsInput": "Needs input",
+            "done": "Done",
             "working": "Working…",
             "nothingHere": "No conversations here yet"
         },
