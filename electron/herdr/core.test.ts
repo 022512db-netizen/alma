@@ -19,6 +19,22 @@ describe('herdr-core sockets', () => {
         ]);
     });
 
+    it('finds a session it has no name for, and a socket set in config.toml', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-hc-'));
+        try {
+            fs.mkdirSync(path.join(dir, 'state', 'herdr-core', 'herdr-app'), { recursive: true });
+            fs.writeFileSync(path.join(dir, 'state', 'herdr-core', 'herdr-app', 'herdr-app.sock'), '');
+            fs.mkdirSync(path.join(dir, 'config', 'herdr-core'), { recursive: true });
+            fs.writeFileSync(path.join(dir, 'config', 'herdr-core', 'config.toml'), 'history_mb = 64\nsocket = "/tmp/hc.sock"\n');
+            const env = { XDG_STATE_HOME: path.join(dir, 'state'), XDG_CONFIG_HOME: path.join(dir, 'config') } as unknown as NodeJS.ProcessEnv;
+            const found = herdrCoreSocketCandidates([env]);
+            expect(found[0]).toBe('/tmp/hc.sock');
+            expect(found).toContain(path.join(dir, 'state', 'herdr-core', 'herdr-app', 'herdr-app.sock'));
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('splits frames, keeping a partial one for later', () => {
         const a = encodeFrame(0, 0, Buffer.from('{"id":1}'));
         const b = encodeFrame(3, 2, Buffer.alloc(0));

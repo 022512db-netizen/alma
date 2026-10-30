@@ -1,3 +1,4 @@
+import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
@@ -12,21 +13,59 @@ import { HerdrRpcError } from './client';
 
 /**
  * Where a herdr-core session listens, the way `hc` works it out:
- * `HC_SOCKET`, then `$XDG_RUNTIME_DIR/herdr-core`, then the state
- * directory (`XDG_STATE_HOME`, else `~/.local/state`), each holding a
- * folder per session with `<session>.sock` in it.
+ * `HC_SOCKET`, the `socket` in herdr-core's config.toml, then
+ * `$XDG_RUNTIME_DIR/herdr-core`, then the state directory (`XDG_STATE_HOME`,
+ * else `~/.local/state`), each holding a folder per session with
+ * `<session>.sock` in it. A session Alma has no name for (Herdr.app started
+ * with its own `HC_SESSION`) is found by looking in those folders, after the
+ * named ones.
  */
 export function herdrCoreSocketCandidates(envs: NodeJS.ProcessEnv[]): string[] {
     const out: string[] = [];
+    const roots: string[] = [];
     for (const env of envs) {
         if (env.HC_SOCKET) out.push(env.HC_SOCKET);
+        const configured = configuredSocket(env);
+        if (configured) out.push(configured);
         const session = env.HC_SESSION && /^[\w.-]+$/.test(env.HC_SESSION) ? env.HC_SESSION : 'default';
-        const sock = (base: string) => path.join(base, 'herdr-core', session, `${session}.sock`);
-        if (env.XDG_RUNTIME_DIR) out.push(sock(env.XDG_RUNTIME_DIR));
-        if (env.XDG_STATE_HOME) out.push(sock(env.XDG_STATE_HOME));
+        for (const base of [env.XDG_RUNTIME_DIR, env.XDG_STATE_HOME]) {
+            if (!base) continue;
+            roots.push(path.join(base, 'herdr-core'));
+            out.push(path.join(base, 'herdr-core', session, `${session}.sock`));
+        }
     }
-    out.push(path.join(os.homedir(), '.local', 'state', 'herdr-core', 'default', 'default.sock'));
+    const stateRoot = path.join(os.homedir(), '.local', 'state', 'herdr-core');
+    roots.push(stateRoot);
+    out.push(path.join(stateRoot, 'default', 'default.sock'));
+    for (const root of roots) out.push(...sessionSockets(root));
     return [...new Set(out)];
+}
+
+/** `socket = "…"` from herdr-core's config.toml, if it sets one. */
+function configuredSocket(env: NodeJS.ProcessEnv): string | null {
+    const dir = env.XDG_CONFIG_HOME ? path.join(env.XDG_CONFIG_HOME, 'herdr-core') : path.join(os.homedir(), '.config', 'herdr-core');
+    let text: string;
+    try {
+        text = fs.readFileSync(path.join(dir, 'config.toml'), 'utf8');
+    } catch {
+        return null;
+    }
+    const m = /^\s*socket\s*=\s*["']([^"']+)["']/m.exec(text);
+    if (!m) return null;
+    return m[1].startsWith('~/') ? path.join(os.homedir(), m[1].slice(2)) : m[1];
+}
+
+/** `<root>/<session>/<session>.sock` for every session folder that has one. */
+function sessionSockets(root: string): string[] {
+    try {
+        return fs
+            .readdirSync(root, { withFileTypes: true })
+            .filter(d => d.isDirectory())
+            .map(d => path.join(root, d.name, `${d.name}.sock`))
+            .filter(p => fs.existsSync(p));
+    } catch {
+        return [];
+    }
 }
 
 const MAX_LINE = 64 * 1024 * 1024;
