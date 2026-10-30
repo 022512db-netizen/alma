@@ -240,6 +240,11 @@ describe('HerdrCoreSource', () => {
     it("answers herdr's pane calls with hc's", async () => {
         core.terminals.set('t1', claude('t1'));
         expect(await source.call('pane.read', { pane_id: 'hc:t1' }, 1_000)).toEqual({ read: { pane_id: 'hc:t1', text: 'hello\n' } });
+        await source.call('pane.read', { pane_id: 'hc:t1', lines: 500 }, 1_000);
+        expect(core.calls.filter(c => c.method === 'terminal.read').map(c => c.params)).toEqual([
+            { terminal: 't1', lines: 0 },
+            { terminal: 't1', lines: 500 },
+        ]);
         expect(await source.call('pane.layout', { pane_id: 'hc:t1' }, 1_000)).toEqual({
             layout: { panes: [{ pane_id: 'hc:t1', rect: { x: 0, y: 0, width: 100, height: 30 } }] },
         });

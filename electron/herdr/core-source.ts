@@ -278,7 +278,9 @@ export class HerdrCoreSource {
                 return this.client.call('hello', {}, timeoutMs);
 
             case 'pane.read': {
-                const r = (await this.client.call('terminal.read', { terminal: pane, lines: 0 }, timeoutMs)) as { text?: string };
+                // `lines`: history above the screen, so a viewer can scroll back.
+                const lines = typeof params.lines === 'number' && params.lines > 0 ? Math.min(Math.floor(params.lines), 5000) : 0;
+                const r = (await this.client.call('terminal.read', { terminal: pane, lines }, timeoutMs)) as { text?: string };
                 return { read: { pane_id: params.pane_id, text: r?.text ?? '' } };
             }
 

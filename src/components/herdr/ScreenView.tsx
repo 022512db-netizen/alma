@@ -228,6 +228,9 @@ export function KeysToggle({ on, onToggle }: { on: boolean; onToggle: () => void
 
 type WidthMode = 'reflow' | 'original' | 'fit';
 
+/** Lines of history read when the user scrolls up past the screen (Discord: Margma). */
+const HISTORY_LINES = 500;
+
 const MODE_KEY = 'alma.herdr.screen.width';
 const SIZE_KEY = 'alma.herdr.screen.fontSize';
 
@@ -261,6 +264,40 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const probe = useRef<HTMLSpanElement>(null);
     /** One cell's width per point of font size. */
     const [cell, setCell] = useState(0.6);
+    /**
+     * The screen with history above it, read once when the user scrolls up
+     * past the top. The feed carries only the screen: reading history on every
+     * push would scroll a full-screen app each time. Back at the bottom the
+     * view is live again.
+     */
+    const [history, setHistory] = useState<string | null>(null);
+    const loadingHistory = useRef(false);
+    const feedLines = useRef(0);
+    feedLines.current = feed.text ? feed.text.split('\n').length : 0;
+    const keepFromBottom = useRef<number | null>(null);
+
+    useEffect(() => setHistory(null), [pane.id]);
+
+    const loadHistory = () => {
+        const el = scroller.current;
+        if (!el || history !== null || loadingHistory.current) return;
+        loadingHistory.current = true;
+        void (async () => {
+            try {
+                const res = await store.rpc('pane.read', { pane_id: pane.id, source: 'visible', format: 'ansi', lines: HISTORY_LINES });
+                const text = typeof res?.read?.text === 'string' ? trimTrailingBlankLines(res.read.text) : '';
+                // Only worth showing when there is more than the screen.
+                if (text.split('\n').length > feedLines.current) {
+                    keepFromBottom.current = el.scrollHeight - el.scrollTop;
+                    setHistory(text);
+                }
+            } catch {
+                /* an older Alma or herdr reads the screen only */
+            } finally {
+                loadingHistory.current = false;
+            }
+        })();
+    };
 
     useLayoutEffect(() => {
         const w = probe.current?.getBoundingClientRect().width;
@@ -284,17 +321,24 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const shownSize = mode === 'fit' ? fitSize : fontSize;
     const windowColumns = viewport > 0 ? Math.floor(viewport / (fontSize * cell)) : columns;
 
+    const shown = history ?? feed.text;
+
     const raw = useMemo(() => {
-        if (!feed.text) return '';
-        if (mode === 'reflow' && windowColumns < columns) return reflow(feed.text, columns, windowColumns);
-        return fittingRules(feed.text, columns);
-    }, [feed.text, mode, columns, windowColumns]);
+        if (!shown) return '';
+        if (mode === 'reflow' && windowColumns < columns) return reflow(shown, columns, windowColumns);
+        return fittingRules(shown, columns);
+    }, [shown, mode, columns, windowColumns]);
 
     // Follow the bottom, as a terminal does, unless the user scrolled up.
     const pinned = useRef(true);
     useLayoutEffect(() => {
         const el = scroller.current;
-        if (el && pinned.current) el.scrollTop = el.scrollHeight;
+        if (!el) return;
+        if (keepFromBottom.current !== null) {
+            // History went in above: keep what the user was looking at in place.
+            el.scrollTop = el.scrollHeight - keepFromBottom.current;
+            keepFromBottom.current = null;
+        } else if (pinned.current) el.scrollTop = el.scrollHeight;
     }, [raw, shownSize]);
 
     const setSize = (s: number) => {
@@ -310,6 +354,8 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const send = () => {
         const typed = line;
         setLine('');
+        setHistory(null);
+        pinned.current = true;
         void (async () => {
             try {
                 if (typed) await store.sendText(pane, typed);
@@ -337,10 +383,18 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 onScroll={e => {
                     const el = e.currentTarget;
                     pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                    if (el.scrollTop <= 0) loadHistory();
+                }}
+                onWheel={e => {
+                    const el = e.currentTarget;
+                    // A screen that fits never scrolls, so ask on the wheel too.
+                    if (e.deltaY < 0 && el.scrollTop <= 0) loadHistory();
+                    // Scrolling on past the end goes back to the live screen.
+                    else if (e.deltaY > 0 && history !== null && el.scrollHeight - el.scrollTop - el.clientHeight < 2) setHistory(null);
                 }}
                 className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4', mode === 'original' ? 'overflow-x-auto' : 'overflow-x-hidden')}
             >
-                {feed.text ? (
+                {shown ? (
                     <TerminalText raw={raw} fontSize={shownSize} />
                 ) : (
                     <div className="pt-10 text-center text-[12.5px] text-muted-foreground">{t('herdr.screen.loading')}</div>
