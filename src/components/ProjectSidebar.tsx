@@ -312,7 +312,12 @@ export function ProjectSidebar({
         if (!collapsedProjectsDirtyRef.current) return;
         if (!settings?.ui) return;
         collapsedProjectsDirtyRef.current = false;
+        // Expanded projects are saved as false, not left out: the server
+        // deep-merges settings, so a dropped key kept its old `true` and every
+        // project ever collapsed came back collapsed on the next mount, after a
+        // visit to herdr for one (Discord: Been).
         const sections: Record<string, boolean> = {};
+        for (const id of Object.keys(settings.ui.projectSidebarSections ?? {})) sections[id] = false;
         collapsedProjects.forEach(id => {
             sections[id] = true;
         });
