@@ -316,10 +316,7 @@ private struct RecapView: View {
             Label("Recap", systemImage: "clock.arrow.circlepath")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.Text.secondary)
-            Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.subheadline)
-                .foregroundStyle(Theme.Text.primary)
-                .textSelection(.enabled)
+            MarkdownText(text: text.trimmingCharacters(in: .whitespacesAndNewlines))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12)

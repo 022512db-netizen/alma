@@ -162,7 +162,9 @@ function RecapView({ text }: { text: string }) {
                 <History className="size-3.5" />
                 {t('herdr.chat.recap')}
             </div>
-            <p className="select-text whitespace-pre-wrap break-words text-left text-[13px] leading-relaxed text-foreground/90">{text.trim()}</p>
+            <div className="select-text text-left text-[13px] leading-relaxed text-foreground/90">
+                <Response>{text.trim()}</Response>
+            </div>
         </div>
     );
 }
