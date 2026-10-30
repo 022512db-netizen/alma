@@ -115,6 +115,15 @@ export function paneHasChat(p: HerdrPane): boolean {
     return ((p.sessionAgent === 'claude' || p.sessionAgent === 'codex') && p.sessionKind === 'id') || (p.sessionAgent === 'pi' && p.sessionKind !== null);
 }
 
+/**
+ * Whether the pane opens as a chat: one with a transcript, or an agent that
+ * has one to come. A new agent writes no session until its first message,
+ * so until then the chat waits, empty, with the composer to send that message.
+ */
+export function paneOpensAsChat(p: HerdrPane): boolean {
+    return paneHasChat(p) || (!p.sessionID && AGENT_KINDS.some(a => a.kind === p.agent));
+}
+
 /** Whether the computer can quit the agent and open its session again. */
 export function paneCanRestart(p: HerdrPane): boolean {
     return paneHasChat(p) && p.agent !== null;

@@ -15,7 +15,7 @@ import { LOCAL_HOST_ID } from '@/lib/herdr/backend';
 import { paneRoute, screenRoute, useSelectedHost } from '@/lib/herdr/hooks';
 import { restartRunning, type AgentsStore, type AgentsState } from '@/lib/herdr/agentsStore';
 import { activityFor } from '@/lib/herdr/activity';
-import { conversationTitle, findWorkspace, paneAgentName, paneCanRestart, paneHasChat, shortCwd, type HerdrPane } from '@/lib/herdr/models';
+import { conversationTitle, findWorkspace, paneAgentName, paneCanRestart, paneOpensAsChat, shortCwd, type HerdrPane } from '@/lib/herdr/models';
 import { ChatView } from './ChatView';
 import { ScreenView } from './ScreenView';
 import { useHostName } from './HostRouteLine';
@@ -89,7 +89,7 @@ export function PaneView({ store, agents, pane }: { store: AgentsStore; agents: 
     const restart = agents.restarts[pane.id];
     // herdr forgets the session for a moment while a restart has the agent
     // quit: stay on the chat through it.
-    const chatCapable = paneHasChat(pane) || restartRunning(restart);
+    const chatCapable = paneOpensAsChat(pane) || restartRunning(restart);
     const current: Mode = mode ?? (chatCapable ? 'chat' : 'screen');
     const siblings = snapshot.panes.filter(p => p.tabID === pane.tabID);
     const subtitle = [findWorkspace(snapshot, pane.workspaceID)?.label, pane.agent ? t(`herdr.status.${pane.agentStatus}`) : null, shortCwd(pane.cwd)]

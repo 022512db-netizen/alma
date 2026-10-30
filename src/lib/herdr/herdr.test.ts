@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { annotationDraft } from './annotate';
 import { conversations } from './activity';
-import { claudeSuggestion, moving, type HerdrPane, type HerdrSnapshot } from './models';
+import { claudeSuggestion, moving, paneOpensAsChat, type HerdrPane, type HerdrSnapshot } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
 import { reflow } from './terminal';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
@@ -248,5 +248,38 @@ describe('annotationDraft', () => {
     it('is only the note when no mark has words', () => {
         expect(annotationDraft('Marks:', [{ index: 1, label: ' ' }], 'look here')).toBe('look here');
         expect(annotationDraft('Marks:', [], '')).toBe('');
+    });
+});
+
+describe('paneOpensAsChat', () => {
+    const pane = (agent: string | null, session: Partial<HerdrPane> = {}): HerdrPane => ({
+        id: 'p',
+        workspaceID: 'w',
+        tabID: 't',
+        cwd: null,
+        agent,
+        title: 'p',
+        agentStatus: 'idle',
+        sessionAgent: null,
+        sessionKind: null,
+        sessionID: null,
+        ...session,
+    });
+
+    it('opens a new agent as a chat before it has written a session', () => {
+        expect(paneOpensAsChat(pane('pi'))).toBe(true);
+        expect(paneOpensAsChat(pane('claude'))).toBe(true);
+        expect(paneOpensAsChat(pane('codex'))).toBe(true);
+    });
+
+    it('opens a shell, or an agent with no transcript, as a screen', () => {
+        expect(paneOpensAsChat(pane(null))).toBe(false);
+        expect(paneOpensAsChat(pane('gemini'))).toBe(false);
+        // A session of a kind there is no transcript for.
+        expect(paneOpensAsChat(pane('claude', { sessionAgent: 'claude', sessionKind: 'path', sessionID: 'x' }))).toBe(false);
+    });
+
+    it('opens an agent with a transcript as a chat', () => {
+        expect(paneOpensAsChat(pane('pi', { sessionAgent: 'pi', sessionKind: 'id', sessionID: 'x' }))).toBe(true);
     });
 });

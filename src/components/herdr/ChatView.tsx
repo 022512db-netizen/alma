@@ -10,7 +10,7 @@ import { useI18n } from '@/hooks/useI18n';
 import { AnnotateContext } from '@/lib/herdr/annotate';
 import { useChat } from '@/lib/herdr/hooks';
 import type { AgentsStore, AgentRestart } from '@/lib/herdr/agentsStore';
-import { claudeSuggestion, paneAgentName, type HerdrChatItem, type HerdrPane } from '@/lib/herdr/models';
+import { claudeSuggestion, paneAgentName, paneOpensAsChat, type HerdrChatItem, type HerdrPane } from '@/lib/herdr/models';
 import { ChatItemView, QueuedStack, StepsGroup } from './ChatItems';
 import { Composer, type ComposerHandle } from './Composer';
 import { PromptBanner, RestartBar, WorkingBar } from './PaneBars';
@@ -184,7 +184,7 @@ export function ChatView({
 
     const unavailable =
         phase.kind === 'unavailable'
-            ? phase.code === 'transcript_not_found'
+            ? phase.code === 'transcript_not_found' || (phase.code === 'no_agent_session' && paneOpensAsChat(pane))
                 ? t('herdr.chat.noTranscriptYet')
                 : phase.code === 'unsupported_agent'
                   ? t('herdr.chat.unsupportedAgent', { name: agent })
