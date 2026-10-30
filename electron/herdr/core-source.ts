@@ -166,8 +166,12 @@ export class HerdrCoreSource {
             // process did. Lacking that, when Alma first saw it: right only
             // for a pi Alma was already watching start.
             const began = (p.pid && this.piStarts.get(p.pid)) || this.pi.get(p.pane_id)!;
-            const id = this.piSession(p.cwd!, began - 60_000, claimed);
-            if (id) found.push({ address: p.pane_id, value: `pi:id:${id}` });
+            const alone = piPanes.filter(q => q.cwd === p.cwd).length === 1;
+            const id = this.piSession(p.cwd!, began - 60_000, claimed, alone);
+            if (id) {
+                claimed.add(id);
+                found.push({ address: p.pane_id, value: `pi:id:${id}` });
+            }
         }
 
         for (const { address, value } of found) {
@@ -186,8 +190,13 @@ export class HerdrCoreSource {
         });
     }
 
-    /** The one pi session begun in `cwd` since `since` that no terminal has, by its ID. */
-    private piSession(cwd: string, since: number, claimed: Set<string | undefined>): string | null {
+    /**
+     * The one pi session begun in `cwd` since `since` that no terminal has, by
+     * its ID. A pi that resumed an older session (`pi -c`, `/resume`) or began
+     * a second one (`/new`) has no such single file; when it is the only pi in
+     * that folder, its session is the one written to last (Discord: mars_chat).
+     */
+    private piSession(cwd: string, since: number, claimed: Set<string | undefined>, alone: boolean): string | null {
         const dir = path.join(this.home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
         let names: string[];
         try {
@@ -198,10 +207,22 @@ export class HerdrCoreSource {
         const fits = names
             .map(n => {
                 const m = n.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([\w-]+)\.jsonl$/);
-                return m ? { id: m[6], at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) } : null;
+                return m ? { id: m[6], at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`), name: n } : null;
             })
-            .filter((f): f is { id: string; at: number } => !!f && f.at >= since && !claimed.has(f.id));
-        return fits.length === 1 ? fits[0].id : null;
+            .filter((f): f is { id: string; at: number; name: string } => !!f && !claimed.has(f.id));
+        const begun = fits.filter(f => f.at >= since);
+        if (begun.length === 1) return begun[0].id;
+        if (!alone) return null;
+        let latest: { id: string; mtime: number } | null = null;
+        for (const f of fits) {
+            try {
+                const mtime = fs.statSync(path.join(dir, f.name)).mtimeMs;
+                if (!latest || mtime > latest.mtime) latest = { id: f.id, mtime };
+            } catch {
+                // Gone since the listing.
+            }
+        }
+        return latest?.id ?? null;
     }
 
     // MARK: The layout doc

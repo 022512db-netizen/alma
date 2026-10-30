@@ -110,6 +110,9 @@ const SHOW_MORE_HEIGHT = 28;
 // Maximum threads to show per section before "Show more"
 const MAX_THREADS_PER_SECTION = 20;
 
+/** Sections showing all their threads, kept across remounts for the session. */
+let sessionExpandedSections = new Set<string>();
+
 // GTD Status configuration
 const GTD_STATUSES: { id: GTDStatus; icon: React.ElementType; labelKey: string }[] = [
     { id: 'inbox', icon: Inbox, labelKey: 'sidebar.gtd.inbox' },
@@ -529,8 +532,8 @@ export function GTDSidebar({
     );
     const labelSections = useMemo(() => gtdSections?.labels ?? {}, [gtdSections?.labels]);
 
-    // "Show more" states per section
-    const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
+    // "Show more" states per section, kept across the remount a trip to herdr causes
+    const [expandedSections, setExpandedSections] = useState<Set<string>>(() => sessionExpandedSections);
 
     // Inline rename state
     const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
@@ -977,6 +980,7 @@ export function GTDSidebar({
             } else {
                 next.add(sectionKey);
             }
+            sessionExpandedSections = next;
             return next;
         });
     }, []);

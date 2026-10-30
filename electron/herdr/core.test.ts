@@ -253,6 +253,20 @@ describe('HerdrCoreSource', () => {
         expect(snap.workspaces).toEqual([expect.objectContaining({ label: 'App' })]);
     });
 
+    it('finds the session a resumed pi is in: the one written to last in its folder', async () => {
+        const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(sessions, { recursive: true });
+        const old = path.join(sessions, '2026-10-01T08-00-00-000Z_old-one.jsonl');
+        const resumed = path.join(sessions, '2026-10-02T08-00-00-000Z_resumed.jsonl');
+        fs.writeFileSync(old, '');
+        fs.writeFileSync(resumed, '');
+        fs.utimesSync(old, new Date('2026-10-01T09:00:00Z'), new Date('2026-10-01T09:00:00Z'));
+        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 0, name: 'pi', argv: ['pi', '-c'], cwd: '/work/app' } }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'resumed' } })]);
+    });
+
     it("answers herdr's pane calls with hc's", async () => {
         core.terminals.set('t1', claude('t1'));
         expect(await source.call('pane.read', { pane_id: 'hc:t1' }, 1_000)).toEqual({ read: { pane_id: 'hc:t1', text: 'hello\n' } });

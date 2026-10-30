@@ -186,6 +186,9 @@ const PROJECT_THREAD_ROW_HEIGHT = 42;
 // next header so the cut is visible, and reveal is per project, per session.
 const PROJECT_RECENT_THREAD_LIMIT = 5;
 
+/** Which projects are listed in full, kept across remounts for the session. */
+let sessionRevealedProjects = new Set<string>();
+
 /** A card proposal from Alma that the person has not accepted or dismissed yet. */
 function hasPendingCardProposal(workspace: Workspace): boolean {
     if (!workspace.projectCard) return false;
@@ -1025,13 +1028,16 @@ export function ProjectSidebar({
     }, [baseProjectGroups, localProjectOrder, settings?.ui?.projectSidebarOrder]);
 
     // Projects the user asked to list in full. Session-only on purpose: the
-    // fold is the resting state, a reveal is a moment of looking.
-    const [revealedProjects, setRevealedProjects] = useState<Set<string>>(() => new Set());
+    // fold is the resting state, a reveal is a moment of looking. It lives
+    // outside the component because going to herdr unmounts this sidebar, and
+    // coming back must not fold every project up again (Discord: Been).
+    const [revealedProjects, setRevealedProjects] = useState<Set<string>>(() => sessionRevealedProjects);
     const toggleProjectRevealed = useCallback((workspaceId: string) => {
         setRevealedProjects(prev => {
             const next = new Set(prev);
             if (next.has(workspaceId)) next.delete(workspaceId);
             else next.add(workspaceId);
+            sessionRevealedProjects = next;
             return next;
         });
     }, []);
