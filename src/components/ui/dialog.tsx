@@ -135,9 +135,11 @@ export function DialogContent({ className, children }: DialogContentProps) {
                 aria-modal="true"
                 tabIndex={-1}
                 className={cn(
-                    'relative z-10 w-full max-w-md mx-4 rounded-xl shadow-2xl',
+                    'relative z-10 w-full max-w-md mx-4 rounded-xl',
+                    // A soft, tight shadow: the backdrop and border already lift it.
+                    'shadow-[0_8px_24px_-8px_rgba(0,0,0,0.14)] dark:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.4)]',
                     'bg-white text-gray-800 border border-gray-200/60',
-                    'dark:bg-neutral-800 dark:text-gray-100 dark:border-neutral-700/50 dark:shadow-black/30',
+                    'dark:bg-neutral-800 dark:text-gray-100 dark:border-neutral-700/50',
                     'max-h-[90vh] overflow-y-auto',
                     'outline-none',
                     'transition-all duration-200',
