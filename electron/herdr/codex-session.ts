@@ -48,6 +48,10 @@ interface Rollout {
     started: number;
     /** When the file was last written. */
     written?: number;
+    /** Begun by the Codex TUI itself, not by an ACP client or Codex Desktop. */
+    tui?: boolean;
+    /** Begun by `codex exec`, which never runs in a pane. */
+    exec?: boolean;
 }
 
 /** How long before the pane showed Codex its thread may have started. */
@@ -108,7 +112,7 @@ export class CodexSessionFinder {
             if (p.resumed) continue;
             const cwd = waiting.find(w => w.pane_id === p.paneId)?.cwd;
             const first = rollouts
-                .filter(r => r.cwd === cwd && r.started >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id))
+                .filter(r => r.tui && r.cwd === cwd && r.started >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id))
                 .sort((a, b) => a.started - b.started)[0];
             if (first) give(p.paneId, first.id);
         }
@@ -116,8 +120,12 @@ export class CodexSessionFinder {
         // Resumed from the picker or `--last`: the thread began before the
         // process, in a day folder of its own, and has been written since it
         // started. Any thread that began after belongs to another Codex in
-        // the folder, so it is never the answer (Discord: Fu Hsi).
-        const resumed = [...own.values()].filter(p => p.resumed && !out.some(o => o.paneId === p.paneId));
+        // the folder, so it is never the answer. A plain `codex` that started
+        // no thread of its own may have resumed one from the TUI's /resume
+        // picker, which leaves no trace in its command line; and a resumed
+        // thread may have begun in an ACP client, so its originator is not
+        // codex-tui (Discord: Fu Hsi).
+        const resumed = [...own.values()].filter(p => !out.some(o => o.paneId === p.paneId) && (p.resumed || (!p.resume && !p.rollout)));
         if (resumed.length > 0) {
             const written = this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
             const options = new Map(
@@ -199,7 +207,7 @@ export class CodexSessionFinder {
                     continue;
                 }
                 const meta = this.meta(file);
-                if (meta && meta.started >= since) out.push(meta);
+                if (meta?.tui && meta.started >= since) out.push(meta);
             }
         }
         return out;
@@ -238,7 +246,7 @@ export class CodexSessionFinder {
                         }
                         if (mtime < since) continue;
                         const meta = this.meta(file);
-                        if (meta) list.push({ ...meta, written: mtime });
+                        if (meta && !meta.exec) list.push({ ...meta, written: mtime });
                     }
                 }
         this.writtenCache = { at: t, since, list };
@@ -256,7 +264,7 @@ function dayDir(d: Date): string {
     return path.join(String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate()));
 }
 
-/** The thread a rollout's first line describes, if it is an interactive Codex's. */
+/** The thread a rollout's first line describes, and which Codex began it. */
 export function readMeta(file: string): Rollout | null {
     let fd: number | undefined;
     try {
@@ -270,12 +278,12 @@ export function readMeta(file: string): Rollout | null {
         const line = JSON.parse(text.slice(0, end)) as { type?: string; payload?: Record<string, unknown> };
         const p = line.payload;
         if (line.type !== 'session_meta' || !p) return null;
-        if (typeof p.originator === 'string' && !p.originator.startsWith('codex-tui')) return null;
+        const originator = typeof p.originator === 'string' ? p.originator : null;
         const id = typeof p.id === 'string' ? p.id : null;
         const cwd = typeof p.cwd === 'string' ? p.cwd : null;
         const started = typeof p.timestamp === 'string' ? Date.parse(p.timestamp) : NaN;
         if (!id || !cwd || !Number.isFinite(started)) return null;
-        return { id, cwd, started };
+        return { id, cwd, started, tui: originator === null || originator.startsWith('codex-tui'), exec: originator?.startsWith('codex_exec') ?? false };
     } catch {
         return null;
     } finally {

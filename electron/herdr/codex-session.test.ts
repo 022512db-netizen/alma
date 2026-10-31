@@ -178,6 +178,28 @@ describe('CodexSessionFinder', () => {
         );
         expect(finder.find([codex('w1:a', '/p')])).toEqual([]);
     });
+    it('names a thread an ACP client began and the TUI picker resumed (Discord: Fu Hsi)', () => {
+        const dir = home();
+        rollout(dir, 'acp-thread', '/p', NOW - 7_200_000, 'acp-extension-codex');
+        rollout(dir, 'exec-thread', '/p', NOW - 7_200_000, 'codex_exec');
+        const d = new Date(NOW);
+        const day = path.join(
+            dir,
+            '.codex',
+            'sessions',
+            String(d.getFullYear()),
+            String(d.getMonth() + 1).padStart(2, '0'),
+            String(d.getDate()).padStart(2, '0')
+        );
+        for (const id of ['acp-thread', 'exec-thread']) fs.utimesSync(path.join(day, `rollout-${id}.jsonl`), new Date(NOW), new Date(NOW));
+        // A plain `codex`: the /resume picker leaves no trace in its command line.
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 'w1:a', started: NOW - 3_600_000 }]
+        );
+        expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'acp-thread' }]);
+    });
 });
 
 describe('parseCodexCommand', () => {
