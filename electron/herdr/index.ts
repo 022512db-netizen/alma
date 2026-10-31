@@ -32,6 +32,7 @@ import {
     HerdrTranscript,
     findClaudeSubagent,
     findClaudeTranscript,
+    claudeProcessConfigDirs,
     findCodexTranscript,
     findPiTranscript,
     type HerdrChatItem,
@@ -335,7 +336,8 @@ class HerdrService {
             return { transcript: new HerdrTranscript(file, this.images, false, 'codex'), sessionId: s.value };
         }
         if (s.agent !== 'claude') return { error: 'unsupported_agent' };
-        const file = findClaudeTranscript(s.value, p.cwd ?? undefined);
+        const file =
+            findClaudeTranscript(s.value, p.cwd ?? undefined) ?? findClaudeTranscript(s.value, p.cwd ?? undefined, undefined, claudeProcessConfigDirs());
         if (!file) return { error: 'transcript_not_found' };
         return { transcript: new HerdrTranscript(file, this.images), sessionId: s.value };
     }

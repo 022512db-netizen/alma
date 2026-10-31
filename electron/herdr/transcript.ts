@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -1011,26 +1012,76 @@ export function validSessionId(id: string): boolean {
 /**
  * The session file Claude Code writes for `id`. Claude names the project
  * folder after the cwd with every non-alphanumeric character replaced by
- * '-', so that is tried first, then every project folder.
+ * '-', so that is tried first, then every project folder. Claude keeps its
+ * projects in CLAUDE_CONFIG_DIR when that is set, else in ~/.claude; `extra`
+ * adds the folders running Claude processes use, for a Claude whose HOME or
+ * CLAUDE_CONFIG_DIR differs from Alma's (Discord: Margma).
  */
-export function findClaudeTranscript(id: string, cwd: string | undefined, home = os.homedir()): string | null {
+export function findClaudeTranscript(id: string, cwd: string | undefined, home = os.homedir(), extra: string[] = []): string | null {
     if (!validSessionId(id)) return null;
-    const root = path.join(home, '.claude', 'projects');
+    const configDirs = [process.env.CLAUDE_CONFIG_DIR, path.join(home, '.claude'), ...extra].filter((d): d is string => !!d);
+    const roots = [...new Set(configDirs.map(d => path.join(d, 'projects')))];
     if (cwd) {
-        const p = path.join(root, cwd.replace(/[^A-Za-z0-9]/g, '-'), id + '.jsonl');
-        if (fs.existsSync(p)) return p;
+        for (const root of roots) {
+            const p = path.join(root, cwd.replace(/[^A-Za-z0-9]/g, '-'), id + '.jsonl');
+            if (fs.existsSync(p)) return p;
+        }
     }
-    let dirs: string[];
-    try {
-        dirs = fs.readdirSync(root);
-    } catch {
-        return null;
-    }
-    for (const dir of dirs) {
-        const p = path.join(root, dir, id + '.jsonl');
-        if (fs.existsSync(p)) return p;
+    for (const root of roots) {
+        let dirs: string[];
+        try {
+            dirs = fs.readdirSync(root);
+        } catch {
+            continue;
+        }
+        for (const dir of dirs) {
+            const p = path.join(root, dir, id + '.jsonl');
+            if (fs.existsSync(p)) return p;
+        }
     }
     return null;
+}
+
+/**
+ * The config folders of the Claude Code processes running now, from their
+ * environment: CLAUDE_CONFIG_DIR, else HOME/.claude. `ps -E` on macOS, /proc
+ * on Linux; elsewhere none are known.
+ */
+export function claudeProcessConfigDirs(): string[] {
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return [];
+    let pids: string[];
+    try {
+        pids = execFileSync('pgrep', ['-f', 'claude'], { encoding: 'utf8', timeout: 2_000 }).split('\n').filter(Boolean);
+    } catch {
+        return [];
+    }
+    const envs: string[] = [];
+    if (process.platform === 'darwin') {
+        if (pids.length === 0) return [];
+        try {
+            envs.push(...execFileSync('ps', ['-ww', '-E', '-o', 'command=', '-p', pids.join(',')], { encoding: 'utf8', timeout: 2_000 }).split('\n'));
+        } catch (err) {
+            // ps fails when one of the PIDs is gone, yet prints the rest.
+            envs.push(...String((err as { stdout?: unknown }).stdout ?? '').split('\n'));
+        }
+    } else {
+        for (const pid of pids) {
+            try {
+                envs.push(fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').join(' '));
+            } catch {
+                /* gone, or not ours */
+            }
+        }
+    }
+    return [...new Set(envs.map(claudeConfigDirOf).filter((d): d is string => !!d))];
+}
+
+/** The folder Claude keeps its projects in, from a space-joined environment. */
+export function claudeConfigDirOf(env: string): string | null {
+    const config = /(?:^|\s)CLAUDE_CONFIG_DIR=(\/\S*)/.exec(env)?.[1];
+    if (config) return config;
+    const home = /(?:^|\s)HOME=(\/\S*)/.exec(env)?.[1];
+    return home ? path.join(home, '.claude') : null;
 }
 
 /** A subagent Claude Code ran for one Agent/Task tool call, from the meta file it writes beside the transcript. */

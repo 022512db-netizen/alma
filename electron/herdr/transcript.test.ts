@@ -2,7 +2,16 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HERDR_IMAGE_PREFIX, HerdrImageStore, HerdrTranscript, findClaudeSubagent, findClaudeTranscript, validSessionId, type HerdrChatItem } from './transcript';
+import {
+    HERDR_IMAGE_PREFIX,
+    HerdrImageStore,
+    HerdrTranscript,
+    claudeConfigDirOf,
+    findClaudeSubagent,
+    findClaudeTranscript,
+    validSessionId,
+    type HerdrChatItem,
+} from './transcript';
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -178,6 +187,23 @@ describe('HerdrTranscript', () => {
         expect(findClaudeTranscript(id, '/Users/me/my_app', home)).toBe(path.join(project, id + '.jsonl'));
         expect(findClaudeTranscript(id, '/elsewhere', home)).toBe(path.join(project, id + '.jsonl'));
         expect(findClaudeTranscript('ffff', '/elsewhere', home)).toBeNull();
+    });
+
+    it("finds a transcript in a running Claude's config folder when it isn't under Alma's home", () => {
+        const other = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-other-'));
+        dirs.push(other);
+        const id = '2a184e99-29cd-41e0-9adf-62910c2de46c';
+        const project = path.join(other, '.claude', 'projects', '-data-home');
+        fs.mkdirSync(project, { recursive: true });
+        fs.writeFileSync(path.join(project, id + '.jsonl'), '');
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-home-'));
+        dirs.push(home);
+        expect(findClaudeTranscript(id, '/data/home', home)).toBeNull();
+        const dir = claudeConfigDirOf(`TERM=xterm HOME=${other} PATH=/bin`);
+        expect(dir).toBe(path.join(other, '.claude'));
+        expect(findClaudeTranscript(id, '/data/home', home, [dir!])).toBe(path.join(project, id + '.jsonl'));
+        expect(claudeConfigDirOf('HOME=/h CLAUDE_CONFIG_DIR=/cfg')).toBe('/cfg');
+        expect(claudeConfigDirOf('PATH=/bin')).toBeNull();
     });
 });
 
