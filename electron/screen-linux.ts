@@ -1,21 +1,22 @@
 /**
  * The Linux side of `/ws/screen`: what the macOS helper does there, done
  * with what the desktop already has, the way a second mouse and keyboard
- * would — never a prompt for the person at the computer.
+ * would.
  *
  *   X11:              desktopCapturer thumbnails (Chromium's own X11 grab)
  *                     and xdotool.
  *   wlroots Wayland:  grim (wlr-screencopy), wtype (virtual keyboard) and
  *   (Sway, Hyprland…) our own virtual pointer (wayland-pointer.ts).
  *
- * GNOME and KDE on Wayland only offer the screen and input through a
- * portal that asks at the computer, so they are not covered.
+ *   GNOME, KDE:       the remote desktop portal (screen-portal.ts), which
+ *                     asks at the computer once.
  */
 
 import { desktopCapturer, screen } from 'electron';
 import { execFile } from 'node:child_process';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
+import { openPortalScreen, type PortalOptions } from './screen-portal';
 import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, connectVirtualPointer, type VirtualPointer } from './wayland-pointer';
 
 /** Wheel pixels per xdotool wheel click. */
@@ -28,16 +29,20 @@ export interface LinuxScreen {
 }
 
 /** This session's screen and input, or why there are none. */
-export async function openLinuxScreen(): Promise<LinuxScreen | { problem: string }> {
+export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxScreen | { problem: string }> {
     if (process.env.WAYLAND_DISPLAY) {
-        let pointer: VirtualPointer;
+        let pointer: VirtualPointer | null = null;
         try {
             pointer = await connectVirtualPointer();
-        } catch (e) {
-            const why = e instanceof Error ? e.message : String(e);
-            return { problem: `Screen streaming on Wayland needs a wlroots desktop such as Sway or Hyprland, or an X11 session (${why})` };
+        } catch {
+            // Not wlroots: GNOME, KDE and the like hand out the screen through the portal.
         }
-        return waylandScreen(pointer);
+        if (pointer) return waylandScreen(pointer);
+        try {
+            return await openPortalScreen(opts);
+        } catch (e) {
+            return { problem: e instanceof Error ? e.message : String(e) };
+        }
     }
     if (!process.env.DISPLAY) return { problem: 'Screen streaming on Linux needs an X11 or Wayland display' };
     return { shot: shotLinuxDisplay, input: createLinuxInput(), close: () => undefined };

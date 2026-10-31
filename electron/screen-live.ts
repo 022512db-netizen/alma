@@ -1,6 +1,6 @@
 /**
  * Live view + remote control of the Mac's screen for the phone: `/ws/screen`.
- * On Linux (X11, wlroots Wayland) screen-linux.ts stands in for the helper.
+ * On Linux (X11, Wayland) screen-linux.ts stands in for the helper.
  *
  * The phone can watch the whole desktop while the agent drives the computer
  * (Computer Use) and take over with its own finger: taps, drags, scrolls and
@@ -464,7 +464,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
 
     // ---- lifecycle ----
     if (linux) {
-        void openLinuxScreen().then(opened => {
+        const opening = new AbortController();
+        ws.once('close', () => opening.abort());
+        const onAsking = () => sendStatus({ bound: false, error: 'Approve screen sharing on the computer itself, with Allow Remote Interaction on: it asks only once' });
+        void openLinuxScreen({ onAsking, signal: opening.signal }).then(opened => {
             if ('problem' in opened) {
                 sendStatus({ bound: false, error: opened.problem });
                 return;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ desktopCapturer: {}, screen: {} }));
+vi.mock('electron', () => ({ app: {}, desktopCapturer: {}, screen: {} }));
 
 const { jpegSize, wtypeKey, xdotoolKey } = await import('./screen-linux');
 
@@ -39,5 +39,24 @@ describe('jpegSize', () => {
         const sof = [0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0xd0, 0x05, 0x00, 0x03];
         expect(jpegSize(Buffer.from([0xff, 0xd8, ...app0, ...sof, 0, 0, 0]))).toEqual({ width: 1280, height: 720 });
         expect(jpegSize(Buffer.from([0xff, 0xd8, 0x00]))).toBeNull();
+    });
+});
+
+describe('portal keysyms', async () => {
+    const { charKeysym, keysym } = await import('./screen-portal');
+
+    it('names keys by their X keysym numbers', () => {
+        expect(keysym('Return')).toBe(0xff0d);
+        expect(keysym('F5')).toBe(0xffc2);
+        expect(keysym('a')).toBe(0x61);
+        expect(keysym('ctrl')).toBe(0xffe3);
+        expect(keysym('nope')).toBeNull();
+    });
+
+    it('types characters as Latin-1 or Unicode keysyms', () => {
+        expect(charKeysym('A')).toBe(0x41);
+        expect(charKeysym('é')).toBe(0xe9);
+        expect(charKeysym('中')).toBe(0x01004e2d);
+        expect(charKeysym('\n')).toBe(0xff0d);
     });
 });
