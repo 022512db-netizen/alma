@@ -10,7 +10,7 @@ import { useI18n } from '@/hooks/useI18n';
 import { AnnotateContext, type LightboxAnnotation } from '@/lib/herdr/annotate';
 import { useChat } from '@/lib/herdr/hooks';
 import type { AgentsStore, AgentRestart } from '@/lib/herdr/agentsStore';
-import { claudeSuggestion, paneAgentName, paneOpensAsChat, type HerdrChatItem, type HerdrPane } from '@/lib/herdr/models';
+import { claudeSuggestion, commandShowsOnScreen, paneAgentName, paneOpensAsChat, type HerdrChatItem, type HerdrPane } from '@/lib/herdr/models';
 import { ChatItemView, QueuedStack, StepsGroup } from './ChatItems';
 import { Composer, type ComposerHandle } from './Composer';
 import { PromptBanner, RestartBar, WorkingBar } from './PaneBars';
@@ -319,7 +319,8 @@ export function ChatView({
                             pane={pane}
                             placeholder={t('herdr.composer.placeholder', { name: agent })}
                             suggestion={pane.agentStatus === 'working' || pane.agentStatus === 'blocked' ? null : suggestion}
-                            onSent={() => {
+                            onSent={message => {
+                                if (commandShowsOnScreen(pane, message)) onShowScreen();
                                 setSuggestion(null);
                                 setSent(n => n + 1);
                                 following.current = true;

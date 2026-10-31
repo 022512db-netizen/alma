@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { annotationDraft } from './annotate';
 import { conversations } from './activity';
-import { claudeSuggestion, moving, paneOpensAsChat, tabMoveOffset, type HerdrPane, type HerdrSnapshot } from './models';
+import { claudeSuggestion, commandShowsOnScreen, moving, paneOpensAsChat, tabMoveOffset, type HerdrPane, type HerdrSnapshot } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
 import { reflow } from './terminal';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
@@ -281,6 +281,15 @@ describe('paneOpensAsChat', () => {
 
     it('opens an agent with a transcript as a chat', () => {
         expect(paneOpensAsChat(pane('pi', { sessionAgent: 'pi', sessionKind: 'id', sessionID: 'x' }))).toBe(true);
+    });
+
+    it('sends pi and Codex slash commands to the screen, not paths', () => {
+        expect(commandShowsOnScreen(pane('pi'), '/model')).toBe(true);
+        expect(commandShowsOnScreen(pane('codex'), ' /review the diff')).toBe(true);
+        expect(commandShowsOnScreen(pane('pi'), '/skill:brave-search')).toBe(true);
+        expect(commandShowsOnScreen(pane('pi'), '/Users/me/shot.png what is this')).toBe(false);
+        expect(commandShowsOnScreen(pane('pi'), 'run /model')).toBe(false);
+        expect(commandShowsOnScreen(pane('claude'), '/model')).toBe(false);
     });
 });
 

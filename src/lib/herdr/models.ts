@@ -124,6 +124,15 @@ export function paneOpensAsChat(p: HerdrPane): boolean {
     return paneHasChat(p) || (!p.sessionID && AGENT_KINDS.some(a => a.kind === p.agent));
 }
 
+/**
+ * Whether a message is a slash command the chat can't follow: pi and Codex
+ * keep their commands out of the session, and most open a picker on the
+ * terminal. A message that starts with a path isn't one.
+ */
+export function commandShowsOnScreen(p: HerdrPane, message: string): boolean {
+    return (p.agent === 'pi' || p.agent === 'codex') && /^\/[a-z][\w:.-]*(\s|$)/i.test(message.trimStart());
+}
+
 /** Whether the computer can quit the agent and open its session again. */
 export function paneCanRestart(p: HerdrPane): boolean {
     return paneHasChat(p) && p.agent !== null;

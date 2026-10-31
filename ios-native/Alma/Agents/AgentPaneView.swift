@@ -358,7 +358,8 @@ private struct AgentChatView: View {
                 }
                 AgentComposer(agents: agents, pane: pane, chat: model, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
-                              focusRequest: composerFocus) {
+                              focusRequest: composerFocus) { message in
+                    if pane.commandShowsOnScreen(message) { showScreen() }
                     suggestion = nil
                     sentCount += 1
                 }
@@ -1168,7 +1169,7 @@ private struct AgentComposer: View {
     var placeholder = "Message"
     var suggestion: String? = nil
     var focusRequest = 0
-    var onSent: () -> Void = {}
+    var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
     @Environment(Lightbox.self) private var lightbox
@@ -1525,9 +1526,10 @@ private struct AgentComposer: View {
         let attached = attachments
         text = ""
         attachments = []
-        let shown = chat?.send(message)
+        // The session never shows the command, so neither does the chat.
+        let shown = pane.commandShowsOnScreen(message) ? nil : chat?.send(message)
         Haptics.notify(.success)
-        onSent()
+        onSent(message)
         Task {
             defer { sending = false }
             do {

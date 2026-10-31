@@ -106,6 +106,15 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         hasChat || agent == "claude" || agent == "codex" || agent == "pi"
     }
 
+    /// Whether a message is a slash command the chat can't follow: pi and
+    /// Codex keep their commands out of the session, and most open a picker
+    /// on the terminal. A message that starts with a path isn't one.
+    func commandShowsOnScreen(_ message: String) -> Bool {
+        guard agent == "pi" || agent == "codex" else { return false }
+        let m = message.drop { $0.isWhitespace }
+        return m.firstMatch(of: /^\/[A-Za-z][\w:.\-]*(\s|$)/) != nil
+    }
+
     /// Whether the Mac can quit the agent and open its session again.
     var canRestart: Bool { hasChat && agent != nil }
 
