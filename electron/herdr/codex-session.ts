@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -21,6 +22,11 @@ import path from 'path';
  * started after it. The open rollout is the only way to name a thread resumed
  * from the picker: it began days ago, in a day folder nothing else reads
  * (Discord: Fu Hsi).
+ *
+ * Codex's own thread registry (the threads table in ~/.codex/state_N.sqlite)
+ * settles what the files can't: a rollout it never registered is not a
+ * thread a pane resumed, and a thread resumed from the picker is the one
+ * registered thread in the folder written since the process started.
  */
 
 interface Pane {
@@ -54,6 +60,15 @@ interface Rollout {
     exec?: boolean;
 }
 
+/** A thread in Codex's own registry. */
+export interface CodexThread {
+    id: string;
+    cwd: string;
+    created: number;
+    updated: number;
+    archived: boolean;
+}
+
 /** How long before the pane showed Codex its thread may have started. */
 const LEAD_MS = 60_000;
 /** How long before its process started a thread may say it started (ps drops the fraction of a second). */
@@ -70,11 +85,13 @@ export class CodexSessionFinder {
     private reported = new Set<string>();
     private procs: { at: number; list: CodexProcess[] } | null = null;
     private writtenCache: { at: number; since: number; list: Rollout[] } | null = null;
+    private registry: { at: number; list: CodexThread[] | null } | null = null;
 
     constructor(
         private readonly home = os.homedir(),
         private readonly now = () => Date.now(),
-        private readonly processes: () => CodexProcess[] = codexProcesses
+        private readonly processes: () => CodexProcess[] = codexProcesses,
+        private readonly threads: () => CodexThread[] | null = () => codexThreads(home)
     ) {}
 
     /** The sessions to report for this snapshot's panes, as pane → thread ID. */
@@ -88,6 +105,18 @@ export class CodexSessionFinder {
 
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
         const own = this.processesOf(ids, t);
+        const registry = this.threadsAt(t);
+        const registered = registry && new Set(registry.map(r => r.id));
+        // A rollout Codex never registered that began before the process is a
+        // leftover, not the thread the process is on (Discord: Fu Hsi).
+        const stale = new Set(
+            [...own.values()]
+                .filter(p => {
+                    const open = p.rollout ? this.meta(p.rollout) : null;
+                    return !!registered && !!open && !registered.has(open.id) && open.started < p.started - PROCESS_SLACK_MS;
+                })
+                .map(p => p.paneId)
+        );
         const since = Math.min(...this.firstSeen.values(), ...[...own.values()].map(p => p.started)) - LEAD_MS;
         const rollouts = this.recent(since).filter(r => !claimed.has(r.id) && !this.reported.has(r.id));
         const out: { paneId: string; sessionId: string }[] = [];
@@ -100,7 +129,7 @@ export class CodexSessionFinder {
         // Panes whose Codex process is known: the newest picks first, so an
         // older Codex never takes a thread a newer one started.
         for (const p of [...own.values()].sort((a, b) => b.started - a.started)) {
-            const open = p.rollout ? this.meta(p.rollout) : null;
+            const open = p.rollout && !stale.has(p.paneId) ? this.meta(p.rollout) : null;
             if (open) {
                 if (!claimed.has(open.id)) give(p.paneId, open.id);
                 continue;
@@ -125,9 +154,13 @@ export class CodexSessionFinder {
         // picker, which leaves no trace in its command line; and a resumed
         // thread may have begun in an ACP client, so its originator is not
         // codex-tui (Discord: Fu Hsi).
-        const resumed = [...own.values()].filter(p => !out.some(o => o.paneId === p.paneId) && (p.resumed || (!p.resume && !p.rollout)));
+        const resumed = [...own.values()].filter(
+            p => !out.some(o => o.paneId === p.paneId) && (p.resumed || (!p.resume && (!p.rollout || stale.has(p.paneId))))
+        );
         if (resumed.length > 0) {
-            const written = this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
+            const written = registry
+                ? registry.filter(r => !r.archived).map(r => ({ id: r.id, cwd: r.cwd, started: r.created, written: r.updated }))
+                : this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
             const options = new Map(
                 resumed.map(p => {
                     const cwd = waiting.find(w => w.pane_id === p.paneId)?.cwd;
@@ -182,6 +215,20 @@ export class CodexSessionFinder {
             if (!had || (!!p.rollout === !!had.rollout ? p.started > had.started : !!p.rollout)) out.set(p.paneId, p);
         }
         return out;
+    }
+
+    /** Codex's thread registry, or null when it can't be read. */
+    private threadsAt(t: number): CodexThread[] | null {
+        if (!this.registry || t - this.registry.at > PROCESS_TTL_MS) {
+            let list: CodexThread[] | null = null;
+            try {
+                list = this.threads();
+            } catch {
+                /* fall back to the rollout files */
+            }
+            this.registry = { at: t, list };
+        }
+        return this.registry.list;
     }
 
     /** Codex TUI rollouts written since `since`, from the day folders since then. */
@@ -262,6 +309,33 @@ export class CodexSessionFinder {
 function dayDir(d: Date): string {
     const pad = (n: number) => String(n).padStart(2, '0');
     return path.join(String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate()));
+}
+
+/** The threads table of the newest state_N.sqlite in Codex's home, or null when there is none. */
+export function codexThreads(home: string): CodexThread[] | null {
+    const dir = process.env.CODEX_HOME || path.join(home, '.codex');
+    let file: string | undefined;
+    try {
+        file = fs
+            .readdirSync(dir)
+            .filter(n => /^state_\d+\.sqlite$/.test(n))
+            .sort((a, b) => Number(b.slice(6, -7)) - Number(a.slice(6, -7)))[0];
+    } catch {
+        return null;
+    }
+    if (!file) return null;
+    const db = new Database(path.join(dir, file), { readonly: true, fileMustExist: true });
+    try {
+        const rows = db
+            .prepare(
+                'SELECT id, cwd, COALESCE(created_at_ms, created_at * 1000) AS created, COALESCE(updated_at_ms, updated_at * 1000) AS updated, archived FROM threads'
+            )
+            .all() as { id: string; cwd: string; created: number; updated: number; archived: number }[];
+        // An empty table registers nothing, so it can't vouch against a rollout either.
+        return rows.length ? rows.map(r => ({ id: r.id, cwd: r.cwd, created: r.created, updated: r.updated, archived: !!r.archived })) : null;
+    } finally {
+        db.close();
+    }
 }
 
 /** The thread a rollout's first line describes, and which Codex began it. */

@@ -200,6 +200,55 @@ describe('CodexSessionFinder', () => {
         );
         expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'acp-thread' }]);
     });
+
+    it("trusts Codex's thread registry over a leftover rollout the process has open (Discord: Fu Hsi)", () => {
+        const dir = home();
+        // A rollout Codex never registered, begun before the process and written since.
+        rollout(dir, 'orphan', '/review', NOW - 8 * 3_600_000);
+        const d = new Date(NOW);
+        const day = path.join(
+            dir,
+            '.codex',
+            'sessions',
+            String(d.getFullYear()),
+            String(d.getMonth() + 1).padStart(2, '0'),
+            String(d.getDate()).padStart(2, '0')
+        );
+        const orphan = path.join(day, 'rollout-orphan.jsonl');
+        fs.utimesSync(orphan, new Date(NOW - 600_000), new Date(NOW - 600_000));
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't11', started: NOW - 3_600_000, rollout: orphan }],
+            () => [
+                { id: 'picked', cwd: '/review', created: NOW - 10 * 86_400_000, updated: NOW - 60_000, archived: false },
+                { id: 'older', cwd: '/review', created: NOW - 9 * 86_400_000, updated: NOW - 5 * 86_400_000, archived: false },
+                { id: 'gone', cwd: '/review', created: NOW - 9 * 86_400_000, updated: NOW - 60_000, archived: true },
+            ]
+        );
+        expect(finder.find([codex('t11', '/review')])).toEqual([{ paneId: 't11', sessionId: 'picked' }]);
+    });
+
+    it('still names the rollout a process has open when Codex registered it', () => {
+        const dir = home();
+        rollout(dir, 'mine', '/p', NOW - 8 * 3_600_000);
+        const d = new Date(NOW);
+        const day = path.join(
+            dir,
+            '.codex',
+            'sessions',
+            String(d.getFullYear()),
+            String(d.getMonth() + 1).padStart(2, '0'),
+            String(d.getDate()).padStart(2, '0')
+        );
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 'w1:a', started: NOW - 3_600_000, rollout: path.join(day, 'rollout-mine.jsonl') }],
+            () => [{ id: 'mine', cwd: '/p', created: NOW - 8 * 3_600_000, updated: NOW, archived: false }]
+        );
+        expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'mine' }]);
+    });
 });
 
 describe('parseCodexCommand', () => {
