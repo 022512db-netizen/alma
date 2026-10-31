@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseService } from './database-sqlite';
+import { DatabaseService, searchHitSnippet } from './database-sqlite';
 
 let db: DatabaseService;
 beforeEach(async () => {
@@ -48,5 +48,36 @@ describe('thread search source scope in actual SQLite', () => {
         expect(() => db.updateThread(thread.id, { workspaceId: 'removed-project' })).toThrow('FOREIGN KEY');
         db.addMessage(thread.id, { id: 'orphan-record', role: 'user', parts: [{ type: 'text', text: 'Orphan fixture' }] });
         expect(db.searchThreads('Orphan fixture')[0]).toMatchObject({ workspaceId: null, workspaceName: null });
+    });
+    it('scopes to the project before the candidate caps, so other projects cannot crowd out its match', () => {
+        const project = db.createWorkspace({ name: 'Target', path: '/self-test/target' });
+        const other = db.createWorkspace({ name: 'Noise', path: '/self-test/noise' });
+        const target = db.createThread('Target thread');
+        db.updateThread(target.id, { workspaceId: project.id });
+        db.addMessage(target.id, { id: 'target-hit', role: 'user', parts: [{ type: 'text', text: 'crowded keyword here' }] });
+        const noise = db.createThread('Noise thread');
+        db.updateThread(noise.id, { workspaceId: other.id });
+        for (let i = 0; i < 1001; i++)
+            db.addMessage(noise.id, { id: `noise-${i}`, role: 'user', parts: [{ type: 'text', text: 'crowded keyword crowded keyword again' }] });
+        expect(db.searchThreads('crowded keyword', { workspaceId: project.id, metadataOnly: true }).map(row => row.id)).toEqual([target.id]);
+    });
+
+    it('returns short excerpts of the matching messages when asked', () => {
+        const thread = db.createThread('AI 信息焦虑');
+        const body = `${'前文'.repeat(80)}人需要理解 AI 执行的中间过程${'后文'.repeat(120)}`;
+        db.addMessage(thread.id, { id: 'hit-1', role: 'assistant', parts: [{ type: 'text', text: body }] });
+        const [row] = db.searchThreads('中间过程', { metadataOnly: true, hits: 2 });
+        expect(row.hits).toHaveLength(1);
+        expect(row.hits![0]).toMatchObject({ messageId: 'hit-1', role: 'assistant' });
+        expect(row.hits![0].snippet).toContain('人需要理解 AI 执行的中间过程');
+        expect(row.hits![0].snippet.length).toBeLessThan(220);
+        expect(db.searchThreads('中间过程', { metadataOnly: true })[0].hits).toBeUndefined();
+    });
+});
+
+describe('searchHitSnippet', () => {
+    it('centres on the query, falling back to one of its words', () => {
+        expect(searchHitSnippet('alpha beta gamma', 'beta')).toBe('alpha beta gamma');
+        expect(searchHitSnippet(`${'x'.repeat(100)} needle ${'y'.repeat(200)}`, 'missing needle', 10, 20)).toBe(`…${'x'.repeat(9)} needle ${'y'.repeat(13)}…`);
     });
 });

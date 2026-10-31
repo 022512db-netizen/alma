@@ -7508,6 +7508,7 @@ export class APIServer {
                 limit: safeLimit,
                 workspaceId: coerceQueryParam(req.query.workspaceId) || undefined,
                 metadataOnly: coerceQueryParam(req.query.metadataOnly) === '1',
+                hits: Number.parseInt(coerceQueryParam(req.query.hits), 10) || 0,
             });
 
             res.json(results);

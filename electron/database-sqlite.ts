@@ -312,6 +312,28 @@ export interface ThreadSearchResult {
     updatedAt: string;
     matchCount: number;
     messages: ChatMessage[];
+    /** The best-ranked matching messages, each as a short excerpt; only when asked for. */
+    hits?: { messageId: string; role: string; snippet: string }[];
+}
+
+/**
+ * A short excerpt of `text` around the first place the query (or one of its
+ * words) appears, so a caller can tell which thread is the one it wants
+ * without reading whole transcripts (Discord: Been).
+ */
+export function searchHitSnippet(text: string, query: string, before = 60, after = 140): string {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    const lower = flat.toLowerCase();
+    const terms = [query.trim(), ...query.trim().split(/\s+/)].map(t => t.toLowerCase()).filter(Boolean);
+    let at = -1;
+    for (const term of terms) {
+        at = lower.indexOf(term);
+        if (at >= 0) break;
+    }
+    if (at < 0) return flat.length > before + after ? `${flat.slice(0, before + after)}…` : flat;
+    const start = Math.max(0, at - before);
+    const end = Math.min(flat.length, at + after);
+    return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
 }
 
 export interface ComputerUseAppApproval {
@@ -6436,7 +6458,15 @@ export class DatabaseService {
 
     searchThreads(
         keyword: string,
-        options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number; workspaceId?: string; metadataOnly?: boolean }
+        options?: {
+            limit?: number;
+            contextSize?: number;
+            maxMessagesPerThread?: number;
+            workspaceId?: string;
+            metadataOnly?: boolean;
+            /** Excerpts of up to this many matching messages per thread (0–5). */
+            hits?: number;
+        }
     ): ThreadSearchResult[] {
         if (!this.db || !this.sqlite) {
             throw new Error('Database not initialized');
@@ -6460,17 +6490,22 @@ export class DatabaseService {
         const tokens = tokenizedQuery.split(/\s+/).filter(Boolean);
         const ftsQuery = tokens.map(t => `"${t.replace(/"/g, '""')}"`).join(' ');
 
+        // The project scope goes into the queries, ahead of the candidate caps:
+        // filtering after them let other projects fill the 1000 message and
+        // 100 title candidates, and a project's own match went unfound
+        // (Discord: Been).
+        const scoped = options?.workspaceId !== undefined;
         const ftsResults = this.sqlite
             .prepare(
                 `
             SELECT thread_id, message_id
             FROM messages_fts
-            WHERE messages_fts MATCH ?
+            WHERE messages_fts MATCH ?${scoped ? ' AND thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)' : ''}
             ORDER BY rank
             LIMIT 1000
         `
             )
-            .all(ftsQuery) as { thread_id: string; message_id: string }[];
+            .all(...(scoped ? [ftsQuery, options!.workspaceId] : [ftsQuery])) as { thread_id: string; message_id: string }[];
 
         // Group matches by thread and count
         const threadMatches = new Map<string, Set<string>>();
@@ -6487,11 +6522,11 @@ export class DatabaseService {
             .prepare(
                 `
             SELECT id FROM chat_threads
-            WHERE LOWER(title) LIKE ?
+            WHERE LOWER(title) LIKE ?${scoped ? ' AND workspace_id = ?' : ''}
             LIMIT 100
         `
             )
-            .all(`%${normalizedQuery}%`) as { id: string }[];
+            .all(...(scoped ? [`%${normalizedQuery}%`, options!.workspaceId] : [`%${normalizedQuery}%`])) as { id: string }[];
 
         for (const row of titleMatches) {
             if (!threadMatches.has(row.id)) {
@@ -6504,6 +6539,8 @@ export class DatabaseService {
         }
 
         const results: ThreadSearchResult[] = [];
+        const hitCount = Math.max(0, Math.min(5, options?.hits ?? 0));
+        const readMessage = hitCount > 0 ? this.sqlite.prepare('SELECT message FROM chat_messages WHERE id = ?') : null;
 
         for (const [threadId, matchedMessageIds] of threadMatches) {
             const thread = this.getThreadById(threadId);
@@ -6556,6 +6593,7 @@ export class DatabaseService {
                 updatedAt: thread.updatedAt,
                 matchCount: matchedMessageIds.size || 1, // At least 1 for title match
                 messages: subset,
+                ...(readMessage ? { hits: this.searchHits(readMessage, [...matchedMessageIds].slice(0, hitCount), query) } : {}),
             });
         }
 
@@ -6568,6 +6606,29 @@ export class DatabaseService {
         });
 
         return results.slice(0, limit);
+    }
+
+    /** Excerpts of these matching messages, in the order given (best rank first). */
+    private searchHits(readMessage: Database.Statement, messageIds: string[], query: string): NonNullable<ThreadSearchResult['hits']> {
+        const hits: NonNullable<ThreadSearchResult['hits']> = [];
+        for (const messageId of messageIds) {
+            const row = readMessage.get(messageId) as { message?: string } | undefined;
+            if (!row?.message) continue;
+            const text = this.extractTextFromMessageJson(row.message);
+            if (!text) continue;
+            // Rows are keyed `${threadId}--${uiMessageId}`; report the UI message id.
+            let id = messageId.includes('--') ? messageId.slice(messageId.indexOf('--') + 2) : messageId;
+            let role = 'unknown';
+            try {
+                const parsed = JSON.parse(row.message) as { id?: unknown; role?: unknown };
+                if (typeof parsed.id === 'string' && parsed.id) id = parsed.id;
+                if (typeof parsed.role === 'string') role = parsed.role;
+            } catch {
+                // keep the defaults
+            }
+            hits.push({ messageId: id, role, snippet: searchHitSnippet(text, query) });
+        }
+        return hits;
     }
 
     // Prompt Apps CRUD

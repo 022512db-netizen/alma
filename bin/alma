@@ -1233,7 +1233,7 @@ Environment:
             const searchArgs = args.slice(2);
             if (searchArgs.length === 1 && (searchArgs[0] === '--help' || searchArgs[0] === '-h')) {
                 console.log(
-                    'Usage: alma thread search <query> [--project <id>] [--json]. Source discovery metadata only; read scoped original messages separately.'
+                    'Usage: alma thread search <query> [--project <id>] [--hits <0-5>] [--json]. Source discovery: metadata plus a short excerpt of the best matching message (--hits sets how many per thread, 0 for none); read scoped original messages separately.'
                 );
                 return;
             }
@@ -1247,11 +1247,21 @@ Environment:
                 }
                 searchArgs.splice(projectIndex, 2);
             }
+            let hits = 1;
+            const hitsIndex = searchArgs.indexOf('--hits');
+            if (hitsIndex !== -1) {
+                hits = Number(searchArgs[hitsIndex + 1]);
+                if (!Number.isInteger(hits) || hits < 0 || hits > 5) {
+                    console.error('--hits takes a number from 0 to 5');
+                    process.exit(1);
+                }
+                searchArgs.splice(hitsIndex, 2);
+            }
             const jsonIndex = searchArgs.indexOf('--json');
             const json = jsonIndex !== -1;
             if (json) searchArgs.splice(jsonIndex, 1);
             if (searchArgs.some(arg => arg.startsWith('--'))) {
-                console.error('Usage: alma thread search <query> [--project <id>] [--json]');
+                console.error('Usage: alma thread search <query> [--project <id>] [--hits <0-5>] [--json]');
                 process.exit(1);
             }
             const query = searchArgs.join(' ').trim();
@@ -1261,7 +1271,7 @@ Environment:
             }
             const results = await api(
                 'GET',
-                `/api/search/threads?q=${encodeURIComponent(query)}&metadataOnly=1${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`
+                `/api/search/threads?q=${encodeURIComponent(query)}&metadataOnly=1&hits=${hits}${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`
             );
             if (json) {
                 // Older servers may ignore metadataOnly. Never turn source
@@ -1276,6 +1286,7 @@ Environment:
                               matchCount: t.matchCount,
                               createdAt: t.createdAt,
                               updatedAt: t.updatedAt,
+                              ...(Array.isArray(t.hits) ? { hits: t.hits.slice(0, hits) } : {}),
                           }))
                         : results
                 );
@@ -1286,6 +1297,9 @@ Environment:
                 for (const t of results) {
                     console.log(`${t.id}  ${t.title || '(untitled)'}`);
                     console.log(`  project: ${t.workspaceId || '(unclassified)'}  ${t.workspaceName || '(unknown name)'}`);
+                    for (const hit of Array.isArray(t.hits) ? t.hits.slice(0, hits) : []) {
+                        console.log(`  hit ${hit.messageId} (${hit.role}): ${hit.snippet}`);
+                    }
                 }
             } else {
                 console.log('No threads found.');
