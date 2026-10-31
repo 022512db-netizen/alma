@@ -1,5 +1,6 @@
 /**
  * Live view + remote control of the Mac's screen for the phone: `/ws/screen`.
+ * On Linux (X11) screen-linux.ts stands in for the helper.
  *
  * The phone can watch the whole desktop while the agent drives the computer
  * (Computer Use) and take over with its own finger: taps, drags, scrolls and
@@ -37,6 +38,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
+import { createLinuxInput, linuxScreenProblem, shotLinuxDisplay } from './screen-linux';
 import { computerUseManager, type RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 
@@ -124,7 +126,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let lastClip: string | null = null;
     const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
     const display = displayInfo(options.displayId);
-    const helper = computerUseManager.isAvailable();
+    // Linux has no helper: X11 grabs and xdotool stand in for it (screen-linux.ts).
+    const linux = process.platform === 'linux';
+    const linuxProblem = linux ? linuxScreenProblem() : null;
+    const linuxInput = linux ? createLinuxInput() : null;
+    const helper = linux ? !linuxProblem : computerUseManager.isAvailable();
     // The phone is the only one using the computer, so the OS sees it as idle and would
     // blank or sleep it mid-session (Discord report). Hold it awake while the phone watches.
     const sleepBlocker = powerSaveBlocker.start('prevent-display-sleep');
@@ -215,15 +221,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         pumpBusy = true;
         const startedAt = Date.now();
         try {
-            const r = await computerUseManager.shotDisplay({
-                out: tmpPath,
-                max_width: rtcConnected ? JPEG_RTC_MAX_WIDTH : JPEG_MAX_WIDTH,
-                quality: rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY,
-                display_id: options.displayId,
-            });
-            const buf = await fs.readFile(r.path);
+            const maxWidth = rtcConnected ? JPEG_RTC_MAX_WIDTH : JPEG_MAX_WIDTH;
+            const quality = rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY;
+            let frame: IabFrame;
+            if (linux) {
+                frame = await shotLinuxDisplay({ maxWidth, quality, displayId: options.displayId });
+            } else {
+                const r = await computerUseManager.shotDisplay({ out: tmpPath, max_width: maxWidth, quality, display_id: options.displayId });
+                const buf = await fs.readFile(r.path);
+                frame = { data: buf.toString('base64'), width: r.width, height: r.height };
+            }
             captureFailures = 0;
-            onFrame({ data: buf.toString('base64'), width: r.width, height: r.height });
+            onFrame(frame);
         } catch (e) {
             captureFailures += 1;
             const message = e instanceof Error ? e.message : String(e);
@@ -247,8 +256,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             return;
         }
         inputQueue = inputQueue
-            .then(() => computerUseManager.remoteInput(args))
-            .then(() => undefined)
+            .then(async () => {
+                if (linuxInput) await linuxInput(args);
+                else await computerUseManager.remoteInput(args);
+            })
             .catch(e => sendError(e instanceof Error ? e.message : String(e)));
     };
 
@@ -453,8 +464,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     // ---- lifecycle ----
-    if (process.platform !== 'darwin') {
-        sendStatus({ bound: false, error: 'Screen streaming is only available on macOS' });
+    if (linuxProblem) {
+        sendStatus({ bound: false, error: linuxProblem });
+    } else if (process.platform !== 'darwin' && !linux) {
+        sendStatus({ bound: false, error: 'Screen streaming is only available on macOS and Linux' });
     } else if (!helper) {
         sendStatus({ bound: false, error: 'The Alma Computer Use helper is not available' });
     } else {
