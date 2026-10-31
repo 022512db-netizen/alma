@@ -73,8 +73,12 @@ struct AgentsHomeView: View {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
                     .listStyle(.sidebar)
             } else {
+                // Rows straight on the page, no card behind them: the
+                // Needs-you cards are the only boxes, so they stand out.
+                // Grouped, not plain: a plain list pins its headers, and
+                // the workspace bar and cards would stick to the top.
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
-                    .listStyle(.insetGrouped)
+                    .listStyle(.grouped)
             }
         }
         // A long press opens a row's menu, so dragging waits for Reorder.
@@ -164,6 +168,7 @@ struct AgentsHomeView: View {
                         .textSelection(.enabled)
                 }
             }
+            .listRowBackground(Color.clear)
         }
         // The workspace bar and the Needs-you cards sit in a header, never a
         // row: a cell masks its content to its rounded box, which clipped
@@ -194,9 +199,6 @@ struct AgentsHomeView: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Theme.Text.secondary)
                                 .padding(.horizontal, Theme.Spacing.gutter)
-                                // On a phone the label sits with the section
-                                // titles below, inside the groups' edge.
-                                .padding(.leading, sidebarSelection == nil ? 16 : 0)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 // Separate glass, not one container: a container
                                 // melts shapes this close into a single sheet.
@@ -231,11 +233,23 @@ struct AgentsHomeView: View {
                 ForEach(tabs) { tab in tabRow(tab, snapshot: snapshot) }
                     // Drag to reorder, in herdr's own order only.
                     .onMove(perform: chatSort == .herdr ? { from, to in move(tabs, from: from, to: to) } : nil)
-                if starting == ws.id { StartingRow().transition(.opacity.combined(with: .offset(y: -6))) }
+                if starting == ws.id {
+                    StartingRow()
+                        .listRowBackground(Color.clear)
+                        .transition(.opacity.combined(with: .offset(y: -6)))
+                }
             } header: {
-                // A lone workspace is already the title.
-                if current(snapshot) == nil { Text(ws.label) }
+                // A lone workspace is already the title; its chats still get
+                // a label on a phone to part them from the cards above.
+                if current(snapshot) == nil || sidebarSelection == nil {
+                    Text(current(snapshot) == nil ? ws.label : "Chats")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .textCase(nil)
+                }
             }
+            // The grouped style rules a section off edge to edge.
+            .listSectionSeparator(.hidden)
         }
     }
 
@@ -267,10 +281,7 @@ struct AgentsHomeView: View {
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         let route = route(for: tab, in: snapshot)
         return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true) }
-            // The page open beside the sidebar on an iPad.
-            .listRowBackground(sidebarSelection?.wrappedValue == route
-                ? RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer).padding(.horizontal, 8)
-                : nil)
+            .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
             // close then landed on a row it had already dropped.
@@ -286,6 +297,19 @@ struct AgentsHomeView: View {
                 muteButton(tab)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
+    }
+
+    /// On a phone, none: the row sits on the page. On an iPad, the page
+    /// open beside the sidebar.
+    @ViewBuilder
+    private func rowBackground(_ route: String) -> some View {
+        if let sidebarSelection {
+            if sidebarSelection.wrappedValue == route {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer).padding(.horizontal, 8)
+            }
+        } else {
+            Color.clear
+        }
     }
 
     /// The same for one tab, on a Mac whose Alma mutes tabs.
