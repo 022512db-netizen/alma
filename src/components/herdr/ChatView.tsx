@@ -223,7 +223,7 @@ export function ChatView({
                             }}
                             className="min-h-0 flex-1 overflow-y-auto"
                         >
-                            <div className="mx-auto flex w-full max-w-[728px] flex-col gap-[18px] px-6 pt-6 pb-6">
+                            <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[18px] px-6 pt-6 pb-6">
                                 {state?.hasOlder && (
                                     <button
                                         type="button"
@@ -279,7 +279,7 @@ export function ChatView({
                         </AnimatePresence>
                     </div>
 
-                    <div className="mx-auto flex w-full max-w-[728px] flex-col px-6 pb-[18px]">
+                    <div className="mx-auto flex w-full max-w-[880px] flex-col px-6 pb-[18px]">
                         {/* The bar above the composer opens room for itself and rises into it,
                         and one bar handing over to another crossfades in place. */}
                         <AnimatePresence initial={false}>
