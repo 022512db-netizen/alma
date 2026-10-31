@@ -287,21 +287,22 @@ export function HerdrSidebar({
                             key="unread"
                             type="button"
                             aria-pressed={unreadOnly}
+                            aria-label={t('herdr.sidebar.unread')}
                             title={unreadOnly ? t('herdr.sidebar.showAll') : t('herdr.sidebar.showUnread')}
                             onClick={() => setUnreadOnly(on => !on)}
                             initial={{ opacity: 0, scale: 0.85 }}
                             animate={{ opacity: 1, scale: 1, transition: ENTER }}
                             exit={{ opacity: 0, scale: 0.85, transition: LEAVE }}
                             className={cn(
-                                'mr-[2px] flex h-[22px] shrink-0 items-center gap-[5px] rounded-full px-[8px] text-[11.5px] font-medium tabular-nums transition-[color,background-color,box-shadow] duration-200 ease-out active:scale-[0.96]',
+                                // The same green dot the unread rows carry, so it needs no word beside it.
+                                'mr-[2px] flex h-[18px] min-w-[18px] shrink-0 items-center justify-center gap-[4px] rounded-full px-[6px] text-[11px] leading-none font-medium tabular-nums transition-[color,background-color] duration-200 ease-out active:scale-[0.94]',
                                 unreadOnly
-                                    ? 'bg-foreground text-background'
-                                    : 'bg-foreground/[0.05] text-foreground/60 ring-1 ring-foreground/[0.06] ring-inset hover:bg-foreground/[0.08] hover:text-foreground'
+                                    ? 'bg-emerald-500/[0.16] text-emerald-700 dark:text-emerald-300'
+                                    : 'text-foreground/45 hover:bg-foreground/[0.06] hover:text-foreground/80'
                             )}
                         >
-                            <span className={cn('size-[6px] rounded-full transition-colors duration-200', unreadOnly ? 'bg-background' : 'bg-foreground/55')} />
-                            {t('herdr.sidebar.unread')}
-                            {unreadCount > 0 && <span className={cn(unreadOnly ? 'text-background/70' : 'text-foreground/40')}>{unreadCount}</span>}
+                            <span className="size-[5px] rounded-full bg-emerald-500" />
+                            {unreadCount > 0 && unreadCount}
                         </motion.button>
                     )}
                 </AnimatePresence>
