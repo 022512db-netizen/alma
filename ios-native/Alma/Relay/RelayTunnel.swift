@@ -150,6 +150,8 @@ actor RelayTunnel {
     private var lanFailures: [String: ContinuousClock.Instant] = [:]
     private var lanUpgrade: Task<Void, Never>?
     private var tryingDirect = false
+    /// The epoch whose dial is on the relay (see `dropRelayDialIfMacNearby`).
+    private var relayDialEpoch: Int?
     nonisolated let routeSwitch = RouteSwitchMarker()
 
     /// The tunnel closed on purpose to change roads (relay ⇄ direct) within
@@ -273,6 +275,7 @@ actor RelayTunnel {
             fail("Invalid pairing")
             throw RelayError.invalidPairing
         }
+        relayDialEpoch = myEpoch
         var attempt = 0
         while true {
             do {
@@ -287,10 +290,17 @@ actor RelayTunnel {
                     continue
                 }
                 let reason = Self.dialFailureReason(status: status, error: error)
+                lanFailures.removeAll()
                 fail(reason)
                 throw RelayError.closed(reason)
             } catch DialError.failed(let reason) {
                 guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+                // Both roads are down, so the direct failure that sent this
+                // dial to the relay proves nothing any more (often the Mac
+                // was restarting). Remembering it kept the phone on a dead
+                // relay for minutes while the Mac sat on the same Wi-Fi; only
+                // a relaunch, which forgets it, got through.
+                lanFailures.removeAll()
                 fail(reason)
                 throw RelayError.closed(reason)
             } catch {
@@ -745,7 +755,10 @@ actor RelayTunnel {
     /// anything is sent over it. A dead one is torn down here, so the
     /// sockets redial and the callers see a fresh tunnel instead of a hang.
     func checkAlive() async {
-        guard case .ready = state, let task else { return }
+        guard case .ready = state, let task else {
+            await dropRelayDialIfMacNearby()
+            return
+        }
         let myEpoch = epoch
         let pinged = ContinuousClock.now
         let alive = await Self.ping(task, timeout: .seconds(5))
@@ -764,6 +777,24 @@ actor RelayTunnel {
         // Back in the app, maybe back home: look for the Mac nearby now
         // rather than at the next periodic check.
         if route == .relay { Task(priority: .utility) { [weak self] in await self?.tryDirect(trigger: "resume") } }
+    }
+
+    /// Back in the app while a relay handshake is still pending (up to
+    /// `relayHandshakeTimeout`): if the Mac answers on this network, drop
+    /// the relay dial and go direct instead of waiting it out.
+    private func dropRelayDialIfMacNearby() async {
+        lanFailures.removeAll()
+        guard case .connecting = state, relayDialEpoch == epoch, !tryingDirect,
+              let candidates = LanCandidateStore.load(code: code),
+              let net = await network.current(waitingUpTo: .milliseconds(300)), net.local else { return }
+        tryingDirect = true
+        defer { tryingDirect = false }
+        let myEpoch = epoch
+        guard let host = await LanProbe.firstReachable(candidates, timeout: Self.lanProbeTimeout),
+              epoch == myEpoch else { return }
+        Log.relay.info("route: Mac answers at \(host) on the LAN; dropping the pending relay dial")
+        teardown(reason: Self.routeSwitchReason)
+        Task { [weak self] in try? await self?.connect() }
     }
 
     /// A big frame went out recently and may still be draining ahead of
