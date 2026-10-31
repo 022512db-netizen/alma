@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AnimatePresence, MotionConfig, Reorder, motion } from 'framer-motion';
-import { Bell, BellOff, ChevronDown, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, SquarePen, SquareTerminal, X } from 'lucide-react';
+import { Bell, BellOff, ChevronDown, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, SquarePen, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,7 @@ import {
     type HerdrWorkspace,
 } from '@/lib/herdr/models';
 import { SidebarSideToggle } from './SidebarSideToggle';
+import { AgentMark } from './AgentMark';
 import { HostRouteLine, useHostName, useRouteLook } from './HostRouteLine';
 import { AddComputerDialog, CloseConfirm, ManageComputersDialog, NewWorkspaceDialog, RenameDialog } from './HerdrDialogs';
 import { useShortTime } from './time';
@@ -361,7 +362,7 @@ export function HerdrSidebar({
                                         <div className={cn(sectionHeader, 'truncate px-2 pb-1 pt-1.5 text-left')}>{currentWorkspace.label}</div>
                                         {AGENT_KINDS.map(a => (
                                             <button key={a.kind} type="button" className={menuItem} onClick={() => void newTab(currentWorkspace, a.kind)}>
-                                                <SquareTerminal className="size-4 text-muted-foreground" />
+                                                <AgentMark agent={a.kind} className="size-4" />
                                                 {a.title}
                                             </button>
                                         ))}
@@ -930,14 +931,15 @@ function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: b
                 active ? 'border-foreground/20 bg-foreground/[0.07]' : 'border-foreground/[0.08] bg-foreground/[0.025] hover:bg-foreground/[0.05]'
             )}
         >
-            <span className="flex w-full items-center gap-[8px]">
+            <span className="flex w-full items-center gap-[7px]">
+                <AgentMark agent={c.pane.sessionAgent ?? c.pane.agent} />
                 <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold leading-[18px] text-foreground">{c.title}</span>
                 <span className="flex shrink-0 items-center gap-[5px] text-[11px] leading-[15px] text-foreground/50">
                     <StatusDot status={c.pane.agentStatus} />
                     {blocked ? t('herdr.sidebar.needsInput') : t('herdr.sidebar.done')}
                 </span>
             </span>
-            <span className="mt-[1px] w-full truncate text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
+            <span className="mt-[1px] w-full truncate pl-[21px] text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
         </button>
     );
 }
@@ -987,6 +989,11 @@ function ConversationRow({
                     {active && (
                         <motion.span layoutId="herdr-active-row" transition={SPRING} className="absolute inset-0 -z-10 rounded-[7px] bg-foreground/[0.07]" />
                     )}
+                    {/* Faded on a tab that is only sitting there, so the marks of agents at work stand out. */}
+                    <AgentMark
+                        agent={c.pane.sessionAgent ?? c.pane.agent}
+                        className={cn('transition-opacity duration-200', accessory === 'time' ? 'opacity-55' : 'opacity-100')}
+                    />
                     <span className={cn('min-w-0 flex-1 truncate text-left', c.unread && 'font-semibold text-foreground')}>{c.title}</span>
                     {muted && <BellOff className="size-[12px] shrink-0 text-foreground/30" />}
                     <AnimatePresence initial={false} mode="popLayout">
