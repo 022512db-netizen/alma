@@ -46,14 +46,14 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
 
     private var route: TunnelRoute? { app.shownRoute }
 
-    /// The title as a pill between the bar's buttons. No road glyph: the
-    /// heading keeps that, and the pill stays a name.
+    /// The title as the bar's own text, the way a phone shows it. No road
+    /// glyph: the heading keeps that.
     @ViewBuilder private var compact: some View {
-        let label = RouteTitleLabel(title: title, chevron: menuShown, route: nil, mark: mark, pill: true)
         if menuShown {
-            Menu { menu() } label: { label }.buttonStyle(.plain)
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: nil, mark: mark) }
+                .buttonStyle(.plain)
         } else {
-            label
+            RouteTitleLabel(title: title, chevron: false, route: nil, mark: mark)
         }
     }
 }
@@ -64,33 +64,18 @@ private struct RouteTitleLabel: View {
     let route: TunnelRoute?
     var large = false
     var mark: String?
-    /// Small, on a capsule of the bar's glass.
-    var pill = false
 
     var body: some View {
-        if pill {
-            content
-                .padding(.leading, mark == nil ? 12 : 9)
-                .padding(.trailing, 12)
-                .frame(height: 34)
-                .floatingChrome(Capsule(), interactive: false)
-                .contentShape(Capsule())
-        } else {
-            content
-        }
-    }
-
-    private var content: some View {
         HStack(spacing: large ? 7 : 5) {
             if let mark {
                 Image(mark)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: large ? 26 : pill ? 16 : 20, height: large ? 26 : pill ? 16 : 20)
+                    .frame(width: large ? 26 : 20, height: large ? 26 : 20)
                     .padding(.trailing, large ? 3 : 1)
                     .accessibilityHidden(true)
             }
-            Text(title).font(large ? .title2.weight(.bold) : pill ? .subheadline.weight(.semibold) : .headline).lineLimit(1)
+            Text(title).font(large ? .title2.weight(.bold) : .headline).lineLimit(1)
             if chevron {
                 Image(systemName: "chevron.down").font(.system(size: large ? 12 : 9, weight: .bold)).foregroundStyle(.secondary)
             }
