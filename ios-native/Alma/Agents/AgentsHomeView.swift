@@ -50,6 +50,9 @@ struct AgentsHomeView: View {
     var workspaceID: String? = nil
     @Environment(AppModel.self) private var app
     @Environment(\.agentSidebarSelection) private var sidebarSelection
+    /// Padding inside the header's rows: the sidebar clears its insets and
+    /// pads its own; a phone already sits at the list's margin.
+    private var headerGutter: CGFloat { sidebarSelection != nil ? Theme.Spacing.gutter : 0 }
     @State private var renaming: HerdrTab?
     @State private var closing: HerdrTab?
     /// The workspace a new Claude tab is starting in.
@@ -191,14 +194,14 @@ struct AgentsHomeView: View {
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
-                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? []) { muteButton($0) }
+                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? [], inset: headerGutter) { muteButton($0) }
                     }
                     if !urgent.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Needs You")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Theme.Text.secondary)
-                                .padding(.horizontal, Theme.Spacing.gutter)
+                                .padding(.horizontal, headerGutter)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 // Separate glass, not one container: a container
                                 // melts shapes this close into a single sheet.
@@ -208,7 +211,7 @@ struct AgentsHomeView: View {
                                             .buttonStyle(.jelly)
                                     }
                                 }
-                                .padding(.horizontal, Theme.Spacing.gutter)
+                                .padding(.horizontal, headerGutter)
                                 .padding(.vertical, 2)
                             }
                             .noScrollEdges()
@@ -218,12 +221,12 @@ struct AgentsHomeView: View {
                 }
                 .textCase(nil)
                 .foregroundStyle(Theme.Text.primary)
-                .listRowInsets(EdgeInsets())
-                // Both list styles set headers 16pt further in than
-                // listRowInsets clears. In the iPad's sidebar that lines the
-                // title, the bar and the cards up with the chats; on a phone
-                // it lines the chips and cards up with the groups' edge.
-                .padding(.leading, -16)
+                // The sidebar's headers sit 16pt further in than listRowInsets
+                // clears; pulling back lines the title, the bar and the cards
+                // up with the chats. A phone keeps the list's own header
+                // margin, the one "Chats" and the rows below start at.
+                .listRowInsets(sidebarSelection != nil ? EdgeInsets() : nil)
+                .padding(.leading, sidebarSelection != nil ? -16 : 0)
                 .padding(.bottom, 4)
             }
         }
@@ -619,6 +622,7 @@ private struct WorkspaceBar<Menu: View>: View {
     let snapshot: HerdrSnapshot
     @Binding var selected: String
     var muted: Set<String>
+    var inset: CGFloat = Theme.Spacing.gutter
     @ViewBuilder var menu: (HerdrWorkspace) -> Menu
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
 
@@ -632,7 +636,7 @@ private struct WorkspaceBar<Menu: View>: View {
                             .contextMenu { menu(ws) }
                     }
                 }
-                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.horizontal, inset)
                 .padding(.vertical, 2)
             }
             .noScrollEdges()
