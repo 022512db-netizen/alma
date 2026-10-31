@@ -24,7 +24,7 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
     StreamableHTTPClientTransport: vi.fn(),
 }));
 
-import { toDnsFormat, sanitizeMCPToolName, buildMCPToolId } from './mcp-client';
+import { toDnsFormat, sanitizeMCPToolName, buildMCPToolId, normalizeMCPToolArgs } from './mcp-client';
 
 describe('toDnsFormat', () => {
     test('lowercases and replaces non-alphanumeric chars', () => {
@@ -120,5 +120,29 @@ describe('buildMCPToolId', () => {
             // The full ID includes __ separator which contains valid chars
             expect(id).toMatch(validPattern);
         }
+    });
+});
+
+describe('normalizeMCPToolArgs', () => {
+    const schema = {
+        type: 'object' as const,
+        properties: {
+            wait_secs: { type: 'integer', format: 'uint64', minimum: 0, default: null },
+            channel: { type: 'string' },
+        },
+    };
+
+    test('turns a stringified integer back into a number for the server', () => {
+        expect(normalizeMCPToolArgs(schema, { wait_secs: '60', channel: 'inbox' })).toEqual({ wait_secs: 60, channel: 'inbox' });
+    });
+
+    test('leaves well-typed arguments untouched', () => {
+        const args = { wait_secs: 60, channel: 'inbox' };
+        expect(normalizeMCPToolArgs(schema, args)).toBe(args);
+    });
+
+    test('keeps the arguments when the server has no schema', () => {
+        const args = { wait_secs: '60' };
+        expect(normalizeMCPToolArgs(undefined, args)).toBe(args);
     });
 });

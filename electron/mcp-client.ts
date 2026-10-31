@@ -14,6 +14,7 @@ import type { Tool as MCPToolType } from '@modelcontextprotocol/sdk/types.js';
 import { ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 import { mcpOAuthManager } from './mcp-oauth-service';
+import { healToolInput } from './tools/toolCallRepair';
 import {
     extractToolResultSafetyDirective,
     parseToolResultSafetyMode,
@@ -126,6 +127,19 @@ export function sanitizeMCPToolName(name: string): string {
  */
 export function buildMCPToolId(server: string, tool: string): string {
     return `${toDnsFormat(server)}__${sanitizeMCPToolName(tool)}`;
+}
+
+/**
+ * Bring a tool call's arguments in line with the server's own inputSchema
+ * before it goes out. Some callers reach callTool without AI SDK validation
+ * (ACP agents, run_script, the CLI), and a model that writes `"60"` for an
+ * integer gets a server-side deserialize error such as `invalid type: string
+ * "60", expected u64` from Rust servers (Discord: Lutra.x).
+ */
+export function normalizeMCPToolArgs(inputSchema: MCPTool['inputSchema'] | undefined, args: unknown): unknown {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+    const healed = healToolInput(inputSchema, args);
+    return healed.changed ? healed.input : args;
 }
 
 function resolveMCPToolMetadata(
@@ -543,10 +557,11 @@ class MCPClientManager extends EventEmitter {
         // 10 minute timeout for tool calls (default is 60s)
         const TOOL_CALL_TIMEOUT = 10 * 60 * 1000;
 
+        const inputSchema = instance.tools.find(t => t.name === toolName)?.inputSchema;
         const result = await instance.client.callTool(
             {
                 name: toolName,
-                arguments: args,
+                arguments: normalizeMCPToolArgs(inputSchema, args) as Record<string, unknown> | undefined,
             },
             undefined,
             { timeout: TOOL_CALL_TIMEOUT }
