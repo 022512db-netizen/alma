@@ -17,6 +17,8 @@ import type { MobilePushFrame, MobilePushResultFrame } from './mobile-push';
 
 /** Path of the single bridged socket the phone uses for the E2E tunnel. */
 const E2E_TUNNEL_PATH = '/__alma_e2e__';
+/** Refusal for plaintext traffic on an E2E pairing. */
+export const E2E_ONLY_MESSAGE = 'This desktop only accepts end-to-end encrypted connections';
 
 export interface MobileRelayConfig {
     /** Relay server base URL, e.g. https://relay.example.com */
@@ -450,6 +452,18 @@ export class MobileRelayClient {
                 console.error('[MobileRelay] Relay rejected connection:', this.lastError);
                 break;
             case 'hreq':
+                // In E2E mode every phone request travels inside the encrypted
+                // tunnel. A plaintext request can only come from the relay
+                // itself (it holds this socket and knows the routing token, not
+                // the code), so serving it would hand the relay operator the
+                // local API and defeat the encryption.
+                if (this.config.e2eEncryption) {
+                    const id = String(frame.id);
+                    this.send({ t: 'hres', id, status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+                    this.send({ t: 'hchunk', id, b: Buffer.from(E2E_ONLY_MESSAGE).toString('base64') });
+                    this.send({ t: 'hend', id });
+                    break;
+                }
                 this.lastPhoneActivityAt = Date.now();
                 void this.handleHttpRequest(frame as unknown as { id: string; method: string; path: string; headers: Record<string, string>; b?: string });
                 break;
@@ -470,6 +484,9 @@ export class MobileRelayClient {
                 const path = String(frame.path || '/');
                 if (path === E2E_TUNNEL_PATH || path.startsWith(`${E2E_TUNNEL_PATH}?`)) {
                     this.openE2EResponder(id);
+                } else if (this.config.e2eEncryption) {
+                    // Same rule as plaintext hreq above: only the E2E tunnel.
+                    this.send({ t: 'werr', id, message: E2E_ONLY_MESSAGE });
                 } else {
                     this.handleSocketOpen(id, path);
                 }

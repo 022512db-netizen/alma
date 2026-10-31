@@ -41,7 +41,7 @@ type FakeSocket = InstanceType<typeof FakeSocket>;
 vi.mock('ws', () => ({ default: FakeSocket }));
 vi.mock('./network', () => ({ getProxyNodeAgent: () => undefined }));
 
-import { MobileRelayClient, REGISTER_TIMEOUT_MESSAGE, RELAY_CLOSE_REPLACED, REPLACED_MESSAGE } from './mobile-relay-client';
+import { E2E_ONLY_MESSAGE, MobileRelayClient, REGISTER_TIMEOUT_MESSAGE, RELAY_CLOSE_REPLACED, REPLACED_MESSAGE } from './mobile-relay-client';
 
 const flush = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -242,5 +242,73 @@ describe('MobileRelayClient replaced by another desktop', () => {
         expect(reconnect).not.toHaveBeenCalled();
         expect(sockets.length).toBeGreaterThan(5);
         client.stop();
+    });
+});
+
+// With E2E on, the relay holds the agent socket and knows the routing token but
+// not the code. Plaintext frames can therefore only come from the relay itself;
+// serving them would give whoever runs the relay the local API in the clear.
+describe('MobileRelayClient E2E pairing refuses plaintext traffic', () => {
+    const fetchSpy = vi.fn(async () => new Response('secret', { status: 200 }));
+    beforeEach(() => {
+        sockets.length = 0;
+        fetchSpy.mockClear();
+        vi.stubGlobal('fetch', fetchSpy);
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    async function client(e2eEncryption: boolean) {
+        const c = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'c'.repeat(43), localPort: 1, e2eEncryption });
+        c.start();
+        await vi.waitFor(() => expect(sockets.length).toBe(1));
+        const ws = sockets[0];
+        ws.emit('open');
+        ws.emit('message', JSON.stringify({ t: 'registered' }));
+        expect(c.getStatus().state).toBe('connected');
+        return { c, ws };
+    }
+    const frames = (ws: FakeSocket) => ws.sent.map(s => JSON.parse(s));
+
+    it('answers a plaintext HTTP request with 403 without touching the local API', async () => {
+        const { c, ws } = await client(true);
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h1', method: 'GET', path: '/api/threads', headers: {} }));
+        await flush();
+        expect(fetchSpy).not.toHaveBeenCalled();
+        const out = frames(ws).filter(f => f.id === 'h1');
+        expect(out.map(f => f.t)).toEqual(['hres', 'hchunk', 'hend']);
+        expect(out[0].status).toBe(403);
+        expect(Buffer.from(out[1].b, 'base64').toString()).toBe(E2E_ONLY_MESSAGE);
+        c.stop();
+    });
+
+    it('refuses a plaintext WebSocket without dialing the local API', async () => {
+        const { c, ws } = await client(true);
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w1', path: '/ws/threads' }));
+        await flush();
+        expect(sockets.length).toBe(1);
+        expect(frames(ws).find(f => f.id === 'w1')).toEqual({ t: 'werr', id: 'w1', message: E2E_ONLY_MESSAGE });
+        c.stop();
+    });
+
+    it('still opens the encrypted tunnel', async () => {
+        const { c, ws } = await client(true);
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w2', path: '/__alma_e2e__' }));
+        await flush();
+        expect(frames(ws).find(f => f.id === 'w2')).toEqual({ t: 'wopened', id: 'w2' });
+        c.stop();
+    });
+
+    it('a pairing with E2E off keeps proxying plaintext as before', async () => {
+        const { c, ws } = await client(false);
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h2', method: 'GET', path: '/api/threads', headers: {} }));
+        await vi.waitFor(() => expect(frames(ws).some(f => f.id === 'h2' && f.t === 'hend')).toBe(true));
+        expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:1/api/threads', expect.anything());
+        expect(frames(ws).find(f => f.id === 'h2' && f.t === 'hres')?.status).toBe(200);
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w3', path: '/ws/threads' }));
+        await flush();
+        expect(sockets[sockets.length - 1].url).toBe('ws://127.0.0.1:1/ws/threads');
+        c.stop();
     });
 });
