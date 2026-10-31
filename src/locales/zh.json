@@ -4918,6 +4918,24 @@
             "unavailableDetail": "请在那台 Mac 上打开 Alma，并允许屏幕录制和辅助功能权限。",
             "thisComputer": "这就是你正在用的电脑"
         },
+        "simulator": {
+            "title": "模拟器",
+            "open": "打开这台电脑上的 iOS 模拟器",
+            "openLocal": "打开 Simulator",
+            "home": "主屏幕 (⌘⇧H)",
+            "screenshot": "截图 (⌘S)",
+            "popOut": "弹出为窗口",
+            "dock": "停靠到对话旁边",
+            "close": "关闭",
+            "keepOnTop": "保持在最前",
+            "saved": "截图已存到“下载”并已复制",
+            "none": "这台电脑上没有模拟器。请在那台电脑上安装 Xcode，或更新它的 Alma。",
+            "other": "其他",
+            "running": "运行中",
+            "gone": "这个模拟器已经关闭。",
+            "booting": "正在启动模拟器…",
+            "failed": "无法显示 {{name}} 上的模拟器"
+        },
         "pane": {
             "chat": "对话",
             "screen": "终端",

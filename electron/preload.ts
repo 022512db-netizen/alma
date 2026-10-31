@@ -242,6 +242,20 @@ contextBridge.exposeInMainWorld('almaRemoteHandoff', {
     openSaved: (id: string) => ipcRenderer.invoke('remote-handoff-saved-open', id),
     forget: (id: string) => ipcRenderer.invoke('remote-handoff-saved-forget', id),
 });
+// An iOS simulator popped out of the agent chat, docked back, or saved (see electron/simulator-window.ts).
+contextBridge.exposeInMainWorld('almaSimulator', {
+    popOut: (target: { host: string; udid: string; name?: string }) => ipcRenderer.invoke('simulator-window-open', target) as Promise<boolean>,
+    dock: (target: { host: string; udid: string; name?: string }) => ipcRenderer.invoke('simulator-window-dock', target) as Promise<boolean>,
+    pin: (onTop: boolean) => ipcRenderer.invoke('simulator-window-pin', onTop) as Promise<boolean>,
+    shape: (width: number, height: number) => ipcRenderer.invoke('simulator-window-shape', width, height) as Promise<boolean>,
+    openLocal: () => ipcRenderer.invoke('simulator-open-local') as Promise<boolean>,
+    saveScreenshot: (dataUrl: string, name?: string) => ipcRenderer.invoke('simulator-save-screenshot', dataUrl, name) as Promise<string | null>,
+    onDock: (callback: (target: { host: string; udid: string; name?: string }) => void) => {
+        const handler = (_: unknown, target: { host: string; udid: string; name?: string }) => callback(target);
+        ipcRenderer.on('simulator-dock', handler);
+        return () => ipcRenderer.removeListener('simulator-dock', handler);
+    },
+});
 // herdr agents on this computer and on remembered ones (see electron/herdr-remote).
 contextBridge.exposeInMainWorld('almaHerdrRemote', {
     info: () => ipcRenderer.invoke('herdr-remote-info'),

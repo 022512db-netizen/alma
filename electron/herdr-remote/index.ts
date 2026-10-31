@@ -6,11 +6,13 @@
 //   /api/herdr-remote/<token>/<host>/api/herdr/...   HTTP
 //   /api/herdr-remote/<token>/<host>/ws/herdr...     WebSocket
 //   /api/herdr-remote/<token>/<host>/ws/screen       the Mac's screen
+//   /api/herdr-remote/<token>/<host>/api/simulators  its iOS simulators (list, boot, shutdown)
+//   /api/herdr-remote/<token>/<host>/ws/simulator/<udid>  one simulator's screen and input
 //
 // The token is made per launch and only handed to this app's own windows
 // over IPC: a phone paired with this desktop reaches the same API server
 // through the relay, and must not hop from here onto another computer.
-// Only herdr's paths, and the screen the iOS app watches, are forwarded.
+// Only herdr's paths, the screen and the simulators are forwarded.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -55,7 +57,13 @@ export function parseRemotePath(pathAndQuery: string): { host: string; rest: str
         return null;
     }
     if (decoded.includes('..') || decoded.includes('\\')) return null;
-    if (!/^\/api\/herdr\/[^/]/.test(decoded) && !/^\/ws\/herdr(\/[a-z]+)?$/.test(decoded) && decoded !== '/ws/screen') return null;
+    const allowed =
+        /^\/api\/herdr\/[^/]/.test(decoded) ||
+        /^\/ws\/herdr(\/[a-z]+)?$/.test(decoded) ||
+        decoded === '/ws/screen' ||
+        /^\/api\/simulators(\/[A-Fa-f0-9-]{36}\/(boot|shutdown))?$/.test(decoded) ||
+        /^\/ws\/simulator\/[A-Fa-f0-9-]{36}$/.test(decoded);
+    if (!allowed) return null;
     return { host: m[2], rest };
 }
 

@@ -16,6 +16,10 @@ describe('parseRemotePath', () => {
         expect(parseRemotePath(at('/ws/herdr'))?.rest).toBe('/ws/herdr');
         expect(parseRemotePath(at('/ws/herdr/screen?pane=x'))?.rest).toBe('/ws/herdr/screen?pane=x');
         expect(parseRemotePath(at('/ws/screen?display=2'))?.rest).toBe('/ws/screen?display=2');
+        const udid = 'AD0FA492-08B1-4077-BF3E-368348E364DD';
+        expect(parseRemotePath(at('/api/simulators'))?.rest).toBe('/api/simulators');
+        expect(parseRemotePath(at(`/api/simulators/${udid}/boot`))?.rest).toBe(`/api/simulators/${udid}/boot`);
+        expect(parseRemotePath(at(`/ws/simulator/${udid}`))?.rest).toBe(`/ws/simulator/${udid}`);
     });
 
     it('refuses a wrong token', () => {
@@ -30,6 +34,9 @@ describe('parseRemotePath', () => {
         expect(parseRemotePath(at('/api/herdr/%2e%2e/settings'))).toBeNull();
         expect(parseRemotePath(at('/api/herdr/%E0%A4%A'))).toBeNull();
         expect(parseRemotePath(at('/ws/threads'))).toBeNull();
+        expect(parseRemotePath(at('/api/simulators/x/erase'))).toBeNull();
+        expect(parseRemotePath(at('/ws/simulator/../screen'))).toBeNull();
+        expect(parseRemotePath(at('/ws/simulator'))).toBeNull();
         expect(parseRemotePath(`${HERDR_REMOTE_PREFIX}${herdrRemoteToken()}/NOTAHOST/api/herdr/rpc`)).toBeNull();
     });
 });

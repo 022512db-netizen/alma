@@ -13,6 +13,8 @@ import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import { LOCAL_HOST_ID } from '@/lib/herdr/backend';
 import { paneRoute, screenRoute, useSelectedHost } from '@/lib/herdr/hooks';
+import { useDockedSimulator } from '@/lib/herdr/simulatorLive';
+import { SimulatorButton, SimulatorDock } from './RemoteSimulator';
 import { restartRunning, type AgentsStore, type AgentsState } from '@/lib/herdr/agentsStore';
 import { activityFor } from '@/lib/herdr/activity';
 import { conversationTitle, findWorkspace, paneAgentName, paneCanRestart, paneOpensAsChat, shortCwd, type HerdrPane } from '@/lib/herdr/models';
@@ -76,6 +78,8 @@ export function PaneView({ store, agents, pane }: { store: AgentsStore; agents: 
     const { host } = useSelectedHost();
     const hostName = useHostName();
     const hostID = store.backend.hostId;
+    const docked = useDockedSimulator();
+    const dockedHere = docked?.host === hostID ? docked : null;
     useEffect(() => setMode(null), [pane.id]);
 
     // Read while it is open: on arrival, whenever it moves, and on leaving.
@@ -112,86 +116,92 @@ export function PaneView({ store, agents, pane }: { store: AgentsStore; agents: 
 
     return (
         <MotionConfig reducedMotion="user">
-            <div className="flex h-full min-h-0 flex-col">
-                <div className="flex h-12 shrink-0 items-center gap-3 pr-[18px] pl-[22px]">
-                    {paneCanRestart(pane) ? (
-                        // Restarting lives here too, for an agent that is idle but stuck.
-                        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-                            <PopoverTrigger asChild>
-                                <button type="button" className="-ml-2 min-w-0 rounded-md px-2 py-1 text-left transition-colors hover:bg-foreground/[0.04]">
-                                    {title}
-                                </button>
-                            </PopoverTrigger>
-                            <PopoverContent align="start" className="w-64 p-1">
-                                <RestartMenu store={store} pane={pane} busy={restartRunning(restart)} onDone={() => setMenuOpen(false)} />
-                            </PopoverContent>
-                        </Popover>
-                    ) : (
-                        <div className="min-w-0">{title}</div>
-                    )}
-                    <span className="flex-1" />
-                    {siblings.length > 1 && (
-                        <div className={SEGMENTS}>
-                            {siblings.map((p, i) => (
-                                <Link
-                                    key={p.id}
-                                    to={paneRoute(store.backend.hostId, p.id)}
-                                    title={p.title ?? undefined}
-                                    className={cn(SEGMENT, 'tabular-nums', p.id === pane.id ? SEGMENT_ON : SEGMENT_OFF)}
-                                >
-                                    {p.id === pane.id && <Thumb group={`herdr-pane-${pane.tabID}`} />}
-                                    <span className="relative">{i + 1}</span>
-                                </Link>
-                            ))}
-                        </div>
-                    )}
-                    {chatCapable && (
-                        <div role="radiogroup" aria-label={t('herdr.pane.view')} className={SEGMENTS}>
-                            {(
-                                [
-                                    ['chat', t('herdr.pane.chat')],
-                                    ['screen', t('herdr.pane.screen')],
-                                ] as const
-                            ).map(([m, label]) => (
-                                <button
-                                    key={m}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={current === m}
-                                    onClick={() => setMode(m)}
-                                    className={cn(SEGMENT, current === m ? SEGMENT_ON : SEGMENT_OFF)}
-                                >
-                                    {current === m && <Thumb group="herdr-pane-mode" />}
-                                    <span className="relative">{label}</span>
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                    {hostID !== LOCAL_HOST_ID && (
-                        <Button asChild size="icon-sm" variant="ghost" className="-mr-1.5 text-muted-foreground hover:text-foreground">
-                            <Link to={screenRoute(hostID)} title={t('herdr.remoteScreen.open', { name: hostName(host?.id === hostID ? host : null) })}>
-                                <Monitor className="size-4" />
-                            </Link>
-                        </Button>
-                    )}
-                </div>
-                {/* Chat and screen hand over with a quick crossfade; moving between panes, done
-                all day, does not animate. */}
-                <AnimatePresence initial={false} mode="wait">
-                    <motion.div
-                        key={current}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1, transition: { duration: 0.18, ease: EASE_OUT } }}
-                        exit={{ opacity: 0, transition: { duration: 0.08, ease: EASE_OUT } }}
-                        className="flex min-h-0 flex-1 flex-col"
-                    >
-                        {current === 'chat' ? (
-                            <ChatView key={pane.id} store={store} pane={pane} restart={restart} onShowScreen={() => setMode('screen')} />
+            <div className="flex h-full min-h-0">
+                <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+                    <div className="flex h-12 shrink-0 items-center gap-3 pr-[18px] pl-[22px]">
+                        {paneCanRestart(pane) ? (
+                            // Restarting lives here too, for an agent that is idle but stuck.
+                            <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+                                <PopoverTrigger asChild>
+                                    <button type="button" className="-ml-2 min-w-0 rounded-md px-2 py-1 text-left transition-colors hover:bg-foreground/[0.04]">
+                                        {title}
+                                    </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="start" className="w-64 p-1">
+                                    <RestartMenu store={store} pane={pane} busy={restartRunning(restart)} onDone={() => setMenuOpen(false)} />
+                                </PopoverContent>
+                            </Popover>
                         ) : (
-                            <ScreenView key={pane.id} store={store} pane={pane} autoFocus={mode === 'screen'} />
+                            <div className="min-w-0">{title}</div>
                         )}
-                    </motion.div>
-                </AnimatePresence>
+                        <span className="flex-1" />
+                        {siblings.length > 1 && (
+                            <div className={SEGMENTS}>
+                                {siblings.map((p, i) => (
+                                    <Link
+                                        key={p.id}
+                                        to={paneRoute(store.backend.hostId, p.id)}
+                                        title={p.title ?? undefined}
+                                        className={cn(SEGMENT, 'tabular-nums', p.id === pane.id ? SEGMENT_ON : SEGMENT_OFF)}
+                                    >
+                                        {p.id === pane.id && <Thumb group={`herdr-pane-${pane.tabID}`} />}
+                                        <span className="relative">{i + 1}</span>
+                                    </Link>
+                                ))}
+                            </div>
+                        )}
+                        {chatCapable && (
+                            <div role="radiogroup" aria-label={t('herdr.pane.view')} className={SEGMENTS}>
+                                {(
+                                    [
+                                        ['chat', t('herdr.pane.chat')],
+                                        ['screen', t('herdr.pane.screen')],
+                                    ] as const
+                                ).map(([m, label]) => (
+                                    <button
+                                        key={m}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={current === m}
+                                        onClick={() => setMode(m)}
+                                        className={cn(SEGMENT, current === m ? SEGMENT_ON : SEGMENT_OFF)}
+                                    >
+                                        {current === m && <Thumb group="herdr-pane-mode" />}
+                                        <span className="relative">{label}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        <SimulatorButton backend={store.backend} local={hostID === LOCAL_HOST_ID} />
+                        {hostID !== LOCAL_HOST_ID && (
+                            <Button asChild size="icon-sm" variant="ghost" className="-mr-1.5 text-muted-foreground hover:text-foreground">
+                                <Link to={screenRoute(hostID)} title={t('herdr.remoteScreen.open', { name: hostName(host?.id === hostID ? host : null) })}>
+                                    <Monitor className="size-4" />
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
+                    {/* Chat and screen hand over with a quick crossfade; moving between panes, done
+                all day, does not animate. */}
+                    <AnimatePresence initial={false} mode="wait">
+                        <motion.div
+                            key={current}
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1, transition: { duration: 0.18, ease: EASE_OUT } }}
+                            exit={{ opacity: 0, transition: { duration: 0.08, ease: EASE_OUT } }}
+                            className="flex min-h-0 flex-1 flex-col"
+                        >
+                            {current === 'chat' ? (
+                                <ChatView key={pane.id} store={store} pane={pane} restart={restart} onShowScreen={() => setMode('screen')} />
+                            ) : (
+                                <ScreenView key={pane.id} store={store} pane={pane} autoFocus={mode === 'screen'} />
+                            )}
+                        </motion.div>
+                    </AnimatePresence>
+                </div>
+                {dockedHere && (
+                    <SimulatorDock key={dockedHere.udid} backend={store.backend} hostName={hostName(host?.id === hostID ? host : null)} target={dockedHere} />
+                )}
             </div>
         </MotionConfig>
     );

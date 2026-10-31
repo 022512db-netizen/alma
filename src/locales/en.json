@@ -4934,6 +4934,24 @@
             "unavailableDetail": "Open Alma on that Mac and allow Screen Recording and Accessibility.",
             "thisComputer": "This is the computer you're on"
         },
+        "simulator": {
+            "title": "Simulator",
+            "open": "Open an iOS simulator on this computer",
+            "openLocal": "Open Simulator",
+            "home": "Home (⌘⇧H)",
+            "screenshot": "Screenshot (⌘S)",
+            "popOut": "Pop out",
+            "dock": "Dock beside the chat",
+            "close": "Close",
+            "keepOnTop": "Keep on top",
+            "saved": "Screenshot saved to Downloads and copied",
+            "none": "No simulators on this computer. Install Xcode there, or update its Alma.",
+            "other": "Other",
+            "running": "Running",
+            "gone": "This simulator was shut down.",
+            "booting": "Starting the simulator…",
+            "failed": "Can't show the simulator on {{name}}"
+        },
         "pane": {
             "chat": "Chat",
             "screen": "Terminal",

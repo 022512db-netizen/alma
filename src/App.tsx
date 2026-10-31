@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { HashRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import '@/App.css';
@@ -12,6 +12,9 @@ import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
 import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
 import { MinesweeperWindow } from '@/pages/MinesweeperWindow';
+import { SimulatorWindow } from '@/pages/SimulatorWindow';
+import { simulatorDock } from '@/lib/herdr/simulatorLive';
+import { isAgentsPath } from '@/lib/herdr/hooks';
 import { MinesweeperHelpWindow } from '@/pages/MinesweeperHelpWindow';
 import { MinesweeperScoresWindow } from '@/pages/MinesweeperScoresWindow';
 import { MinesweeperRecordWindow } from '@/pages/MinesweeperRecordWindow';
@@ -61,7 +64,22 @@ function MainLayoutWithSidebar() {
         !location.pathname.startsWith('/permission-overlay') &&
         !location.pathname.startsWith('/more-menu') &&
         // Minesweeper is its own OS window; Alma's sidebar has no business in it.
-        !location.pathname.startsWith('/minesweeper');
+        !location.pathname.startsWith('/minesweeper') &&
+        // So is a popped-out simulator.
+        !location.pathname.startsWith('/simulator/');
+
+    // A popped-out simulator docked back lands beside the agent chat.
+    const navigate = useNavigate();
+    const pathRef = useRef(location.pathname);
+    pathRef.current = location.pathname;
+    useEffect(
+        () =>
+            window.almaSimulator?.onDock(target => {
+                simulatorDock.set(target);
+                if (!isAgentsPath(pathRef.current)) navigate('/agents');
+            }),
+        [navigate]
+    );
 
     return (
         <UnreadThreadsProvider>
@@ -73,6 +91,7 @@ function MainLayoutWithSidebar() {
                 <Route path="/permission-overlay" element={<PermissionOverlay />} />
                 <Route path="/more-menu" element={<MoreMenuWindow />} />
                 <Route path="/minesweeper" element={<MinesweeperWindow />} />
+                <Route path="/simulator/:host/:udid" element={<SimulatorWindow />} />
                 <Route path="/minesweeper-help" element={<MinesweeperHelpWindow />} />
                 <Route path="/minesweeper-scores" element={<MinesweeperScoresWindow />} />
                 <Route path="/minesweeper-record" element={<MinesweeperRecordWindow />} />
@@ -159,7 +178,7 @@ function MainLayoutWithSidebar() {
 // load the same React bundle. They must NOT run the onboarding /
 // permissions flows — otherwise the welcome cinematic or PermissionsScreen
 // paints on top of e.g. the sidebar more popover.
-const SUB_WINDOW_HASH_PREFIXES = ['#/more-menu', '#/settings', '#/quick-chat', '#/permission-overlay'];
+const SUB_WINDOW_HASH_PREFIXES = ['#/more-menu', '#/settings', '#/quick-chat', '#/permission-overlay', '#/simulator/'];
 
 function detectSubWindow(): boolean {
     if (typeof window === 'undefined') return false;

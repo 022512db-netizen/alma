@@ -84,6 +84,7 @@ import { setMainWindow, setSettingsOpener } from './main-window-ref';
 import { setHerdrBadge, showHerdrAlert, type HerdrDesktopAlert } from './herdr/desktop-alerts';
 import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
 import { registerWindowCaptureIpc } from './services/windowCaptureService';
+import { registerSimulatorWindowIpc } from './simulator-window';
 import { prewarmShutterSound } from './services/appshotSound';
 import { startHeapWatcher } from './services/heapWatcher';
 import { armWindowRepaintGuard } from './services/windowRepaintGuard';
@@ -5918,6 +5919,12 @@ app.whenReady().then(async () => {
     //       arm command lands on the first available tick.
     registerAppshotIpc();
     registerWindowCaptureIpc();
+    registerSimulatorWindowIpc({
+        preload: path.join(__dirname, '../preload/index.js'),
+        devServerURL: VITE_DEV_SERVER_URL,
+        rendererDist: RENDERER_DIST,
+        mainWindow: () => win,
+    });
     prewarmShutterSound();
     void appshotService.prewarm().then(r => {
         if (!r.ok) console.warn('[Appshots] prewarm failed:', r.error);

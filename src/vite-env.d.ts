@@ -416,6 +416,15 @@ interface Window {
         getAll: () => Promise<{ id: string; pluginId: string; title?: string; description?: string }[]>;
         execute: (commandId: string, ...args: unknown[]) => Promise<unknown>;
     };
+    almaSimulator?: {
+        popOut: (target: { host: string; udid: string; name?: string }) => Promise<boolean>;
+        dock: (target: { host: string; udid: string; name?: string }) => Promise<boolean>;
+        pin: (onTop: boolean) => Promise<boolean>;
+        shape: (width: number, height: number) => Promise<boolean>;
+        openLocal: () => Promise<boolean>;
+        saveScreenshot: (dataUrl: string, name?: string) => Promise<string | null>;
+        onDock: (callback: (target: { host: string; udid: string; name?: string }) => void) => () => void;
+    };
     minesweeperWindow?: {
         open: () => Promise<string>;
         minimize: () => Promise<void>;
