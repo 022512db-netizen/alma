@@ -92,6 +92,17 @@ contextBridge.exposeInMainWorld('windowControls', {
     },
 });
 
+// macOS before 26 rounds windows at 10px, not 26px: tell the page before it
+// paints, so its corners follow the window's (src/index.css --window-radius).
+if (process.platform === 'darwin') {
+    const major = Number.parseInt(process.getSystemVersion?.() ?? '', 10);
+    if (major > 0 && major < 26) {
+        const stamp = () => document.documentElement?.classList.add('mac-small-window-corners');
+        if (document.documentElement) stamp();
+        else window.addEventListener('DOMContentLoaded', stamp, { once: true });
+    }
+}
+
 // Expose platform information API
 contextBridge.exposeInMainWorld('platform', {
     get: () => ipcRenderer.invoke('platform-get'),

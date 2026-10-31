@@ -13,6 +13,7 @@ import { useSettings } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { SnowAccumulation } from '@/components/ChristmasEffects';
 import { UI_FONT_SIZE_DEFAULT } from '@/lib/ui-appearance-defaults';
+import { macWindowRadius } from '@/lib/windowCapture';
 
 // Prewarm the More-menu popover BrowserWindow during true renderer idle, so the
 // first hover doesn't pay the BrowserWindow + React boot cost. Fires once per
@@ -85,10 +86,10 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                 // the macOS window surface is rectangular — so the card's drop shadow
                 // paints past the window's rounded silhouette and shows over the
                 // desktop as a dark spur at the bottom-left corner. Clip the left
-                // corners to the window radius (26px, must match Layout's
-                // rounded-[26px]); the negative right inset leaves room for the
+                // corners to the window radius (--window-radius, as Layout's
+                // shell); the negative right inset leaves room for the
                 // card's overhang, its shadow, and the snow overlay.
-                clipPath: isMac ? 'inset(0 -60px 0 0 round 26px 0 0 26px)' : undefined,
+                clipPath: isMac ? 'inset(0 -60px 0 0 round var(--window-radius) 0 0 var(--window-radius))' : undefined,
             }}
         >
             <SidebarComponent
@@ -114,9 +115,9 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                 >
                     <SnowAccumulation
                         variant="piling-rounded"
-                        // Track the sidebar card's rounded-[calc(26px_-_0.625rem)]
-                        // corner (26px window radius − m-2.5 gutter in px).
-                        borderRadius={26 - 0.625 * (settings?.ui?.fontSize ?? UI_FONT_SIZE_DEFAULT)}
+                        // Track the sidebar card's --window-card-radius corner
+                        // (window radius − m-2.5 gutter in px, at least 6).
+                        borderRadius={Math.max(macWindowRadius() - 0.625 * (settings?.ui?.fontSize ?? UI_FONT_SIZE_DEFAULT), 6)}
                         heightScale={0.55}
                         showSparkles={false}
                     />

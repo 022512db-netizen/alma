@@ -542,9 +542,9 @@ export function SettingsWindow() {
     }
 
     return (
-        <div className={`settings-shell h-screen bg-transparent flex relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
+        <div className={`settings-shell h-screen bg-transparent flex relative overflow-hidden ${isMac ? 'rounded-[var(--window-radius)]' : ''}`}>
             {/* Background layer for transparent windows */}
-            <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
+            <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[var(--window-radius)]' : ''}`} />
             {/* Windows/Linux: the window is frameless and opaque, and it opens
                 over the main window with the same background — without an edge
                 of its own the two run together (Windows user screenshot). One
@@ -553,8 +553,8 @@ export function SettingsWindow() {
             {!isMac && !isWin98Theme && <div className="pointer-events-none absolute inset-0 z-20 ring-1 ring-inset ring-border" />}
 
             {/* Sidebar (match main window visual style). Radius must stay
-                calc(26px − m-2 gutter) so its corner arc is concentric with the
-                window's rounded-[26px] — the gutter is rem-based (scales with
+                the window radius − m-2 gutter (--window-card-radius-sm) so its corner arc is concentric with the
+                window's rounded-[var(--window-radius)] — the gutter is rem-based (scales with
                 the UI font-size setting) while the window radius is fixed px,
                 so a hardcoded inner radius reads tighter at the corners. */}
             {!isWin98Theme && (
@@ -562,7 +562,7 @@ export function SettingsWindow() {
                     className={`m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
                 bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm shadow-lg
                 border border-white/30 dark:border-white/20
-                ${isMac ? 'rounded-[calc(26px_-_0.5rem)] before:absolute before:inset-0 before:rounded-[calc(26px_-_0.5rem)] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
+                ${isMac ? 'rounded-[var(--window-card-radius-sm)] before:absolute before:inset-0 before:rounded-[var(--window-card-radius-sm)] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
                 >
                     {/* Drag region. sidebar-titlebar-strip: win98 theme hook — joins
                     the full-width navy title bar; the pinned window title shows

@@ -284,7 +284,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
     }, [settings?.keybindings, settings?.whisper?.enabled]);
 
     return (
-        <div className={cn('app-window-shell h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
+        <div className={cn('app-window-shell h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[var(--window-radius)]')}>
             {/* win98 window controls: fixed at the WINDOW's top-right (renders
                 nothing under other themes). Mounted at root so no transformed
                 ancestor hijacks the fixed positioning. All desktop platforms:
@@ -299,7 +299,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                 </div>
             )}
             {/* Background layer for transparent windows */}
-            <div className={cn('absolute inset-0 bg-background', isMac && 'rounded-[26px]')} />
+            <div className={cn('absolute inset-0 bg-background', isMac && 'rounded-[var(--window-radius)]')} />
 
             {/* Main content area: titlebar above (without control buttons), content below */}
             <div

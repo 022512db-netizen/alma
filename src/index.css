@@ -410,8 +410,20 @@
 
 @custom-variant dark (&:is(.dark *));
 
+:root.mac-small-window-corners {
+    --window-radius: 10px;
+}
+
 :root {
     font-size: var(--ui-root-font-size, 13px);
+    /* The macOS window's corner radius. macOS 26 rounds windows at 26px;
+       macOS 15 and earlier at 10px, and a 26px page there leaves a light
+       wedge in every corner (Discord: oioio). The preload stamps
+       html.mac-small-window-corners before 26. Cards inset in the window
+       use the concentric radius, never below 6px. */
+    --window-radius: 26px;
+    --window-card-radius: max(calc(var(--window-radius) - 0.625rem), 6px);
+    --window-card-radius-sm: max(calc(var(--window-radius) - 0.5rem), 6px);
     --background: #ffffff;
     --foreground: #1a1a1a;
     --card: #ffffff;
@@ -606,7 +618,7 @@
  *
  * Left alone on purpose: rounded-sm (small inline chips), rounded-full
  * (pills/avatars), rounded-none (squared), and arbitrary values like the
- * window's own rounded-[26px].
+ * window's own rounded-[var(--window-radius)].
  */
 .settings-shell .rounded-md,
 .settings-shell .rounded-lg,

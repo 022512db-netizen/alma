@@ -256,9 +256,9 @@ export function GalleryWindow() {
     }, []);
 
     return (
-        <div className={`gallery-shell min-h-screen bg-transparent relative ${isMac ? 'rounded-[26px] overflow-hidden' : ''}`}>
+        <div className={`gallery-shell min-h-screen bg-transparent relative ${isMac ? 'rounded-[var(--window-radius)] overflow-hidden' : ''}`}>
             {/* Background layer for transparent windows */}
-            <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
+            <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[var(--window-radius)]' : ''}`} />
 
             {/* Header - fixed at top for window scroll */}
             <div

@@ -635,9 +635,9 @@ export function LightboxWindow() {
     };
 
     return (
-        <div className={`lightbox-shell h-screen bg-transparent flex flex-col relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
+        <div className={`lightbox-shell h-screen bg-transparent flex flex-col relative overflow-hidden ${isMac ? 'rounded-[var(--window-radius)]' : ''}`}>
             {/* Background layer for transparent windows */}
-            <div className={`absolute inset-0 bg-black/95 ${isMac ? 'rounded-[26px]' : ''}`} />
+            <div className={`absolute inset-0 bg-black/95 ${isMac ? 'rounded-[var(--window-radius)]' : ''}`} />
 
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 bg-black/50 relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>

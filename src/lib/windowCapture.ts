@@ -112,13 +112,20 @@ export const CAPTURE_MAX_PADDING = 160;
 
 /**
  * Corner radius applied to the window bitmap, in logical px. On macOS the
- * window content already carries a 26px rounded alpha edge (transparent
- * window, Layout.tsx paints rounded-[26px]); clipping at the same radius
+ * window content already carries a rounded alpha edge at the window radius
+ * (transparent window, Layout.tsx paints --window-radius); clipping at the same radius
  * re-crisps the anti-aliased edge against the new background. On
  * Windows/Linux the bitmap is square, so this *creates* the rounded look.
  */
 export function captureCornerRadius(isMac: boolean): number {
-    return isMac ? 26 : 12;
+    return isMac ? macWindowRadius() : 12;
+}
+
+/** The macOS window corner radius the page is drawn with (--window-radius). */
+export function macWindowRadius(): number {
+    if (typeof document === 'undefined') return 26;
+    const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--window-radius'));
+    return v > 0 ? v : 26;
 }
 
 const CAPTURING_CLASS = 'alma-capturing';

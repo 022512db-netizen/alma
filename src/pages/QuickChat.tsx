@@ -988,13 +988,13 @@ export function QuickChat() {
 
     return (
         <div
-            className={`h-screen w-screen bg-transparent border border-border overflow-hidden flex flex-col relative ${isMac ? 'rounded-[26px] shadow-2xl' : ''} ${
+            className={`h-screen w-screen bg-transparent border border-border overflow-hidden flex flex-col relative ${isMac ? 'rounded-[var(--window-radius)] shadow-2xl' : ''} ${
                 clickThrough ? 'opacity-60' : ''
             }`}
         >
             {/* Background layer for transparent windows */}
             <div
-                className={`absolute inset-0 bg-background/80 ${isMac ? 'rounded-[26px]' : ''}`}
+                className={`absolute inset-0 bg-background/80 ${isMac ? 'rounded-[var(--window-radius)]' : ''}`}
                 style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
             />
 
