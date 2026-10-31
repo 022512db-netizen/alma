@@ -11,6 +11,9 @@ export interface MCPClientTool {
     inputSchema: any;
 }
 
+// One empty list for every render, so callers' memos and effects don't rerun while the tools load.
+const NO_TOOLS: MCPClientTool[] = [];
+
 export interface MCPClientStatus {
     name: string;
     initialized: boolean;
@@ -32,7 +35,7 @@ export function useMCPClientTools() {
     }, [mutate]);
 
     return {
-        mcpTools: data?.tools ?? [],
+        mcpTools: data?.tools ?? NO_TOOLS,
         isLoading,
         error,
         mutate,

@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
+import { toast } from 'sonner';
 import { useAtom, useSetAtom } from 'jotai';
 import { motion, useMotionValue, animate } from 'framer-motion';
 import { Wand2 } from 'lucide-react';
@@ -232,7 +233,8 @@ export function Main() {
     useEffect(() => {
         const tools = getDefaultToolSelection();
         setSelectedTools(tools);
-        setSelectedMCPServers(mcpServersOfTools(tools, allMcpTools));
+        const servers = mcpServersOfTools(tools, allMcpTools);
+        setSelectedMCPServers(prev => (prev.length === servers.length && prev.every((s, i) => s === servers[i]) ? prev : servers));
     }, [getDefaultToolSelection, allMcpTools]);
 
     useEffect(() => {
@@ -689,6 +691,9 @@ export function Main() {
                 }, 100);
             } catch (error) {
                 console.error('Failed to create thread:', error);
+                // Without this the composer just slides back with the text in it,
+                // which reads as "send does nothing" (Discord: LagunAPaTa).
+                toast.error(`Couldn't start the chat: ${error instanceof Error ? error.message : String(error)}`);
                 delete window.__pendingNewChatSubmit;
                 delete window.__pendingThreadState;
                 setIsSubmitting(false);

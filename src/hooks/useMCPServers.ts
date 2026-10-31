@@ -4,6 +4,8 @@ import type { MCPInstalledServer, CreateMCPServerInput, UpdateMCPServerInput } f
 import { mcpApiClient } from '@/services/mcpApiClient';
 
 const MCP_SERVERS_KEY = '/api/mcp-servers';
+// One empty list for every render, so callers' memos and effects don't rerun while the servers load.
+const NO_SERVERS: MCPInstalledServer[] = [];
 
 export function useMCPServers() {
     const { data, error, isLoading, mutate } = useSWR<MCPInstalledServer[]>(MCP_SERVERS_KEY, () => mcpApiClient.getMCPServers(), {
@@ -88,7 +90,7 @@ export function useMCPServers() {
     const enabledServers = data?.filter(server => server.enabled) ?? [];
 
     return {
-        mcpServers: data ?? [],
+        mcpServers: data ?? NO_SERVERS,
         enabledMCPServers: enabledServers,
         isLoading,
         error,
