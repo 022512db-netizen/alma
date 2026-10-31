@@ -1,3 +1,4 @@
+import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
@@ -59,8 +60,21 @@ export function herdrSocketCandidates(envs: NodeJS.ProcessEnv[]): string[] {
  * thinks herdr is offline (Discord: Nanka).
  */
 export function ipcPath(socket: string, platform: NodeJS.Platform = process.platform): string {
-    if (platform !== 'win32' || /^[\\/]{2}[.?][\\/]pipe[\\/]/i.test(socket)) return socket;
+    if (platform !== 'win32' || PIPE.test(socket)) return socket;
     return `\\\\.\\pipe\\${socket}`;
+}
+
+const PIPE = /^[\\/]{2}[.?][\\/]pipe[\\/]/i;
+
+/**
+ * Whether there is a socket to try at this path. A Windows named pipe is
+ * not a file: existsSync says no for `//./pipe/…` while connecting works,
+ * so a pipe path is always worth a try (Discord: Laute).
+ */
+export function socketPresent(socket: string, platform: NodeJS.Platform = process.platform): boolean {
+    if (platform === 'win32' && PIPE.test(socket)) return true;
+    // herdr-core on Windows may listen on the pipe named after the path without writing the file.
+    return fs.existsSync(socket) || (platform === 'win32' && fs.existsSync(ipcPath(socket, platform).replace(/\//g, '\\')));
 }
 
 /** Topology events: each one means the snapshot is worth reading again. */

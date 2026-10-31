@@ -4,7 +4,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
-import { HerdrRpcError, ipcPath } from './client';
+import { HerdrRpcError, ipcPath, socketPresent } from './client';
 import { CodexSessionFinder } from './codex-session';
 import type { HerdrCoreClient } from './core-client';
 import {
@@ -264,7 +264,7 @@ export class HerdrCoreSource {
     /** Whether Herdr.app is open: it then adds and removes tabs for the terminals itself. */
     private appRunning(): Promise<boolean> {
         return new Promise(resolve => {
-            if (!fs.existsSync(this.appSocket)) return resolve(false);
+            if (!socketPresent(this.appSocket)) return resolve(false);
             const conn = net.createConnection(ipcPath(this.appSocket));
             const done = (ok: boolean) => {
                 conn.destroy();

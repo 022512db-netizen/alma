@@ -1,6 +1,5 @@
-import fs from 'fs';
 import os from 'os';
-import { HerdrClient } from './client';
+import { HerdrClient, socketPresent } from './client';
 import { mergeSnapshots, type coreSnapshot } from './core-snapshot';
 
 /** An agent moving between lifecycle states, e.g. working → blocked. */
@@ -260,7 +259,7 @@ async function read<T>(
     snapshot: () => Promise<T>
 ): Promise<{ snap: T | null; reason?: string; missing?: boolean }> {
     const current = backend.socket;
-    const sockets = [current, ...backend.sockets().filter(s => s !== current)].filter(s => fs.existsSync(s));
+    const sockets = [current, ...backend.sockets().filter(s => s !== current)].filter(s => socketPresent(s));
     if (!sockets.length) return { snap: null, missing: true, reason: `No ${name} socket at ${backend.sockets().map(tilde).join(', ')}` };
     let failure = '';
     for (const socket of sockets) {

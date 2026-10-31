@@ -2,7 +2,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
-import { HerdrRpcError, ipcPath } from './client';
+import { HerdrRpcError, ipcPath, socketPresent } from './client';
 
 /**
  * herdr-core's socket API, which the new Herdr.app runs on (`hc`): JSON-RPC
@@ -62,7 +62,7 @@ function sessionSockets(root: string): string[] {
             .readdirSync(root, { withFileTypes: true })
             .filter(d => d.isDirectory())
             .map(d => path.join(root, d.name, `${d.name}.sock`))
-            .filter(p => fs.existsSync(p));
+            .filter(p => socketPresent(p));
     } catch {
         return [];
     }

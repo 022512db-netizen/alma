@@ -3,7 +3,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { HerdrClient, herdrSocketCandidates, herdrSocketPath, ipcPath } from './client';
+import { HerdrClient, herdrSocketCandidates, herdrSocketPath, ipcPath, socketPresent } from './client';
 
 const home = os.homedir();
 
@@ -39,6 +39,13 @@ describe('ipcPath', () => {
         expect(ipcPath(sock, 'win32')).toBe(`\\\\.\\pipe\\${sock}`);
         expect(ipcPath(`\\\\.\\pipe\\${sock}`, 'win32')).toBe(`\\\\.\\pipe\\${sock}`);
         expect(ipcPath('/home/u/.config/herdr/herdr.sock', 'linux')).toBe('/home/u/.config/herdr/herdr.sock');
+    });
+
+    it('counts a Windows pipe path as a socket to try, though it is no file (Discord: Laute)', () => {
+        expect(socketPresent('//./pipe/herdr-core', 'win32')).toBe(true);
+        expect(socketPresent('\\\\.\\pipe\\herdr-core', 'win32')).toBe(true);
+        expect(socketPresent('//./pipe/herdr-core', 'linux')).toBe(false);
+        expect(socketPresent(path.join(os.tmpdir(), 'no-such-herdr.sock'))).toBe(false);
     });
 
     it('reaches a herdr listening at the socket path on this platform', async () => {
