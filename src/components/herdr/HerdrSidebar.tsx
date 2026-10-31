@@ -194,8 +194,9 @@ export function HerdrSidebar({
     const reconnect = () => {
         setMoreMenu(false);
         if (!host || !store) return;
-        if (host.remote) void window.almaHerdrRemote?.connect(host.id).catch(() => {});
-        store.kick();
+        // A remote link starts over from nothing: a dial already under way would just be waited on again.
+        if (host.remote) herdrHosts.reconnect(host.id);
+        else store.kick();
     };
 
     // New tabs go to the project in view, else next to the one being looked at.
@@ -263,6 +264,10 @@ export function HerdrSidebar({
                             onManage={() => {
                                 setHostMenu(false);
                                 setManaging(true);
+                            }}
+                            onReconnect={ids => {
+                                setHostMenu(false);
+                                for (const id of ids) herdrHosts.reconnect(id);
                             }}
                         />
                     </PopoverContent>
@@ -474,6 +479,7 @@ function HostMenu({
     onSelect,
     onAdd,
     onManage,
+    onReconnect,
 }: {
     hosts: HerdrHost[];
     selected: string;
@@ -481,9 +487,11 @@ function HostMenu({
     onSelect: (id: string) => void;
     onAdd: () => void;
     onManage: () => void;
+    onReconnect: (ids: string[]) => void;
 }) {
     const { t } = useI18n();
     const hostName = useHostName();
+    const away = hosts.filter(h => h.remote && h.status && h.status.state !== 'ready' && h.status.state !== 'idle').map(h => h.id);
     return (
         <div role="menu">
             <div className={cn(sectionHeader, 'px-2 pb-1 pt-1.5 text-left')}>{t('herdr.host.computers')}</div>
@@ -505,6 +513,12 @@ function HostMenu({
                 </button>
             ))}
             <div className="my-1 h-px bg-border" />
+            {away.length > 0 && (
+                <button type="button" role="menuitem" className={menuItem} onClick={() => onReconnect(away)}>
+                    <RefreshCw className="size-4 text-muted-foreground" />
+                    {t('herdr.host.reconnect')}
+                </button>
+            )}
             <button
                 type="button"
                 role="menuitem"

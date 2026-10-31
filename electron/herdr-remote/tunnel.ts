@@ -116,6 +116,8 @@ const LAN_UPGRADE_MS = 60_000;
 const LAN_FAILURE_MEMORY_MS = 180_000;
 const HEARTBEAT_MS = 20_000;
 const HEARTBEAT_TIMEOUT_MS = 15_000;
+/** After sleep the socket is usually dead; prove it quickly instead of on the next beat. */
+const WAKE_CHECK_MS = 5_000;
 const NETWORK_POLL_MS = 3_000;
 const ROUTE_SWITCH_WINDOW_MS = 8_000;
 /** The host dials back into the relay within seconds of a drop; try again briefly. */
@@ -263,8 +265,9 @@ export class HostTunnel {
                 return await this.dialClient(undefined, RELAY_HANDSHAKE_MS);
             } catch (error) {
                 if (epoch !== this.epoch) throw error;
+                const message = error instanceof Error ? error.message : String(error);
+                this.log(`relay dial ${attempt + 1} failed: ${message}`);
                 if (attempt >= RELAY_RETRY_MS.length) {
-                    const message = error instanceof Error ? error.message : String(error);
                     this.setStatus({ state: 'error', route: null, error: message });
                     throw error;
                 }
@@ -307,10 +310,15 @@ export class HostTunnel {
         for (const t of this.timers) t.unref?.();
     }
 
-    private async heartbeat(epoch: number): Promise<void> {
+    /** The computer woke: a link that died during sleep is found and redialled now. */
+    wake(): void {
+        if (this.client) void this.heartbeat(this.epoch, WAKE_CHECK_MS);
+    }
+
+    private async heartbeat(epoch: number, timeoutMs = HEARTBEAT_TIMEOUT_MS): Promise<void> {
         const client = this.client;
         if (!client || epoch !== this.epoch) return;
-        const alive = await this.refreshCandidates(client, HEARTBEAT_TIMEOUT_MS);
+        const alive = await this.refreshCandidates(client, timeoutMs);
         if (alive || epoch !== this.epoch || client !== this.client) return;
         this.log('heartbeat: host did not answer; closing the tunnel');
         client.close();
@@ -441,6 +449,9 @@ export class HostTunnel {
     }
 
     private setStatus(next: Omit<HostTunnelStatus, 'switching'>): void {
+        if (next.state !== this.status.state || next.route !== this.status.route) {
+            this.log(`status: ${next.state}${next.route ? ` (${next.route})` : ''}${next.error ? `: ${next.error}` : ''}`);
+        }
         this.status = { ...next, switching: false };
         const status = this.getStatus();
         for (const l of this.listeners) l(status);

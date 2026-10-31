@@ -473,6 +473,10 @@ export async function warmSystemProxy(target: string): Promise<void> {
 
 export function getCachedSystemProxy(host: string): ProxySettings | undefined {
     const entry = systemProxyCache.get(host);
+    // Answered from the old entry, refreshed for the next call: a socket-only
+    // host (the herdr relay) would otherwise keep a proxy app's old answer
+    // until relaunch.
+    if (entry && Date.now() - entry.at >= SYSTEM_PROXY_TTL_MS) void warmSystemProxy(`https://${host}/`);
     if (!entry || !entry.uri) return undefined;
     return proxySettingsFromUri(entry.uri) ?? undefined;
 }

@@ -250,6 +250,7 @@ contextBridge.exposeInMainWorld('almaHerdrRemote', {
     forget: (id: string) => ipcRenderer.invoke('herdr-remote-forget', id),
     connect: (id: string) => ipcRenderer.invoke('herdr-remote-connect', id),
     status: (id: string) => ipcRenderer.invoke('herdr-remote-status', id),
+    reconnect: (id: string) => ipcRenderer.invoke('herdr-remote-reconnect', id),
     onStatus: (callback: (event: { id: string; status: unknown }) => void) => {
         const handler = (_: unknown, event: { id: string; status: unknown }) => callback(event);
         ipcRenderer.on('herdr-remote-status', handler);

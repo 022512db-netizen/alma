@@ -52,7 +52,16 @@ import { bundleHasCustomIcon, getOwnBundlePath, setBundleIcon } from './services
 import { syncLinuxDesktopIcon } from './services/linuxDesktopIcon';
 import { openRemoteHandoffWindow } from './remoteHandoffWindow';
 import { RemoteHostStore } from './remoteHandoffHosts';
-import { configureHerdrRemote, herdrRemoteConnect, herdrRemoteForget, herdrRemoteStatus, herdrRemoteToken, makeHostTunnel } from './herdr-remote';
+import {
+    configureHerdrRemote,
+    herdrRemoteConnect,
+    herdrRemoteForget,
+    herdrRemoteReconnect,
+    herdrRemoteStatus,
+    herdrRemoteToken,
+    herdrRemoteWake,
+    makeHostTunnel,
+} from './herdr-remote';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry, captureDiagnosticWarning, captureError, captureWarning } from './observability';
@@ -276,6 +285,7 @@ void app.whenReady().then(() => {
     powerMonitor.on('resume', () => {
         powerSuspended = false;
         lastPowerResumeAt = Date.now();
+        herdrRemoteWake();
     });
 });
 {
@@ -2231,6 +2241,7 @@ ipcMain.handle('herdr-remote-forget', (_event, id: string) => {
 });
 ipcMain.handle('herdr-remote-connect', (_event, id: string) => herdrRemoteConnect(id));
 ipcMain.handle('herdr-remote-status', (_event, id: string) => herdrRemoteStatus(id));
+ipcMain.handle('herdr-remote-reconnect', (_event, id: string) => herdrRemoteReconnect(id));
 
 setSettingsOpener(openSettingsWindow);
 

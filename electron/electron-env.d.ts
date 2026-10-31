@@ -78,6 +78,7 @@ interface Window {
         forget: (id: string) => Promise<void>;
         connect: (id: string) => Promise<void>;
         status: (id: string) => Promise<import('./herdr-remote/tunnel').HostTunnelStatus>;
+        reconnect: (id: string) => Promise<void>;
         onStatus: (callback: (event: { id: string; status: import('./herdr-remote/tunnel').HostTunnelStatus }) => void) => () => void;
     };
     almaDeepLink: {

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../network', () => ({ getProxyNodeAgent: () => undefined }));
 
 const { HERDR_REMOTE_PREFIX, herdrRemoteToken, parseRemotePath } = await import('./index');
-const { lanTunnelUrl, parseLanCandidates } = await import('./tunnel');
+const { HostTunnel, lanTunnelUrl, parseLanCandidates } = await import('./tunnel');
+type TunnelClient = import('./tunnel').TunnelClient;
 
 const host = '0123456789abcdef';
 const at = (rest: string, token = herdrRemoteToken()) => `${HERDR_REMOTE_PREFIX}${token}/${host}${rest}`;
@@ -44,5 +45,76 @@ describe('LAN candidates', () => {
     it('brackets an IPv6 address', () => {
         expect(lanTunnelUrl('fe80::1', 8)).toBe('ws://[fe80::1]:8/__alma_e2e__');
         expect(lanTunnelUrl('10.0.0.2', 8)).toBe('ws://10.0.0.2:8/__alma_e2e__');
+    });
+});
+
+describe('HostTunnel', () => {
+    // A relay-only host whose clients connect as `dial` says and whose fetches hang until aborted.
+    function tunnel(dial: () => Promise<void>) {
+        const clients: { state: string; close: () => void }[] = [];
+        const t = new HostTunnel({
+            makeClient: ({ onStateChange }) => {
+                const c = {
+                    state: 'connecting',
+                    connect: () => dial().then(() => void (c.state = 'ready')),
+                    close: () => {
+                        if (c.state === 'closed') return;
+                        c.state = 'closed';
+                        onStateChange('closed');
+                    },
+                    getState: () => c.state as ReturnType<TunnelClient['getState']>,
+                    inFlight: () => 0,
+                    fetch: (_path: string, init?: RequestInit) =>
+                        new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+                    openWebSocket: () => {
+                        throw new Error('unused');
+                    },
+                };
+                clients.push(c);
+                return c;
+            },
+            probe: async () => null,
+            network: () => ({ local: false, key: 'offline' }),
+            loadCandidates: () => null,
+            saveCandidates: () => {},
+        });
+        return { t, clients };
+    }
+
+    it('finds a link that died in sleep as soon as the computer wakes', async () => {
+        vi.useFakeTimers();
+        try {
+            const { t, clients } = tunnel(async () => {});
+            await t.connect();
+            expect(t.getStatus().state).toBe('ready');
+            t.wake();
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(clients[0].state).toBe('closed');
+            expect(t.getStatus().state).toBe('closed');
+            t.close();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('gives up on a relay that never answers, then dials afresh on the next use', async () => {
+        vi.useFakeTimers();
+        try {
+            let fail = true;
+            const { t, clients } = tunnel(async () => {
+                if (fail) throw new Error('Encrypted relay connection timed out');
+            });
+            const first = t.connect().catch(e => e as Error);
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect((await first)?.message).toMatch(/timed out/);
+            expect(t.getStatus()).toMatchObject({ state: 'error', error: 'Encrypted relay connection timed out' });
+            fail = false;
+            await t.connect();
+            expect(t.getStatus().state).toBe('ready');
+            expect(clients.length).toBe(5);
+            t.close();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

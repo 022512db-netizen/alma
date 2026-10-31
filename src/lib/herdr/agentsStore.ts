@@ -123,6 +123,13 @@ export class AgentsStore {
         }
     }
 
+    /** From the beginning, on a link that was just started over; what is on screen stays until the new snapshot. */
+    restart(): void {
+        if (this.state.available === false) this.set({ available: null });
+        this.stop();
+        this.start();
+    }
+
     private async run(signal: AbortSignal): Promise<void> {
         // An older Alma answers unknown routes with its web app, not JSON.
         while (this.state.available === null && !signal.aborted) {

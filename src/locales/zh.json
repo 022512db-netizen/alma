@@ -4802,6 +4802,7 @@
             "computers": "电脑",
             "add": "添加电脑…",
             "manage": "管理电脑…",
+            "reconnect": "重新连接",
             "noKeychain": "这台电脑无法安全保存密钥，因此无法记住其他电脑。"
         },
         "route": {

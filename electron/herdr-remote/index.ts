@@ -25,6 +25,7 @@ import { HostTunnel, candidateKey, currentNetwork, firstReachable, parseLanCandi
 
 export const HERDR_REMOTE_PREFIX = '/api/herdr-remote/';
 const IDLE_CLOSE_MS = 10 * 60_000;
+const LOG_MAX_BYTES = 512 * 1024;
 
 const token = randomBytes(24).toString('base64url');
 
@@ -81,6 +82,25 @@ export function configureHerdrRemote(next: Config): void {
             }
         }, 60_000);
         sweeper.unref?.();
+    }
+}
+
+/**
+ * The tunnels' story, kept in userData/logs/herdr-remote.log as well as the
+ * console: a host stuck on "Connecting…" is diagnosed after the fact, from a
+ * packaged app whose console nobody sees.
+ */
+function writeLog(line: string): void {
+    console.log(line);
+    if (!config) return;
+    const dir = path.join(config.dataDir, 'logs');
+    const file = path.join(dir, 'herdr-remote.log');
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > LOG_MAX_BYTES) fs.renameSync(file, `${file}.1`);
+        fs.appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+    } catch {
+        /* the console still has it */
     }
 }
 
@@ -142,7 +162,7 @@ export function makeHostTunnel(link: string, label: string): HostTunnel {
         network: currentNetwork,
         loadCandidates: candidates.load,
         saveCandidates: candidates.save,
-        log: message => console.log(`[herdr-remote ${label}] ${message}`),
+        log: message => writeLog(`[herdr-remote ${label}] ${message}`),
     });
 }
 
@@ -151,7 +171,8 @@ function tunnelFor(id: string): HostTunnel {
     if (existing) return existing;
     if (!config) throw new Error('Remote herdr is not available');
     const tunnel = makeHostTunnel(config.resolveLink(id), id.slice(0, 6));
-    tunnel.onStatus(status => config?.onStatus?.(id, status));
+    // A tunnel replaced by herdrRemoteReconnect no longer speaks for the host.
+    tunnel.onStatus(status => tunnels.get(id) === tunnel && config?.onStatus?.(id, status));
     tunnels.set(id, tunnel);
     return tunnel;
 }
@@ -165,6 +186,25 @@ export function herdrRemoteConnect(id: string): void {
     void tunnelFor(id)
         .connect()
         .catch(() => {});
+}
+
+/**
+ * Start the host's tunnel over from nothing, as a relaunch would: the old one
+ * closes (its sockets close and their owners redial onto the new one).
+ */
+export function herdrRemoteReconnect(id: string): void {
+    const old = tunnels.get(id);
+    tunnels.delete(id);
+    if (old) {
+        writeLog(`[herdr-remote ${id.slice(0, 6)}] reconnect: starting the tunnel over (was ${old.getStatus().state})`);
+        old.close();
+    }
+    herdrRemoteConnect(id);
+}
+
+/** The computer woke from sleep. */
+export function herdrRemoteWake(): void {
+    for (const tunnel of tunnels.values()) tunnel.wake();
 }
 
 export function herdrRemoteForget(id: string): void {

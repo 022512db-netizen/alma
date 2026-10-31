@@ -32,6 +32,9 @@ export interface HostsState {
 }
 
 const SELECTED_KEY = 'alma.herdr.host';
+/** A computer away this long gets its tunnel started over, then twice as long each time after. */
+const HEAL_FIRST_MS = 60_000;
+const HEAL_MAX_MS = 5 * 60_000;
 
 function readSelected(): string {
     try {
@@ -49,6 +52,7 @@ class HostsRegistry {
     private token = '';
     private loading: Promise<void> | null = null;
     private unsubscribe: (() => void) | null = null;
+    private heal = new Map<string, { timer: ReturnType<typeof setTimeout> | null; delay: number }>();
 
     getState = (): HostsState => this.state;
 
@@ -108,6 +112,41 @@ class HostsRegistry {
         this.set({ hosts });
         // The tunnel came back, or moved between the relay and the LAN: redial now rather than after a backoff.
         if (status.state === 'ready' && (before?.state !== 'ready' || before.route !== status.route)) this.stores.get(id)?.kick();
+        this.watchHealth(id, status);
+    }
+
+    /**
+     * A computer that stays away while its agents are on screen gets the
+     * tunnel and the store started over, the way a relaunch would: a link
+     * wedged in "Connecting…" used to need exactly that.
+     */
+    private watchHealth(id: string, status: HostTunnelStatus): void {
+        const entry = this.heal.get(id) ?? { timer: null, delay: HEAL_FIRST_MS };
+        this.heal.set(id, entry);
+        if (status.state === 'ready') {
+            if (entry.timer) clearTimeout(entry.timer);
+            entry.timer = null;
+            entry.delay = HEAL_FIRST_MS;
+            return;
+        }
+        if (entry.timer || !this.stores.has(id)) return;
+        entry.timer = setTimeout(() => {
+            entry.timer = null;
+            const host = this.state.hosts.find(h => h.id === id);
+            if (!host || host.status?.state === 'ready' || !this.stores.has(id)) return;
+            this.reconnect(id);
+            entry.delay = Math.min(entry.delay * 2, HEAL_MAX_MS);
+            if (host.status) this.watchHealth(id, host.status);
+        }, entry.delay);
+    }
+
+    /** Start a remembered computer's link over: a new tunnel, and the agents redialled on it. */
+    reconnect(id: string): void {
+        if (id === LOCAL_HOST_ID) return;
+        void window.almaHerdrRemote
+            ?.reconnect(id)
+            .catch(() => {})
+            .finally(() => this.stores.get(id)?.restart());
     }
 
     select(id: string): void {

@@ -4817,6 +4817,7 @@
             "computers": "Computers",
             "add": "Add computer…",
             "manage": "Manage computers…",
+            "reconnect": "Reconnect",
             "noKeychain": "This computer can't store keys safely, so it can't remember other computers."
         },
         "route": {
