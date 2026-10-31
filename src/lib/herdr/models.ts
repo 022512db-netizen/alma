@@ -436,15 +436,30 @@ export function claudeSuggestion(ansi: string): string | null {
 
 const SPINNERS = new Set(['·', '✢', '✳', '✶', '✻', '✽', '*', '•']);
 
+export interface AgentStatusLine {
+    text: string;
+    /** The agent's own counter in brackets ("3m 12s"): how long this step has run. */
+    elapsedMs: number | null;
+    /** Counters in brackets: the spinner is running, not a finished turn's summary. */
+    live: boolean;
+}
+
+/** "1h 2m 3s" / "45s" at the start of the counters, in ms. */
+function counterMs(counters: string): number | null {
+    const m = /^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?/.exec(counters);
+    if (!m || (!m[1] && !m[2] && !m[3])) return null;
+    return ((Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0)) * 60 + Number(m[3] ?? 0)) * 1000;
+}
+
 /**
  * The line a working agent shows above its input box: Claude Code's spinner
  * ("✽ Compacting conversation… (40s · ↓ 2.6k tokens)", "✻ Waiting for 3
  * background agents to finish") or Codex's "• Working (12s • esc to
- * interrupt)", without the time and tokens, which the bar counts itself.
+ * interrupt)", the text without the counters, which the bar shows itself.
  * Compaction, hooks and waiting on agents leave no transcript item, so this
  * is the only place they show. Same rules as the iOS AgentStatusLine.
  */
-export function agentStatusLine(screen: string): string | null {
+export function agentStatusLine(screen: string): AgentStatusLine | null {
     const edge = /^[│\s\u00a0]+|[│\s\u00a0]+$/g;
     const lines = screen.split(/\r?\n|\r/).map(raw => {
         // herdr's side panel sits to the right of a │ on the same rows.
@@ -467,9 +482,15 @@ export function agentStatusLine(screen: string): string | null {
         // Codex draws its output with the same bullet; only its status line can be interrupted.
         if (glyph === '•' && !text.includes('interrupt')) return null;
         // The counters in brackets, cut off at the edge when the pane is narrow.
+        let elapsedMs: number | null = null;
+        let live = false;
         const m = /\s*\(([^()]*)\)?\s*$/.exec(text);
-        if (m && /\d+s|interrupt|tokens/.test(m[1] ?? '')) text = text.slice(0, m.index);
-        return text || null;
+        if (m && /\d+s|interrupt|tokens/.test(m[1] ?? '')) {
+            text = text.slice(0, m.index);
+            elapsedMs = counterMs(m[1] ?? '');
+            live = true;
+        }
+        return text ? { text, elapsedMs, live } : null;
     }
     return null;
 }

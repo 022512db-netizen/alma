@@ -240,7 +240,7 @@ final class AgentStatusLineTests: XCTestCase {
         ────────────────────────────────────────────────────────────────│──────────
         ❯                                                               │…on-builder.yml
         """
-        XCTAssertEqual(AgentStatusLine.parse(screen), "Beaming…")
+        XCTAssertEqual(AgentStatusLine.parse(screen)?.text, "Beaming…")
     }
 
     func testClaudeSpinner() {
@@ -255,16 +255,23 @@ final class AgentStatusLineTests: XCTestCase {
         ────────────────────────────────
           Opus 5.5 │ alma (main*)
         """
-        XCTAssertEqual(AgentStatusLine.parse(screen), "Beaming…")
+        XCTAssertEqual(AgentStatusLine.parse(screen)?.text, "Beaming…")
     }
 
     func testWaitingForAgentsWithTextInTheBox() {
         let screen = "Next scan is at about 21:55.\r\n\r\n* Waiting for 3 background agents to finish\r\n\r\n────\r\n❯ 继续\r\n────\r\n  current ●●○○ 20%"
-        XCTAssertEqual(AgentStatusLine.parse(screen), "Waiting for 3 background agents to finish")
+        XCTAssertEqual(AgentStatusLine.parse(screen)?.text, "Waiting for 3 background agents to finish")
+    }
+
+    func testCountersAndLiveness() {
+        let compacting = AgentStatusLine.parse("✳ Compacting conversation… (1m 40s · ↓ 2.6k tokens)\n\n────\n❯ \n────")
+        XCTAssertEqual(compacting, AgentStatusLine(text: "Compacting conversation…", elapsed: 100, live: true))
+        XCTAssertEqual(AgentStatusLine.parse("✻ Running PreCompact hooks… (running PreCompact hook · 0s)\n\n────\n❯ \n────")?.live, true)
+        XCTAssertEqual(AgentStatusLine.parse("✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────")?.live, false)
     }
 
     func testCodex() {
-        XCTAssertEqual(AgentStatusLine.parse("• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex"), "Working")
+        XCTAssertEqual(AgentStatusLine.parse("• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex")?.text, "Working")
         XCTAssertNil(AgentStatusLine.parse("• Ran ls\n\n› Ask Codex"))
     }
 

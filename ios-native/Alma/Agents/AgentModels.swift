@@ -341,13 +341,21 @@ enum ClaudeSuggestion {
 }
 
 /// The line a working agent shows above its input box: Claude Code's
-/// spinner ("✽ Beaming… (45s · ↓ 3.1k tokens)", "✻ Waiting for 3 background
-/// agents to finish") or Codex's "• Working (12s • esc to interrupt)",
-/// without the time and tokens, which the bar counts itself.
-enum AgentStatusLine {
+/// spinner ("✽ Compacting conversation… (40s · ↓ 2.6k tokens)", "✻ Waiting
+/// for 3 background agents to finish") or Codex's "• Working (12s • esc to
+/// interrupt)", the text without the counters, which the bar shows itself.
+/// Compaction, hooks and waiting on agents leave no transcript item, so this
+/// is the only place they show.
+struct AgentStatusLine: Equatable {
+    let text: String
+    /// The agent's own counter in brackets ("3m 12s"): how long this step has run.
+    let elapsed: TimeInterval?
+    /// Counters in brackets: the spinner is running, not a finished turn's summary.
+    let live: Bool
+
     private static let spinners: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "•"]
 
-    static func parse(_ screen: String) -> String? {
+    static func parse(_ screen: String) -> AgentStatusLine? {
         let edge = CharacterSet(charactersIn: "│ \u{a0}").union(.whitespaces)
         let lines = screen.split(whereSeparator: \.isNewline).map { raw in
             // herdr's side panel sits to the right of a │ on the same rows.
@@ -362,12 +370,24 @@ enum AgentStatusLine {
             // Codex draws its output with the same bullet; only its status line can be interrupted.
             if glyph == "•", !text.contains("interrupt") { return nil }
             // The counters in brackets, cut off at the edge when the pane is narrow.
+            var elapsed: TimeInterval?
+            var live = false
             if let m = text.firstMatch(of: /\s*\(([^()]*)\)?\s*$/), m.output.1.contains(/\d+s|interrupt|tokens/) {
+                elapsed = counter(String(m.output.1))
+                live = true
                 text = String(text[..<m.range.lowerBound])
             }
-            return text.isEmpty ? nil : text
+            return text.isEmpty ? nil : AgentStatusLine(text: text, elapsed: elapsed, live: live)
         }
         return nil
+    }
+
+    /// "1h 2m 3s" / "45s" at the start of the counters.
+    private static func counter(_ s: String) -> TimeInterval? {
+        guard let m = s.prefixMatch(of: /\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?/),
+              m.output.1 != nil || m.output.2 != nil || m.output.3 != nil else { return nil }
+        let h = Double(m.output.1 ?? "0") ?? 0, mi = Double(m.output.2 ?? "0") ?? 0, sec = Double(m.output.3 ?? "0") ?? 0
+        return (h * 60 + mi) * 60 + sec
     }
 }
 

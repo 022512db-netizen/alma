@@ -324,24 +324,34 @@ describe('tabMoveOffset', () => {
 describe('agentStatusLine', () => {
     it('reads compaction, which leaves no transcript item', () => {
         const screen = '❯ B这界面是啥?\n\n✳ Compacting conversation… (40s · ↓ 2.6k tokens)\n\n────────\n❯ \n────────\n  Opus 5.5 │ magpie (main*)\n';
-        expect(agentStatusLine(screen)).toBe('Compacting conversation…');
+        expect(agentStatusLine(screen)).toEqual({ text: 'Compacting conversation…', elapsedMs: 40_000, live: true });
     });
 
     it('reads the spinner beside the side panel, cut off when narrow', () => {
         const screen =
             '· Beaming… (3m 12s · ↓ 911 tok     │6 files changed\n  ⎿  Tip: run /remote-control       │x\n\n─────────│────\n❯               │…builder.yml';
-        expect(agentStatusLine(screen)).toBe('Beaming…');
+        expect(agentStatusLine(screen)).toEqual({ text: 'Beaming…', elapsedMs: 192_000, live: true });
     });
 
     it('reads waiting on agents with text in the box', () => {
-        expect(agentStatusLine('Next scan.\r\n\r\n* Waiting for 3 background agents to finish\r\n\r\n────\r\n❯ 继续\r\n────')).toBe(
-            'Waiting for 3 background agents to finish'
-        );
+        expect(agentStatusLine('Next scan.\r\n\r\n* Waiting for 3 background agents to finish\r\n\r\n────\r\n❯ 继续\r\n────')).toEqual({
+            text: 'Waiting for 3 background agents to finish',
+            elapsedMs: null,
+            live: false,
+        });
     });
 
     it('reads Codex only from its interruptible line', () => {
-        expect(agentStatusLine('• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex')).toBe('Working');
+        expect(agentStatusLine('• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex')?.text).toBe('Working');
         expect(agentStatusLine('• Ran ls\n\n› Ask Codex')).toBeNull();
+    });
+
+    it('reads hooks before compaction, before herdr calls the pane working', () => {
+        expect(agentStatusLine('✻ Running PreCompact hooks… (running PreCompact hook · 0s)\n\n────\n❯ \n────')?.live).toBe(true);
+    });
+
+    it("tells a finished turn's summary from a running spinner", () => {
+        expect(agentStatusLine('✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────')?.live).toBe(false);
     });
 
     it('is null when output, not a spinner, sits above the box', () => {

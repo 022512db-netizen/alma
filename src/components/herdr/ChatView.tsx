@@ -13,6 +13,7 @@ import type { AgentsStore, AgentRestart } from '@/lib/herdr/agentsStore';
 import {
     agentStatusLine,
     claudeSuggestion,
+    type AgentStatusLine,
     commandShowsOnScreen,
     paneAgentName,
     paneOpensAsChat,
@@ -120,33 +121,53 @@ export function ChatView({
 
     // What the terminal says the agent is doing, read while it works:
     // compacting, running hooks or waiting on agents leave no transcript item.
-    const [statusLine, setStatusLine] = useState<string | null>(null);
+    // Read for a moment after it stops too: herdr calls a pane done while
+    // PreCompact hooks run, a second or so before compaction streams.
+    const [statusLine, setStatusLine] = useState<AgentStatusLine | null>(null);
+    const [elapsedFrom, setElapsedFrom] = useState<number | null>(null);
     useEffect(() => {
-        setStatusLine(null);
-        if (pane.agentStatus !== 'working') return;
+        const working = pane.agentStatus === 'working';
+        if (!working) setStatusLine(null);
+        if (!working && (pane.agent !== 'claude' || pane.agentStatus === 'blocked')) return;
         let cancelled = false;
         void (async () => {
+            const since = Date.now();
             while (!cancelled) {
+                let next: AgentStatusLine | null = null;
                 try {
-                    const next = agentStatusLine(await store.screen(pane, false));
-                    if (!cancelled) setStatusLine(next);
+                    next = agentStatusLine(await store.screen(pane, false));
                 } catch {
-                    /* keep the last line */
+                    /* nothing read this time */
                 }
-                await sleep(2000);
+                if (cancelled) return;
+                if (!working && !next?.live) next = null;
+                setStatusLine(next);
+                if (next?.elapsedMs != null) {
+                    const from = Date.now() - next.elapsedMs;
+                    // Whole seconds on a 2s poll: move only when it really jumps.
+                    setElapsedFrom(prev => (prev !== null && Math.abs(prev - from) < 3000 ? prev : from));
+                }
+                // Not working: a few looks, then only while a spinner keeps running (capped).
+                if (!working && ((!next && Date.now() - since > 2500) || Date.now() - since > 60_000)) return;
+                await sleep(working ? 2000 : next ? 1000 : 600);
             }
         })();
         return () => void (cancelled = true);
-    }, [store, pane.id, pane.agentStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [store, pane.id, pane.agent, pane.agentStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+    const showsWorking = pane.agentStatus === 'working' || !!statusLine?.live;
 
     // What the agent is doing: the terminal's status line, else its last tool call while that runs.
     const activity = useMemo(() => {
-        if (statusLine) return statusLine;
+        if (statusLine) return statusLine.text;
         const tool = [...items].reverse().find(i => i.kind === 'tool')?.tool;
         if (!tool || tool.done) return null;
         return [tool.name, tool.summary].filter(Boolean).join(' ');
     }, [items, statusLine]);
-    const turnStart = useMemo(() => [...items].reverse().find(i => i.kind === 'user' && !i.queued)?.time ?? null, [items]);
+    // The agent's own counter when its spinner shows one: a message that is
+    // still being compacted isn't in the transcript yet, and the last one
+    // there started an earlier turn.
+    const lastUserTime = useMemo(() => [...items].reverse().find(i => i.kind === 'user' && !i.queued)?.time ?? null, [items]);
+    const turnStart = statusLine?.elapsedMs != null && elapsedFrom !== null ? new Date(elapsedFrom) : lastUserTime;
 
     // Follow the end while the reader is there; keep their place when older
     // history is put above.
@@ -225,8 +246,7 @@ export function ChatView({
         </motion.div>
     );
 
-    const bar =
-        restart && restart.phase.kind !== 'done' ? 'restart' : pane.agentStatus === 'blocked' ? 'prompt' : pane.agentStatus === 'working' ? 'working' : null;
+    const bar = restart && restart.phase.kind !== 'done' ? 'restart' : pane.agentStatus === 'blocked' ? 'prompt' : showsWorking ? 'working' : null;
 
     const unavailable =
         phase.kind === 'unavailable'

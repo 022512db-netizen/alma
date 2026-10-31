@@ -293,7 +293,9 @@ private struct AgentChatView: View {
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
     /// The line the agent shows above its input box while it works.
-    @State private var statusLine: String?
+    @State private var statusLine: AgentStatusLine?
+    /// When the agent's own counter says this step started.
+    @State private var elapsedFrom: Date?
 
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
@@ -343,9 +345,8 @@ private struct AgentChatView: View {
                     .transition(.floatUp)
                 } else if pane.agentStatus == .blocked {
                     AgentPromptBanner(agents: agents, pane: pane) { composerFocus += 1 }.transition(.floatUp)
-                } else if pane.agentStatus == .working {
-                    WorkingBar(agents: agents, pane: pane, activity: statusLine ?? activity,
-                               turnStart: model.items.last { $0.kind == .user && !$0.queued }?.time)
+                } else if showsWorking {
+                    WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart)
                         .transition(.floatUp)
                 }
                 AgentComposer(agents: agents, pane: pane, chat: model, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
@@ -430,19 +431,42 @@ private struct AgentChatView: View {
         }
     }
 
-    /// What the terminal says the agent is doing, read while it works.
+    /// What the terminal says the agent is doing, read while it works. Read
+    /// for a moment after it stops too: herdr calls a pane done while
+    /// PreCompact hooks run, a second or so before compaction streams.
     private func readStatusLine() async {
-        guard pane.agentStatus == .working else {
-            statusLine = nil
-            return
-        }
+        let working = pane.agentStatus == .working
+        if !working { statusLine = nil }
+        guard working || (pane.agent == "claude" && pane.agentStatus != .blocked) else { return }
+        let since = Date()
         while !Task.isCancelled {
-            if let screen = try? await agents.screen(pane, ansi: false) {
-                let next = AgentStatusLine.parse(screen)
-                if next != statusLine { statusLine = next }
+            var next: AgentStatusLine?
+            if let screen = try? await agents.screen(pane, ansi: false) { next = AgentStatusLine.parse(screen) }
+            guard !Task.isCancelled else { return }
+            if !working, next?.live != true { next = nil }
+            if next != statusLine { statusLine = next }
+            if let elapsed = next?.elapsed {
+                let from = Date().addingTimeInterval(-elapsed)
+                // Whole seconds on a 2s poll: move only when it really jumps.
+                if elapsedFrom.map({ abs($0.timeIntervalSince(from)) >= 3 }) ?? true { elapsedFrom = from }
             }
-            try? await Task.sleep(for: .seconds(2))
+            // Not working: a few looks, then only while a spinner keeps running (capped).
+            let waited = Date().timeIntervalSince(since)
+            if !working, (next == nil && waited > 2.5) || waited > 60 { return }
+            try? await Task.sleep(for: .seconds(working ? 2 : next != nil ? 1 : 0.6))
         }
+    }
+
+    /// The bar shows while herdr says working, or while the screen shows a
+    /// running spinner it hasn't caught up with.
+    private var showsWorking: Bool { pane.agentStatus == .working || statusLine?.live == true }
+
+    /// The agent's own counter when its spinner shows one: a message that is
+    /// still being compacted isn't in the transcript yet, and the last one
+    /// there started an earlier turn.
+    private var turnStart: Date? {
+        if statusLine?.elapsed != nil, let elapsedFrom { return elapsedFrom }
+        return model.items.last { $0.kind == .user && !$0.queued }?.time
     }
 
     /// What the agent is doing right now: its last tool call while that
