@@ -21,6 +21,18 @@ npmRebuild: false
 files:
   - out/**/*
   - '!**/.vite/*'
+  # Renderer-only packages: Vite bundles them into out/renderer, and nothing in
+  # the main process (electron/, bin/) imports them. Shipping them again inside
+  # node_modules put ~200 MB of dead weight into every package — it is copied
+  # into app.asar, hashed for the .blockmap, signed, uploaded to Apple for
+  # notarization and downloaded by users (0.4.283's app.asar is 796 MB).
+  - '!node_modules/mermaid/**'
+  - '!node_modules/@lobehub/**'
+  - '!node_modules/@emoji-mart/**'
+  - '!node_modules/posthog-js/**'
+  - '!node_modules/date-fns/**'
+  - '!node_modules/lucide-react/**'
+  - '!node_modules/@antv/infographic/**'
   - '!src/**/*'
   - '!electron/**/*'
   - '!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
