@@ -31,3 +31,30 @@ export function gradeEvaluation(criteria: SprintCriterion[], report: unknown): {
     const overallPassed = grades.length > 0 && grades.every(g => g.passed) && reportedOverall !== false;
     return { grades, overallPassed };
 }
+
+/**
+ * Decide an attempt's evaluation from the evaluator run and the report it was
+ * asked to write. A run that failed has no report, whatever file is on disk:
+ * report names repeat across a resumed mission, so an older passing report
+ * could otherwise stand in for a failed evaluation (Discord: Been).
+ */
+export function settleEvaluation(
+    criteria: SprintCriterion[],
+    run: { success: boolean; error?: string },
+    report: unknown,
+    reportPath: string
+): { grades: SprintGrade[]; overallPassed: boolean; feedbackSummary: string | null } {
+    const failAll = (feedback: string, feedbackSummary: string) => ({
+        grades: criteria.map(c => ({ criterionId: c.id, passed: false, score: 0, feedback })),
+        overallPassed: false,
+        feedbackSummary,
+    });
+    if (!run.success) {
+        return failAll('The evaluator run failed.', `The evaluator run failed${run.error ? `: ${run.error}` : ''}.`);
+    }
+    if (!Array.isArray((report as { grades?: unknown } | null)?.grades)) {
+        return failAll('Evaluator did not write evaluation file.', `Evaluator did not write ${reportPath}. Ensure the evaluator uses the Write tool.`);
+    }
+    const summary = (report as { feedbackSummary?: unknown }).feedbackSummary;
+    return { ...gradeEvaluation(criteria, report), feedbackSummary: typeof summary === 'string' && summary ? summary : null };
+}

@@ -15,7 +15,7 @@ import { createTask, type TaskRecord, type TaskResult, type SubagentType } from 
 import { executeAgentWithCurrentModel } from './agentExecutor';
 import { syncTaskStatusToCrew, syncTaskResultToCrew } from './agentCrewService';
 import { buildPlannerPrompt, buildGeneratorPrompt, buildEvaluatorPrompt, buildSummaryPrompt } from './harnessPrompts';
-import { gradeEvaluation } from './harnessGrading';
+import { settleEvaluation } from './harnessGrading';
 import {
     getMissionArtifactDir,
     writeSpecArtifact,
@@ -369,7 +369,10 @@ async function runEvaluation(
 
     const evaluatorPrompt = buildEvaluatorPrompt(sprint, criteria, { specPath }, evalFilePath);
 
-    await executeHarnessAgent(
+    // The report name repeats when a mission resumes; clear it so only this run's report can be read.
+    fs.rmSync(evalFilePath, { force: true });
+
+    const { result } = await executeHarnessAgent(
         config,
         {
             description: `Evaluate Sprint ${sprint.sprintNumber} (attempt ${attemptNumber})`,
@@ -384,26 +387,8 @@ async function runEvaluation(
     );
 
     // Read evaluation from the file the evaluator wrote
-    const evalData = readJsonArtifact<EvaluationResult>(evalFilePath);
-
-    let grades: SprintGrade[];
-    let overallPassed: boolean;
-    let feedbackSummary: string | null;
-
-    if (evalData?.grades && Array.isArray(evalData.grades)) {
-        ({ grades, overallPassed } = gradeEvaluation(criteria, evalData));
-        feedbackSummary = evalData.feedbackSummary || null;
-    } else {
-        // Evaluator didn't write the file — treat as failure
-        grades = criteria.map(c => ({
-            criterionId: c.id,
-            passed: false,
-            score: 0,
-            feedback: 'Evaluator did not write evaluation file.',
-        }));
-        overallPassed = false;
-        feedbackSummary = `Evaluator did not write ${evalFilePath}. Ensure the evaluator uses the Write tool.`;
-    }
+    const evalData = result.success ? readJsonArtifact<EvaluationResult>(evalFilePath) : null;
+    const { grades, overallPassed, feedbackSummary } = settleEvaluation(criteria, result, evalData, evalFilePath);
 
     // Also write via harnessArtifacts for consistency
     writeEvaluationArtifact(config.missionId, sprint.sprintNumber, attemptNumber, grades, overallPassed, feedbackSummary);
