@@ -52,6 +52,17 @@ export function herdrSocketCandidates(envs: NodeJS.ProcessEnv[]): string[] {
     return [...new Set(out)];
 }
 
+/**
+ * What to hand `net.createConnection` for a herdr socket path. On Windows
+ * herdr listens on a named pipe called after the path, and the `.sock` file
+ * itself only holds its pid, so a bare path fails with ENOTSOCK and Alma
+ * thinks herdr is offline (Discord: Nanka).
+ */
+export function ipcPath(socket: string, platform: NodeJS.Platform = process.platform): string {
+    if (platform !== 'win32' || /^[\\/]{2}[.?][\\/]pipe[\\/]/i.test(socket)) return socket;
+    return `\\\\.\\pipe\\${socket}`;
+}
+
 /** Topology events: each one means the snapshot is worth reading again. */
 export const TOPOLOGY_EVENTS = [
     'workspace.created',
@@ -100,7 +111,7 @@ export class HerdrClient {
     /** One request, one answer. `timeoutMs` bounds the whole exchange. */
     call(method: string, params: unknown = {}, timeoutMs = 10_000): Promise<unknown> {
         return new Promise((resolve, reject) => {
-            const conn = net.createConnection(this.socket);
+            const conn = net.createConnection(ipcPath(this.socket));
             let buf = '';
             let settled = false;
             const finish = (err: Error | null, value?: unknown) => {
@@ -143,7 +154,7 @@ export class HerdrClient {
      * called or the connection drops (`onClose`).
      */
     subscribe(onEvent: (event: string) => void, onClose: (err: Error) => void): () => void {
-        const conn = net.createConnection(this.socket);
+        const conn = net.createConnection(ipcPath(this.socket));
         let buf = '';
         let first = true;
         let closed = false;

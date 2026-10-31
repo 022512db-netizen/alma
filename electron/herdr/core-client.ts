@@ -2,7 +2,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
-import { HerdrRpcError } from './client';
+import { HerdrRpcError, ipcPath } from './client';
 
 /**
  * herdr-core's socket API, which the new Herdr.app runs on (`hc`): JSON-RPC
@@ -113,7 +113,7 @@ export class HerdrCoreClient {
     /** One request, one answer. `timeoutMs` bounds the whole exchange. */
     call(method: string, params: unknown = {}, timeoutMs = 10_000): Promise<unknown> {
         return new Promise((resolve, reject) => {
-            const conn = net.createConnection(this.socket);
+            const conn = net.createConnection(ipcPath(this.socket));
             let buf = '';
             let settled = false;
             const finish = (err: Error | null, value?: unknown) => {
@@ -152,7 +152,7 @@ export class HerdrCoreClient {
      * stream and the heartbeats are not events.
      */
     subscribe(onEvent: (event: string) => void, onClose: (err: Error) => void): () => void {
-        const conn = net.createConnection(this.socket);
+        const conn = net.createConnection(ipcPath(this.socket));
         let buf = '';
         let first = true;
         let closed = false;
@@ -202,7 +202,7 @@ export class HerdrCoreClient {
      */
     type(terminal: string, data: string, size: { cols: number; rows: number }, timeoutMs = 5_000): Promise<void> {
         return new Promise((resolve, reject) => {
-            const conn = net.createConnection(this.socket);
+            const conn = net.createConnection(ipcPath(this.socket));
             let stage: 'hello' | 'attach' | 'closing' = 'hello';
             let lines = '';
             let frames: Buffer = Buffer.alloc(0);

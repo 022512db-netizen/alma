@@ -1,7 +1,9 @@
+import fs from 'fs';
+import net from 'net';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { herdrSocketCandidates, herdrSocketPath } from './client';
+import { HerdrClient, herdrSocketCandidates, herdrSocketPath, ipcPath } from './client';
 
 const home = os.homedir();
 
@@ -28,5 +30,31 @@ describe('herdr sockets', () => {
             path.join('/x', 'herdr', 'sessions', 'work', 'herdr.sock'),
             path.join('/x', 'herdr', 'herdr.sock'),
         ]);
+    });
+});
+
+describe('ipcPath', () => {
+    it('names the pipe herdr listens on in Windows, and leaves other paths alone', () => {
+        const sock = 'C:\\Users\\v\\AppData\\Roaming\\herdr\\herdr.sock';
+        expect(ipcPath(sock, 'win32')).toBe(`\\\\.\\pipe\\${sock}`);
+        expect(ipcPath(`\\\\.\\pipe\\${sock}`, 'win32')).toBe(`\\\\.\\pipe\\${sock}`);
+        expect(ipcPath('/home/u/.config/herdr/herdr.sock', 'linux')).toBe('/home/u/.config/herdr/herdr.sock');
+    });
+
+    it('reaches a herdr listening at the socket path on this platform', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-ipc-'));
+        const sock = path.join(dir, 'herdr.sock');
+        const server = net.createServer(conn =>
+            conn.on('data', d => conn.write(JSON.stringify({ id: JSON.parse(String(d)).id, result: { ok: true } }) + '\n'))
+        );
+        await new Promise<void>(resolve => server.listen(ipcPath(sock), resolve));
+        // herdr on Windows leaves a plain file with its pid at the path.
+        if (process.platform === 'win32') fs.writeFileSync(sock, '1:1');
+        try {
+            expect(await new HerdrClient(() => [sock]).call('ping', {}, 5_000)).toEqual({ ok: true });
+        } finally {
+            server.close();
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });
