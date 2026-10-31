@@ -123,6 +123,61 @@ describe('CodexSessionFinder', () => {
         );
         expect(finder.find([codex('t12', '/p')])).toEqual([{ paneId: 't12', sessionId: 'old-thread' }]);
     });
+
+    it('names a thread resumed with --last by its writes, never a stale or newer one (Discord: Fu Hsi)', () => {
+        const dir = home();
+        const old = (id: string, cwd: string, started: string, written: number) => {
+            const day = path.join(dir, '.codex', 'sessions', started.slice(0, 4), started.slice(5, 7), started.slice(8, 10));
+            fs.mkdirSync(day, { recursive: true });
+            const file = path.join(day, `rollout-${id}.jsonl`);
+            const meta = { type: 'session_meta', payload: { id, cwd, timestamp: started, originator: 'codex-tui' } };
+            fs.writeFileSync(file, JSON.stringify(meta) + '\n');
+            fs.utimesSync(file, new Date(written), new Date(written));
+        };
+        const t11 = NOW - 86_400_000;
+        const t12 = NOW - 3_600_000;
+        old('t11-thread', '/review', '2026-10-21T01:52:00Z', NOW - 60_000);
+        old('t12-thread', '/other', '2026-09-24T07:34:00Z', NOW - 30_000);
+        // Began just after t11's Codex, in its folder, and stopped writing
+        // before t12 started: some other Codex's thread.
+        old('stale', '/review', new Date(t11 + 60_000).toISOString(), t12 - 7_200_000);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [
+                { paneId: 't11', started: t11, resumed: true },
+                { paneId: 't12', started: t12, resumed: true },
+            ]
+        );
+        expect(finder.find([codex('t11', '/review'), codex('t12', '/other')])).toEqual([
+            { paneId: 't11', sessionId: 't11-thread' },
+            { paneId: 't12', sessionId: 't12-thread' },
+        ]);
+    });
+
+    it('says nothing for a resumed pane when two old threads in its folder are being written', () => {
+        const dir = home();
+        rollout(dir, 'x', '/p', NOW - 7_200_000);
+        rollout(dir, 'y', '/p', NOW - 7_000_000);
+        for (const id of ['x', 'y']) {
+            const d = new Date(NOW);
+            const day = path.join(
+                dir,
+                '.codex',
+                'sessions',
+                String(d.getFullYear()),
+                String(d.getMonth() + 1).padStart(2, '0'),
+                String(d.getDate()).padStart(2, '0')
+            );
+            fs.utimesSync(path.join(day, `rollout-${id}.jsonl`), new Date(NOW), new Date(NOW));
+        }
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 'w1:a', started: NOW - 3_600_000, resumed: true }]
+        );
+        expect(finder.find([codex('w1:a', '/p')])).toEqual([]);
+    });
 });
 
 describe('parseCodexCommand', () => {
@@ -133,7 +188,8 @@ describe('parseCodexCommand', () => {
             resume: '01a18dc8-bc13-7761-8ba1-d864c3c68b4c',
         });
         expect(parseCodexCommand('codex app-server')).toBeNull();
-        expect(parseCodexCommand('codex resume HC_SCOPE=x HC_TERMINAL_ID=t11 HOME=/u')).toEqual({ paneId: 't11' });
+        expect(parseCodexCommand('codex resume HC_SCOPE=x HC_TERMINAL_ID=t11 HOME=/u')).toEqual({ paneId: 't11', resumed: true });
+        expect(parseCodexCommand('codex resume --last HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11', resumed: true });
     });
 });
 

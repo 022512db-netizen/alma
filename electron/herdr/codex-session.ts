@@ -38,12 +38,16 @@ export interface CodexProcess {
     resume?: string;
     /** The rollout file the process is writing. */
     rollout?: string;
+    /** Started as `codex resume` without an ID (the picker or `--last`): its thread began before it. */
+    resumed?: boolean;
 }
 
 interface Rollout {
     id: string;
     cwd: string;
     started: number;
+    /** When the file was last written. */
+    written?: number;
 }
 
 /** How long before the pane showed Codex its thread may have started. */
@@ -52,6 +56,8 @@ const LEAD_MS = 60_000;
 const PROCESS_SLACK_MS = 1_000;
 /** How long one look at the running processes is reused. */
 const PROCESS_TTL_MS = 5_000;
+/** How long one walk of every day folder is reused. */
+const WRITTEN_TTL_MS = 30_000;
 
 export class CodexSessionFinder {
     /** When each Codex pane without a session was first seen. */
@@ -59,6 +65,7 @@ export class CodexSessionFinder {
     private metas = new Map<string, Rollout | null>();
     private reported = new Set<string>();
     private procs: { at: number; list: CodexProcess[] } | null = null;
+    private writtenCache: { at: number; since: number; list: Rollout[] } | null = null;
 
     constructor(
         private readonly home = os.homedir(),
@@ -98,11 +105,36 @@ export class CodexSessionFinder {
                 if (!claimed.has(p.resume)) give(p.paneId, p.resume);
                 continue;
             }
+            if (p.resumed) continue;
             const cwd = waiting.find(w => w.pane_id === p.paneId)?.cwd;
             const first = rollouts
                 .filter(r => r.cwd === cwd && r.started >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id))
                 .sort((a, b) => a.started - b.started)[0];
             if (first) give(p.paneId, first.id);
+        }
+
+        // Resumed from the picker or `--last`: the thread began before the
+        // process, in a day folder of its own, and has been written since it
+        // started. Any thread that began after belongs to another Codex in
+        // the folder, so it is never the answer (Discord: Fu Hsi).
+        const resumed = [...own.values()].filter(p => p.resumed && !out.some(o => o.paneId === p.paneId));
+        if (resumed.length > 0) {
+            const written = this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
+            const options = new Map(
+                resumed.map(p => {
+                    const cwd = waiting.find(w => w.pane_id === p.paneId)?.cwd;
+                    const list = written.filter(
+                        r => r.cwd === cwd && r.started < p.started && (r.written ?? 0) >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id)
+                    );
+                    return [p.paneId, list] as const;
+                })
+            );
+            for (const [paneId, list] of options) {
+                if (list.length !== 1) continue;
+                const id = list[0].id;
+                if ([...options].some(([other, l]) => other !== paneId && l.some(r => r.id === id))) continue;
+                give(paneId, id);
+            }
         }
 
         const fits = new Map(
@@ -171,6 +203,46 @@ export class CodexSessionFinder {
             }
         }
         return out;
+    }
+
+    /** Codex TUI rollouts in every day folder that were written since `since`, whenever they began. */
+    private written(since: number, t: number): Rollout[] {
+        const c = this.writtenCache;
+        if (c && t - c.at <= WRITTEN_TTL_MS && c.since <= since) return c.list.filter(r => (r.written ?? 0) >= since);
+        const root = path.join(this.home, '.codex', 'sessions');
+        const list: Rollout[] = [];
+        const dirs = (dir: string) => {
+            try {
+                return fs.readdirSync(dir).filter(n => /^\d+$/.test(n));
+            } catch {
+                return [];
+            }
+        };
+        for (const y of dirs(root))
+            for (const m of dirs(path.join(root, y)))
+                for (const d of dirs(path.join(root, y, m))) {
+                    const dir = path.join(root, y, m, d);
+                    let names: string[];
+                    try {
+                        names = fs.readdirSync(dir).filter(n => n.startsWith('rollout-') && n.endsWith('.jsonl'));
+                    } catch {
+                        continue;
+                    }
+                    for (const name of names) {
+                        const file = path.join(dir, name);
+                        let mtime: number;
+                        try {
+                            mtime = fs.statSync(file).mtimeMs;
+                        } catch {
+                            continue;
+                        }
+                        if (mtime < since) continue;
+                        const meta = this.meta(file);
+                        if (meta) list.push({ ...meta, written: mtime });
+                    }
+                }
+        this.writtenCache = { at: t, since, list };
+        return list;
     }
 
     private meta(file: string): Rollout | null {
@@ -313,7 +385,8 @@ export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'
     const pane = /(?:^|\s)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(\S+)/.exec(command)?.[1];
     if (!pane) return null;
     const resume = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(command)?.[1];
-    return resume ? { paneId: pane, resume } : { paneId: pane };
+    if (resume) return { paneId: pane, resume };
+    return /(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane };
 }
 
 function linuxBootTime(): number {
