@@ -193,7 +193,11 @@ def play(fd, max_width=1280, quality=55):
         return
     has = lambda name: Gst.ElementFactory.find(name) is not None  # noqa: E731
     scaling = has("videoconvert") and has("videoscale")
-    desc = "pipewiresrc fd=%d path=%d always-copy=true ! " % (fd, stream)
+    # KWin's stream carries no pixel-aspect-ratio, GStreamer fixates the open
+    # range to 1/2147483647 and videoscale overflows sizing the output: no
+    # caps, no frames. Screens have square pixels, so say so at the source.
+    desc = ("pipewiresrc fd=%d path=%d always-copy=true ! "
+            "capsfilter caps=video/x-raw,pixel-aspect-ratio=1/1 ! " % (fd, stream))
     if scaling:
         desc += ("videoconvert ! videoscale ! "
                  "capsfilter name=size caps=video/x-raw,format=BGRx,width=%d,pixel-aspect-ratio=1/1 ! " % max_width)
