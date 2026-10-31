@@ -1,29 +1,46 @@
 /**
  * The Linux side of `/ws/screen`: what the macOS helper does there, done
- * with what an X11 desktop already has. Frames are desktopCapturer
- * thumbnails (Chromium's own X11 grab, no prompt); the mouse and keyboard
- * go through xdotool, the way a second mouse and keyboard would.
+ * with what the desktop already has, the way a second mouse and keyboard
+ * would — never a prompt for the person at the computer.
  *
- * Wayland is not covered: grabbing its screen or posting input from
- * outside the compositor goes through a portal that asks the person at the
- * computer every time, which defeats driving it from somewhere else.
+ *   X11:              desktopCapturer thumbnails (Chromium's own X11 grab)
+ *                     and xdotool.
+ *   wlroots Wayland:  grim (wlr-screencopy), wtype (virtual keyboard) and
+ *   (Sway, Hyprland…) our own virtual pointer (wayland-pointer.ts).
+ *
+ * GNOME and KDE on Wayland only offer the screen and input through a
+ * portal that asks at the computer, so they are not covered.
  */
 
 import { desktopCapturer, screen } from 'electron';
 import { execFile } from 'node:child_process';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
+import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, connectVirtualPointer, type VirtualPointer } from './wayland-pointer';
 
 /** Wheel pixels per xdotool wheel click. */
 const WHEEL_STEP_PX = 40;
 
-/** Why this Linux session can't stream its screen, or null when it can. */
-export function linuxScreenProblem(): string | null {
-    if (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY) {
-        return 'Screen streaming on Linux needs an X11 (Xorg) session; Wayland is not supported yet';
+export interface LinuxScreen {
+    shot(args: { maxWidth: number; quality: number; displayId?: number }): Promise<IabFrame>;
+    input(args: RemoteInputArgs): Promise<void>;
+    close(): void;
+}
+
+/** This session's screen and input, or why there are none. */
+export async function openLinuxScreen(): Promise<LinuxScreen | { problem: string }> {
+    if (process.env.WAYLAND_DISPLAY) {
+        let pointer: VirtualPointer;
+        try {
+            pointer = await connectVirtualPointer();
+        } catch (e) {
+            const why = e instanceof Error ? e.message : String(e);
+            return { problem: `Screen streaming on Wayland needs a wlroots desktop such as Sway or Hyprland, or an X11 session (${why})` };
+        }
+        return waylandScreen(pointer);
     }
-    if (!process.env.DISPLAY) return 'Screen streaming on Linux needs an X11 display (DISPLAY is not set)';
-    return null;
+    if (!process.env.DISPLAY) return { problem: 'Screen streaming on Linux needs an X11 or Wayland display' };
+    return { shot: shotLinuxDisplay, input: createLinuxInput(), close: () => undefined };
 }
 
 function display(displayId?: number) {
@@ -98,17 +115,19 @@ export function xdotoolKey(combo: string): string | null {
     return [...mods, key].join('+');
 }
 
-function xdotool(args: string[]): Promise<void> {
+function run(tool: string, args: string[], opts: { buffer?: boolean } = {}): Promise<Buffer> {
     return new Promise((resolve, reject) => {
-        execFile('xdotool', args, { timeout: 5_000 }, err => {
-            if (!err) return resolve();
+        execFile(tool, args, { timeout: 5_000, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+            if (!err) return resolve(opts.buffer ? stdout : Buffer.alloc(0));
             if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-                return reject(new Error('Install xdotool on this computer to control it (e.g. sudo apt install xdotool)'));
+                return reject(new Error(`Install ${tool} on this computer to stream and control it (e.g. sudo apt install ${tool})`));
             }
             reject(err);
         });
     });
 }
+
+const xdotool = (args: string[]) => run('xdotool', args).then(() => undefined);
 
 export function createLinuxInput() {
     let wheelX = 0;
@@ -164,5 +183,119 @@ export function createLinuxInput() {
             case 'text':
                 return xdotool(['type', '--clearmodifiers', '--delay', '0', '--', args.text]);
         }
+    };
+}
+
+/** Width and height from a JPEG's start-of-frame. */
+export function jpegSize(buf: Buffer): { width: number; height: number } | null {
+    let i = 2;
+    while (i + 9 < buf.length && buf[i] === 0xff) {
+        const marker = buf[i + 1];
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+            return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+        }
+        i += 2 + buf.readUInt16BE(i + 2);
+    }
+    return null;
+}
+
+/** The helper's combo as wtype arguments: ["-M", "ctrl", "-k", "Left", "-m", "ctrl"]. */
+export function wtypeKey(combo: string): string[] | null {
+    const key = xdotoolKey(combo);
+    if (!key) return null;
+    const parts = key.split('+');
+    const name = parts.pop() as string;
+    const mods = parts.map(m => (m === 'super' ? 'logo' : m));
+    return [...mods.flatMap(m => ['-M', m]), '-k', name, ...mods.flatMap(m => ['-m', m])];
+}
+
+function waylandScreen(first: VirtualPointer): LinuxScreen {
+    let pointer: VirtualPointer | null = first;
+    const ensure = async () => {
+        if (!pointer || pointer.closed) pointer = await connectVirtualPointer();
+        return pointer;
+    };
+    // The virtual pointer's absolute motion spans the whole output layout.
+    const layout = () => {
+        const all = screen.getAllDisplays().map(d => d.bounds);
+        const x = Math.min(...all.map(b => b.x));
+        const y = Math.min(...all.map(b => b.y));
+        return { x, y, width: Math.max(...all.map(b => b.x + b.width)) - x, height: Math.max(...all.map(b => b.y + b.height)) - y };
+    };
+    const moveTo = async (fx: number, fy: number, displayId?: number) => {
+        const p = await ensure();
+        const { d } = display(displayId);
+        const l = layout();
+        p.move(d.bounds.x - l.x + fx * d.bounds.width, d.bounds.y - l.y + fy * d.bounds.height, l.width, l.height);
+        return p;
+    };
+    const code = (b?: string) => (b === 'right' ? BTN_RIGHT : b === 'middle' ? BTN_MIDDLE : BTN_LEFT);
+    const click = async (p: VirtualPointer, c: number, times = 1) => {
+        for (let n = 0; n < times; n++) {
+            if (n) await new Promise(r => setTimeout(r, 30));
+            p.button(c, true);
+            p.button(c, false);
+        }
+    };
+
+    return {
+        async shot({ maxWidth, quality, displayId }) {
+            const { d } = display(displayId);
+            const b = d.bounds;
+            const s = Math.min(d.scaleFactor || 1, maxWidth / b.width);
+            const jpeg = await run(
+                'grim',
+                ['-t', 'jpeg', '-q', String(Math.round(quality * 100)), '-s', s.toFixed(3), '-g', `${b.x},${b.y} ${b.width}x${b.height}`, '-'],
+                { buffer: true }
+            );
+            const size = jpegSize(jpeg) ?? { width: Math.round(b.width * s), height: Math.round(b.height * s) };
+            return { data: jpeg.toString('base64'), ...size };
+        },
+        async input(args) {
+            switch (args.kind) {
+                case 'pointer': {
+                    const p = await moveTo(args.x, args.y, args.display_id);
+                    switch (args.action) {
+                        case 'down':
+                            return p.button(code(args.button), true);
+                        case 'up':
+                            return p.button(code(args.button), false);
+                        case 'click':
+                            return click(p, code(args.button));
+                        case 'double':
+                            return click(p, BTN_LEFT, 2);
+                        case 'right':
+                            return click(p, BTN_RIGHT);
+                        case 'middle':
+                            return click(p, BTN_MIDDLE);
+                    }
+                    return;
+                }
+                case 'scroll': {
+                    const p = await moveTo(args.x, args.y, args.display_id);
+                    // Natural direction in, wheel direction out: positive dy shows what is above.
+                    return p.scroll(-args.dx, -args.dy);
+                }
+                case 'key': {
+                    const keys = wtypeKey(args.key);
+                    if (!keys) throw new Error(`Unknown key: ${args.key}`);
+                    await run('wtype', keys);
+                    return;
+                }
+                case 'text': {
+                    // wtype types characters; line breaks go as Return presses.
+                    const lines = args.text.split('\n');
+                    for (const [i, line] of lines.entries()) {
+                        if (i) await run('wtype', ['-k', 'Return']);
+                        if (line) await run('wtype', ['--', line]);
+                    }
+                    return;
+                }
+            }
+        },
+        close() {
+            pointer?.close();
+            pointer = null;
+        },
     };
 }
