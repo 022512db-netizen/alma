@@ -107,6 +107,17 @@ extension View {
         }
     }
 
+    /// Reports whether the content has scrolled up past `distance` from its
+    /// top. Nothing before iOS 18, which cannot tell.
+    @ViewBuilder
+    func onScrolledPast(_ distance: CGFloat, _ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > distance } action: { _, past in action(past) }
+        } else {
+            self
+        }
+    }
+
     /// Reports whether the scroll view is moving (finger, fling or a
     /// programmatic scroll). Nothing before iOS 18, which cannot tell.
     @ViewBuilder

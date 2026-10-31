@@ -16,6 +16,9 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     var inHeading = false
     /// An image asset before the title, naming whose screen it is.
     var mark: String?
+    /// The heading has scrolled out of sight: the bar carries the title
+    /// again, small, so the screen never goes untitled.
+    var headingGone = false
 
     func body(content: Content) -> some View {
         content
@@ -23,8 +26,14 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     if inHeading {
-                        // Holds the place, or the bar draws the title itself.
-                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                        ZStack {
+                            // Holds the place, or the bar draws the title itself.
+                            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                            if headingGone {
+                                compact.transition(.opacity.combined(with: .offset(y: 4)))
+                            }
+                        }
+                        .animation(Motion.snappy, value: headingGone)
                     } else if menuShown {
                         Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, mark: mark) }
                             .buttonStyle(.plain)
@@ -36,6 +45,17 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     }
 
     private var route: TunnelRoute? { app.shownRoute }
+
+    /// The title as a pill between the bar's buttons. No road glyph: the
+    /// heading keeps that, and the pill stays a name.
+    @ViewBuilder private var compact: some View {
+        let label = RouteTitleLabel(title: title, chevron: menuShown, route: nil, mark: mark, pill: true)
+        if menuShown {
+            Menu { menu() } label: { label }.buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
 }
 
 private struct RouteTitleLabel: View {
@@ -44,18 +64,33 @@ private struct RouteTitleLabel: View {
     let route: TunnelRoute?
     var large = false
     var mark: String?
+    /// Small, on a capsule of the bar's glass.
+    var pill = false
 
     var body: some View {
+        if pill {
+            content
+                .padding(.leading, mark == nil ? 12 : 9)
+                .padding(.trailing, 12)
+                .frame(height: 34)
+                .floatingChrome(Capsule(), interactive: false)
+                .contentShape(Capsule())
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: large ? 7 : 5) {
             if let mark {
                 Image(mark)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: large ? 26 : 20, height: large ? 26 : 20)
+                    .frame(width: large ? 26 : pill ? 16 : 20, height: large ? 26 : pill ? 16 : 20)
                     .padding(.trailing, large ? 3 : 1)
                     .accessibilityHidden(true)
             }
-            Text(title).font(large ? .title2.weight(.bold) : .headline).lineLimit(1)
+            Text(title).font(large ? .title2.weight(.bold) : pill ? .subheadline.weight(.semibold) : .headline).lineLimit(1)
             if chevron {
                 Image(systemName: "chevron.down").font(.system(size: large ? 12 : 9, weight: .bold)).foregroundStyle(.secondary)
             }
@@ -116,7 +151,9 @@ extension View {
     }
 
     /// The same, the title opening `menu` while `menuShown`.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, mark: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark))
+    /// `headingGone` puts it back in the bar, small, once the heading has
+    /// scrolled away.
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone))
     }
 }

@@ -64,6 +64,8 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     @State private var creatingWorkspace = false
     @State private var editMode = EditMode.inactive
+    /// The sidebar's heading has scrolled up out of sight.
+    @State private var headingGone = false
 
     var body: some View {
         let agents = app.agents
@@ -75,6 +77,7 @@ struct AgentsHomeView: View {
             if sidebarSelection != nil {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
                     .listStyle(.sidebar)
+                    .onScrolledPast(40) { headingGone = $0 }
             } else {
                 // Rows straight on the page, no card behind them: the
                 // Needs-you cards are the only boxes, so they stand out.
@@ -98,7 +101,7 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: sidebarSelection != nil, mark: "HerdrMark") {
+        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: sidebarSelection != nil, headingGone: headingGone, mark: "HerdrMark") {
             spaceMenu(snapshot)
         }
         .navigationBarTitleDisplayMode(.inline)
