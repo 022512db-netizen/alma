@@ -470,10 +470,29 @@ final class AppModel {
         }
     }
 
+    /// Favorites the phone asked for that the Mac hasn't confirmed yet, as
+    /// thread → the state asked for. The row shows an outlined star meanwhile,
+    /// so a tap over a slow relay isn't left looking like nothing happened
+    /// (Discord: Been).
+    private(set) var pendingFavorites: [String: Bool] = [:]
+
+    /// Whether a thread is favorited, counting a change still on its way to the Mac.
+    func isFavorited(_ t: ChatThread) -> Bool {
+        pendingFavorites[t.id] ?? t.isFavorited
+    }
+
     func toggleFavorite(_ t: ChatThread) async {
         guard let api else { return }
-        try? await api.updateThread(t.id, fields: ["isFavorited": .bool(!t.isFavorited)])
-        if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i].isFavorited.toggle() }
+        let target = !isFavorited(t)
+        pendingFavorites[t.id] = target
+        do {
+            try await api.updateThread(t.id, fields: ["isFavorited": .bool(target)])
+            if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i].isFavorited = target }
+        } catch {
+            Log.app.error("toggleFavorite failed: \(error.localizedDescription)")
+        }
+        // A later tap owns the pending state now.
+        if pendingFavorites[t.id] == target { pendingFavorites[t.id] = nil }
     }
 
     private func upsert(_ t: ChatThread) {

@@ -451,7 +451,7 @@ extension ThreadsView {
     @ViewBuilder
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false) -> some View {
         rowLink(t.id) {
-            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil)
+            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id])
                 .pullProbe(probe) { pulled(to: $0) }
         }
         .listRowInsets(inCard ? Self.cardChatInsets : Self.chatInsets)
@@ -463,7 +463,7 @@ extension ThreadsView {
                 .disabled(!app.status.isOnline)
             Button { copyReference(t) } label: { Label("Copy Reference", systemImage: "at") }
             Button { Task { await app.toggleFavorite(t) } } label: {
-                Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star")
+                Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star")
             }
             Button(role: .destructive) { Task { await app.deleteThread(t.id) } } label: { Label("Delete", systemImage: "trash") }
         }
@@ -477,7 +477,7 @@ extension ThreadsView {
             Button {
                 Haptics.selection()
                 Task { await app.toggleFavorite(t) }
-            } label: { Label(t.isFavorited ? "Unfavorite" : "Favorite", systemImage: t.isFavorited ? "star.slash" : "star") }
+            } label: { Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star") }
             .tint(.orange)
         }
         // In an iPad's sidebar the system draws the picked row's highlight.
@@ -561,12 +561,17 @@ struct GroupHeader: View {
 struct ThreadRow: View {
     let thread: ChatThread
     var project: String? = nil
+    /// A favorite change the Mac hasn't confirmed: the state asked for.
+    var favoritePending: Bool? = nil
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    if thread.isFavorited {
+                    // Outlined while the change is on its way, filled once the Mac has it.
+                    if favoritePending != nil {
+                        Image(systemName: "star").font(.caption2).foregroundStyle(.orange)
+                    } else if thread.isFavorited {
                         Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange)
                     }
                     Text(thread.displayTitle)
