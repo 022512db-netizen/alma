@@ -295,4 +295,13 @@ final class SimulatorLiveModel {
     func appearance(dark: Bool) {
         send(["type": "appearance", "value": .string(dark ? "dark" : "light")])
     }
+
+    /// A quarter turn to the left; the picture comes back turned, its viewport too.
+    func rotate() {
+        send(["type": "rotate", "dir": "left"])
+    }
+
+    func shake() {
+        send(["type": "shake"])
+    }
 }

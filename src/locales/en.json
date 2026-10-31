@@ -4940,6 +4940,8 @@
             "openLocal": "Open Simulator",
             "home": "Home (⌘⇧H)",
             "screenshot": "Screenshot (⌘S)",
+            "rotate": "Rotate (⌘← ⌘→)",
+            "shake": "Shake (⌃⌘Z)",
             "popOut": "Pop out",
             "dock": "Dock beside the chat",
             "close": "Close",

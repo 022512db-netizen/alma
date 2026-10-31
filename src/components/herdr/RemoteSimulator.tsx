@@ -5,7 +5,7 @@
 // The desktop counterpart of the iOS app's SimulatorFullView.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Camera, Check, Circle, Loader2, PanelRightClose, Pin, PictureInPicture2, Smartphone, X } from 'lucide-react';
+import { Camera, Check, Circle, Loader2, PanelRightClose, Pin, PictureInPicture2, RotateCcw, Smartphone, Vibrate, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -72,7 +72,9 @@ async function snapshot(video: HTMLVideoElement | null, still: string | null): P
     return canvas.toDataURL('image/png');
 }
 
-function useFingerInput(live: SimulatorLive | null, onShortcut: (name: 'home' | 'screenshot') => void) {
+type SimulatorAction = 'home' | 'screenshot' | 'rotateLeft' | 'rotateRight' | 'shake';
+
+function useFingerInput(live: SimulatorLive | null, onShortcut: (name: SimulatorAction) => void) {
     const surface = useRef<HTMLDivElement>(null);
     const typing = useRef<HTMLTextAreaElement>(null);
     const down = useRef<number | null>(null);
@@ -183,6 +185,17 @@ function useFingerInput(live: SimulatorLive | null, onShortcut: (name: 'home' | 
                 onShortcut('screenshot');
                 return;
             }
+            // Simulator.app's: ⌘← ⌘→ turn the device, ⌃⌘Z shakes it.
+            if (n.metaKey && !n.shiftKey && !n.altKey && (n.code === 'ArrowLeft' || n.code === 'ArrowRight')) {
+                e.preventDefault();
+                onShortcut(n.code === 'ArrowLeft' ? 'rotateLeft' : 'rotateRight');
+                return;
+            }
+            if (n.metaKey && n.ctrlKey && n.code === 'KeyZ') {
+                e.preventDefault();
+                onShortcut('shake');
+                return;
+            }
             if (n.metaKey && !n.shiftKey && n.code === 'KeyV') {
                 // What is copied here, pasted there.
                 e.preventDefault();
@@ -233,7 +246,7 @@ function SimulatorScreen({
     state: SimulatorLiveState;
     hostName: string;
     autoFocus: boolean;
-    onShortcut: (name: 'home' | 'screenshot') => void;
+    onShortcut: (name: SimulatorAction) => void;
     videoRef: React.RefObject<HTMLVideoElement>;
     className?: string;
 }) {
@@ -347,14 +360,22 @@ function SimulatorScreen({
     );
 }
 
-/** ⌂ and ⌘S, the same from the header and from the keyboard. */
+/** ⌂, ⌘S, turning and shaking: the same from the header and from the keyboard. */
 function useSimulatorActions(live: SimulatorLive | null, name: string, popped = false) {
     const { t } = useI18n();
     const video = useRef<HTMLVideoElement>(null);
     const stillRef = useRef<string | null>(null);
-    const act = (what: 'home' | 'screenshot') => {
+    const act = (what: SimulatorAction) => {
         if (what === 'home') {
             live?.input({ type: 'button', name: 'home' });
+            return;
+        }
+        if (what === 'rotateLeft' || what === 'rotateRight') {
+            live?.input({ type: 'rotate', dir: what === 'rotateLeft' ? 'left' : 'right' });
+            return;
+        }
+        if (what === 'shake') {
+            live?.input({ type: 'shake' });
             return;
         }
         void (async () => {
@@ -475,7 +496,8 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
                 onPointerDown={startResize}
                 className="absolute inset-y-0 -left-[3px] z-10 w-[6px] cursor-col-resize hover:bg-foreground/10"
             />
-            <div className="flex h-12 shrink-0 items-center gap-1 pr-2.5 pl-3">
+            {/* Its buttons never take the keyboard: keys stay with the simulator. */}
+            <div className="flex h-12 shrink-0 items-center gap-1 pr-2.5 pl-3" onMouseDown={e => e.preventDefault()}>
                 <SimulatorPicker
                     backend={backend}
                     current={target.udid}
@@ -499,6 +521,12 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
                     onClick={() => act('screenshot')}
                 >
                     <Camera className="size-3.5" />
+                </Button>
+                <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('herdr.simulator.rotate')} onClick={() => act('rotateLeft')}>
+                    <RotateCcw className="size-3.5" />
+                </Button>
+                <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('herdr.simulator.shake')} onClick={() => act('shake')}>
+                    <Vibrate className="size-3.5" />
                 </Button>
                 {window.almaSimulator && (
                     <Button
@@ -565,7 +593,7 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
                     <span className="text-white/60"> · {hostName}</span>
                 </span>
                 <span className="flex-1" />
-                <div className="flex items-center gap-0.5 [-webkit-app-region:no-drag]">
+                <div className="flex items-center gap-0.5 [-webkit-app-region:no-drag]" onMouseDown={e => e.preventDefault()}>
                     <Button
                         size="icon-xs"
                         variant="ghost"
@@ -583,6 +611,24 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
                         onClick={() => act('screenshot')}
                     >
                         <Camera className="size-3.5" />
+                    </Button>
+                    <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        className="text-white/80 hover:bg-white/15 hover:text-white"
+                        title={t('herdr.simulator.rotate')}
+                        onClick={() => act('rotateLeft')}
+                    >
+                        <RotateCcw className="size-3.5" />
+                    </Button>
+                    <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        className="text-white/80 hover:bg-white/15 hover:text-white"
+                        title={t('herdr.simulator.shake')}
+                        onClick={() => act('shake')}
+                    >
+                        <Vibrate className="size-3.5" />
                     </Button>
                     <Button
                         size="icon-xs"

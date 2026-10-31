@@ -11,13 +11,16 @@
 //   {"t":"touch","phase":"down"|"move"|"up","x":0..1,"y":0..1}
 //   {"t":"button","name":"home"|"lock"|"side"|"siri","phase":"down"|"up"|"press"}
 //   {"t":"key","usage":<HID page 7 usage>,"phase":"down"|"up"|"press","mods":[usage...]}
+//   {"t":"orientation","value":1..4}   portrait, upside down, landscape left, landscape right
 //   {"t":"frame"}   send the current screen again
 // The process ends when stdin closes or the device stops being booted.
 //
 // Everything goes through Xcode's private CoreSimulator and SimulatorKit
 // frameworks, loaded at run time: the framebuffer is an IOSurface the
 // simulator renders into, and input is Indigo HID messages, the same ones
-// Simulator.app sends for its mouse and keyboard.
+// Simulator.app sends for its mouse and keyboard. Rotation is a GSEvent to
+// SpringBoard's PurpleWorkspacePort; the framebuffer stays portrait, so the
+// picture is turned here and touches are turned back.
 
 #import <AppKit/AppKit.h>
 #import <CoreImage/CoreImage.h>
@@ -25,6 +28,7 @@
 #import <IOSurface/IOSurface.h>
 #import <ImageIO/ImageIO.h>
 #import <dlfcn.h>
+#import <mach/mach.h>
 #import <objc/message.h>
 #import <unistd.h>
 
@@ -132,6 +136,48 @@ static id mainScreen(void) {
     return nil;
 }
 
+// ---- orientation ----
+
+// UIDeviceOrientation: 1 portrait, 2 upside down, 3 landscape left (turned
+// counterclockwise), 4 landscape right. The picture is the framebuffer
+// turned the same way, in quarter turns counterclockwise.
+static int orientation = 1;
+static int quarterTurns(void) {
+    switch (orientation) {
+    case 2: return 2;
+    case 3: return 1;
+    case 4: return 3;
+    default: return 0;
+    }
+}
+
+/// A point on the turned picture, 0…1 from the top left, on the framebuffer.
+static CGPoint unturn(double u, double v) {
+    switch (quarterTurns()) {
+    case 1: return CGPointMake(1 - v, u);
+    case 2: return CGPointMake(1 - u, 1 - v);
+    case 3: return CGPointMake(v, 1 - u);
+    default: return CGPointMake(u, v);
+    }
+}
+
+// The wire format idb documents for Simulator.app's sendPurpleEvent:.
+static BOOL sendOrientation(int value) {
+    mach_port_t port = ((mach_port_t(*)(id, SEL, id, NSError **))objc_msgSend)(device, NSSelectorFromString(@"lookup:error:"), @"PurpleWorkspacePort", nil);
+    if (!port) return NO;
+    uint8_t buf[112] = {0};
+    mach_msg_header_t *header = (mach_msg_header_t *)buf;
+    header->msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
+    header->msgh_size = 108;
+    header->msgh_remote_port = port;
+    header->msgh_id = 0x7B;
+    uint32_t type = 50 | 0x20000, size = 4, payload = (uint32_t)value; // GSEventTypeDeviceOrientationChanged | host flag
+    memcpy(buf + 0x18, &type, 4);
+    memcpy(buf + 0x48, &size, 4);
+    memcpy(buf + 0x4C, &payload, 4);
+    return mach_msg(header, MACH_SEND_MSG | MACH_SEND_TIMEOUT, header->msgh_size, 0, MACH_PORT_NULL, 2000, MACH_PORT_NULL) == KERN_SUCCESS;
+}
+
 // ---- input ----
 
 static void sendMsg(void *msg) {
@@ -158,7 +204,7 @@ static const double MIN_TOUCH_SECONDS = 0.04;
 static CFAbsoluteTime touchDownAt = 0;
 
 static void touch(double x, double y, NSString *phase) {
-    CGPoint p = CGPointMake(x, y);
+    CGPoint p = unturn(x, y);
     BOOL up = [phase isEqual:@"up"];
     if (up) {
         double held = CFAbsoluteTimeGetCurrent() - touchDownAt;
@@ -229,6 +275,11 @@ static void encodeFrame(void) {
         IOSurfaceRef surface = (__bridge IOSurfaceRef)[screen performSelector:@selector(framebufferSurface)];
         if (surface) {
             CIImage *img = [CIImage imageWithIOSurface:surface];
+            int turns = quarterTurns();
+            if (turns) {
+                img = [img imageByApplyingTransform:CGAffineTransformMakeRotation(turns * M_PI_2)];
+                img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-img.extent.origin.x, -img.extent.origin.y)];
+            }
             CGSize size = img.extent.size;
             double scale = MIN(1.0, maxEdge / MAX(size.width, size.height));
             if (scale < 1) img = [img imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
@@ -278,6 +329,19 @@ static void handleLine(NSData *line) {
     NSString *phase = [msg[@"phase"] isKindOfClass:NSString.class] ? msg[@"phase"] : @"press";
     if ([t isEqual:@"frame"]) {
         dispatch_async(encodeQueue, ^{ requestFrame(); });
+        return;
+    }
+    if ([t isEqual:@"orientation"]) {
+        int value = [msg[@"value"] isKindOfClass:NSNumber.class] ? [msg[@"value"] intValue] : 1;
+        if (value < 1 || value > 4) return;
+        dispatch_async(inputQueue, ^{
+            if (!sendOrientation(value)) emit(@{ @"type" : @"error", @"message" : @"The simulator did not take the rotation" });
+            // The picture turns with the next frame, which the rotation itself damages.
+            dispatch_async(encodeQueue, ^{
+                orientation = value;
+                requestFrame();
+            });
+        });
         return;
     }
     dispatch_async(inputQueue, ^{

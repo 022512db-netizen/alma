@@ -4924,6 +4924,8 @@
             "openLocal": "打开 Simulator",
             "home": "主屏幕 (⌘⇧H)",
             "screenshot": "截图 (⌘S)",
+            "rotate": "旋转 (⌘← ⌘→)",
+            "shake": "摇一摇 (⌃⌘Z)",
             "popOut": "弹出为窗口",
             "dock": "停靠到对话旁边",
             "close": "关闭",

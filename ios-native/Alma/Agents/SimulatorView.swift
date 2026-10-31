@@ -309,6 +309,8 @@ struct SimulatorFullView: View {
                     chip("Switch", "arrow.left.arrow.right") { onSwitch() }
                     chip("App Switcher", "square.stack") { live.button("switcher") }
                     chip("Lock", "lock") { live.button("lock") }
+                    chip("Rotate", "rotate.left") { live.rotate() }
+                    chip("Shake", "iphone.radiowaves.left.and.right") { live.shake() }
                     chip(dark ? "Light" : "Dark", dark ? "sun.max" : "moon") {
                         dark.toggle()
                         live.appearance(dark: dark)

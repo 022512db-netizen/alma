@@ -109,13 +109,23 @@ export function registerSimulatorWindowIpc(opts: Options): void {
         return win.isAlwaysOnTop();
     });
 
-    // The page knows the device's real shape once the first frame arrives.
+    // The page knows the device's real shape once the first frame arrives, and
+    // again whenever the device turns: the long edge stays, around the same centre.
     ipcMain.handle('simulator-window-shape', (e, width: unknown, height: unknown) => {
         const win = BrowserWindow.fromWebContents(e.sender);
         if (!win || win === opts.mainWindow() || typeof width !== 'number' || typeof height !== 'number' || width <= 0 || height <= 0) return false;
-        const [, h] = win.getContentSize();
+        const [w, h] = win.getContentSize();
+        const long = Math.max(w, h);
+        const next = width >= height ? { w: long, h: Math.round((long * height) / width) } : { w: Math.round((long * width) / height), h: long };
+        if (Math.abs(next.w - w) <= 1 && Math.abs(next.h - h) <= 1) return true;
+        const bounds = win.getBounds();
+        const cx = bounds.x + bounds.width / 2;
+        const cy = bounds.y + bounds.height / 2;
         win.setAspectRatio(width / height);
-        win.setContentSize(Math.round((h * width) / height), h);
+        win.setMinimumSize(width >= height ? 300 : 180, width >= height ? 180 : 300);
+        win.setContentSize(next.w, next.h);
+        const [ow, oh] = win.getSize();
+        win.setPosition(Math.round(cx - ow / 2), Math.round(cy - oh / 2));
         return true;
     });
 

@@ -4806,6 +4806,8 @@
             "openLocal": "Simulator を開く",
             "home": "ホーム (⌘⇧H)",
             "screenshot": "スクリーンショット (⌘S)",
+            "rotate": "回転 (⌘← ⌘→)",
+            "shake": "シェイク (⌃⌘Z)",
             "popOut": "別ウインドウで開く",
             "dock": "チャットの横に戻す",
             "close": "閉じる",

@@ -24,6 +24,8 @@
  *                   {type:'key', usage, phase?, mods?}                 // HID keyboard page usages
  *                   {type:'text', text}                                // pasted, so any IME is bypassed
  *                   {type:'appearance', value:'light'|'dark'}
+ *                   {type:'rotate', dir:'left'|'right'}                // a quarter turn, as Simulator.app's ⌘← / ⌘→
+ *                   {type:'shake'}
  *                   {type:'frame'}                                     // resend the current screen
  *                   {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  */
@@ -66,6 +68,28 @@ const TEXT_MAX_CHARS = 64 * 1024;
 // HID keyboard usages for ⌘V.
 const USAGE_V = 25;
 const USAGE_LEFT_GUI = 227;
+
+// ---- orientation ----
+
+// UIDeviceOrientation, per simulator rather than per socket: the phone and the
+// desktop watching the same simulator see it turned the same way.
+// 1 portrait, 2 upside down, 3 landscape left, 4 landscape right.
+const orientations = new Map<string, number>();
+const orientationListeners = new Map<string, Set<(value: number) => void>>();
+const TURN_LEFT: Record<number, number> = { 1: 3, 3: 2, 2: 4, 4: 1 };
+const TURN_RIGHT: Record<number, number> = { 1: 4, 4: 2, 2: 3, 3: 1 };
+
+/** A quarter turn. iPhone apps never take upside down, so a phone turns on past it, as a real one does. */
+export function nextOrientation(current: number, dir: 'left' | 'right', family: SimulatorDevice['family']): number {
+    const turn = dir === 'left' ? TURN_LEFT : TURN_RIGHT;
+    const next = turn[current] ?? 1;
+    return next === 2 && family === 'iPhone' ? turn[next] : next;
+}
+
+function setOrientation(udid: string, value: number): void {
+    orientations.set(udid, value);
+    for (const listener of orientationListeners.get(udid) ?? []) listener(value);
+}
 
 // ---- simctl ----
 
@@ -170,7 +194,7 @@ function resolveSimTool(): string | null {
 
 /** SimTool's stdout: u32 length, u8 kind, then a frame (u16 w, u16 h, JPEG) or a JSON event. */
 function readRecords(child: ChildProcess, onFrame: (jpeg: Buffer, width: number, height: number) => void, onEvent: (event: Record<string, unknown>) => void) {
-    let buf = Buffer.alloc(0);
+    let buf: Buffer = Buffer.alloc(0);
     child.stdout?.on('data', (chunk: Buffer) => {
         buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
         while (buf.length >= 4) {
@@ -205,6 +229,7 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
     let rtcConnected = false;
     let rtcGeneration = 0;
     let lastError = '';
+    let family: SimulatorDevice['family'] = 'other';
 
     const send = (msg: Record<string, unknown>) => {
         if (closed || ws.readyState !== ws.OPEN) return;
@@ -256,6 +281,9 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
             stdio: ['pipe', 'pipe', 'pipe'],
         });
         tool = child;
+        // A new SimTool starts portrait: tell it how the simulator is turned.
+        const turned = orientations.get(udid) ?? 1;
+        if (turned !== 1) command({ t: 'orientation', value: turned });
         child.stderr?.on('data', d => console.warn('[simulator-live] SimTool:', String(d).trim()));
         child.stdin?.on('error', () => undefined);
         readRecords(child, onFrame, event => {
@@ -272,6 +300,7 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
                     send({ type: 'viewport', width: event.width, height: event.height, pixelWidth: event.pixelWidth, pixelHeight: event.pixelHeight });
                     break;
                 case 'gone':
+                    orientations.delete(udid);
                     status('gone');
                     break;
                 case 'error':
@@ -337,6 +366,13 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
                 if (msg.value === 'light' || msg.value === 'dark') {
                     void simctl(['ui', udid, 'appearance', msg.value]).catch(e => sendError(e instanceof Error ? e.message : String(e)));
                 }
+                break;
+            case 'rotate':
+                if (msg.dir === 'left' || msg.dir === 'right') setOrientation(udid, nextOrientation(orientations.get(udid) ?? 1, msg.dir, family));
+                break;
+            case 'shake':
+                // What Simulator.app's Device ▸ Shake posts.
+                void simctl(['notify_post', udid, 'com.apple.UIKit.SimulatorShake']).catch(e => sendError(e instanceof Error ? e.message : String(e)));
                 break;
             case 'frame':
                 if (latestFrame) {
@@ -482,7 +518,10 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
             return;
         }
         name = device.name;
+        family = device.family;
         if (device.state !== 'Booted') {
+            // A simulator boots upright.
+            orientations.delete(udid);
             status('booting');
             try {
                 await bootSimulator(udid);
@@ -493,6 +532,10 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
         }
         if (!closed) startTool(JPEG_QUALITY);
     };
+    const onOrientation = (value: number) => command({ t: 'orientation', value });
+    let listeners = orientationListeners.get(udid);
+    if (!listeners) orientationListeners.set(udid, (listeners = new Set()));
+    listeners.add(onOrientation);
     void open();
 
     ws.on('message', raw => {
@@ -507,6 +550,8 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
 
     ws.on('close', () => {
         closed = true;
+        listeners.delete(onOrientation);
+        if (!listeners.size) orientationListeners.delete(udid);
         if (pendingFlush) clearTimeout(pendingFlush);
         stopRtc('closed');
         tool?.kill();

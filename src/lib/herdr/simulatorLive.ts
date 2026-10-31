@@ -41,7 +41,9 @@ export type SimulatorInput =
     | { type: 'button'; name: 'home' | 'lock' | 'side' | 'siri' | 'switcher' }
     | { type: 'key'; usage: number; mods?: number[] }
     | { type: 'text'; text: string }
-    | { type: 'appearance'; value: 'light' | 'dark' };
+    | { type: 'appearance'; value: 'light' | 'dark' }
+    | { type: 'rotate'; dir: 'left' | 'right' }
+    | { type: 'shake' };
 
 /** The simulators the computer can run, booted ones first. */
 export function useSimulators(backend: HerdrBackend | null) {
