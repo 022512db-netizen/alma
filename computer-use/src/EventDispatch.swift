@@ -423,7 +423,7 @@ enum EventDispatch {
         // own one (CPS promotion) is focus theft, so it is never done here.
         if try typeTextViaFocusedAXElement(text, pid: pid) { return }
         if let presses = try? KeyboardLayoutTranslator.keyPresses(for: text) {
-            try typeKeyPresses(presses, pid: pid)
+            try typeKeyPresses(presses, text: text, pid: pid)
             return
         }
         try typeUnicodeText(text, pid: pid)
@@ -465,7 +465,7 @@ enum EventDispatch {
 
     static func typePhysicalText(_ text: String, pid: pid_t) throws {
         let presses = try KeyboardLayoutTranslator.keyPresses(for: text)
-        try typeKeyPresses(presses, pid: pid)
+        try typeKeyPresses(presses, text: text, pid: pid)
     }
 
     static func typeUnicodeText(_ text: String, pid: pid_t) throws {
@@ -499,7 +499,7 @@ enum EventDispatch {
         }
     }
 
-    private static func typeKeyPresses(_ presses: [KeyboardLayoutTranslator.KeyPress], pid: pid_t) throws {
+    private static func typeKeyPresses(_ presses: [KeyboardLayoutTranslator.KeyPress], text: String, pid: pid_t) throws {
         try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
@@ -514,7 +514,7 @@ enum EventDispatch {
             // the fallback for targets with no writable AX element, and they
             // only land if the app already owns the keyboard — type_text
             // verifies and reports honestly when they don't.
-            for press in presses {
+            for (press, character) in zip(presses, text) {
                 guard
                     let down = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: true),
                     let up = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: false)
@@ -524,6 +524,13 @@ enum EventDispatch {
                 if !press.flags.isEmpty {
                     down.flags = press.flags
                     up.flags = press.flags
+                    // Flags set after creation don't change the characters
+                    // the event carries ("a" for a shifted A); set them too.
+                    let utf16 = Array(String(character).utf16)
+                    utf16.withUnsafeBufferPointer { buf in
+                        down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                        up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                    }
                 }
                 post(down, toPid: pid)
                 post(up, toPid: pid)

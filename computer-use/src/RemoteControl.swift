@@ -191,7 +191,7 @@ enum RemoteControl {
         // produce (CJK from the phone keyboard, emoji) go as unicode
         // payload events, which every Cocoa text view accepts.
         if let presses = try? KeyboardLayoutTranslator.keyPresses(for: text) {
-            for press in presses {
+            for (press, character) in zip(presses, text) {
                 guard
                     let down = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: true),
                     let up = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: false)
@@ -199,6 +199,14 @@ enum RemoteControl {
                 if !press.flags.isEmpty {
                     down.flags = press.flags
                     up.flags = press.flags
+                    // The event's characters were worked out when it was
+                    // created, with no shift held, so "A" would still type
+                    // "a" (Discord: ylorn). Carry the character itself.
+                    let utf16 = Array(String(character).utf16)
+                    utf16.withUnsafeBufferPointer { buf in
+                        down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                        up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                    }
                 }
                 post(down)
                 post(up)
