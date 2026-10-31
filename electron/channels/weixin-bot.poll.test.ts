@@ -55,3 +55,56 @@ describe('WeixinBot getupdates loop', () => {
         expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(11);
     });
 });
+
+describe('WeixinBot QR login status', () => {
+    let bot: WeixinBot;
+    // Answers like the long poll: holds the request for `holdMs`, and honours aborts.
+    const longPoll = (holdMs: number, body: Record<string, unknown>) =>
+        vi.fn(
+            (_url: string, init: { signal: AbortSignal }) =>
+                new Promise<Response>((resolve, reject) => {
+                    const timer = setTimeout(() => resolve(new Response(JSON.stringify(body))), holdMs);
+                    init.signal.addEventListener('abort', () => {
+                        clearTimeout(timer);
+                        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+                    });
+                })
+        );
+
+    beforeEach(async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(JSON.stringify({ ret: 0, qrcode: 'qr1', qrcode_img_content: 'https://qr/1' })))
+        );
+        bot = new WeixinBot(vi.fn());
+        await bot.startLogin();
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
+
+    it('waits out the 30s long poll instead of aborting it', async () => {
+        vi.stubGlobal('fetch', longPoll(30_000, { errcode: 0, errmsg: '', status: 'scaned' }));
+        const status = bot.pollLoginStatus();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect((await status).status).toBe('scaned');
+        expect(bot.isLoginInProgress()).toBe(true);
+    });
+
+    it('treats a poll that outlives its timeout as no scan yet', async () => {
+        vi.stubGlobal('fetch', longPoll(10 * 60_000, {}));
+        const status = bot.pollLoginStatus();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect((await status).status).toBe('wait');
+    });
+
+    it('lets a cancelled login start over with a new QR', async () => {
+        bot.cancelLogin();
+        expect(bot.isLoginInProgress()).toBe(false);
+        await bot.startLogin();
+        expect(bot.isLoginInProgress()).toBe(true);
+    });
+});

@@ -133,6 +133,9 @@ const ITEM_TYPE_VOICE = 3;
 const ITEM_TYPE_FILE = 4;
 const ITEM_TYPE_VIDEO = 5;
 const QR_FETCH_TIMEOUT_MS = 15_000;
+// get_qrcode_status is a long poll that holds the request for about 30s, so
+// its timeout must outlast that, and a timeout means "no scan yet" (Discord: yuancjun).
+const QR_STATUS_TIMEOUT_MS = 45_000;
 
 // ── Logging ──
 
@@ -218,9 +221,9 @@ function loadCursor(): string {
 
 // ── API Client ──
 
-async function apiGet(url: string, headers?: Record<string, string>): Promise<any> {
+async function apiGet(url: string, headers?: Record<string, string>, timeoutMs = QR_FETCH_TIMEOUT_MS): Promise<any> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), QR_FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
         const res = await fetch(url, {
             method: 'GET',
@@ -432,9 +435,17 @@ export class WeixinBot {
 
     async pollLoginStatus(): Promise<QrStatusResponse> {
         if (!this.qrToken) throw new Error('No QR token');
-        const resp: QrStatusResponse = await apiGet(`${WEIXIN_API_BASE}/ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(this.qrToken)}`, {
-            'iLink-App-ClientVersion': '1',
-        });
+        let resp: QrStatusResponse;
+        try {
+            resp = await apiGet(
+                `${WEIXIN_API_BASE}/ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(this.qrToken)}`,
+                { 'iLink-App-ClientVersion': '1' },
+                QR_STATUS_TIMEOUT_MS
+            );
+        } catch (err) {
+            if ((err as Error)?.name === 'AbortError') return { errcode: 0, errmsg: '', status: 'wait' };
+            throw err;
+        }
 
         if (resp.status === 'confirmed') {
             const creds: WeixinCredentials = {
@@ -1103,6 +1114,12 @@ export class WeixinBot {
 
     isLoginInProgress(): boolean {
         return this.loginInProgress;
+    }
+
+    /** Give up on the current QR, so the next connect starts a fresh login. */
+    cancelLogin(): void {
+        this.loginInProgress = false;
+        this.qrExpired = true;
     }
 
     getStatus() {

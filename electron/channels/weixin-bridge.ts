@@ -181,8 +181,22 @@ export class WeixinBridge {
             this.connectWebSocket();
         }
         // Poll until login confirmed, then start message loop
+        let failures = 0;
         while (this.bot.isLoginInProgress()) {
-            const status = await this.bot.pollLoginStatus();
+            let status;
+            try {
+                status = await this.bot.pollLoginStatus();
+                failures = 0;
+            } catch (err) {
+                // A login that stops polling must not stay "in progress", or every
+                // later connect reuses its expired QR until the server restarts.
+                if (++failures >= 3) {
+                    this.bot.cancelLogin();
+                    throw err;
+                }
+                await new Promise(r => setTimeout(r, 2000));
+                continue;
+            }
             if (status.status === 'confirmed') {
                 debugLog('[WeixinBridge] Login confirmed, starting bot');
                 await this.bot.start();
