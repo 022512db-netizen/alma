@@ -19,6 +19,8 @@ const BTN_LEFT = 0x110;
 const BTN_RIGHT = 0x111;
 const BTN_MIDDLE = 0x112;
 const FIRST_FRAME_WAIT_MS = 5_000;
+/** The helper answers a shot at once; past this it is stuck. */
+const SHOT_REPLY_MS = 5_000;
 
 const KEYSYMS: Record<string, number> = {
     Return: 0xff0d,
@@ -217,6 +219,11 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                     const reply = await new Promise<{ header: Record<string, unknown>; data: Buffer } | null>(res => {
                         shots.push(res);
                         send({ cmd: 'shot' });
+                        setTimeout(() => {
+                            if (!shots.includes(res)) return;
+                            fail(new Error('The screen sharing helper stopped answering'));
+                            close();
+                        }, SHOT_REPLY_MS).unref();
                     });
                     if (failure) throw failure;
                     if (reply) {

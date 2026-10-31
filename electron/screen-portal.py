@@ -27,7 +27,14 @@ import os
 import random
 import sys
 
-import gi
+# The protocol gets its own copy of stdout; fd 1 itself goes to stderr.
+# GLib, GStreamer and PipeWire write some log lines to stdout, and one
+# landing inside a frame's bytes threw the reader off for good: the phone
+# sat on a spinner with no error (KDE Plasma).
+out = os.fdopen(os.dup(1), "wb")
+os.dup2(2, 1)
+
+import gi  # noqa: E402
 
 gi.require_version("Gst", "1.0")
 from gi.repository import Gio, GLib, Gst  # noqa: E402
@@ -54,8 +61,8 @@ sent_seq = 0
 
 def emit(msg, payload=b""):
     try:
-        sys.stdout.buffer.write(json.dumps(msg).encode() + b"\n" + payload)
-        sys.stdout.buffer.flush()
+        out.write(json.dumps(msg).encode() + b"\n" + payload)
+        out.flush()
     except BrokenPipeError:
         loop.quit()
 
