@@ -253,6 +253,25 @@ describe('HerdrCoreSource', () => {
         expect(snap.workspaces).toEqual([expect.objectContaining({ label: 'App' })]);
     });
 
+    it("finds Claude's session by folder when hc reports the shell's pid (Discord: Laute)", async () => {
+        const sessions = path.join(dir, '.claude', 'sessions');
+        fs.mkdirSync(sessions, { recursive: true });
+        // The live claude.exe in the shell: this test's own pid stands in for it.
+        fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'live1234-0000', cwd: '/work/app' }));
+        fs.writeFileSync(path.join(sessions, '999999999.json'), JSON.stringify({ pid: 999999999, sessionId: 'dead1234-0000', cwd: '/work/app' }));
+        const labels = { 'herdr.space': 'sp1' };
+        core.terminals.set('t1', claude('t1', { labels, foreground: { pid: 7, name: 'claude', argv: ['claude'], cwd: '/work/app' } }));
+        core.terminals.set('t2', claude('t2', { labels, foreground: { pid: 8, name: 'claude', argv: ['claude'], cwd: '/work/other' } }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        expect(snap.panes).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'live1234-0000' } }),
+                expect.objectContaining({ pane_id: 'hc:t2', agent_session: null }),
+            ])
+        );
+    });
+
     it('finds the session a resumed pi is in: the one written to last in its folder', async () => {
         const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
         fs.mkdirSync(sessions, { recursive: true });

@@ -84,6 +84,8 @@ export class HerdrCoreSource {
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
     private claudeFiles = new Map<number, { mtime: number; id: string | null }>();
+    /** Claude sessions found by folder for terminals whose pid has no session file, by address. */
+    private claudeByFolder = new Map<string, string>();
 
     constructor(
         readonly client: HerdrCoreClient,
@@ -114,7 +116,7 @@ export class HerdrCoreSource {
     /** The agent session in a terminal: Claude Code says so by pid; others were found and labelled. */
     sessionOf(t: CoreTerminal, agent: string | null): AgentSession | null {
         if (agent === 'claude') {
-            const id = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
+            const id = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0) ?? this.claudeByFolder.get(t.address);
             return id ? { agent: 'claude', kind: 'id', value: id } : null;
         }
         const label = t.labels?.[SESSION_LABEL];
@@ -141,11 +143,53 @@ export class HerdrCoreSource {
     }
 
     /**
+     * Claude terminals whose foreground pid has no session file: on Windows
+     * hc reports the shell, not the claude.exe running in it (Discord: Laute).
+     * Their session is the live Claude's in the same folder that no other
+     * terminal has, when exactly one fits.
+     */
+    private findClaudeByFolder(terminals: CoreTerminal[]): void {
+        this.claudeByFolder.clear();
+        const claudes = terminals.filter(t => (t.state === 'live' || t.state === undefined) && coreAgentOf(t) === 'claude');
+        const direct = new Set(claudes.map(t => this.claudeSession(t.foreground?.pid ?? t.pid ?? 0)).filter(Boolean));
+        const missing = claudes.filter(t => !this.claudeSession(t.foreground?.pid ?? t.pid ?? 0));
+        if (missing.length === 0) return;
+        const dir = path.join(this.home, '.claude', 'sessions');
+        let names: string[];
+        try {
+            names = fs.readdirSync(dir).filter(n => /^\d+\.json$/.test(n));
+        } catch {
+            return;
+        }
+        const live: { id: string; cwd: string }[] = [];
+        for (const name of names) {
+            const pid = Number(name.slice(0, -5));
+            if (!pidAlive(pid)) continue;
+            const id = this.claudeSession(pid);
+            if (!id || direct.has(id)) continue;
+            try {
+                const cwd = (JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as { cwd?: unknown }).cwd;
+                if (typeof cwd === 'string') live.push({ id, cwd: samePath(cwd) });
+            } catch {
+                /* being rewritten */
+            }
+        }
+        const fits = new Map(missing.map(t => [t.address, live.filter(s => s.cwd === samePath(t.foreground?.cwd || t.cwd || ''))] as const));
+        for (const [address, list] of fits) {
+            if (list.length !== 1) continue;
+            const id = list[0].id;
+            if ([...fits].some(([other, l]) => other !== address && l.some(s => s.id === id))) continue;
+            this.claudeByFolder.set(address, id);
+        }
+    }
+
+    /**
      * Codex and pi don't say which session they are in. Codex's rollout and
      * pi's session file name the folder and when they began, which picks the
      * terminal out; the answer is put on the terminal as a label.
      */
     private findSessions(terminals: CoreTerminal[]): void {
+        this.findClaudeByFolder(terminals);
         const live = terminals.filter(t => t.state === 'live' || t.state === undefined);
         const panes = live.map(t => {
             const agent = coreAgentOf(t);
@@ -483,3 +527,21 @@ export function isCoreCall(params: unknown, started: (name: string) => boolean =
 }
 
 export { isCoreId };
+
+function pidAlive(pid: number): boolean {
+    if (!pid) return false;
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (err) {
+        // EPERM: it runs, as another user.
+        return (err as NodeJS.ErrnoException).code === 'EPERM';
+    }
+}
+
+/** A folder as one string whatever the separators, and on Windows whatever the case. */
+function samePath(p: string): string {
+    if (!p) return '';
+    const resolved = path.resolve(p).replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
