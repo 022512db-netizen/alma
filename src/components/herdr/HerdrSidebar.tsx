@@ -990,14 +990,14 @@ function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: b
             )}
         >
             <span className="flex w-full items-center gap-[7px]">
-                <AgentMark agent={c.pane.sessionAgent ?? c.pane.agent} />
+                <AgentMark agent={c.pane.sessionAgent ?? c.pane.agent} small muted={!active} />
                 <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold leading-[18px] text-foreground">{c.title}</span>
                 <span className="flex shrink-0 items-center gap-[5px] text-[11px] leading-[15px] text-foreground/50">
                     <StatusDot status={c.pane.agentStatus} />
                     {blocked ? t('herdr.sidebar.needsInput') : t('herdr.sidebar.done')}
                 </span>
             </span>
-            <span className="mt-[1px] w-full truncate pl-[21px] text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
+            <span className="mt-[1px] w-full truncate pl-[18px] text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
         </button>
     );
 }
@@ -1047,11 +1047,8 @@ function ConversationRow({
                     {active && (
                         <motion.span layoutId="herdr-active-row" transition={SPRING} className="absolute inset-0 -z-10 rounded-[7px] bg-foreground/[0.07]" />
                     )}
-                    {/* Faded on a tab that is only sitting there, so the marks of agents at work stand out. */}
-                    <AgentMark
-                        agent={c.pane.sessionAgent ?? c.pane.agent}
-                        className={cn('transition-opacity duration-200', accessory === 'time' ? 'opacity-55' : 'opacity-100')}
-                    />
+                    {/* Small and grey, in its colours only on the open tab: the title is what the row is about. */}
+                    <AgentMark agent={c.pane.sessionAgent ?? c.pane.agent} small muted={!active} className="transition-colors duration-200" />
                     <span className={cn('min-w-0 flex-1 truncate text-left', c.unread && 'font-semibold text-foreground')}>{c.title}</span>
                     {muted && <BellOff className="size-[12px] shrink-0 text-foreground/30" />}
                     <AnimatePresence initial={false} mode="popLayout">

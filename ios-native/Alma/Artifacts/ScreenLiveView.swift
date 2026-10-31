@@ -232,7 +232,8 @@ struct ScreenKeyboardBar: View {
                     } label: { Image(systemName: "delete.left") }
                         .buttonStyle(.screenGlyph)
 
-                    LiveTypingField(focused: $typingFocused, onType: { live.type($0) }, onKey: { live.key($0) })
+                    LiveTypingField(focused: $typingFocused, onType: { live.type($0) }, onKey: { live.key($0) },
+                                    onPaste: { live.pastePhoneClipboard() })
                         .padding(.horizontal, 12)
                         .frame(height: 36)
                         .background(Theme.Surface.composer, in: Capsule())
@@ -271,11 +272,14 @@ struct ScreenKeyboardBar: View {
 /// is typed, with nothing to send. Only text an input method is still
 /// composing (pinyin, kana) stays here, so it is picked on the phone and
 /// goes over once chosen. Delete on an empty field is the computer's
-/// Backspace, and Return its Enter.
+/// Backspace, and Return its Enter. A paste (the menu's, or ⌘V on a
+/// hardware keyboard) is the phone's clipboard pasted there, whole, not
+/// typed out key by key.
 struct LiveTypingField: UIViewRepresentable {
     @Binding var focused: Bool
     let onType: (String) -> Void
     let onKey: (String) -> Void
+    var onPaste: (() -> Bool)?
 
     func makeUIView(context: Context) -> Field {
         let field = Field()
@@ -299,6 +303,7 @@ struct LiveTypingField: UIViewRepresentable {
     func updateUIView(_ field: Field, context: Context) {
         context.coordinator.parent = self
         field.onEmptyDelete = { onKey("Backspace") }
+        field.onPaste = onPaste
         if focused, !field.isFirstResponder {
             DispatchQueue.main.async { field.becomeFirstResponder() }
         } else if !focused, field.isFirstResponder {
@@ -310,9 +315,14 @@ struct LiveTypingField: UIViewRepresentable {
 
     final class Field: UITextField {
         var onEmptyDelete: (() -> Void)?
+        var onPaste: (() -> Bool)?
 
         override func deleteBackward() {
             if (text ?? "").isEmpty { onEmptyDelete?() } else { super.deleteBackward() }
+        }
+
+        override func paste(_ sender: Any?) {
+            if onPaste?() != true { super.paste(sender) }
         }
     }
 

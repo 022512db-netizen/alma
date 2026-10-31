@@ -3,13 +3,14 @@
 // client's AgentScreen.
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, Command, CornerDownLeft, Minus, Plus, Shrink, WrapText } from 'lucide-react';
+import { ArrowLeftRight, Command, Minus, Plus, Shrink, WrapText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import { findPane, type HerdrPane } from '@/lib/herdr/models';
+import { pastedText, terminalInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
 import { ansiLines, fittingRules, reflow, spanColors, stripAnsi, textWidth, trimTrailingBlankLines } from '@/lib/herdr/terminal';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -256,11 +257,12 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const feed = useScreenFeed(store, pane.id);
     const [mode, setMode] = useState<WidthMode>(() => stored(MODE_KEY, 'reflow', v => v === 'reflow' || v === 'original' || v === 'fit'));
     const [fontSize, setFontSize] = useState<number>(() => stored(SIZE_KEY, 12, v => typeof v === 'number' && v >= 8 && v <= 22));
-    const [showKeys, setShowKeys] = useState(false);
-    const [line, setLine] = useState('');
     const [viewport, setViewport] = useState(0);
+    const [focused, setFocused] = useState(false);
+    const [composing, setComposing] = useState(false);
     const scroller = useRef<HTMLDivElement>(null);
-    const input = useRef<HTMLInputElement>(null);
+    /** Where the keyboard goes: the screen is the terminal, with no field of its own to type in. */
+    const input = useRef<HTMLTextAreaElement>(null);
     const probe = useRef<HTMLSpanElement>(null);
     /** One cell's width per point of font size. */
     const [cell, setCell] = useState(0.6);
@@ -358,19 +360,58 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
         store_(MODE_KEY, m);
     };
 
-    const send = () => {
-        const typed = line;
-        setLine('');
+    // Keys go one call after another, in the order pressed; whatever piles up
+    // while a call is out goes together in the next.
+    const queue = useRef<TerminalInput[]>([]);
+    const sending = useRef(false);
+    const send = (next: TerminalInput) => {
         setHistory(null);
         pinned.current = true;
+        const last = queue.current.at(-1);
+        if (last && 'text' in last && 'text' in next) last.text += next.text;
+        else if (last && 'keys' in last && 'keys' in next) last.keys.push(...next.keys);
+        else queue.current.push(next);
+        if (sending.current) return;
+        sending.current = true;
         void (async () => {
-            try {
-                if (typed) await store.sendText(pane, typed);
-                await store.sendKeys(pane, ['enter']);
-            } catch {
-                /* the screen shows what landed */
+            for (let item = queue.current.shift(); item; item = queue.current.shift()) {
+                try {
+                    if ('keys' in item) await store.sendKeys(pane, item.keys);
+                    else await store.sendText(pane, item.text);
+                } catch {
+                    /* the screen shows what landed */
+                }
             }
+            sending.current = false;
         })();
+    };
+
+    const typed = (el: HTMLTextAreaElement) => {
+        if (el.value) send({ text: el.value });
+        el.value = '';
+    };
+
+    const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        // ⌘= ⌘- ⌘0 size the text, as in a terminal window.
+        if (e.metaKey && !e.ctrlKey && !e.altKey && mode !== 'fit' && ['=', '+', '-', '0'].includes(e.key)) {
+            e.preventDefault();
+            e.stopPropagation();
+            setSize(e.key === '0' ? 12 : fontSize + (e.key === '-' ? -1 : 1));
+            return;
+        }
+        const out = terminalInput(e.nativeEvent);
+        if (!out) return;
+        e.preventDefault();
+        e.stopPropagation();
+        send(out);
+    };
+
+    /** A click on the screen types into it, unless it was to select text to copy. */
+    const focusUnlessSelecting = () => {
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && scroller.current?.contains(sel.anchorNode)) return;
+        input.current?.focus({ preventScroll: true });
     };
 
     const MODES: { mode: WidthMode; icon: typeof WrapText; label: string }[] = [
@@ -387,6 +428,7 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
             </span>
             <div
                 ref={scroller}
+                onMouseUp={focusUnlessSelecting}
                 onScroll={e => {
                     const el = e.currentTarget;
                     pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -462,31 +504,43 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 </Popover>
             </div>
 
-            <div className="flex flex-col gap-2 px-4 pb-3">
-                {showKeys && <KeyStrip send={keys => void store.sendKeys(pane, keys).catch(() => {})} />}
-                <div className="flex items-center gap-2">
-                    <KeysToggle on={showKeys} onToggle={() => setShowKeys(s => !s)} />
-                    <input
-                        ref={input}
-                        value={line}
-                        onChange={e => setLine(e.target.value)}
-                        onKeyDown={e => {
-                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                e.preventDefault();
-                                send();
-                            }
-                        }}
-                        spellCheck={false}
-                        autoCapitalize="off"
-                        autoCorrect="off"
-                        placeholder={t('herdr.screen.typeCommand')}
-                        className="h-9 min-w-0 flex-1 rounded-[18px] border border-border/70 bg-background px-3.5 font-mono text-[13px] outline-none placeholder:text-muted-foreground/70 focus:border-ring"
-                    />
-                    <Button type="button" size="icon" className="shrink-0 rounded-full" onClick={send} aria-label={t('herdr.screen.send')}>
-                        <CornerDownLeft className="size-4" />
-                    </Button>
-                </div>
-            </div>
+            {/* Invisible but for text an input method is still composing, shown where it will land. */}
+            <textarea
+                ref={input}
+                aria-label={t('herdr.screen.terminalInput')}
+                rows={1}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onKeyDown={onKeyDown}
+                onInput={e => !(e.nativeEvent as InputEvent).isComposing && typed(e.currentTarget)}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={e => {
+                    setComposing(false);
+                    typed(e.currentTarget);
+                }}
+                onPaste={e => {
+                    e.preventDefault();
+                    const text = e.clipboardData.getData('text/plain');
+                    if (text) send({ text: pastedText(text) });
+                }}
+                style={{ fieldSizing: 'content' } as React.CSSProperties}
+                className={cn(
+                    'absolute bottom-3 left-4 max-w-[60%] resize-none overflow-hidden rounded-md font-mono text-[13px] leading-5 outline-none',
+                    composing ? 'border border-border bg-popover px-2 py-1 text-foreground shadow-sm' : 'pointer-events-none h-px w-px opacity-0'
+                )}
+            />
+            {!focused && shown && (
+                <button
+                    type="button"
+                    onClick={() => input.current?.focus({ preventScroll: true })}
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-border/70 bg-background/90 px-3 py-1 text-[11.5px] text-muted-foreground shadow-sm backdrop-blur transition-colors hover:text-foreground animate-in fade-in"
+                >
+                    {t('herdr.screen.clickToType')}
+                </button>
+            )}
         </div>
     );
 }

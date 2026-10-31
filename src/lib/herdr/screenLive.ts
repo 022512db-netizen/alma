@@ -6,6 +6,7 @@
 // the iOS client's ScreenLiveModel.
 
 import { useEffect, useState } from 'react';
+import { writeTextToClipboard } from '@/lib/clipboard';
 import type { HerdrBackend } from './backend';
 
 export type ScreenPhase = 'connecting' | 'live' | 'unbound' | 'error';
@@ -124,8 +125,9 @@ export class ScreenLive {
                 if (typeof msg.message === 'string') this.set({ error: msg.message });
                 break;
             case 'clipboard':
-                // What was copied there can be pasted here.
-                if (typeof msg.text === 'string') void navigator.clipboard?.writeText(msg.text).catch(() => {});
+                // What was copied there can be pasted here. Through Electron's
+                // clipboard: the web one is refused by the app's permission handler.
+                if (typeof msg.text === 'string') void writeTextToClipboard(msg.text);
                 break;
             case 'rtc_offer':
                 if (typeof msg.sdp === 'string') await this.answer(msg.sdp, Array.isArray(msg.iceServers) ? (msg.iceServers as RTCIceServer[]) : []);

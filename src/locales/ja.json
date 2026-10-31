@@ -4863,6 +4863,8 @@
             "smaller": "文字を小さく",
             "larger": "文字を大きく",
             "typeCommand": "コマンドを入力",
+            "terminalInput": "ターミナル入力",
+            "clickToType": "クリックしてターミナルに入力",
             "send": "送信",
             "showKeys": "キーを表示",
             "hideKeys": "キーを隠す"

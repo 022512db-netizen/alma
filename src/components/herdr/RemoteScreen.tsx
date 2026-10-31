@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, Loader2, MonitorX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks/useI18n';
+import { readTextFromClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import type { HerdrHost } from '@/lib/herdr/hosts';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
@@ -172,8 +173,7 @@ function useInput(live: ScreenLive | null) {
             e.preventDefault();
             if (name === 'cmd+v') {
                 // Paste what is copied here, there.
-                void navigator.clipboard
-                    .readText()
+                void readTextFromClipboard()
                     .then(text => (text ? live.input({ type: 'clipboard', text, paste: true }) : live.input({ type: 'key', key: name })))
                     .catch(() => live.input({ type: 'key', key: name }));
                 return;
@@ -185,6 +185,12 @@ function useInput(live: ScreenLive | null) {
             if ((e.nativeEvent as InputEvent).isComposing) return;
             if (el.value && live) live.input({ type: 'text', text: el.value });
             el.value = '';
+        },
+        onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+            // Edit ▸ Paste: what is copied here, pasted there.
+            e.preventDefault();
+            const text = e.clipboardData.getData('text/plain');
+            if (text && live) live.input({ type: 'clipboard', text, paste: true });
         },
         onCompositionEnd: (e: React.CompositionEvent<HTMLTextAreaElement>) => {
             const el = e.currentTarget;

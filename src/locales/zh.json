@@ -4981,6 +4981,8 @@
             "smaller": "缩小文字",
             "larger": "放大文字",
             "typeCommand": "输入命令",
+            "terminalInput": "终端输入",
+            "clickToType": "点一下，直接在终端里输入",
             "send": "发送",
             "showKeys": "显示按键",
             "hideKeys": "隐藏按键"
