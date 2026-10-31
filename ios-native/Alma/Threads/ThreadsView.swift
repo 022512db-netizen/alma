@@ -18,6 +18,8 @@ struct ThreadsView: View {
     @State private var path: [String] = []
     @State private var query = ""
     @State private var showSettings = false
+    /// The computer's desktop, a tap away rather than inside an agent pane.
+    @State private var desktop: ScreenLiveModel?
     @State private var reordering = false
     @State private var rename = RenameDraft()
 
@@ -292,6 +294,16 @@ struct ThreadsView: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button { showSettings = true } label: { Image(systemName: "gearshape") }
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    Haptics.selection()
+                    desktop = ScreenLiveModel(app: app)
+                } label: {
+                    Image(systemName: "display")
+                }
+                .accessibilityLabel("Control Computer")
+                .disabled(!app.status.isOnline)
+            }
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path = [AgentRoute.home] } label: {
@@ -348,6 +360,9 @@ struct ThreadsView: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .pageSheet(item: $desktop) { desktop in
+            ComputerSheet(live: desktop) { self.desktop = nil }
+        }
         .sheet(isPresented: $reordering) { ProjectOrderView() }
         .renameThreadSheet($rename)
     }

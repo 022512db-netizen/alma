@@ -144,6 +144,27 @@ struct ScreenLiveView: View {
 
 // MARK: - Keyboard bar
 
+/// The computer's desktop in a sheet of its own: from the button beside
+/// Settings on the chats list, and from an agent pane's menu.
+struct ComputerSheet: View {
+    let live: ScreenLiveModel
+    let done: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScreenLiveView(live: live)
+                .navigationTitle("Computer")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", action: done)
+                    }
+                }
+        }
+        .presentationDragIndicator(.visible)
+    }
+}
+
 /// A row of keys the software keyboard lacks, then a field whose keys go
 /// straight to whatever has focus on the computer. Shared by the Screen tab and the
 /// full-screen page.

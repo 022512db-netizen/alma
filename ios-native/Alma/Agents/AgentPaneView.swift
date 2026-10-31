@@ -158,17 +158,7 @@ struct AgentPaneView: View {
                 AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? "Files")
             }
             .pageSheet(item: $desktop) { desktop in
-                NavigationStack {
-                    ScreenLiveView(live: desktop)
-                        .navigationTitle("Computer")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { self.desktop = nil }
-                            }
-                        }
-                }
-                .presentationDragIndicator(.visible)
+                ComputerSheet(live: desktop) { self.desktop = nil }
             }
         } else if app.agents?.connected == false || app.agents == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
