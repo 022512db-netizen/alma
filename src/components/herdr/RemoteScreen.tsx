@@ -117,7 +117,15 @@ function useInput(live: ScreenLive | null) {
         onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
         onPointerDown: (e: React.PointerEvent) => {
             e.preventDefault();
-            typing.current?.focus({ preventScroll: true });
+            const field = typing.current;
+            // An input method draws its candidates at the caret: keep the
+            // field where the user last clicked, the spot they type into.
+            const box = field?.offsetParent?.getBoundingClientRect();
+            if (field && box) {
+                field.style.left = `${e.clientX - box.left}px`;
+                field.style.top = `${e.clientY - box.top}px`;
+            }
+            field?.focus({ preventScroll: true });
             if (e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);
             drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, dragging: false };
@@ -312,7 +320,7 @@ export function RemoteScreen({ host, store }: { host: HerdrHost; store: AgentsSt
                     spellCheck={false}
                     onFocus={() => setFocused(true)}
                     onBlur={() => setFocused(false)}
-                    className="pointer-events-none absolute top-0 left-0 size-px resize-none opacity-0"
+                    className="pointer-events-none absolute top-1/2 left-1/2 size-px resize-none overflow-hidden opacity-0"
                 />
             </div>
         </div>
