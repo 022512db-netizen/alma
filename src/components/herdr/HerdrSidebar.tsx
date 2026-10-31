@@ -294,12 +294,16 @@ export function HerdrSidebar({
                             animate={{ opacity: 1, scale: 1, transition: ENTER }}
                             exit={{ opacity: 0, scale: 0.85, transition: LEAVE }}
                             className={cn(
-                                // A dot and a count, in the sidebar's greys: a word would crowd the header.
+                                // A bell and a count, in the sidebar's greys: a word would crowd the header.
                                 'mr-[2px] flex h-[18px] min-w-[18px] shrink-0 items-center justify-center gap-[4px] rounded-full px-[6px] text-[11px] leading-none font-medium tabular-nums transition-[color,background-color] duration-200 ease-out active:scale-[0.94]',
                                 unreadOnly ? 'bg-foreground/[0.1] text-foreground' : 'text-foreground/45 hover:bg-foreground/[0.06] hover:text-foreground/80'
                             )}
                         >
-                            <span className={cn('size-[5px] rounded-full transition-colors duration-200', unreadOnly ? 'bg-foreground' : 'bg-foreground/40')} />
+                            <Bell
+                                aria-hidden
+                                className={cn('size-[11px] transition-colors duration-200', unreadOnly ? 'text-foreground' : 'text-foreground/45')}
+                                strokeWidth={2.2}
+                            />
                             {unreadCount > 0 && unreadCount}
                         </motion.button>
                     )}
