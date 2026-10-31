@@ -19,7 +19,7 @@
  *                   {type:'frame', data, width, height, seq}
  *                   {type:'error', message}
  *                   {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate} | {type:'rtc', state} | {type:'rtc_stats', ...}
- *   client -> mac : {type:'touch', phase:'down'|'move'|'up', x, y}      // 0…1 of the screen
+ *   client -> mac : {type:'touch', phase:'down'|'move'|'up', x, y, x2?, y2?} // 0…1 of the screen; x2/y2 a second finger
  *                   {type:'button', name:'home'|'lock'|'side'|'siri'|'switcher'|'volumeUp'|'volumeDown', phase?:'down'|'up'|'press'}
  *                   {type:'key', usage, phase?, mods?}                 // HID keyboard page usages
  *                   {type:'text', text}                                // pasted, so any IME is bypassed
@@ -337,7 +337,13 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
     const handleInput = (msg: Record<string, unknown>) => {
         switch (msg.type) {
             case 'touch':
-                command({ t: 'touch', phase: phaseOf(msg.phase), x: frac(msg.x), y: frac(msg.y) });
+                command({
+                    t: 'touch',
+                    phase: phaseOf(msg.phase),
+                    x: frac(msg.x),
+                    y: frac(msg.y),
+                    ...(typeof msg.x2 === 'number' ? { x2: frac(msg.x2), y2: frac(msg.y2) } : {}),
+                });
                 break;
             case 'button': {
                 const name = String(msg.name || 'home');

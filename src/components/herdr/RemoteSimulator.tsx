@@ -95,11 +95,17 @@ function useFingerInput(live: SimulatorLive | null, onShortcut: (name: Simulator
     const typing = useRef<HTMLTextAreaElement>(null);
     const down = useRef<number | null>(null);
     const lastMove = useRef(0);
-    const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+    const [cursor, setCursor] = useState<{ x: number; y: number; pair: boolean } | null>(null);
 
     const at = (e: { clientX: number; clientY: number }) => {
         const r = surface.current!.getBoundingClientRect();
         return { x: round((e.clientX - r.left) / r.width), y: round((e.clientY - r.top) / r.height) };
+    };
+    // ⌥ puts a second finger down mirrored across the screen's centre, as in
+    // Simulator.app: dragging toward or away from the centre pinches.
+    const fingers = (e: { clientX: number; clientY: number; altKey: boolean }) => {
+        const p = at(e);
+        return e.altKey ? { ...p, x2: round(1 - p.x), y2: round(1 - p.y) } : p;
     };
 
     // A trackpad scroll is a finger dragged across the screen: down where the
@@ -108,15 +114,45 @@ function useFingerInput(live: SimulatorLive | null, onShortcut: (name: Simulator
         const el = surface.current;
         if (!el || !live) return;
         let finger: { x0: number; y0: number; x: number; y: number } | null = null;
+        // A trackpad pinch (a wheel with ctrlKey): two fingers either side of the pointer.
+        let pair: { x: number; y: number; d: number } | null = null;
         let idle: ReturnType<typeof setTimeout> | null = null;
+        const pairAt = (phase: 'down' | 'move' | 'up', p: { x: number; y: number; d: number }) =>
+            live.input({
+                type: 'touch',
+                phase,
+                x: round(p.x - p.d),
+                y: round(p.y - p.d),
+                x2: round(p.x + p.d),
+                y2: round(p.y + p.d),
+            });
         const lift = () => {
             if (finger) live.input({ type: 'touch', phase: 'up', x: round(finger.x), y: round(finger.y) });
+            if (pair) pairAt('up', pair);
             finger = null;
+            pair = null;
         };
         const onWheel = (e: WheelEvent) => {
             e.preventDefault();
             if (down.current !== null) return;
             const r = el.getBoundingClientRect();
+            if (e.ctrlKey || pair) {
+                if (finger) lift();
+                if (!pair) {
+                    const p = at(e);
+                    pair = { x: p.x, y: p.y, d: 0.08 };
+                    pairAt('down', pair);
+                }
+                pair.d = Math.min(0.45, Math.max(0.02, pair.d * Math.exp(-e.deltaY / 100)));
+                const now = performance.now();
+                if (now - lastMove.current >= MOVE_INTERVAL_MS) {
+                    lastMove.current = now;
+                    pairAt('move', pair);
+                }
+                if (idle) clearTimeout(idle);
+                idle = setTimeout(lift, WHEEL_IDLE_MS);
+                return;
+            }
             const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1;
             if (!finger) {
                 const p = at(e);
@@ -159,26 +195,26 @@ function useFingerInput(live: SimulatorLive | null, onShortcut: (name: Simulator
             if (e.button !== 0 || !live) return;
             e.currentTarget.setPointerCapture(e.pointerId);
             down.current = e.pointerId;
-            live.input({ type: 'touch', phase: 'down', ...at(e) });
+            live.input({ type: 'touch', phase: 'down', ...fingers(e) });
         },
         onPointerMove: (e: React.PointerEvent) => {
             const r = surface.current!.getBoundingClientRect();
-            setCursor({ x: e.clientX - r.left, y: e.clientY - r.top });
+            setCursor({ x: e.clientX - r.left, y: e.clientY - r.top, pair: e.altKey });
             if (down.current !== e.pointerId || !live) return;
             const now = performance.now();
             if (now - lastMove.current < MOVE_INTERVAL_MS) return;
             lastMove.current = now;
-            live.input({ type: 'touch', phase: 'move', ...at(e) });
+            live.input({ type: 'touch', phase: 'move', ...fingers(e) });
         },
         onPointerUp: (e: React.PointerEvent) => {
             if (down.current !== e.pointerId) return;
             down.current = null;
-            live?.input({ type: 'touch', phase: 'up', ...at(e) });
+            live?.input({ type: 'touch', phase: 'up', ...fingers(e) });
         },
         onPointerCancel: (e: React.PointerEvent) => {
             if (down.current !== e.pointerId) return;
             down.current = null;
-            live?.input({ type: 'touch', phase: 'up', ...at(e) });
+            live?.input({ type: 'touch', phase: 'up', ...fingers(e) });
         },
         onPointerLeave: () => setCursor(null),
         onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
@@ -362,13 +398,15 @@ function SimulatorScreen({
                         onLoad={e => !state.width && setStillSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
                     />
                 )}
-                {/* The finger: a faint dot where it would land. */}
-                {cursor && (
-                    <span
-                        className="pointer-events-none absolute size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/50 bg-white/25 shadow-[0_0_0_0.5px_rgba(0,0,0,0.25)]"
-                        style={{ left: cursor.x, top: cursor.y }}
-                    />
-                )}
+                {/* The finger: a faint dot where it would land, and its mirror while ⌥ is held. */}
+                {cursor &&
+                    [cursor, ...(cursor.pair ? [{ x: size.w - cursor.x, y: size.h - cursor.y }] : [])].map((c, i) => (
+                        <span
+                            key={i}
+                            className="pointer-events-none absolute size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/50 bg-white/25 shadow-[0_0_0_0.5px_rgba(0,0,0,0.25)]"
+                            style={{ left: c.x, top: c.y }}
+                        />
+                    ))}
             </div>
             {/* The keyboard's target while the simulator has focus; a textarea so input methods work. */}
             <textarea

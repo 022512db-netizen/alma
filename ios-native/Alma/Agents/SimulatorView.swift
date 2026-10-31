@@ -228,7 +228,7 @@ struct SimulatorFullView: View {
                     RTCVideoSurface(track: track) { live.videoReady = true }
                         .opacity(live.rtcActive ? 1 : 0)
                 }
-                SimulatorTouchSurface { phase, p in live.touch(phase, at: p) }
+                SimulatorTouchSurface { phase, p, p2 in live.touch(phase, at: p, and: p2) }
             }
             .frame(width: size.width, height: size.height)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
@@ -415,7 +415,7 @@ struct SimulatorFullView: View {
 /// The simulator's screen under the finger: the first finger down is the
 /// simulator's finger, sent as fractions of this view's bounds.
 struct SimulatorTouchSurface: UIViewRepresentable {
-    let onTouch: (String, CGPoint) -> Void
+    let onTouch: (String, CGPoint, CGPoint?) -> Void
 
     func makeUIView(context: Context) -> TouchView {
         let v = TouchView()
@@ -425,14 +425,18 @@ struct SimulatorTouchSurface: UIViewRepresentable {
 
     func updateUIView(_ v: TouchView, context: Context) { v.onTouch = onTouch }
 
+    /// Up to two fingers. The simulator takes one or two fingers that come
+    /// and go together, so once a second finger lands the touch is a pair
+    /// until either lifts, and the rest of the gesture is dropped.
     final class TouchView: UIView {
-        var onTouch: ((String, CGPoint) -> Void)?
-        private weak var finger: UITouch?
+        var onTouch: ((String, CGPoint, CGPoint?) -> Void)?
+        private var fingers: [UITouch] = []
+        private var finished = false
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             backgroundColor = .clear
-            isMultipleTouchEnabled = false
+            isMultipleTouchEnabled = true
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -444,21 +448,34 @@ struct SimulatorTouchSurface: UIViewRepresentable {
             return CGPoint(x: p.x / b.width, y: p.y / b.height)
         }
 
+        private func report(_ phase: String) {
+            guard let first = fingers.first else { return }
+            onTouch?(phase, fraction(first), fingers.count > 1 ? fraction(fingers[1]) : nil)
+        }
+
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard finger == nil, let t = touches.first else { return }
-            finger = t
-            onTouch?("down", fraction(t))
+            guard !finished else { return }
+            let was = fingers.count
+            for t in touches where fingers.count < 2 { fingers.append(t) }
+            // The second finger joins the first where it is: still a "down".
+            if fingers.count != was { report(was == 0 ? "down" : "move") }
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard let f = finger, touches.contains(f) else { return }
-            onTouch?("move", fraction(f))
+            guard !finished, fingers.contains(where: touches.contains) else { return }
+            report("move")
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard let f = finger, touches.contains(f) else { return }
-            onTouch?("up", fraction(f))
-            finger = nil
+            if !finished, fingers.contains(where: touches.contains) {
+                report("up")
+                finished = true
+            }
+            // Every finger on the view is up: the next touch starts afresh.
+            if event?.allTouches?.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled || $0.view !== self }) ?? true {
+                fingers = []
+                finished = false
+            }
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {

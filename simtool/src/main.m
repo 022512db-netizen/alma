@@ -8,7 +8,8 @@
 //   kind 1 (frame): u16 width, u16 height, JPEG bytes
 //   kind 2 (event): UTF-8 JSON, {"type":"ready"|"waiting"|"gone"|"error", ...}
 // stdin, one JSON object per line:
-//   {"t":"touch","phase":"down"|"move"|"up","x":0..1,"y":0..1}
+//   {"t":"touch","phase":"down"|"move"|"up","x":0..1,"y":0..1[,"x2":0..1,"y2":0..1]}
+//     x2/y2 put a second finger down, for a pinch or a two-finger rotate
 //   {"t":"button","name":"home"|"lock"|"side"|"siri"|"volumeUp"|"volumeDown","phase":"down"|"up"|"press"}
 //   {"t":"key","usage":<HID page 7 usage>,"phase":"down"|"up"|"press","mods":[usage...]}
 //   {"t":"orientation","value":1..4}   portrait, upside down, landscape left, landscape right
@@ -211,8 +212,9 @@ static double clamp01(id v) {
 static const double MIN_TOUCH_SECONDS = 0.04;
 static CFAbsoluteTime touchDownAt = 0;
 
-static void touch(double x, double y, NSString *phase) {
+static void touch(double x, double y, NSDictionary *second, NSString *phase) {
     CGPoint p = unturn(x, y);
+    CGPoint p2 = second ? unturn(clamp01(second[@"x2"]), clamp01(second[@"y2"])) : CGPointZero;
     BOOL up = [phase isEqual:@"up"];
     if (up) {
         double held = CFAbsoluteTimeGetCurrent() - touchDownAt;
@@ -220,7 +222,7 @@ static void touch(double x, double y, NSString *phase) {
     } else if ([phase isEqual:@"down"]) {
         touchDownAt = CFAbsoluteTimeGetCurrent();
     }
-    sendMsg(mouseMsg(&p, NULL, 0x32, up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown, CGSizeMake(1, 1), 0));
+    sendMsg(mouseMsg(&p, second ? &p2 : NULL, 0x32, up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown, CGSizeMake(1, 1), 0));
 }
 
 static uint32_t buttonSource(NSString *name) {
@@ -369,7 +371,7 @@ static void handleLine(NSData *line) {
         return;
     }
     dispatch_async(inputQueue, ^{
-        if ([t isEqual:@"touch"]) touch(clamp01(msg[@"x"]), clamp01(msg[@"y"]), phase);
+        if ([t isEqual:@"touch"]) touch(clamp01(msg[@"x"]), clamp01(msg[@"y"]), [msg[@"x2"] isKindOfClass:NSNumber.class] ? msg : nil, phase);
         else if ([t isEqual:@"button"]) button([msg[@"name"] isKindOfClass:NSString.class] ? msg[@"name"] : @"home", phase);
         else if ([t isEqual:@"key"] && [msg[@"usage"] isKindOfClass:NSNumber.class]) key([msg[@"usage"] unsignedIntValue], phase, [msg[@"mods"] isKindOfClass:NSArray.class] ? msg[@"mods"] : @[]);
     });

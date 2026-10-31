@@ -265,15 +265,21 @@ final class SimulatorLiveModel {
         return .number((f * 10_000).rounded() / 10_000)
     }
 
-    /// A finger at `p`, a fraction (0…1) of the simulator's screen. Moves
-    /// go at most 60 a second: the simulator draws no faster.
-    func touch(_ phase: String, at p: CGPoint) {
+    /// A finger at `p`, a fraction (0…1) of the simulator's screen, and a
+    /// second one at `p2` for a pinch. Moves go at most 60 a second: the
+    /// simulator draws no faster.
+    func touch(_ phase: String, at p: CGPoint, and p2: CGPoint? = nil) {
         if phase == "move" {
             let now = ProcessInfo.processInfo.systemUptime
             guard now - lastMoveAt >= 1.0 / 60 else { return }
             lastMoveAt = now
         }
-        send(["type": "touch", "phase": .string(phase), "x": Self.round4(p.x), "y": Self.round4(p.y)])
+        var msg: [String: JSONValue] = ["type": "touch", "phase": .string(phase), "x": Self.round4(p.x), "y": Self.round4(p.y)]
+        if let p2 {
+            msg["x2"] = Self.round4(p2.x)
+            msg["y2"] = Self.round4(p2.y)
+        }
+        send(.object(msg))
     }
 
     func button(_ name: String) {

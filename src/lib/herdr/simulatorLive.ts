@@ -37,7 +37,7 @@ const VIDEO_WATCHDOG_MS = 5_000;
 const PHASES: SimulatorPhase[] = ['booting', 'waiting', 'live', 'gone', 'error'];
 
 export type SimulatorInput =
-    | { type: 'touch'; phase: 'down' | 'move' | 'up'; x: number; y: number }
+    | { type: 'touch'; phase: 'down' | 'move' | 'up'; x: number; y: number; x2?: number; y2?: number }
     | { type: 'button'; name: 'home' | 'lock' | 'side' | 'siri' | 'switcher' | 'volumeUp' | 'volumeDown' }
     | { type: 'key'; usage: number; mods?: number[] }
     | { type: 'text'; text: string }
