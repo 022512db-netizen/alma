@@ -1,4 +1,6 @@
-import { CLAUDE, CODEX, PI, PI_COLORS } from '@/lib/herdr/agentMarks';
+import codexLogo from '@/assets/herdr/codex.png';
+import codexMask from '@/assets/herdr/codex-mask.png';
+import { CLAUDE, PI, PI_COLORS } from '@/lib/herdr/agentMarks';
 import { cn } from '@/lib/utils';
 
 /**
@@ -20,9 +22,20 @@ export function AgentMark({ agent, small, muted, className }: { agent: string | 
                     <path fill={muted ? 'currentColor' : '#D97757'} d={CLAUDE} />
                 </svg>
             ) : agent === 'codex' ? (
-                <svg width={box} height={box} viewBox="0 0 24 24" className={muted ? undefined : 'text-foreground/75'}>
-                    <path fill="currentColor" fillRule="evenodd" clipRule="evenodd" d={CODEX} />
-                </svg>
+                muted ? (
+                    // The real mark's silhouette (cloud with the prompt cut out), in the row's grey.
+                    <span
+                        className="block bg-current"
+                        style={{
+                            width: box,
+                            height: box,
+                            mask: `url(${codexMask}) center / contain no-repeat`,
+                            WebkitMask: `url(${codexMask}) center / contain no-repeat`,
+                        }}
+                    />
+                ) : (
+                    <img src={codexLogo} width={box} height={box} alt="" draggable={false} />
+                )
             ) : agent === 'pi' ? (
                 <svg width={box - 2} height={box - 2} viewBox="165.29 165.29 469.43 469.43">
                     {PI.map((d, i) => (
