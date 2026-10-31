@@ -63,6 +63,8 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortChats") private var chatSort = AgentSort.herdr
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     @State private var creatingWorkspace = false
+    @State private var simulatorsShown = false
+    @State private var simulator: SimulatorDevice?
     @State private var editMode = EditMode.inactive
     /// The sidebar's heading has scrolled up out of sight.
     @State private var headingGone = false
@@ -123,6 +125,7 @@ struct AgentsHomeView: View {
                         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
                             .disabled(agents?.connected != true || agents?.herdrOnline == false)
                         if let ws = current(snapshot) { muteButton(ws) }
+                        Button("iOS Simulators", systemImage: "iphone") { simulatorsShown = true }
                         Divider()
                         Button("Reorder Chats", systemImage: "line.3.horizontal") {
                             chatSort = .herdr
@@ -135,6 +138,37 @@ struct AgentsHomeView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
             }
+        }
+        .sheet(isPresented: $simulatorsShown) {
+            SimulatorPickerSheet { device in
+                simulatorsShown = false
+                // A cover can't come up while the sheet is still going down.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    simulator = device
+                }
+            }
+        }
+        #if DEBUG
+        .task {
+            guard !DevFlags.simulator.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if DevFlags.simulator == "list" {
+                simulatorsShown = true
+            } else {
+                simulator = SimulatorDevice(["udid": .string(DevFlags.simulator), "name": "iPhone 17 Pro", "state": "Booted", "family": "iPhone"])
+            }
+        }
+        #endif
+        .fullScreenCover(item: $simulator) { device in
+            SimulatorFullView(app: app, device: device, onClose: { simulator = nil }, onSwitch: {
+                simulator = nil
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    simulatorsShown = true
+                }
+            })
+            .environment(app)
         }
         .sheet(isPresented: $creatingWorkspace) {
             if let agents {
