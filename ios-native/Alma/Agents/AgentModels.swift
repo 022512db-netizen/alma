@@ -415,6 +415,11 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .pi: "AgentPi"
         }
     }
+
+    /// The agent's mark in its own colours, padded to an SF Symbol's size,
+    /// for menus and pickers: there a template image takes the accent tint
+    /// and fills the whole slot.
+    var menuImage: String { image + "Menu" }
 }
 
 /// How the home page lists chats and spaces.

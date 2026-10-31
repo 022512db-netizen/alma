@@ -374,7 +374,7 @@ struct AgentsHomeView: View {
             Menu("New Tab", systemImage: "plus") {
                 Section("New Tab in \(ws.label)") {
                     ForEach(AgentKind.allCases) { agent in
-                        Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.image) }
+                        Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
                     }
                 }
             }
@@ -389,7 +389,7 @@ struct AgentsHomeView: View {
                                 }
                             }
                         } label: {
-                            Label(agent.title, image: agent.image)
+                            Label(agent.title, image: agent.menuImage)
                         }
                     }
                 }
@@ -865,7 +865,7 @@ private struct NewWorkspaceSheet: View {
                 Section {
                     Picker("Start", selection: $agent) {
                         Text("Nothing").tag(AgentKind?.none)
-                        ForEach(AgentKind.allCases) { Label($0.title, image: $0.image).tag(Optional($0)) }
+                        ForEach(AgentKind.allCases) { Label($0.title, image: $0.menuImage).tag(Optional($0)) }
                     }
                 }
                 if let error {
