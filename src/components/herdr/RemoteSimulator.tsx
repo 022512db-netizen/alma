@@ -5,7 +5,23 @@
 // The desktop counterpart of the iOS app's SimulatorFullView.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Camera, Check, Circle, Loader2, PanelRightClose, Pin, PictureInPicture2, RotateCcw, Smartphone, Vibrate, X } from 'lucide-react';
+import {
+    Camera,
+    Check,
+    Circle,
+    Ellipsis,
+    Loader2,
+    Lock,
+    PanelRightClose,
+    Pin,
+    PictureInPicture2,
+    RotateCcw,
+    Smartphone,
+    Vibrate,
+    Volume1,
+    Volume2,
+    X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -72,7 +88,7 @@ async function snapshot(video: HTMLVideoElement | null, still: string | null): P
     return canvas.toDataURL('image/png');
 }
 
-type SimulatorAction = 'home' | 'screenshot' | 'rotateLeft' | 'rotateRight' | 'shake';
+type SimulatorAction = 'home' | 'screenshot' | 'rotateLeft' | 'rotateRight' | 'shake' | 'lock' | 'volumeUp' | 'volumeDown';
 
 function useFingerInput(live: SimulatorLive | null, onShortcut: (name: SimulatorAction) => void) {
     const surface = useRef<HTMLDivElement>(null);
@@ -185,7 +201,7 @@ function useFingerInput(live: SimulatorLive | null, onShortcut: (name: Simulator
                 onShortcut('screenshot');
                 return;
             }
-            // Simulator.app's: ⌘← ⌘→ turn the device, ⌃⌘Z shakes it.
+            // Simulator.app's: ⌘← ⌘→ turn the device, ⌃⌘Z shakes it, ⌘L locks it.
             if (n.metaKey && !n.shiftKey && !n.altKey && (n.code === 'ArrowLeft' || n.code === 'ArrowRight')) {
                 e.preventDefault();
                 onShortcut(n.code === 'ArrowLeft' ? 'rotateLeft' : 'rotateRight');
@@ -194,6 +210,16 @@ function useFingerInput(live: SimulatorLive | null, onShortcut: (name: Simulator
             if (n.metaKey && n.ctrlKey && n.code === 'KeyZ') {
                 e.preventDefault();
                 onShortcut('shake');
+                return;
+            }
+            if (n.metaKey && !n.ctrlKey && !n.shiftKey && !n.altKey && n.code === 'KeyL') {
+                e.preventDefault();
+                onShortcut('lock');
+                return;
+            }
+            if (n.metaKey && n.ctrlKey && (n.code === 'ArrowUp' || n.code === 'ArrowDown')) {
+                e.preventDefault();
+                onShortcut(n.code === 'ArrowUp' ? 'volumeUp' : 'volumeDown');
                 return;
             }
             if (n.metaKey && !n.shiftKey && n.code === 'KeyV') {
@@ -360,7 +386,7 @@ function SimulatorScreen({
     );
 }
 
-/** ⌂, ⌘S, turning and shaking: the same from the header and from the keyboard. */
+/** ⌂, ⌘S, turning, shaking and the side buttons: the same from the header and from the keyboard. */
 function useSimulatorActions(live: SimulatorLive | null, name: string, popped = false) {
     const { t } = useI18n();
     const video = useRef<HTMLVideoElement>(null);
@@ -378,6 +404,10 @@ function useSimulatorActions(live: SimulatorLive | null, name: string, popped = 
             live?.input({ type: 'shake' });
             return;
         }
+        if (what === 'lock' || what === 'volumeUp' || what === 'volumeDown') {
+            live?.input({ type: 'button', name: what });
+            return;
+        }
         void (async () => {
             const png = await snapshot(video.current?.videoWidth ? video.current : null, stillRef.current).catch(() => null);
             if (!png) return;
@@ -391,6 +421,54 @@ function useSimulatorActions(live: SimulatorLive | null, name: string, popped = 
         })();
     };
     return { video, stillRef, act };
+}
+
+/**
+ * The device's side buttons and its shake, which a bar has no room for. Like
+ * the bar's buttons it never takes the keyboard from the simulator, and the
+ * volume stays open to be pressed again.
+ */
+function HardwareMenu({ act, triggerClassName }: { act: (what: SimulatorAction) => void; triggerClassName: string }) {
+    const { t } = useI18n();
+    const [open, setOpen] = useState(false);
+    const items: { what: SimulatorAction; icon: typeof Lock; label: string; keys: string; stay?: boolean }[] = [
+        { what: 'lock', icon: Lock, label: t('herdr.simulator.lock'), keys: '⌘L' },
+        { what: 'volumeUp', icon: Volume2, label: t('herdr.simulator.volumeUp'), keys: '⌃⌘↑', stay: true },
+        { what: 'volumeDown', icon: Volume1, label: t('herdr.simulator.volumeDown'), keys: '⌃⌘↓', stay: true },
+        { what: 'shake', icon: Vibrate, label: t('herdr.simulator.shake'), keys: '⌃⌘Z' },
+    ];
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button size="icon-xs" variant="ghost" className={triggerClassName} title={t('herdr.simulator.hardware')}>
+                    <Ellipsis className="size-3.5" />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent
+                align="end"
+                className="w-52 p-1"
+                onOpenAutoFocus={e => e.preventDefault()}
+                onCloseAutoFocus={e => e.preventDefault()}
+                onMouseDown={e => e.preventDefault()}
+            >
+                {items.map(({ what, icon: Icon, label, keys, stay }) => (
+                    <button
+                        key={what}
+                        type="button"
+                        onClick={() => {
+                            act(what);
+                            if (!stay) setOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-muted"
+                    >
+                        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="flex-1 truncate text-left">{label}</span>
+                        <span className="shrink-0 text-[11px] text-muted-foreground">{keys}</span>
+                    </button>
+                ))}
+            </PopoverContent>
+        </Popover>
+    );
 }
 
 export function SimulatorPicker({
@@ -525,9 +603,7 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
                 <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('herdr.simulator.rotate')} onClick={() => act('rotateLeft')}>
                     <RotateCcw className="size-3.5" />
                 </Button>
-                <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('herdr.simulator.shake')} onClick={() => act('shake')}>
-                    <Vibrate className="size-3.5" />
-                </Button>
+                <HardwareMenu act={act} triggerClassName="text-muted-foreground" />
                 {window.almaSimulator && (
                     <Button
                         size="icon-xs"
@@ -621,15 +697,7 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
                     >
                         <RotateCcw className="size-3.5" />
                     </Button>
-                    <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        className="text-white/80 hover:bg-white/15 hover:text-white"
-                        title={t('herdr.simulator.shake')}
-                        onClick={() => act('shake')}
-                    >
-                        <Vibrate className="size-3.5" />
-                    </Button>
+                    <HardwareMenu act={act} triggerClassName="text-white/80 hover:bg-white/15 hover:text-white" />
                     <Button
                         size="icon-xs"
                         variant="ghost"

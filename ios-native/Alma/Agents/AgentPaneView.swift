@@ -18,6 +18,8 @@ struct AgentPaneView: View {
     /// is only told to show, and unwraps the model inside, can come up
     /// before it sees the model and stay empty.
     @State private var desktop: ScreenLiveModel?
+    @State private var simulatorsShown = false
+    @State private var simulator: SimulatorDevice?
     @State private var files: AgentFilesModel?
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
@@ -106,11 +108,16 @@ struct AgentPaneView: View {
                             Haptics.selection()
                             desktop = ScreenLiveModel(app: app)
                         }
+                        Button("iOS Simulators", systemImage: "iphone") {
+                            Haptics.selection()
+                            simulatorsShown = true
+                        }
                     }
                     .tint(Theme.Text.primary)
                 }
             }
             .environment(lightbox)
+            .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
             // Seen here, so its notification has done its job, and new
             // ones stay quiet while it is shown (PushCenter).
             .onAppear {

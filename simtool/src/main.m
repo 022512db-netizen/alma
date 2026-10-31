@@ -9,7 +9,7 @@
 //   kind 2 (event): UTF-8 JSON, {"type":"ready"|"waiting"|"gone"|"error", ...}
 // stdin, one JSON object per line:
 //   {"t":"touch","phase":"down"|"move"|"up","x":0..1,"y":0..1}
-//   {"t":"button","name":"home"|"lock"|"side"|"siri","phase":"down"|"up"|"press"}
+//   {"t":"button","name":"home"|"lock"|"side"|"siri"|"volumeUp"|"volumeDown","phase":"down"|"up"|"press"}
 //   {"t":"key","usage":<HID page 7 usage>,"phase":"down"|"up"|"press","mods":[usage...]}
 //   {"t":"orientation","value":1..4}   portrait, upside down, landscape left, landscape right
 //   {"t":"frame"}   send the current screen again
@@ -35,10 +35,12 @@
 typedef void *(*MouseFn)(CGPoint *, CGPoint *, uint32_t, NSEventType, CGSize, uint32_t);
 typedef void *(*ButtonFn)(uint32_t, uint32_t, uint32_t);
 typedef void *(*KeyFn)(uint32_t, uint32_t);
+typedef void *(*HIDFn)(uint32_t, uint32_t, uint32_t, uint32_t);
 
 static MouseFn mouseMsg;
 static ButtonFn buttonMsg;
 static KeyFn keyMsg;
+static HIDFn hidMsg;
 static id device;
 static id hid;
 static dispatch_queue_t outQueue;
@@ -74,8 +76,14 @@ static void emit(NSDictionary *event) {
 
 // ---- device ----
 
+// Xcode 27 keeps SimulatorKit with the shared frameworks; Xcode 26 and
+// earlier keep it in the developer directory's private frameworks.
 static NSString *simulatorKit(NSString *developer) {
-    return [developer stringByAppendingPathComponent:@"../SharedFrameworks/SimulatorKit.framework/SimulatorKit"].stringByStandardizingPath;
+    for (NSString *rel in @[ @"../SharedFrameworks/SimulatorKit.framework/SimulatorKit", @"Library/PrivateFrameworks/SimulatorKit.framework/SimulatorKit" ]) {
+        NSString *path = [developer stringByAppendingPathComponent:rel].stringByStandardizingPath;
+        if ([NSFileManager.defaultManager fileExistsAtPath:path]) return path;
+    }
+    return nil;
 }
 
 static NSString *selectedDeveloperDir(void) {
@@ -105,7 +113,7 @@ static NSString *developerDir(void) {
     if (selected.length) [candidates addObject:selected];
     [candidates addObject:@"/Applications/Xcode.app/Contents/Developer"];
     for (NSString *dir in candidates)
-        if ([NSFileManager.defaultManager fileExistsAtPath:simulatorKit(dir)]) return dir;
+        if (simulatorKit(dir)) return dir;
     return nil;
 }
 
@@ -222,7 +230,23 @@ static uint32_t buttonSource(NSString *name) {
     return 0x0; // home
 }
 
+// The volume buttons are consumer-page usages on the keyboard's target (0x64).
+// Target 0 restarts SpringBoard.
+static uint32_t volumeUsage(NSString *name) {
+    if ([name isEqual:@"volumeUp"]) return 0xe9;
+    if ([name isEqual:@"volumeDown"]) return 0xea;
+    return 0;
+}
+
 static void button(NSString *name, NSString *phase) {
+    uint32_t volume = volumeUsage(name);
+    if (volume) {
+        if (!hidMsg) return;
+        if (![phase isEqual:@"up"]) sendMsg(hidMsg(0x64, 0x0c, volume, 1));
+        if ([phase isEqual:@"press"]) usleep(80000);
+        if (![phase isEqual:@"down"]) sendMsg(hidMsg(0x64, 0x0c, volume, 2));
+        return;
+    }
     uint32_t source = buttonSource(name);
     if (![phase isEqual:@"up"]) sendMsg(buttonMsg(source, 1, 0x33));
     if ([phase isEqual:@"press"]) usleep(80000);
@@ -400,6 +424,7 @@ int main(int argc, char **argv) {
         mouseMsg = (MouseFn)dlsym(kit, "IndigoHIDMessageForMouseNSEvent");
         buttonMsg = (ButtonFn)dlsym(kit, "IndigoHIDMessageForButton");
         keyMsg = (KeyFn)dlsym(kit, "IndigoHIDMessageForKeyboardArbitrary");
+        hidMsg = (HIDFn)dlsym(kit, "IndigoHIDMessageForHIDArbitrary");
         if (!mouseMsg || !buttonMsg || !keyMsg) fail(@"This Xcode's SimulatorKit has no Indigo HID messages", 2);
 
         NSString *problem = nil;

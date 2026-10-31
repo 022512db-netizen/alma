@@ -139,16 +139,7 @@ struct AgentsHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
             }
         }
-        .sheet(isPresented: $simulatorsShown) {
-            SimulatorPickerSheet { device in
-                simulatorsShown = false
-                // A cover can't come up while the sheet is still going down.
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(450))
-                    simulator = device
-                }
-            }
-        }
+        .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         #if DEBUG
         .task {
             guard !DevFlags.simulator.isEmpty else { return }
@@ -160,16 +151,6 @@ struct AgentsHomeView: View {
             }
         }
         #endif
-        .fullScreenCover(item: $simulator) { device in
-            SimulatorFullView(app: app, device: device, onClose: { simulator = nil }, onSwitch: {
-                simulator = nil
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(450))
-                    simulatorsShown = true
-                }
-            })
-            .environment(app)
-        }
         .sheet(isPresented: $creatingWorkspace) {
             if let agents {
                 NewWorkspaceSheet(agents: agents, folders: folders(snapshot)) { ws, pane in

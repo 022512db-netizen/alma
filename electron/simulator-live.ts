@@ -20,7 +20,7 @@
  *                   {type:'error', message}
  *                   {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate} | {type:'rtc', state} | {type:'rtc_stats', ...}
  *   client -> mac : {type:'touch', phase:'down'|'move'|'up', x, y}      // 0…1 of the screen
- *                   {type:'button', name:'home'|'lock'|'side'|'siri'|'switcher', phase?:'down'|'up'|'press'}
+ *                   {type:'button', name:'home'|'lock'|'side'|'siri'|'switcher'|'volumeUp'|'volumeDown', phase?:'down'|'up'|'press'}
  *                   {type:'key', usage, phase?, mods?}                 // HID keyboard page usages
  *                   {type:'text', text}                                // pasted, so any IME is bypassed
  *                   {type:'appearance', value:'light'|'dark'}
@@ -345,7 +345,7 @@ export function attachSimulatorLiveSocket(ws: WebSocket, udid: string, options: 
                     // Two quick presses of Home open the app switcher, as on a phone with a button.
                     command({ t: 'button', name: 'home', phase: 'press' });
                     command({ t: 'button', name: 'home', phase: 'press' });
-                } else if (['home', 'lock', 'side', 'siri'].includes(name)) {
+                } else if (['home', 'lock', 'side', 'siri', 'volumeUp', 'volumeDown'].includes(name)) {
                     command({ t: 'button', name, phase: phaseOf(msg.phase) });
                 }
                 break;

@@ -106,6 +106,46 @@ struct SimulatorPickerSheet: View {
     }
 }
 
+// MARK: - Launcher
+
+extension View {
+    /// The picker as a sheet and the picked simulator over everything: from
+    /// the agents' home and from an agent's chat alike.
+    func simulatorLauncher(pickerShown: Binding<Bool>, device: Binding<SimulatorDevice?>) -> some View {
+        modifier(SimulatorLauncher(pickerShown: pickerShown, device: device))
+    }
+}
+
+private struct SimulatorLauncher: ViewModifier {
+    @Binding var pickerShown: Bool
+    @Binding var device: SimulatorDevice?
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $pickerShown) {
+                SimulatorPickerSheet { picked in
+                    pickerShown = false
+                    // A cover can't come up while the sheet is still going down.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        device = picked
+                    }
+                }
+            }
+            .fullScreenCover(item: $device) { picked in
+                SimulatorFullView(app: app, device: picked, onClose: { device = nil }, onSwitch: {
+                    device = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        pickerShown = true
+                    }
+                })
+                .environment(app)
+            }
+    }
+}
+
 // MARK: - Full screen
 
 struct SimulatorFullView: View {
@@ -201,11 +241,21 @@ struct SimulatorFullView: View {
                 Image(systemName: "iphone.slash").font(.largeTitle)
                 Text(live.state == "gone" ? "The simulator shut down" : (live.lastError ?? "Something went wrong"))
                     .multilineTextAlignment(.center)
-                Button("Try Again") { live.reconnect() }
-                    .buttonStyle(.bordered)
+                HStack(spacing: 12) {
+                    Button("Close") { onClose() }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                    Button("Try Again") { live.reconnect() }
+                        .buttonStyle(.bordered)
+                }
             } else {
                 ProgressView().controlSize(.large)
                 Text(placeholderText)
+                // No picture yet: the way out is right here, not behind the dot.
+                Button("Cancel") { onClose() }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .padding(.top, 4)
             }
         }
         .font(.callout)
@@ -309,6 +359,8 @@ struct SimulatorFullView: View {
                     chip("Switch", "arrow.left.arrow.right") { onSwitch() }
                     chip("App Switcher", "square.stack") { live.button("switcher") }
                     chip("Lock", "lock") { live.button("lock") }
+                    chip("Volume Up", "speaker.plus") { live.button("volumeUp") }
+                    chip("Volume Down", "speaker.minus") { live.button("volumeDown") }
                     chip("Rotate", "rotate.left") { live.rotate() }
                     chip("Shake", "iphone.radiowaves.left.and.right") { live.shake() }
                     chip(dark ? "Light" : "Dark", dark ? "sun.max" : "moon") {
