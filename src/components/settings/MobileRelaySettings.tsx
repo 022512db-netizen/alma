@@ -13,6 +13,8 @@ import { useI18n } from '@/hooks';
 
 // The official relay + the community web app that mints access tokens for it.
 const DEFAULT_RELAY_URL = 'https://relay.alma.now';
+// Open-source relay anyone can deploy (Docker or Cloudflare Workers).
+const SELF_HOSTED_RELAY_GUIDE_URL = 'https://github.com/yetone/alma-relay';
 function relayHost(url: string): string {
     try {
         return new URL(url).host;
@@ -498,8 +500,19 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                             <p className="text-left text-xs text-muted-foreground">
                                 {t(
                                     'settings.mobileRelay.selfHostedHint',
-                                    "Run relay-server from Alma's repository (Node, Docker or Cloudflare Workers) behind HTTPS, then enter its address. Paired phones follow this desktop's relay; re-pair after switching. If your relay sets a registration key, paste it as the token below."
-                                )}
+                                    "Deploy your own relay (Docker or Cloudflare Workers) behind HTTPS, then enter its address. Paired phones follow this desktop's relay; re-pair after switching. If your relay sets a registration key, paste it as the token below."
+                                )}{' '}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (window.systemFile?.openExternal) void window.systemFile.openExternal(SELF_HOSTED_RELAY_GUIDE_URL);
+                                        else window.open(SELF_HOSTED_RELAY_GUIDE_URL, '_blank');
+                                    }}
+                                    className="inline-flex items-center gap-0.5 text-foreground underline-offset-2 hover:underline"
+                                >
+                                    {t('settings.mobileRelay.selfHostedGuide', 'Deployment guide')}
+                                    <ExternalLink size={11} />
+                                </button>
                             </p>
                         </div>
                     )}

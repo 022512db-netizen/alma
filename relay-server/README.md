@@ -1,5 +1,11 @@
 # Alma Relay Server
 
+> **Self-hosting?** Use the open-source edition at
+> [github.com/yetone/alma-relay](https://github.com/yetone/alma-relay), with
+> Docker + automatic HTTPS, a Deploy-to-Cloudflare button, and docs. This
+> directory is the production deployment of `relay.alma.now` (community-account
+> gate, Asia-Pacific tunnel migration). Protocol changes must land in both.
+
 A tiny self-hostable reverse tunnel that lets the **Alma mobile app** control a
 **desktop Alma** from anywhere — no port forwarding, no VPN.
 
