@@ -12722,8 +12722,15 @@ export class APIServer {
                 return res.status(400).json({ error: 'Title is required' });
             }
 
-            // Use provided workspaceId, or check for default workspace, or create a temporary workspace
-            let finalWorkspaceId = workspaceId;
+            // Use provided workspaceId, or check for default workspace, or create a temporary workspace.
+            // A workspace the renderer remembers may have been deleted since; inserting
+            // its id fails the FOREIGN KEY and no new chat can start at all
+            // (Discord: LagunAPaTa), so a vanished one counts as none.
+            let finalWorkspaceId = typeof workspaceId === 'string' && workspaceId ? workspaceId : undefined;
+            if (finalWorkspaceId && !databaseService.getWorkspaceById(finalWorkspaceId)) {
+                console.warn(`[createThread] workspace ${finalWorkspaceId} no longer exists; starting the chat without it`);
+                finalWorkspaceId = undefined;
+            }
             if (!finalWorkspaceId) {
                 // Check if there's a default workspace configured in settings
                 const settingsResult = databaseService.getSettings();

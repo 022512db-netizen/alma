@@ -621,8 +621,13 @@ function ConversationList({
 
     const activeTab = activePaneID ? findPane(s, activePaneID)?.tabID : null;
     const mutedSpaces = agents.muted ?? null;
-    // Questions first, then finished agents, as the phone shows them.
-    const urgent = [...list.filter(c => c.pane.agent && c.pane.agentStatus === 'blocked'), ...list.filter(c => c.pane.agent && c.pane.agentStatus === 'done')];
+    // Questions first, then finished agents the user hasn't read yet, as the
+    // Dock count reckons them: a Done one leaves once it has been opened
+    // (Discord: Fu Hsi). A question stays until it is answered.
+    const urgent = [
+        ...list.filter(c => c.pane.agent && c.pane.agentStatus === 'blocked'),
+        ...list.filter(c => c.pane.agent && c.pane.agentStatus === 'done' && c.unread),
+    ];
     // Every space with its tabs in herdr's order; a lone one is already named by its chip.
     const groups = (project ? [project] : s.workspaces)
         .map(ws => ({ ws, items: list.filter(c => c.tab.workspaceID === ws.id) }))
