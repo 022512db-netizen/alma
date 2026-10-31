@@ -41,6 +41,8 @@ interface RelayStatus {
     lastError: string | null;
     connectedAt: number | null;
     phones?: PairedPhonesStatus;
+    /** Linux only: a firewall that likely keeps the phone off the LAN-direct port. */
+    lanFirewall?: { name: 'ufw' | 'firewalld'; port: number } | null;
 }
 
 interface PairedPhonesStatus {
@@ -636,6 +638,22 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                     </p>
                     <div className="space-y-4">
                         <PairedPhones phones={status.phones} />
+                        {status.lanFirewall && (
+                            <div className="rounded-md border border-border bg-muted/50 px-3 py-2 text-left text-xs text-muted-foreground space-y-1.5">
+                                <p>
+                                    {t(
+                                        'settings.mobileRelay.firewallHint',
+                                        '{{name}} is on, so a phone on the same Wi-Fi goes through the relay. Allow TCP {{port}} to connect directly:',
+                                        status.lanFirewall
+                                    )}
+                                </p>
+                                <code className="block select-all font-mono text-foreground">
+                                    {status.lanFirewall.name === 'ufw'
+                                        ? `sudo ufw allow ${status.lanFirewall.port}/tcp`
+                                        : `sudo firewall-cmd --permanent --add-port=${status.lanFirewall.port}/tcp && sudo firewall-cmd --reload`}
+                                </code>
+                            </div>
+                        )}
                         {qrDataUrl && (
                             <div className="flex justify-center">
                                 <div className="rounded-md bg-white p-3 border border-border">

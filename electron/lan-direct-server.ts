@@ -6,6 +6,8 @@
 // listener exposes nothing to a LAN peer without the code. The phone learns
 // where to find it by asking GET /__alma_lan__ over the relay tunnel.
 
+import { execFile } from 'child_process';
+import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import type { Duplex } from 'stream';
@@ -53,6 +55,31 @@ export function lanHosts(): string[] {
     return hosts;
 }
 
+export type LinuxFirewall = 'ufw' | 'firewalld';
+
+/** `ENABLED=yes` in ufw.conf: the file is world-readable, `ufw status` needs root. */
+export function ufwEnabled(conf: string): boolean {
+    return /^\s*ENABLED\s*=\s*"?yes"?\s*$/im.test(conf);
+}
+
+/**
+ * A Linux firewall that drops inbound connections by default, which keeps the
+ * phone's LAN probe from ever reaching our port: it falls back to the relay
+ * on the same Wi-Fi. Only detected, never touched: opening a port needs root.
+ */
+export async function detectLinuxFirewall(): Promise<LinuxFirewall | null> {
+    if (process.platform !== 'linux') return null;
+    try {
+        if (ufwEnabled(fs.readFileSync('/etc/ufw/ufw.conf', 'utf8'))) return 'ufw';
+    } catch {
+        /* no ufw */
+    }
+    const firewalld = await new Promise<boolean>(resolve =>
+        execFile('systemctl', ['is-active', '--quiet', 'firewalld'], { timeout: 3000 }, error => resolve(!error))
+    );
+    return firewalld ? 'firewalld' : null;
+}
+
 export class LanDirectServer {
     private code: string;
     private localPort: number;
@@ -61,6 +88,7 @@ export class LanDirectServer {
     private pingTimer: ReturnType<typeof setInterval> | null = null;
     private alive = new WeakSet<WebSocket>();
     private listeningPort: number | null = null;
+    private firewallFound: LinuxFirewall | null = null;
 
     constructor(opts: { code: string; localPort: number }) {
         this.code = opts.code;
@@ -69,6 +97,11 @@ export class LanDirectServer {
 
     get port(): number | null {
         return this.listeningPort;
+    }
+
+    /** The Linux firewall seen at start, which likely blocks the phone. */
+    get firewall(): LinuxFirewall | null {
+        return this.listeningPort === null ? null : this.firewallFound;
     }
 
     candidates(): LanCandidates | null {
@@ -122,6 +155,12 @@ export class LanDirectServer {
             }
         }, PING_INTERVAL_MS);
         this.pingTimer.unref?.();
+
+        void detectLinuxFirewall().then(found => {
+            if (this.server !== server) return;
+            this.firewallFound = found;
+            if (found) console.warn(`[LanDirect] ${found} is on; the phone reaches tcp/${this.listeningPort} only if it is allowed`);
+        });
     }
 
     stop(): void {

@@ -31722,6 +31722,7 @@ ${result.logs}
             lastError: status.lastError,
             connectedAt: status.connectedAt,
             phones: this.getPairedPhonesStatus(status),
+            lanFirewall: this.lanDirect?.firewall && this.lanDirect.port ? { name: this.lanDirect.firewall, port: this.lanDirect.port } : null,
         };
     }
 

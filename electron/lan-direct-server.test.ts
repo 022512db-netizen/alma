@@ -3,7 +3,7 @@ import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { E2ESession } from '../src/lib/relayE2E/session';
-import { LanDirectServer, lanHosts } from './lan-direct-server';
+import { LanDirectServer, lanHosts, ufwEnabled } from './lan-direct-server';
 
 const CODE = 'A'.repeat(43);
 
@@ -108,5 +108,14 @@ describe('LanDirectServer', () => {
         const hosts = lanHosts();
         expect(hosts[0]).toMatch(/^[^.]+\.local$/);
         for (const host of hosts.slice(1)) expect(host).toMatch(/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/);
+    });
+});
+
+describe('ufwEnabled', () => {
+    it('reads ENABLED from ufw.conf', () => {
+        expect(ufwEnabled('# comment\nENABLED=yes\nLOGLEVEL=low\n')).toBe(true);
+        expect(ufwEnabled('ENABLED="yes"')).toBe(true);
+        expect(ufwEnabled('ENABLED=no\n')).toBe(false);
+        expect(ufwEnabled('#ENABLED=yes\n')).toBe(false);
     });
 });

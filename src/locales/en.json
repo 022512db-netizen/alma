@@ -1385,6 +1385,7 @@
             "pairDescription": "Scan with your phone camera to open Alma and connect, or paste the URL into Alma → Settings → Connection.",
             "regenerate": "Regenerate",
             "regenerateConfirm": "Regenerate the connect code? Paired phones will lose access until they re-pair.",
+            "firewallHint": "{{name}} is on, so a phone on the same Wi-Fi goes through the relay. Allow TCP {{port}} to connect directly:",
             "secretHint": "This link grants full access to this Alma. Share it only with your own devices; regenerate it to revoke access.",
             "e2eTitle": "End-to-end encryption",
             "e2eDescription": "Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
