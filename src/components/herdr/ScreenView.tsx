@@ -284,10 +284,17 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
         loadingHistory.current = true;
         void (async () => {
             try {
-                const res = await store.rpc('pane.read', { pane_id: pane.id, source: 'visible', format: 'ansi', lines: HISTORY_LINES });
-                const text = typeof res?.read?.text === 'string' ? trimTrailingBlankLines(res.read.text) : '';
+                // herdr reads `lines` only from `recent`; `visible` is the screen whatever it's asked.
+                // An app's own history (pi's) comes only as plain text, so colors are tried first.
+                const read = async (format: 'ansi' | 'text') => {
+                    const res = await store.rpc('pane.read', { pane_id: pane.id, source: 'recent', format, lines: HISTORY_LINES });
+                    return typeof res?.read?.text === 'string' ? trimTrailingBlankLines(res.read.text) : '';
+                };
                 // Only worth showing when there is more than the screen.
-                if (text.split('\n').length > feedLines.current) {
+                const more = (s: string) => s.split('\n').length > feedLines.current;
+                let text = await read('ansi');
+                if (!more(text)) text = await read('text');
+                if (more(text)) {
                     keepFromBottom.current = el.scrollHeight - el.scrollTop;
                     setHistory(text);
                 }
