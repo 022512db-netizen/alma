@@ -144,6 +144,7 @@ const resources = path.join(stage, 'resources');
 copy(path.join(root, 'electron/skills/bundled'), path.join(resources, 'bundled-skills'));
 copy(path.join(root, 'bin/alma'), path.join(resources, 'cli', 'alma'));
 copy(path.join(root, 'electron/tts'), path.join(resources, 'tts'));
+copy(path.join(root, 'electron/chrome-extension'), path.join(resources, 'chrome-extension'));
 for (const { tool, dir } of vendorTools) copy(dir, path.join(resources, tool));
 copy(path.dirname(webDist), path.join(resources, 'web'));
 

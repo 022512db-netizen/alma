@@ -14,7 +14,9 @@ interface ChromeRelaySettingsProps {
 interface StatusResponse {
     connected: boolean;
     attachedTabs: number[];
-    extensionPath: string;
+    extensionPath: string | null;
+    /** Why there is no extension to load, e.g. an install that came without it. */
+    extensionError?: string;
 }
 
 export function ChromeRelaySettings(_props: ChromeRelaySettingsProps) {
@@ -216,7 +218,7 @@ export function ChromeRelaySettings(_props: ChromeRelaySettingsProps) {
                             <span className="text-sm font-medium">{i18n.t('settings.chromeRelay.extensionPath')}</span>
                             <div className="flex items-center gap-2">
                                 <code className="flex-1 text-left rounded-md bg-muted px-3 py-2 text-xs font-mono break-all select-all">
-                                    {status?.extensionPath || i18n.t('settings.chromeRelay.loading')}
+                                    {status?.extensionPath || status?.extensionError || i18n.t('settings.chromeRelay.loading')}
                                 </code>
                                 <Button variant="outline" size="sm" onClick={handleCopyPath} disabled={!status?.extensionPath}>
                                     {copied ? <Check size={14} className="mr-1.5" /> : <Copy size={14} className="mr-1.5" />}

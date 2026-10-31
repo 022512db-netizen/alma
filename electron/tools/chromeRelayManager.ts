@@ -1484,7 +1484,13 @@ class ChromeRelayManager {
         }
         // In dev mode, __dirname is out/main/ (compiled output), but source files
         // are at electron/chrome-extension/ relative to the project root.
-        const candidates = [path.join(app.getAppPath(), 'electron', 'chrome-extension'), path.join(app.getAppPath(), '..', 'electron', 'chrome-extension')];
+        // alma-server isn't "packaged" but lays its resources out the same
+        // way (Discord: yuancjun).
+        const candidates = [
+            ...(process.resourcesPath ? [path.join(process.resourcesPath, 'chrome-extension')] : []),
+            path.join(app.getAppPath(), 'electron', 'chrome-extension'),
+            path.join(app.getAppPath(), '..', 'electron', 'chrome-extension'),
+        ];
         for (const candidate of candidates) {
             if (existsSync(path.join(candidate, 'manifest.json'))) {
                 return candidate;
@@ -1510,30 +1516,31 @@ class ChromeRelayManager {
     copyExtensionToStablePath(port: number): string {
         const stablePath = this.getStablePath();
 
-        // Ensure target directory exists
+        const sourcePath = this.getBundledExtensionPath();
+        // Without the extension there is nothing to load: leaving a lone
+        // config.json made the folder look installed (Discord: yuancjun).
+        if (!existsSync(path.join(sourcePath, 'manifest.json'))) {
+            throw new Error(`The Chrome extension is missing from this install (looked in ${sourcePath})`);
+        }
         mkdirSync(stablePath, { recursive: true });
 
-        const sourcePath = this.getBundledExtensionPath();
-
-        if (existsSync(sourcePath)) {
-            // Copy all files from source to stable path
-            const copyRecursive = (src: string, dest: string): void => {
-                if (!existsSync(dest)) {
-                    mkdirSync(dest, { recursive: true });
+        // Copy all files from source to stable path
+        const copyRecursive = (src: string, dest: string): void => {
+            if (!existsSync(dest)) {
+                mkdirSync(dest, { recursive: true });
+            }
+            const entries = readdirSync(src, { withFileTypes: true });
+            for (const entry of entries) {
+                const srcPath = path.join(src, entry.name);
+                const destPath = path.join(dest, entry.name);
+                if (entry.isDirectory()) {
+                    copyRecursive(srcPath, destPath);
+                } else {
+                    copyFileSync(srcPath, destPath);
                 }
-                const entries = readdirSync(src, { withFileTypes: true });
-                for (const entry of entries) {
-                    const srcPath = path.join(src, entry.name);
-                    const destPath = path.join(dest, entry.name);
-                    if (entry.isDirectory()) {
-                        copyRecursive(srcPath, destPath);
-                    } else {
-                        copyFileSync(srcPath, destPath);
-                    }
-                }
-            };
-            copyRecursive(sourcePath, stablePath);
-        }
+            }
+        };
+        copyRecursive(sourcePath, stablePath);
 
         // Write config.json with connection details
         const config = {

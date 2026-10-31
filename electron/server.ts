@@ -4147,11 +4147,18 @@ export class APIServer {
         this.app.get('/api/tools/list', this.listPtcTools.bind(this));
 
         // Chrome Relay routes
+        const extensionPath = (): { extensionPath: string | null; extensionError?: string } => {
+            try {
+                return { extensionPath: chromeRelayManager.getExtensionPath() };
+            } catch (error: any) {
+                return { extensionPath: null, extensionError: error?.message || String(error) };
+            }
+        };
         this.app.get('/api/chrome-relay/status', (_req, res) => {
             res.json({
                 connected: chromeRelayManager.isConnected(),
                 attachedTabs: chromeRelayManager.getAttachedTabs(),
-                extensionPath: chromeRelayManager.getExtensionPath(),
+                ...extensionPath(),
             });
         });
         this.app.get('/api/chrome-relay/token', (_req, res) => {
@@ -4170,7 +4177,16 @@ export class APIServer {
             }
         });
         this.app.get('/api/chrome-relay/extension-path', (_req, res) => {
-            res.json({ path: chromeRelayManager.getExtensionPath() });
+            const { extensionPath: p, extensionError } = extensionPath();
+            res.json({ path: p, available: !!p, ...(extensionError ? { error: extensionError } : {}) });
+        });
+        // The extension's own bootstrap: it asks here for the token on first
+        // start, so a fresh install connects without pasting it (Discord: yuancjun).
+        // Web pages are refused: the token drives the browser.
+        this.app.get('/api/browser-relay/config', (req, res) => {
+            const origin = req.headers.origin;
+            if (origin && !origin.startsWith('chrome-extension://')) return res.status(403).json({ error: 'forbidden' });
+            res.json({ port: req.socket.localPort, token: chromeRelayManager.getToken() });
         });
 
         // Window Capture — screenshot Alma's own window with privacy
