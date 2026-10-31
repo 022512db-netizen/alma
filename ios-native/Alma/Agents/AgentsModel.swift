@@ -42,6 +42,32 @@ final class AgentsModel {
         self.backend = backend
         self.cache = cache
         if let j = cache?.snapshot() { snapshot = HerdrSnapshot(j) }
+        readDone = cache?.readDone() ?? []
+    }
+
+    /// Finished agents the user has opened since they finished. They leave
+    /// Needs You (the list still has them), as the Mac counts them; a
+    /// question stays until it is answered (Discord: Fu Hsi).
+    private(set) var readDone: Set<String> = []
+
+    /// Needs You: every question, then the finished agents not yet opened.
+    var needsYou: [HerdrPane] {
+        snapshot.needsYou.filter { $0.agentStatus != .done || !readDone.contains($0.id) }
+    }
+
+    /// The user is looking at this pane: if its agent is done, that is read.
+    func markRead(_ paneID: String) {
+        guard snapshot.pane(paneID)?.agentStatus == .done, !readDone.contains(paneID) else { return }
+        readDone.insert(paneID)
+        cache?.save(readDone: readDone)
+    }
+
+    /// A pane back at work, or gone, has news again next time it finishes.
+    private func forgetUnfinishedReads() {
+        let still = readDone.filter { snapshot.pane($0)?.agentStatus == .done }
+        guard still != readDone else { return }
+        readDone = still
+        cache?.save(readDone: still)
     }
 
     func start() {
@@ -132,6 +158,7 @@ final class AgentsModel {
                 cache?.save(snapshot: raw)
             }
             live = true
+            forgetUnfinishedReads()
             clearSettledNotifications()
             followRestarts()
             activity?.sync(snapshot)

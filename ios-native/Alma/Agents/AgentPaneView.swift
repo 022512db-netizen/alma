@@ -33,6 +33,8 @@ struct AgentPaneView: View {
         content
             .onChange(of: app.agents?.snapshot.pane(paneID), initial: true) { _, p in
                 if let p { lastPane = p }
+                // Open on screen, a finished agent has been read.
+                app.agents?.markRead(paneID)
             }
     }
 

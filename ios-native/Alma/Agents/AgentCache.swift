@@ -18,6 +18,11 @@ struct AgentCache: Sendable {
     func snapshot() -> JSONValue? { read("snapshot.json") }
     func save(snapshot: JSONValue) { write(snapshot, "snapshot.json") }
 
+    /// Finished panes the user has opened, so they stay out of Needs You
+    /// after the app is closed.
+    func readDone() -> Set<String> { Set((read("read-done.json")?.array ?? []).compactMap(\.string)) }
+    func save(readDone: Set<String>) { write(.array(readDone.sorted().map { .string($0) }), "read-done.json") }
+
     func chat(_ pane: String) -> JSONValue? { read(Self.chatFile(pane)) }
     func save(chat page: JSONValue, pane: String) { write(page, Self.chatFile(pane)) }
 

@@ -69,7 +69,7 @@ struct AgentsHomeView: View {
         let agents = app.agents
         let snapshot = agents?.snapshot ?? .empty
         // Questions first, then finished agents.
-        let mine = snapshot.needsYou.filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
+        let mine = (agents?.needsYou ?? []).filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
         let urgent = mine.filter { $0.agentStatus == .blocked } + mine.filter { $0.agentStatus == .done }
         Group {
             if sidebarSelection != nil {
@@ -94,7 +94,7 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: selected)
         .animation(Motion.snappy, value: chatSort)
         .animation(Motion.snappy, value: spaceSort)
-        .sensoryFeedback(trigger: snapshot.needsYou.map(\.id)) { old, new in
+        .sensoryFeedback(trigger: (agents?.needsYou ?? []).map(\.id)) { old, new in
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
