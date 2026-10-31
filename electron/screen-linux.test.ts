@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: {}, desktopCapturer: {}, screen: {} }));
+vi.mock('electron', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: {} }));
 
 const { jpegSize, wtypeKey, xdotoolKey } = await import('./screen-linux');
 
@@ -58,5 +58,43 @@ describe('portal keysyms', async () => {
         expect(charKeysym('é')).toBe(0xe9);
         expect(charKeysym('中')).toBe(0x01004e2d);
         expect(charKeysym('\n')).toBe(0xff0d);
+    });
+});
+
+describe('portal raw frames', async () => {
+    const { toBgra } = await import('./screen-portal');
+
+    it('packs rows past the stride and makes every pixel opaque', () => {
+        // 1x2 BGRx with 8-byte rows.
+        const data = Buffer.from([1, 2, 3, 0, 9, 9, 9, 9, 4, 5, 6, 0, 9, 9, 9, 9]);
+        expect([...toBgra(data, { format: 'BGRx', width: 1, height: 2, stride: 8 })!]).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
+    });
+
+    it('swaps red and blue for RGB orders', () => {
+        const data = Buffer.from([10, 20, 30, 40]);
+        expect([...toBgra(data, { format: 'RGBA', width: 1, height: 1, stride: 4 })!]).toEqual([30, 20, 10, 255]);
+    });
+
+    it('refuses what it cannot read', () => {
+        expect(toBgra(Buffer.alloc(4), { format: 'NV12', width: 1, height: 1, stride: 4 })).toBeNull();
+        expect(toBgra(Buffer.alloc(4), { format: 'BGRx', width: 2, height: 1, stride: 8 })).toBeNull();
+    });
+});
+
+describe('portal helper output', () => {
+    it('splits lines and frame bytes however the chunks fall', async () => {
+        const { helperReader } = await import('./screen-portal');
+        const pixels = Buffer.from([1, 2, 3, 10, 5, 6, 7, 8]);
+        const stream = Buffer.concat([Buffer.from('{"type":"status","state":"ready"}\n{"type":"frame","size":8}\n'), pixels, Buffer.from('{"type":"same"}\n')]);
+        for (const step of [1, 3, 7, stream.length]) {
+            const got: Array<[unknown, number[] | undefined]> = [];
+            const read = helperReader((msg, data) => got.push([msg.type, data && [...data]]));
+            for (let i = 0; i < stream.length; i += step) read(stream.subarray(i, i + step));
+            expect(got).toEqual([
+                ['status', undefined],
+                ['frame', [...pixels]],
+                ['same', undefined],
+            ]);
+        }
     });
 });

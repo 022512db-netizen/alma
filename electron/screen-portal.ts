@@ -6,20 +6,18 @@
  * without asking.
  */
 
-import { app } from 'electron';
+import { app, nativeImage } from 'electron';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import portalSource from './screen-portal.py?raw';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 import { xdotoolKey } from './screen-linux';
+import { encodeJpeg } from './workers/jpegEncoderClient';
 
 const BTN_LEFT = 0x110;
 const BTN_RIGHT = 0x111;
 const BTN_MIDDLE = 0x112;
-/** A still screen sends no new frames; after this long the last one stands. */
-const FRESH_FRAME_WAIT_MS = 1_000;
 const FIRST_FRAME_WAIT_MS = 5_000;
 
 const KEYSYMS: Record<string, number> = {
@@ -71,6 +69,91 @@ export function charKeysym(ch: string): number {
     return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff) ? cp : 0x01000000 + cp;
 }
 
+export interface RawFrame {
+    format: string;
+    width: number;
+    height: number;
+    stride: number;
+}
+
+/**
+ * A raw BGRx/BGRA/RGBx/RGBA frame as tightly packed opaque BGRA, what
+ * nativeImage.createFromBitmap takes; null for a format it can't be.
+ */
+export function toBgra(data: Buffer, f: RawFrame): Buffer | null {
+    const swap = f.format.startsWith('RGB');
+    if (!swap && !f.format.startsWith('BGR')) return null;
+    const row = f.width * 4;
+    if (f.stride < row || data.length < f.stride * f.height) return null;
+    const out = Buffer.allocUnsafe(row * f.height);
+    for (let y = 0; y < f.height; y++) {
+        const src = y * f.stride;
+        const dst = y * row;
+        for (let x = 0; x < row; x += 4) {
+            out[dst + x] = data[src + x + (swap ? 2 : 0)];
+            out[dst + x + 1] = data[src + x + 1];
+            out[dst + x + 2] = data[src + x + (swap ? 0 : 2)];
+            out[dst + x + 3] = 255;
+        }
+    }
+    return out;
+}
+
+/** Raw pixels to a JPEG no wider than maxWidth, encoded off the main thread when the worker is up. */
+async function encodeRaw(data: Buffer, f: RawFrame, maxWidth: number, quality: number): Promise<IabFrame> {
+    const bgra = toBgra(data, f);
+    if (!bgra) throw new Error(`The screen stream sent pixels in ${f.format}, which Alma can't read`);
+    let image = nativeImage.createFromBitmap(bgra, { width: f.width, height: f.height });
+    if (f.width > maxWidth) image = image.resize({ width: maxWidth, quality: 'good' });
+    const { width, height } = image.getSize();
+    const q = Math.round(quality * 100);
+    const jpeg = await encodeJpeg(image.toBitmap(), width, height, q).catch(() => image.toJPEG(q));
+    return { data: jpeg.toString('base64'), width, height };
+}
+
+/**
+ * Reads the helper's output: JSON lines, each "frame" line followed by its
+ * bytes, which come in many chunks and are joined once.
+ */
+export function helperReader(onMessage: (msg: Record<string, unknown>, data?: Buffer) => void): (chunk: Buffer) => void {
+    let chunks: Buffer[] = [];
+    let gathered = 0;
+    let frame: Record<string, unknown> | null = null;
+    const need = () => (frame ? Number(frame.size) || 0 : 0);
+    return chunk => {
+        chunks.push(chunk);
+        gathered += chunk.length;
+        if (frame ? gathered < need() : !chunk.includes(10)) return;
+        let buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+        for (;;) {
+            if (frame) {
+                const size = need();
+                if (buf.length < size) break;
+                const header = frame;
+                frame = null;
+                const data = Buffer.from(buf.subarray(0, size));
+                buf = buf.subarray(size);
+                onMessage(header, data);
+                continue;
+            }
+            const nl = buf.indexOf(10);
+            if (nl < 0) break;
+            const line = buf.subarray(0, nl).toString();
+            buf = buf.subarray(nl + 1);
+            let msg: Record<string, unknown>;
+            try {
+                msg = JSON.parse(line);
+            } catch {
+                continue;
+            }
+            if (msg.type === 'frame') frame = msg;
+            else onMessage(msg);
+        }
+        chunks = buf.length ? [buf] : [];
+        gathered = buf.length;
+    };
+}
+
 export interface PortalScreen {
     shot(args: { maxWidth: number; quality: number }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
@@ -87,8 +170,8 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
     const tokenFile = path.join(app.getPath('userData'), 'screen-portal-token');
     const child = spawn('python3', ['-I', '-c', portalSource, tokenFile], { stdio: ['pipe', 'pipe', 'pipe'] });
     let latest: IabFrame | null = null;
-    let fresh = false;
-    let waiters: Array<(f: IabFrame) => void> = [];
+    /** Answers to "shot", in order: a frame's header and bytes, or null for "same". */
+    let shots: Array<(reply: { header: Record<string, unknown>; data: Buffer } | null) => void> = [];
     let failure: Error | null = null;
     let config = '';
     let stderr = '';
@@ -106,6 +189,9 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
         const fail = (e: Error) => {
             failure = e;
             reject(e);
+            const pending = shots;
+            shots = [];
+            for (const res of pending) res(null);
         };
         child.on('error', e => fail((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('Install python3 to stream this screen') : e));
         child.stderr.on('data', (b: Buffer) => {
@@ -126,21 +212,32 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                     config = want;
                     send({ cmd: 'config', max_width: maxWidth, quality: Math.round(quality * 100) });
                 }
-                if (fresh && latest) {
-                    fresh = false;
-                    return latest;
-                }
-                const frame = await new Promise<IabFrame | null>(res => {
-                    const t = setTimeout(() => res(null), latest ? FRESH_FRAME_WAIT_MS : FIRST_FRAME_WAIT_MS);
-                    waiters.push(f => {
-                        clearTimeout(t);
-                        res(f);
+                const deadline = Date.now() + FIRST_FRAME_WAIT_MS;
+                for (;;) {
+                    const reply = await new Promise<{ header: Record<string, unknown>; data: Buffer } | null>(res => {
+                        shots.push(res);
+                        send({ cmd: 'shot' });
                     });
-                });
-                fresh = false;
-                if (frame) return frame;
-                if (latest) return latest;
-                throw failure ?? new Error('The screen stream sent no picture');
+                    if (failure) throw failure;
+                    if (reply) {
+                        const h = reply.header;
+                        const raw: RawFrame = {
+                            format: String(h.format),
+                            width: Number(h.width) || 0,
+                            height: Number(h.height) || 0,
+                            stride: Number(h.stride) || 0,
+                        };
+                        latest =
+                            raw.format === 'jpeg'
+                                ? { data: reply.data.toString('base64'), width: raw.width, height: raw.height }
+                                : await encodeRaw(reply.data, raw, maxWidth, quality);
+                        return latest;
+                    }
+                    // A still screen sends nothing new: the last picture stands.
+                    if (latest) return latest;
+                    if (Date.now() > deadline) throw new Error('The screen stream sent no picture');
+                    await new Promise(r => setTimeout(r, 200));
+                }
             },
             async input(args) {
                 if (failure) throw failure;
@@ -188,26 +285,16 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
             close,
         };
 
-        createInterface({ input: child.stdout }).on('line', line => {
-            let msg: Record<string, unknown>;
-            try {
-                msg = JSON.parse(line);
-            } catch {
-                return;
-            }
-            if (msg.type === 'frame' && typeof msg.data === 'string') {
-                latest = { data: msg.data, width: Number(msg.width) || 0, height: Number(msg.height) || 0 };
-                fresh = true;
-                const ws = waiters;
-                waiters = [];
-                for (const w of ws) w(latest);
-            } else if (msg.type === 'status' && msg.state === 'asking') {
-                if (msg.restoring !== true) opts.onAsking?.();
-            } else if (msg.type === 'status' && msg.state === 'ready') {
-                resolve(screen);
-            } else if (msg.type === 'error') {
-                fail(new Error(String(msg.message)));
-            }
-        });
+        child.stdout.on(
+            'data',
+            helperReader((msg, data) => {
+                if (msg.type === 'frame' && data) shots.shift()?.({ header: msg, data });
+                else if (msg.type === 'same') shots.shift()?.(null);
+                else if (msg.type === 'status' && msg.state === 'asking') {
+                    if (msg.restoring !== true) opts.onAsking?.();
+                } else if (msg.type === 'status' && msg.state === 'ready') resolve(screen);
+                else if (msg.type === 'error') fail(new Error(String(msg.message)));
+            })
+        );
     });
 }

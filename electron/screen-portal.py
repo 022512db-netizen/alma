@@ -4,25 +4,28 @@
 # RemoteDesktop session with a monitor stream selected on it. The first
 # time, someone at the computer allows it; the portal's restore token,
 # kept in the file named by argv[1], lets later sessions start without
-# asking. Frames come off the PipeWire stream through GStreamer as JPEGs.
+# asking. Frames come off the PipeWire stream through GStreamer, as JPEGs
+# when the desktop has jpegenc and videoscale (gst-plugins-good and -base),
+# raw BGRx/RGBx otherwise for screen-portal.ts to encode; only pipewiresrc
+# is required.
 #
-# Lines of JSON both ways.
+# Lines of JSON both ways, each "frame" line followed by its size in bytes.
 #   in : {"cmd":"config","max_width":W,"quality":Q}
+#        {"cmd":"shot"}                            answered by "frame" or "same"
 #        {"cmd":"motion","x":fx,"y":fy}           0..1 of the stream
 #        {"cmd":"button","button":evdev,"state":0|1}
 #        {"cmd":"axis","dx":px,"dy":px}
 #        {"cmd":"keysym","keysym":N,"state":0|1}
 #   out: {"type":"status","state":"asking","restoring":bool}   Start is up
 #        {"type":"status","state":"ready","width":W,"height":H}
-#        {"type":"frame","data":base64,"width":W,"height":H}
+#        {"type":"frame","format":"jpeg"|"BGRx"|...,"width":W,"height":H,"stride":S,"size":N}
+#        {"type":"same"}                           no new picture since the last shot
 #        {"type":"error","message":...}           the helper exits after it
 
-import base64
 import json
 import os
 import random
 import sys
-import time
 
 import gi
 
@@ -33,7 +36,7 @@ PORTAL = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
 RD = "org.freedesktop.portal.RemoteDesktop"
 SC = "org.freedesktop.portal.ScreenCast"
-FPS = 8
+RAW_FORMATS = "{BGRx,BGRA,RGBx,RGBA}"
 
 token_file = sys.argv[1] if len(sys.argv) > 1 else ""
 loop = GLib.MainLoop()
@@ -43,14 +46,16 @@ session = None
 stream = None
 stream_size = None
 pipeline = None
-last_frame = 0.0
-held = None
+scaling = False
+latest = None  # (header, bytes)
+latest_seq = 0
+sent_seq = 0
 
 
-def emit(msg):
+def emit(msg, payload=b""):
     try:
-        sys.stdout.write(json.dumps(msg) + "\n")
-        sys.stdout.flush()
+        sys.stdout.buffer.write(json.dumps(msg).encode() + b"\n" + payload)
+        sys.stdout.buffer.flush()
     except BrokenPipeError:
         loop.quit()
 
@@ -174,15 +179,22 @@ def started(results):
 
 
 def play(fd, max_width=1280, quality=55):
-    global pipeline
+    global pipeline, scaling
     Gst.init(None)
     if Gst.ElementFactory.find("pipewiresrc") is None:
-        die("Install the GStreamer PipeWire plugin to stream this screen (e.g. gstreamer1.0-pipewire or pipewire-gstreamer)")
+        die("Install the GStreamer PipeWire plugin to stream this screen (e.g. gstreamer1.0-pipewire or gst-plugin-pipewire)")
         return
-    desc = ("pipewiresrc fd=%d path=%d always-copy=true do-timestamp=true ! videoconvert ! videoscale ! "
-            "capsfilter name=size caps=video/x-raw,width=%d,pixel-aspect-ratio=1/1 ! "
-            "jpegenc name=enc quality=%d ! appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false"
-            % (fd, stream, max_width, quality))
+    has = lambda name: Gst.ElementFactory.find(name) is not None  # noqa: E731
+    scaling = has("videoconvert") and has("videoscale")
+    desc = "pipewiresrc fd=%d path=%d always-copy=true ! " % (fd, stream)
+    if scaling:
+        desc += ("videoconvert ! videoscale ! "
+                 "capsfilter name=size caps=video/x-raw,format=BGRx,width=%d,pixel-aspect-ratio=1/1 ! " % max_width)
+        if has("jpegenc"):
+            desc += "jpegenc name=enc quality=%d ! " % quality
+    else:
+        desc += "capsfilter caps=video/x-raw,format=%s ! " % RAW_FORMATS
+    desc += "appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false"
     try:
         pipeline = Gst.parse_launch(desc)
     except GLib.Error as e:
@@ -191,47 +203,50 @@ def play(fd, max_width=1280, quality=55):
     pipeline.get_by_name("sink").connect("new-sample", on_sample)
     gbus = pipeline.get_bus()
     gbus.add_signal_watch()
-    gbus.connect("message::error", lambda _b, m: die("Screen stream failed: %s" % m.parse_error()[0].message))
+    gbus.connect("message::error", on_error)
     pipeline.set_state(Gst.State.PLAYING)
     w, h = stream_size if stream_size else (0, 0)
     emit({"type": "status", "state": "ready", "width": w, "height": h})
 
 
+def on_error(_bus, message):
+    err = message.parse_error()[0].message
+    if not scaling and "negotiat" in err:
+        err += "; install the GStreamer base plugins (gstreamer1.0-plugins-base or gst-plugins-base)"
+    die("Screen stream failed: %s" % err)
+
+
 def on_sample(sink):
-    # Rate-limited here: videorate asserts on PipeWire buffers, which carry no duration.
-    # A still screen sends nothing more, so a frame held back goes out when its turn comes.
     sample = sink.emit("pull-sample")
     s = sample.get_caps().get_structure(0)
     buf = sample.get_buffer()
     ok, info = buf.map(Gst.MapFlags.READ)
     if not ok:
         return Gst.FlowReturn.OK
-    frame = {"type": "frame", "data": base64.b64encode(bytes(info.data)).decode(),
-             "width": s.get_value("width"), "height": s.get_value("height")}
+    data = bytes(info.data)
     buf.unmap(info)
-    GLib.idle_add(offer, frame)
+    w, h = s.get_value("width"), s.get_value("height")
+    fmt = "jpeg" if s.get_name() == "image/jpeg" else s.get_value("format")
+    stride = len(data) // h if h and fmt != "jpeg" else 0
+    header = {"type": "frame", "format": fmt, "width": w, "height": h, "stride": stride, "size": len(data)}
+    GLib.idle_add(keep, header, data)
     return Gst.FlowReturn.OK
 
 
-def offer(frame):
-    global held, last_frame
-    wait = last_frame + 1 / FPS - time.monotonic()
-    if wait <= 0:
-        last_frame = time.monotonic()
-        emit(frame)
+def keep(header, data):
+    global latest, latest_seq
+    latest = (header, data)
+    latest_seq += 1
+    return False
+
+
+def shot():
+    global sent_seq
+    if latest is None or latest_seq == sent_seq:
+        emit({"type": "same"})
     else:
-        if held is None:
-            GLib.timeout_add(int(wait * 1000) + 1, flush)
-        held = frame
-    return False
-
-
-def flush():
-    global held
-    frame, held = held, None
-    if frame is not None:
-        offer(frame)
-    return False
+        sent_seq = latest_seq
+        emit(*latest)
 
 
 def notify(method, sig, *args):
@@ -245,11 +260,13 @@ def notify(method, sig, *args):
 
 
 def configure(max_width, quality):
-    if pipeline is None:
+    if pipeline is None or not scaling:
         return
     size = pipeline.get_by_name("size")
-    size.set_property("caps", Gst.Caps.from_string("video/x-raw,width=%d,pixel-aspect-ratio=1/1" % max_width))
-    pipeline.get_by_name("enc").set_property("quality", quality)
+    size.set_property("caps", Gst.Caps.from_string("video/x-raw,format=BGRx,width=%d,pixel-aspect-ratio=1/1" % max_width))
+    enc = pipeline.get_by_name("enc")
+    if enc is not None:
+        enc.set_property("quality", quality)
 
 
 def on_line(line):
@@ -269,6 +286,8 @@ def on_line(line):
         notify("NotifyPointerAxis", "(oa{sv}dd)", float(msg.get("dx", 0)), float(msg.get("dy", 0)))
     elif cmd == "keysym":
         notify("NotifyKeyboardKeysym", "(oa{sv}iu)", int(msg["keysym"]), int(msg["state"]))
+    elif cmd == "shot":
+        shot()
     elif cmd == "config":
         configure(int(msg.get("max_width", 1280)), int(msg.get("quality", 55)))
 
