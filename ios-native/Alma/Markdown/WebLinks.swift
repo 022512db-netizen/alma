@@ -153,8 +153,9 @@ private extension NSRegularExpression {
     }
 }
 
-/// Favicons, fetched once per host and drawn as a small glyph on a light
-/// rounded plate, so a dark mark (GitHub's) still reads on a dark bubble.
+/// Favicons, fetched once per host and drawn bare at cap height, corners
+/// softened. A dark mark on a clear ground (GitHub's) would vanish on a dark
+/// bubble, so that kind alone is drawn in a mid grey that reads on both.
 final class Favicons: Sendable {
     static let shared = Favicons()
 
@@ -198,24 +199,40 @@ final class Favicons: Sendable {
 
     private static func draw(_ icon: UIImage?) -> UIImage {
         let plate = CGRect(x: 0, y: 0, width: side, height: side)
-        return UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { ctx in
-            let path = UIBezierPath(roundedRect: plate, cornerRadius: 3)
-            UIColor.white.setFill()
-            path.fill()
-            UIColor(white: 0, alpha: 0.08).setStroke()
-            let edge = UIBezierPath(roundedRect: plate.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 2.75)
-            edge.lineWidth = 0.5
-            edge.stroke()
-            ctx.cgContext.saveGState()
-            path.addClip()
-            if let icon {
-                icon.draw(in: plate.insetBy(dx: 1.5, dy: 1.5))
+        let mark = icon.map { isDarkGlyph($0) ? $0.withTintColor(.systemGray, renderingMode: .alwaysOriginal) : $0 }
+        return UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { _ in
+            if let mark {
+                UIBezierPath(roundedRect: plate, cornerRadius: 3).addClip()
+                mark.draw(in: plate)
             } else if let globe = UIImage(systemName: "globe")?.withTintColor(.systemGray, renderingMode: .alwaysOriginal) {
-                let size = globe.size.applying(.init(scaleX: 9 / max(globe.size.width, globe.size.height), y: 9 / max(globe.size.width, globe.size.height)))
+                let scale = side / max(globe.size.width, globe.size.height)
+                let size = globe.size.applying(.init(scaleX: scale, y: scale))
                 globe.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
             }
-            ctx.cgContext.restoreGState()
         }
+    }
+
+    /// A colourless, dark mark with see-through ground: the kind that needs
+    /// recolouring to show on a dark bubble.
+    private static func isDarkGlyph(_ icon: UIImage) -> Bool {
+        let n = 16
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        guard let cg = icon.cgImage,
+              let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+        var clear = 0, inked = 0, light = 0.0, tint = 0.0
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let a = Double(px[i + 3]) / 255
+            if a < 0.1 { clear += 1; continue }
+            let r = Double(px[i]) / 255 / a, g = Double(px[i + 1]) / 255 / a, b = Double(px[i + 2]) / 255 / a
+            inked += 1
+            light += 0.299 * r + 0.587 * g + 0.114 * b
+            tint += max(r, g, b) - min(r, g, b)
+        }
+        guard inked > 0, clear > n * n / 5 else { return false }
+        return light / Double(inked) < 0.3 && tint / Double(inked) < 0.15
     }
 }
 
