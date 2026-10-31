@@ -2,6 +2,7 @@
 // chosen it opens the newest, as a chat app opens on its latest thread.
 
 import { useEffect, useRef, useState } from 'react';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, MonitorX, PanelLeft, SquareSlash } from 'lucide-react';
 import { toast } from 'sonner';
@@ -53,7 +54,19 @@ function useDirectRouteToast() {
 }
 
 /** `screen`: the computer's whole screen instead of a conversation. */
-export function AgentsPage({ screen = false }: { screen?: boolean }) {
+// The Agents page is not a chat: there is no built-in browser dock on screen
+// here. Without this, a link in an agent's reply opened in the dock of the
+// last Alma chat, out of sight, and the click seemed to do nothing (Discord:
+// Been). With no dock in context, links go to the system browser.
+export function AgentsPage(props: { screen?: boolean }) {
+    return (
+        <ArtifactWorkspaceContext.Provider value={null}>
+            <AgentsPageBody {...props} />
+        </ArtifactWorkspaceContext.Provider>
+    );
+}
+
+function AgentsPageBody({ screen = false }: { screen?: boolean }) {
     const { t } = useI18n();
     const navigate = useNavigate();
     const params = useParams<{ host?: string; pane?: string }>();
