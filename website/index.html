@@ -64,6 +64,7 @@
                 --button: #1b1d1c;
                 --button-ink: #f6f4ee;
                 --shot-shadow: 0 40px 80px -40px rgba(40, 40, 30, 0.3);
+                --shot-ring: rgba(27, 29, 28, 0.1);
                 --band: #1f2a26;
                 --band-ink: #eef1ec;
                 --band-muted: #c5cec8;
@@ -87,6 +88,7 @@
                 --button: #e9ece8;
                 --button-ink: #121513;
                 --shot-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.8);
+                --shot-ring: rgba(255, 255, 255, 0.08);
                 --band: #18211e;
                 --band-line: #2c3833;
                 --band-card: #202b27;
@@ -192,9 +194,15 @@
                 display: block;
                 width: 100%;
                 height: auto;
-                border-radius: 14px;
-                border: 1px solid var(--line);
-                box-shadow: var(--shot-shadow);
+                /* The captures carry the macOS window's own transparent
+                   rounded corners (~42px on a 2400x1500 image). Match that
+                   radius exactly, as a percentage so it scales with the
+                   image, and draw the hairline as a shadow that follows it.
+                   A border at any other radius leaves a second corner. */
+                border-radius: 1.75% / 2.8%;
+                box-shadow:
+                    0 0 0 1px var(--shot-ring),
+                    var(--shot-shadow);
                 cursor: zoom-in;
             }
             .dark-img {
@@ -643,7 +651,6 @@
             .lightbox img {
                 max-width: 100%;
                 max-height: 100%;
-                border-radius: 12px;
             }
 
             :focus-visible {
