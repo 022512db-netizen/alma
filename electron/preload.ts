@@ -262,7 +262,6 @@ contextBridge.exposeInMainWorld('almaHerdrRemote', {
         subtitle?: string;
         body: string;
         status?: { label: string; tone?: 'attention' | 'done' };
-        icon?: string;
         cta: string;
         path: string;
     }) => ipcRenderer.send('herdr-alert', alert),

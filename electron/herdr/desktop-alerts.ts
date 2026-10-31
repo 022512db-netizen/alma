@@ -17,8 +17,6 @@ export interface HerdrDesktopAlert {
     body: string;
     /** What happened, when the body is the agent's own words. */
     status?: { label: string; tone?: 'attention' | 'done' };
-    /** The agent's icon, as a data URL. */
-    icon?: string;
     cta: string;
     /** The route that shows the agent. */
     path: string;
@@ -41,7 +39,6 @@ export function showHerdrAlert(alert: HerdrDesktopAlert): void {
         subtitle: alert.subtitle || undefined,
         status: alert.status,
         message: alert.body,
-        iconDataUrl: alert.icon?.startsWith('data:image/') ? alert.icon : undefined,
         cta: alert.cta,
         onClick: () => {
             const win = getMainWindow();

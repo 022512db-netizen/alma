@@ -12,27 +12,3 @@ export const PI = [
     'M517.36 400H634.72V634.72H517.36Z',
 ];
 export const PI_COLORS = ['#F09082', '#4D9ABF', '#F1BE58'];
-
-/**
- * The agent's mark on a tile, as an image a notification can show: the
- * app-icon look the toast's slot expects (it draws icons as they come,
- * corners and all). Null for anything but the three agents.
- */
-export function agentTileDataURL(agent: string | null): string | null {
-    const tile = (bg: string, mark: string) =>
-        `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="${bg}"/>${mark}</svg>`;
-    let svg: string;
-    if (agent === 'claude') svg = tile('#D97757', `<svg x="15" y="15" width="34" height="34" viewBox="0 0 24 24"><path fill="#FFF7F0" d="${CLAUDE}"/></svg>`);
-    else if (agent === 'codex')
-        svg = tile(
-            '#16171A',
-            `<svg x="15" y="15" width="34" height="34" viewBox="0 0 24 24"><path fill="#F4F4F5" fill-rule="evenodd" clip-rule="evenodd" d="${CODEX}"/></svg>`
-        );
-    else if (agent === 'pi')
-        svg = tile(
-            '#1D1F23',
-            `<svg x="17" y="17" width="30" height="30" viewBox="165.29 165.29 469.43 469.43">${PI.map((d, i) => `<path fill="${PI_COLORS[i]}" d="${d}"/>`).join('')}</svg>`
-        );
-    else return null;
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}

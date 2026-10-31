@@ -47,6 +47,8 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
 }
 
 // ── WKScriptMessageHandler bridging JS postMessage → DispatchEventToJS ──
+static void ApplyCardHeight(NSString *toastId, CGFloat height);
+
 @interface AlmaToastMessageHandler : NSObject <WKScriptMessageHandler>
 @property (copy) NSString *toastId;
 @end
@@ -61,6 +63,14 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
     }
     if (type == nil || self.toastId == nil) return;
     std::string idStr([self.toastId UTF8String]);
+    // The card is as tall as its content: the page measures it and sends
+    // the height with 'ready'. The frost takes it here, before the reveal,
+    // and the TS side hears it first so it can stack the cards below.
+    id height = [body isKindOfClass:[NSDictionary class]] ? body[@"height"] : nil;
+    if ([height isKindOfClass:[NSNumber class]]) {
+        ApplyCardHeight(self.toastId, [height doubleValue]);
+        DispatchEventToJS(idStr, "height:" + std::to_string((int)ceil([height doubleValue])));
+    }
     std::string typeStr([type UTF8String]);
     DispatchEventToJS(idStr, typeStr);
 }
@@ -86,6 +96,8 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
     than accumulating per-frame drift. Updated by NativeShow / SetBounds
     (rest-position changes) and read by NativeSwipeUpdate / Cancel. */
 @property (assign) CGFloat restOriginX;
+/** The visible card's height, from its content (see ApplyCardHeight). */
+@property (assign) CGFloat cardHeight;
 @end
 
 // Card geometry inside the window (must match CARD_OFFSET_* + width in
@@ -95,7 +107,10 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
 static const CGFloat kCardOffsetLeft = 28.0;
 static const CGFloat kCardOffsetTopFromTop = 36.0;
 static const CGFloat kCardWidth = 360.0;
+/** The card's height until the page has measured its content. */
 static const CGFloat kCardHeight = 110.0;
+/** The tallest card the window has room for, shadow included. */
+static const CGFloat kCardMaxHeight = 128.0;
 static const CGFloat kCardCornerRadius = 18.0;
 
 @implementation AlmaToastWindow
@@ -119,9 +134,9 @@ static const CGFloat kCardCornerRadius = 18.0;
         win.origin.x + kCardOffsetLeft,
         // AppKit y grows up; the card's bottom edge is
         // (window top - top inset - card height).
-        win.origin.y + win.size.height - kCardOffsetTopFromTop - kCardHeight,
+        win.origin.y + win.size.height - kCardOffsetTopFromTop - self.cardHeight,
         kCardWidth,
-        kCardHeight);
+        self.cardHeight);
 }
 
 - (void)startCursorPoll {
@@ -349,6 +364,7 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         win.releasedWhenClosed  = NO;
         win.alphaValue          = 0.0;
         win.movable             = NO;
+        win.cardHeight          = kCardHeight;
         // The cursor-polling timer (startCursorPoll) is the source of
         // truth for hover state — but while ignoresMouseEvents=NO
         // (cursor inside card), AppKit ALSO delivers mouseMoved
@@ -523,12 +539,31 @@ static void PerformRevealAnimation(AlmaToastWindow *win, NSString *presentedId) 
     }];
 }
 
+static void ApplyCardHeight(NSString *toastId, CGFloat height) {
+    AlmaToastWindow *win = _toastWindows[toastId];
+    if (!win || !(height > 0)) return;
+    win.cardHeight = MIN(height, kCardMaxHeight);
+    if (!win.frostView) return;
+    NSRect bounds = win.contentView.bounds;
+    win.frostView.frame = NSMakeRect(
+        kCardOffsetLeft,
+        bounds.size.height - kCardOffsetTopFromTop - win.cardHeight,
+        kCardWidth,
+        win.cardHeight);
+}
+
 static void NativeSetBounds(NSString *toastId, CGFloat x, CGFloat y, CGFloat width, CGFloat height) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
         win.restOriginX = x;
         NSRect target = NSMakeRect(x, y, width, height);
+        // Not revealed yet: move it to its place, since the reveal
+        // animates from wherever the window then is.
+        if (!win.isVisible) {
+            [win setFrame:target display:NO];
+            return;
+        }
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.20;
             [win.animator setFrame:target display:YES];

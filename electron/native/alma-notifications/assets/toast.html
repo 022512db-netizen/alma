@@ -127,12 +127,9 @@
         top: 36px;
         left: 28px;
         width: 360px;
-        /* Sized to fit a 2-line message + cta with minimal slack.
-           Smaller than the previous 130 because users felt the card
-           was too tall when the message was short. Must match
-           `kCardHeight` in `addon.mm` so the NSVisualEffectView frost
-           layer aligns with the visible card. */
-        height: 110px;
+        /* As tall as its content. The page measures it and sends the
+           height with 'ready', and addon.mm sizes the
+           NSVisualEffectView frost to match before the reveal. */
         border-radius: 18px;
         /* No background, no backdrop-filter — see comment above. The
            rim is drawn entirely by the layered box-shadow stack
@@ -332,15 +329,13 @@
        Cocoa-composited layers (NSVisualEffectView frost AND the
        WKWebView together), moving the toast as one unit with no
        race or split between frame and content. */
-    /* The card is a fixed 110px, so the text is set to fill it: 9px
-       above and below leaves 92px, which is a 16px title row and five
-       15px lines of message. Short content sits in the middle. */
+    /* The card takes the height of what it says: 9px above and below
+       a 16px title row and up to five 15px lines of message, so the
+       icon always sits at the same place at the top. */
     .content {
         position: relative;
-        height: 100%;
         display: flex;
         flex-direction: column;
-        justify-content: center;
         padding: 9px 12px;
         box-sizing: border-box;
     }
@@ -712,9 +707,11 @@
             iconWrap.hidden = true;
         }
 
-        function post(type) {
+        function post(type, extra) {
+            var msg = { type: type };
+            if (extra) for (var k in extra) msg[k] = extra[k];
             try {
-                window.webkit.messageHandlers.toast.postMessage({ type: type });
+                window.webkit.messageHandlers.toast.postMessage(msg);
             } catch (e) {
                 /* host bridge not attached — harmless when running outside Alma */
             }
@@ -1033,7 +1030,7 @@
         // and the user sees a single unified arrival.
         Promise.resolve().then(function () {
             card.setAttribute('data-entered', '1');
-            post('ready');
+            post('ready', { height: Math.ceil(card.getBoundingClientRect().height) });
         });
     })();
 </script>

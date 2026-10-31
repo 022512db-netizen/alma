@@ -4,7 +4,6 @@
 
 import i18n from '@/lib/i18n';
 import { activityFor, attentionCount } from './activity';
-import { agentTileDataURL } from './agentMarks';
 import type { AgentsStore } from './agentsStore';
 import type { HerdrBackend } from './backend';
 import { paneRoute } from './hooks';
@@ -120,7 +119,6 @@ export function startHerdrNotifier(): void {
                             subtitle: words.subtitle,
                             body: said ?? words.status,
                             status: said ? { label: words.status, tone } : undefined,
-                            icon: agentTileDataURL(p.sessionAgent ?? p.agent) ?? undefined,
                             cta: i18n.t('herdr.notify.open'),
                             path: paneRoute(hostId, p.id),
                         })

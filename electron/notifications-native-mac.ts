@@ -43,6 +43,8 @@ interface VisibleToast {
     notification: ResolvedNotification;
     /** 0-based stack index from the top. Mutated as siblings close above. */
     index: number;
+    /** The card's height, as the page measured its content ('height:' event). */
+    cardHeight: number;
     /** Timer that fires `handleAutoDismiss`. Null when not armed (yet/ever). */
     dismissTimer: ReturnType<typeof setTimeout> | null;
     /** Set after the WKWebView posts 'ready' and we've called reveal. */
@@ -69,7 +71,7 @@ interface VisibleToast {
  *     NSWindow mask clipping the card's right shadow mid-animation
  *
  * Card visual position inside the window: top=36px, left=28px, width=360px,
- * height auto (~92-100). The window extends ~212px right of the card to
+ * height that of its content (at most kCardMaxHeight, 128, in addon.mm). The window extends ~212px right of the card to
  * give the slide-right exit room; that extra strip is fully transparent
  * and extends past the screen's right edge, so the card slides off-screen
  * cleanly without any visible "shadow cut at window edge" artefact.
@@ -83,13 +85,10 @@ const CARD_OFFSET_TOP = 36;
 const CARD_OFFSET_LEFT = 28;
 const CARD_VISIBLE_WIDTH = 360;
 const PANEL_RIGHT_MARGIN = 16;
-/**
- * Visual stride between consecutive toasts in screen-Y (top-down). Must be
- * `>= kCardHeight (110 in addon.mm) + visual_gap` so cards don't visibly
- * overlap. 122 = 110 card + 12 gap, mirroring macOS Notification Center
- * spacing (close but cleanly separated).
- */
-const PANEL_STACK_STEP = 122;
+/** Space between stacked cards, as in macOS Notification Center. */
+const STACK_GAP = 12;
+/** A card's height until its page has measured it (kCardHeight in addon.mm). */
+const DEFAULT_CARD_HEIGHT = 110;
 const MAX_VISIBLE = 5;
 const DEFAULT_AUTO_DISMISS_MS = 5_000;
 /**
@@ -293,6 +292,7 @@ export class NativeNotificationsMac {
             const toast: VisibleToast = {
                 notification: next,
                 index: this.visible.length,
+                cardHeight: DEFAULT_CARD_HEIGHT,
                 dismissTimer: null,
                 ready: false,
                 timerArmedAt: null,
@@ -324,7 +324,7 @@ export class NativeNotificationsMac {
     private present(toast: VisibleToast): void {
         const native = loadNative();
         const html = this.renderHtml(toast.notification);
-        const { x, y } = this.computePosition(toast.index);
+        const { x, y } = this.computePosition(this.stackOffset(toast.index));
         native.show({
             id: toast.notification.id,
             html,
@@ -383,6 +383,13 @@ export class NativeNotificationsMac {
             .replace('/*__ALMA_THEME_VARS__*/', cssVarsBlock);
     }
 
+    /** How far below the first card's top the card at `index` sits. */
+    private stackOffset(index: number): number {
+        let offset = 0;
+        for (const t of this.visible) if (t.index < index) offset += t.cardHeight + STACK_GAP;
+        return offset;
+    }
+
     /**
      * Stacked top-right of the cursor's display, AppKit coordinate space
      * (origin = bottom-left of the primary display, y grows upward).
@@ -395,13 +402,13 @@ export class NativeNotificationsMac {
      * RIGHT of the visible card, off the screen edge, providing the
      * transparent slide-out runway for the exit animation.
      */
-    private computePosition(index: number): { x: number; y: number } {
+    private computePosition(offset: number): { x: number; y: number } {
         const cursor = screen.getCursorScreenPoint();
         const display = screen.getDisplayNearestPoint(cursor);
         const primary = screen.getPrimaryDisplay();
         const cardRightScreen = display.workArea.x + display.workArea.width - PANEL_RIGHT_MARGIN;
         const xElectron = cardRightScreen - (CARD_OFFSET_LEFT + CARD_VISIBLE_WIDTH);
-        const yVisibleTop = display.workArea.y + VISUAL_TOP_MARGIN + PANEL_STACK_STEP * index;
+        const yVisibleTop = display.workArea.y + VISUAL_TOP_MARGIN + offset;
         const yElectronTop = yVisibleTop - CARD_OFFSET_TOP;
         // Flip Y: AppKit y = totalHeight - electronY - windowHeight.
         const yAppKit = primary.bounds.height - yElectronTop - PANEL_HEIGHT;
@@ -415,6 +422,15 @@ export class NativeNotificationsMac {
         // addon's N-API callback shape (which is just two strings).
         if (type.startsWith('action:')) {
             this.handleAction(id, type.slice('action:'.length));
+            return;
+        }
+        if (type.startsWith('height:')) {
+            const toast = this.findVisible(id);
+            const h = parseFloat(type.slice('height:'.length));
+            if (toast && Number.isFinite(h) && h > 0 && h !== toast.cardHeight) {
+                toast.cardHeight = h;
+                this.repackVisible();
+            }
             return;
         }
         if (type.startsWith('swipe:')) {
@@ -607,7 +623,7 @@ export class NativeNotificationsMac {
     private repackVisible(): void {
         const native = loadNative();
         for (const toast of this.visible) {
-            const { x, y } = this.computePosition(toast.index);
+            const { x, y } = this.computePosition(this.stackOffset(toast.index));
             native.setBounds(toast.notification.id, { x, y, width: PANEL_WIDTH, height: PANEL_HEIGHT });
         }
     }
