@@ -89,7 +89,7 @@ describe('lastWords', () => {
     it('has nothing to say when the user spoke last, and cuts a long reply short', () => {
         expect(lastWords([item('assistant', 'old'), item('user', 'new question')])).toBeNull();
         const said = lastWords([item('assistant', 'word '.repeat(100))]);
-        expect(said!.length).toBeLessThanOrEqual(240);
+        expect(said!.length).toBeLessThanOrEqual(400);
         expect(said!.endsWith('…')).toBe(true);
     });
 });

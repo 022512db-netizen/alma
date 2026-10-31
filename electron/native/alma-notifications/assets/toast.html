@@ -332,16 +332,16 @@
        Cocoa-composited layers (NSVisualEffectView frost AND the
        WKWebView together), moving the toast as one unit with no
        race or split between frame and content. */
-    /* Tight like Notification Center's cards: 12px around, the text
-       column starts right after a 32px icon, and the content sits in
-       the middle of the fixed-height card whatever its length. */
+    /* The card is a fixed 110px, so the text is set to fill it: 9px
+       above and below leaves 92px, which is a 16px title row and five
+       15px lines of message. Short content sits in the middle. */
     .content {
         position: relative;
         height: 100%;
         display: flex;
         flex-direction: column;
         justify-content: center;
-        padding: 12px 14px 12px 12px;
+        padding: 9px 12px;
         box-sizing: border-box;
     }
 
@@ -381,7 +381,7 @@
         flex: 1 1 auto;
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 1px;
     }
 
     /* Title, where it is from, and what happened, on one line. */
@@ -395,7 +395,7 @@
         flex: 1 1 auto;
         min-width: 0;
         font-size: 11px;
-        line-height: 1.35;
+        line-height: 16px;
         color: var(--foreground, var(--alma-fallback-text));
         opacity: 0.5;
         white-space: nowrap;
@@ -408,7 +408,7 @@
         display: grid;
         justify-items: end;
         font-size: 11px;
-        line-height: 1.35;
+        line-height: 16px;
         font-weight: 500;
         color: var(--foreground, var(--alma-fallback-text));
     }
@@ -444,7 +444,7 @@
         min-width: 0;
         font-size: 13px;
         font-weight: 600;
-        line-height: 1.35;
+        line-height: 16px;
         color: var(--foreground, var(--alma-fallback-text));
         white-space: nowrap;
         overflow: hidden;
@@ -456,8 +456,8 @@
         letter-spacing: -0.014em;
     }
     .message {
-        font-size: 12px;
-        line-height: 1.42;
+        font-size: 11.5px;
+        line-height: 15px;
         opacity: 0.86;
         /* Same `--foreground` as the title — visual hierarchy comes from
            weight + size, not color shift. The user pushed back on
@@ -468,11 +468,11 @@
         color: var(--foreground, var(--alma-fallback-text));
         white-space: pre-wrap;
         display: -webkit-box;
-        -webkit-line-clamp: 3;
+        -webkit-line-clamp: 5;
         -webkit-box-orient: vertical;
         overflow: hidden;
     }
-    .card[data-has-actions="1"] .message { -webkit-line-clamp: 2; }
+    .card[data-has-actions="1"] .message { -webkit-line-clamp: 3; }
 
     /* ── Action button row ─────────────────────────────────────────────
        Rendered when the caller passes `actions[]`, under the text
@@ -487,7 +487,7 @@
        in addon.mm. */
     .actions {
         padding-left: 42px;
-        padding-top: 8px;
+        padding-top: 6px;
         display: flex;
         gap: 8px;
         flex-wrap: nowrap;

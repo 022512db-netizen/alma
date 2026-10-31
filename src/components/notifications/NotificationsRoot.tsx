@@ -34,7 +34,7 @@ async function maybeSpeakNotification(notif: AlmaNotification): Promise<void> {
  * Visual language is intentionally Littlebird-tight: every text size is
  * `text-xs`; hierarchy comes from font weight and color, not size jumps.
  * The card is dense like Notification Center's: the title, where it is from
- * and its status on one row, then up to three lines of what happened.
+ * and its status on one row, then up to five lines of what happened.
  *
  * The hover dance is what makes it feel weightless: while the cursor is
  * OFF the card, main is told to `setIgnoreMouseEvents(true, {forward:true})`
@@ -246,24 +246,24 @@ function NotificationCard({ notification, onAutoDismiss }: { notification: AlmaN
 
     return (
         <div className="relative overflow-hidden rounded-[18px]">
-            <div className="flex flex-col gap-2 py-3 pl-3 pr-3.5">
+            <div className="flex flex-col gap-1.5 px-3 py-[9px]">
                 <button type="button" onClick={handleBodyClick} className="group flex items-start gap-2.5 text-left focus:outline-none">
                     <NotificationIcon iconDataUrl={notification.iconDataUrl} />
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-px">
                         <div className="flex min-w-0 items-baseline gap-1.5">
-                            <span className="min-w-0 shrink truncate text-left text-[13px] font-semibold leading-[1.35] tracking-tight text-foreground">
+                            <span className="min-w-0 shrink truncate text-left text-[13px] font-semibold leading-4 tracking-tight text-foreground">
                                 {notification.title}
                             </span>
                             {notification.subtitle && (
-                                <span className="min-w-0 flex-1 truncate text-left text-[11px] leading-[1.35] text-foreground/50">{notification.subtitle}</span>
+                                <span className="min-w-0 flex-1 truncate text-left text-[11px] leading-4 text-foreground/50">{notification.subtitle}</span>
                             )}
                             <NotificationStatus status={notification.status} cta={notification.cta} />
                         </div>
                         {notification.message && (
                             <div
                                 className={[
-                                    'whitespace-pre-wrap text-[12px] leading-[1.42] text-foreground/[0.82]',
-                                    hasActions ? 'line-clamp-2' : 'line-clamp-3',
+                                    'whitespace-pre-wrap text-[11.5px] leading-[15px] text-foreground/[0.82]',
+                                    hasActions ? 'line-clamp-3' : 'line-clamp-5',
                                 ].join(' ')}
                             >
                                 {notification.message}
@@ -311,7 +311,7 @@ function NotificationStatus({ status, cta }: { status?: AlmaNotificationStatus; 
     if (!status && !cta) return null;
     const showCta = hovered && !!cta;
     return (
-        <span className="ml-auto grid shrink-0 justify-items-end text-[11px] font-medium leading-[1.35] text-foreground">
+        <span className="ml-auto grid shrink-0 justify-items-end text-[11px] font-medium leading-4 text-foreground">
             {status && (
                 <span className={['col-start-1 row-start-1 inline-flex items-center gap-1 transition-opacity', showCta ? 'opacity-0' : 'opacity-60'].join(' ')}>
                     <span

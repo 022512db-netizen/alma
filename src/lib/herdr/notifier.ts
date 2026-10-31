@@ -41,7 +41,7 @@ export function alertWords(s: HerdrSnapshot, p: HerdrPane, hostLabel: string): A
 }
 
 /**
- * What the agent last said, as a line or three of plain text: the reply it
+ * What the agent last said, as up to five lines of plain text: the reply it
  * finished on, or what it wants to run when it is waiting on a permission.
  * Markdown is flattened, so the toast reads as words, not syntax.
  */
@@ -64,7 +64,7 @@ export function lastWords(items: HerdrChatItem[]): string | null {
             .replace(/\s+/g, ' ')
             .trim();
         if (!text) continue;
-        return text.length > 240 ? `${text.slice(0, 239).trimEnd()}…` : text;
+        return text.length > 400 ? `${text.slice(0, 399).trimEnd()}…` : text;
     }
     return null;
 }
