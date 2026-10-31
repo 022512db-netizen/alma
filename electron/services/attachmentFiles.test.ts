@@ -2,7 +2,15 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { isTextLikeAttachment, looksLikeText, materializeAttachment, safeAttachmentFilename, savedAttachmentNote } from './attachmentFiles';
+import {
+    isSameServerUrl,
+    isTextLikeAttachment,
+    looksLikeText,
+    materializeAttachment,
+    missingAttachmentNote,
+    safeAttachmentFilename,
+    savedAttachmentNote,
+} from './attachmentFiles';
 
 describe('byte-only attachments (Discord: iOS uploads the agent could not read)', () => {
     it('inlines text by type or by a code/text extension, never office/pdf/image by name', () => {
@@ -40,5 +48,21 @@ describe('byte-only attachments (Discord: iOS uploads the agent could not read)'
         expect(safeAttachmentFilename('../../etc/passwd', 'text/plain')).toBe('passwd');
         expect(safeAttachmentFilename('..', 'application/zip')).toBe('attachment.zip');
         expect(safeAttachmentFilename(undefined, undefined)).toBe('attachment.bin');
+    });
+});
+
+describe('history attachments whose file is gone (Discord: Margma)', () => {
+    it('recognises URLs only this Alma server can serve', () => {
+        expect(isSameServerUrl('http://localhost:23001/api/gallery/cache/a.png', 23001)).toBe(true);
+        expect(isSameServerUrl('http://127.0.0.1:23001/api/gallery/cache/a.png', 23001)).toBe(true);
+        expect(isSameServerUrl('http://localhost:5173/a.png', 23001)).toBe(false);
+        expect(isSameServerUrl('https://example.com/a.png', 23001)).toBe(false);
+        expect(isSameServerUrl('not a url', 23001)).toBe(false);
+    });
+
+    it('tells the model the attachment is missing instead of forwarding a dead URL', () => {
+        const note = missingAttachmentNote('shot.png', 'image/png');
+        expect(note).toContain('"shot.png"');
+        expect(note).toContain('no longer available');
     });
 });

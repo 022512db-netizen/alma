@@ -323,7 +323,15 @@ import { WeixinBridge } from './channels/weixin-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { isQuietHeartbeatCompletion } from './services/heartbeatReply';
-import { isTextLikeAttachment, isTextMediaType, looksLikeText, materializeAttachment, savedAttachmentNote } from './services/attachmentFiles';
+import {
+    isSameServerUrl,
+    isTextLikeAttachment,
+    isTextMediaType,
+    looksLikeText,
+    materializeAttachment,
+    missingAttachmentNote,
+    savedAttachmentNote,
+} from './services/attachmentFiles';
 import { CronService } from './services/cronService';
 import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
@@ -11166,6 +11174,11 @@ export class APIServer {
                             ? ((await saveForTools(inlinedType, inlined)) ?? unsupportedPlaceholder(inlinedType, inlined))
                             : undefined;
                         newContent.push(placeholder ?? ({ ...filePart, mediaType: inlinedType, data: inlined } as FilePart));
+                        continue;
+                    }
+                    if (isSameServerUrl(fileUrl, this.port)) {
+                        console.warn(`[processFilePartsToText] Attachment missing, replaced with a note: ${fileUrl}`);
+                        newContent.push({ type: 'text', text: missingAttachmentNote(filename, filePart.mediaType) } as TextPart);
                         continue;
                     }
                 }

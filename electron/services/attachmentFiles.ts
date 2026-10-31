@@ -180,6 +180,26 @@ export function savedAttachmentNote(filename: string | undefined, mediaType: str
     return `[Attachment ${label} (${mediaType || 'unknown type'}, ${formatSize(bytes)}) was uploaded by the user and saved to: ${filePath}\nRead or process it from that path with your tools.]`;
 }
 
+/** True for a URL this Alma server itself serves (a stored attachment), which no provider can reach. */
+export function isSameServerUrl(url: string, port: number): boolean {
+    try {
+        const parsed = new URL(url);
+        return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname) && parsed.port === String(port);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * What the model sees in place of a history attachment whose file is gone. Its
+ * stored URL points at this machine, so forwarding it made the provider fail
+ * the whole turn with an empty response (Discord: Margma).
+ */
+export function missingAttachmentNote(filename: string | undefined, mediaType: string | undefined): string {
+    const label = filename ? `"${filename}"` : 'file';
+    return `[Attachment ${label} (${mediaType || 'unknown type'}) is no longer available: its file is missing from Alma's attachment storage. If it matters, ask the user to attach it again.]`;
+}
+
 /** True when the declared type alone says text (no filename guessing). */
 export function isTextMediaType(mediaType: string | undefined): boolean {
     const mt = (mediaType || '').toLowerCase().split(';')[0].trim();
