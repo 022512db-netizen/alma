@@ -170,7 +170,9 @@ final class ScreenLiveModel: Identifiable {
             }
             if let id = json["displayId"]?.double { displayId = Int(id) }
             if let m = json["mode"]?.string { mode = m }
-            if let e = json["error"]?.string { lastError = e }
+            // A clean status clears a complaint from before, such as the
+            // ask to approve sharing, so it isn't shown as a failure later.
+            lastError = json["error"]?.string ?? (bound ? nil : lastError)
             if !bound { frame = nil }
             if bound { requestRTC() }
             if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }

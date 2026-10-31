@@ -98,3 +98,21 @@ describe('portal helper output', () => {
         }
     });
 });
+
+describe('portal helper warnings', async () => {
+    const { lastWarning } = await import('./screen-portal');
+
+    it('keeps the message of the newest GStreamer warning', () => {
+        const log = [
+            '0:00:00.1 4242 0x55d0 WARN basesrc gstbasesrc.c:3132:gst_base_src_loop:<src> pausing',
+            '0:00:01.2 4242 0x55d0 WARN pipewiresrc gstpipewiresrc.c:681:on_state_changed:<pipewiresrc0> error: no more input formats',
+            '',
+        ].join('\n');
+        expect(lastWarning(log)).toBe('error: no more input formats');
+    });
+
+    it('passes other complaints through', () => {
+        expect(lastWarning('Traceback\nValueError: bad fd\n')).toBe('ValueError: bad fd');
+        expect(lastWarning('')).toBe('');
+    });
+});

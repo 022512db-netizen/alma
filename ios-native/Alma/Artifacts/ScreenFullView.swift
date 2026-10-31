@@ -199,6 +199,13 @@ struct ScreenFullView: View {
             ContentUnavailableView {
                 Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
             } description: { Text(err) }
+        } else if live.connected, !live.hasPicture, let err = live.lastError {
+            // Streaming began but no picture came: say why, not spin.
+            ContentUnavailableView {
+                Label("No picture yet", systemImage: "display.trianglebadge.exclamationmark")
+            } description: { Text(err) } actions: {
+                Button("Try Again") { live.reconnect() }
+            }
         } else if live.hasPicture {
             ScreenStage(live: live, zoom: $zoom)
                 .onAppear {

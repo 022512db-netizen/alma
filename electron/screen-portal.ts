@@ -156,6 +156,18 @@ export function helperReader(onMessage: (msg: Record<string, unknown>, data?: Bu
     };
 }
 
+/** The newest GStreamer warning or other helper complaint, without its log prefix. */
+export function lastWarning(stderr: string): string {
+    const lines = stderr
+        .split('\n')
+        .map(l => l.trim())
+        .filter(Boolean);
+    const line = lines.pop() ?? '';
+    // "0:00:01.2 12345 0x55d WARN pipewiresrc gstpipewiresrc.c:123:fn:<src> message"
+    const m = /\s(?:WARN|ERROR)\s+\S+\s+\S+?:\d+:[^:]*:(?:<[^>]*>)?\s*(.*)$/.exec(line);
+    return (m ? m[1] : line).slice(0, 300);
+}
+
 export interface PortalScreen {
     shot(args: { maxWidth: number; quality: number }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
@@ -170,7 +182,9 @@ export interface PortalOptions {
 
 export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen> {
     const tokenFile = path.join(app.getPath('userData'), 'screen-portal-token');
-    const child = spawn('python3', ['-I', '-c', portalSource, tokenFile], { stdio: ['pipe', 'pipe', 'pipe'] });
+    // GStreamer's warnings on stderr say why a stream that started sends nothing.
+    const env = { ...process.env, GST_DEBUG: process.env.GST_DEBUG ?? '2', GST_DEBUG_NO_COLOR: '1' };
+    const child = spawn('python3', ['-I', '-c', portalSource, tokenFile], { stdio: ['pipe', 'pipe', 'pipe'], env });
     let latest: IabFrame | null = null;
     /** Answers to "shot", in order: a frame's header and bytes, or null for "same". */
     let shots: Array<(reply: { header: Record<string, unknown>; data: Buffer } | null) => void> = [];
@@ -242,7 +256,10 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                     }
                     // A still screen sends nothing new: the last picture stands.
                     if (latest) return latest;
-                    if (Date.now() > deadline) throw new Error('The screen stream sent no picture');
+                    if (Date.now() > deadline) {
+                        const why = lastWarning(stderr);
+                        throw new Error(`The screen stream sent no picture${why ? `: ${why}` : ''}`);
+                    }
                     await new Promise(r => setTimeout(r, 200));
                 }
             },
