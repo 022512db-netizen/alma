@@ -16,8 +16,11 @@ import path from 'path';
  *
  * Several Codex tabs in one folder all fit the same thread that way, so the
  * pane's own Codex process comes first: its environment names the pane
- * (HERDR_PANE_ID), and its thread is the one it resumed or the first one
- * started after it.
+ * (HERDR_PANE_ID in the old herdr, HC_TERMINAL_ID in herdr-core), and its
+ * thread is the rollout it has open, else the one it resumed or the first one
+ * started after it. The open rollout is the only way to name a thread resumed
+ * from the picker: it began days ago, in a day folder nothing else reads
+ * (Discord: Fu Hsi).
  */
 
 interface Pane {
@@ -33,6 +36,8 @@ export interface CodexProcess {
     started: number;
     /** The thread `codex resume <id>` opened. */
     resume?: string;
+    /** The rollout file the process is writing. */
+    rollout?: string;
 }
 
 interface Rollout {
@@ -84,6 +89,11 @@ export class CodexSessionFinder {
         // Panes whose Codex process is known: the newest picks first, so an
         // older Codex never takes a thread a newer one started.
         for (const p of [...own.values()].sort((a, b) => b.started - a.started)) {
+            const open = p.rollout ? this.meta(p.rollout) : null;
+            if (open) {
+                if (!claimed.has(open.id)) give(p.paneId, open.id);
+                continue;
+            }
             if (p.resume) {
                 if (!claimed.has(p.resume)) give(p.paneId, p.resume);
                 continue;
@@ -127,8 +137,9 @@ export class CodexSessionFinder {
         const out = new Map<string, CodexProcess>();
         for (const p of this.procs.list) {
             if (!ids.has(p.paneId)) continue;
+            // npm's codex is a node wrapper around the binary: the one with the rollout open wins.
             const had = out.get(p.paneId);
-            if (!had || p.started > had.started) out.set(p.paneId, p);
+            if (!had || (!!p.rollout === !!had.rollout ? p.started > had.started : !!p.rollout)) out.set(p.paneId, p);
         }
         return out;
     }
@@ -155,12 +166,16 @@ export class CodexSessionFinder {
                 } catch {
                     continue;
                 }
-                if (!this.metas.has(file)) this.metas.set(file, readMeta(file));
-                const meta = this.metas.get(file);
+                const meta = this.meta(file);
                 if (meta && meta.started >= since) out.push(meta);
             }
         }
         return out;
+    }
+
+    private meta(file: string): Rollout | null {
+        if (!this.metas.has(file)) this.metas.set(file, readMeta(file));
+        return this.metas.get(file) ?? null;
     }
 }
 
@@ -210,19 +225,22 @@ export function codexProcesses(): CodexProcess[] {
     }
     if (pids.length === 0) return [];
     const out: CodexProcess[] = [];
+    const rollouts = openRollouts(pids);
     if (process.platform === 'darwin') {
         let text: string;
         try {
-            text = execFileSync('ps', ['-ww', '-E', '-o', 'lstart=,command=', '-p', pids.join(',')], { encoding: 'utf8', timeout: 2_000 });
+            text = execFileSync('ps', ['-ww', '-E', '-o', 'pid=,lstart=,command=', '-p', pids.join(',')], { encoding: 'utf8', timeout: 2_000 });
         } catch (err) {
             // ps fails when one of the PIDs is gone, yet prints the rest.
             text = String((err as { stdout?: unknown }).stdout ?? '');
         }
         for (const line of text.split('\n')) {
             // lstart is a fixed 24 characters: "Sat Oct 31 01:08:22 2026".
-            const started = Date.parse(line.slice(0, 24));
-            const parsed = parseCodexCommand(line.slice(25));
-            if (Number.isFinite(started) && parsed) out.push({ ...parsed, started });
+            const m = /^\s*(\d+) (.{24}) (.*)$/.exec(line);
+            if (!m) continue;
+            const started = Date.parse(m[2]);
+            const parsed = parseCodexCommand(m[3]);
+            if (Number.isFinite(started) && parsed) out.push(withRollout({ ...parsed, started }, rollouts.get(m[1])));
         }
         return out;
     }
@@ -236,7 +254,7 @@ export function codexProcesses(): CodexProcess[] {
             const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
             const started = boot + (Number(fields[19]) / tick) * 1000;
             const parsed = parseCodexCommand([...argv, ...env].join(' '));
-            if (Number.isFinite(started) && parsed) out.push({ ...parsed, started });
+            if (Number.isFinite(started) && parsed) out.push(withRollout({ ...parsed, started }, rollouts.get(pid)));
         } catch {
             /* gone, or not ours */
         }
@@ -244,9 +262,55 @@ export function codexProcesses(): CodexProcess[] {
     return out;
 }
 
+function withRollout(p: CodexProcess, rollout: string | undefined): CodexProcess {
+    return rollout ? { ...p, rollout } : p;
+}
+
+/** The Codex rollout each of these processes has open, by PID: lsof on macOS, /proc on Linux. */
+export function openRollouts(pids: string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    if (process.platform === 'linux') {
+        for (const pid of pids) {
+            try {
+                for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) {
+                    const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+                    if (isRollout(target)) out.set(pid, target);
+                }
+            } catch {
+                /* gone, or not ours */
+            }
+        }
+        return out;
+    }
+    let text: string;
+    try {
+        text = execFileSync('lsof', ['-a', '-p', pids.join(','), '-d', '0-999', '-Fpn'], { encoding: 'utf8', timeout: 2_000 });
+    } catch (err) {
+        // lsof exits 1 when one of the PIDs has nothing to list, yet prints the rest.
+        text = String((err as { stdout?: unknown }).stdout ?? '');
+    }
+    return parseLsofRollouts(text);
+}
+
+/** `lsof -Fpn` output → PID → the rollout it has open. */
+export function parseLsofRollouts(text: string): Map<string, string> {
+    const out = new Map<string, string>();
+    let pid = '';
+    for (const line of text.split('\n')) {
+        if (line.startsWith('p')) pid = line.slice(1);
+        else if (line.startsWith('n') && pid && isRollout(line.slice(1))) out.set(pid, line.slice(1));
+    }
+    return out;
+}
+
+function isRollout(file: string): boolean {
+    return /\/sessions\/.*\/rollout-[^/]*\.jsonl$/.test(file);
+}
+
 /** The pane and resumed thread in a Codex command line followed by its environment. */
 export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'> | null {
-    const pane = /(?:^|\s)HERDR_PANE_ID=(\S+)/.exec(command)?.[1];
+    // HERDR_PANE_ID from the old herdr, HC_TERMINAL_ID from herdr-core.
+    const pane = /(?:^|\s)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(\S+)/.exec(command)?.[1];
     if (!pane) return null;
     const resume = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(command)?.[1];
     return resume ? { paneId: pane, resume } : { paneId: pane };

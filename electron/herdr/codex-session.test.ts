@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CodexSessionFinder, parseCodexCommand } from './codex-session';
+import { CodexSessionFinder, parseCodexCommand, parseLsofRollouts } from './codex-session';
 
 const dirs: string[] = [];
 
@@ -104,6 +104,25 @@ describe('CodexSessionFinder', () => {
         );
         expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: id }]);
     });
+
+    it('names the thread a pane has open, even one resumed from the picker weeks ago', () => {
+        const dir = home();
+        const day = path.join(dir, '.codex', 'sessions', '2026', '09', '24');
+        fs.mkdirSync(day, { recursive: true });
+        const file = path.join(day, 'rollout-2026-09-24T07-34-00-old-thread.jsonl');
+        const meta = { type: 'session_meta', payload: { id: 'old-thread', cwd: '/p', timestamp: '2026-09-24T07:34:00Z', originator: 'codex-tui' } };
+        fs.writeFileSync(file, JSON.stringify(meta) + '\n');
+        rollout(dir, 'someone-else', '/p', NOW - 1_000);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [
+                { paneId: 't12', started: NOW - 5_000 },
+                { paneId: 't12', started: NOW - 6_000, rollout: file },
+            ]
+        );
+        expect(finder.find([codex('t12', '/p')])).toEqual([{ paneId: 't12', sessionId: 'old-thread' }]);
+    });
 });
 
 describe('parseCodexCommand', () => {
@@ -114,5 +133,20 @@ describe('parseCodexCommand', () => {
             resume: '01a18dc8-bc13-7761-8ba1-d864c3c68b4c',
         });
         expect(parseCodexCommand('codex app-server')).toBeNull();
+        expect(parseCodexCommand('codex resume HC_SCOPE=x HC_TERMINAL_ID=t11 HOME=/u')).toEqual({ paneId: 't11' });
+    });
+});
+
+describe('parseLsofRollouts', () => {
+    it('keeps the rollout each process has open', () => {
+        const text = [
+            'p101',
+            'n/dev/ttys003',
+            'n/Users/u/.codex/sessions/2026/10/21/rollout-2026-10-21T01-52-00-abc.jsonl',
+            'p102',
+            'n/Users/u/.codex/log/codex-tui.log',
+            '',
+        ].join('\n');
+        expect(parseLsofRollouts(text)).toEqual(new Map([['101', '/Users/u/.codex/sessions/2026/10/21/rollout-2026-10-21T01-52-00-abc.jsonl']]));
     });
 });
