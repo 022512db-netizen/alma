@@ -56,7 +56,7 @@ export function WorkingBar({ store, pane, activity, turnStart }: { store: Agents
     return (
         <div className={BAR}>
             <AlmaBusy />
-            <span className="min-w-0 flex-1 truncate text-left text-[13px] text-muted-foreground">{activity ?? t('herdr.pane.working')}</span>
+            <span className="shimmer-text shimmer-text-active min-w-0 flex-1 truncate text-left text-[13px]">{activity ?? t('herdr.pane.working')}</span>
             <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{stopwatch(now - start)}</span>
             <button
                 type="button"

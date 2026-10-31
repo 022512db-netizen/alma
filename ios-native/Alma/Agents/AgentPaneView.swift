@@ -626,6 +626,7 @@ private struct WorkingBar: View {
                 .lineLimit(1)
                 .contentTransition(.interpolate)
                 .truncationMode(.middle)
+                .shimmer(active: true)
                 .animation(Motion.snappy, value: activity)
             Spacer(minLength: 0)
             Text(timerInterval: start...Date.distantFuture, countsDown: false)
