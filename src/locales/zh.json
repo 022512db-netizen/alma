@@ -4757,6 +4757,12 @@
         }
     },
     "herdr": {
+        "notify": {
+            "needsYou": "需要你回复",
+            "finished": "已完成",
+            "open": "打开",
+            "tab": "标签页 {{n}}"
+        },
         "toggle": {
             "label": "侧边栏",
             "shortcut": "切换侧边栏 (⌘⇧A)"

@@ -4772,6 +4772,12 @@
         }
     },
     "herdr": {
+        "notify": {
+            "needsYou": "Needs your input",
+            "finished": "Finished",
+            "open": "Open",
+            "tab": "Tab {{n}}"
+        },
         "toggle": {
             "label": "Sidebar",
             "shortcut": "Switch sidebar (⌘⇧A)"

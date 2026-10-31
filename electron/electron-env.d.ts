@@ -80,6 +80,8 @@ interface Window {
         status: (id: string) => Promise<import('./herdr-remote/tunnel').HostTunnelStatus>;
         reconnect: (id: string) => Promise<void>;
         onStatus: (callback: (event: { id: string; status: import('./herdr-remote/tunnel').HostTunnelStatus }) => void) => () => void;
+        alert: (alert: import('./herdr/desktop-alerts').HerdrDesktopAlert) => void;
+        badge: (count: number) => void;
     };
     almaDeepLink: {
         pending: () => Promise<string | null>;

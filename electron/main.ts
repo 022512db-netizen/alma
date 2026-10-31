@@ -81,6 +81,7 @@ import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff
 import { posixCliWrapperContent } from './cli-wrapper';
 import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow, setSettingsOpener } from './main-window-ref';
+import { setHerdrBadge, showHerdrAlert, type HerdrDesktopAlert } from './herdr/desktop-alerts';
 import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
 import { registerWindowCaptureIpc } from './services/windowCaptureService';
 import { prewarmShutterSound } from './services/appshotSound';
@@ -2242,6 +2243,8 @@ ipcMain.handle('herdr-remote-forget', (_event, id: string) => {
 ipcMain.handle('herdr-remote-connect', (_event, id: string) => herdrRemoteConnect(id));
 ipcMain.handle('herdr-remote-status', (_event, id: string) => herdrRemoteStatus(id));
 ipcMain.handle('herdr-remote-reconnect', (_event, id: string) => herdrRemoteReconnect(id));
+ipcMain.on('herdr-alert', (_event, alert: HerdrDesktopAlert) => showHerdrAlert(alert));
+ipcMain.on('herdr-badge', (event, count: number) => setHerdrBadge(event.sender, count));
 
 setSettingsOpener(openSettingsWindow);
 

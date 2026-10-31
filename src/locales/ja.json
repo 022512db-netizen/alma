@@ -4639,6 +4639,12 @@
         }
     },
     "herdr": {
+        "notify": {
+            "needsYou": "入力が必要です",
+            "finished": "完了しました",
+            "open": "開く",
+            "tab": "タブ {{n}}"
+        },
         "toggle": {
             "label": "サイドバー",
             "shortcut": "サイドバーを切り替え (⌘⇧A)"

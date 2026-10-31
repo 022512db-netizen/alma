@@ -26,6 +26,7 @@ import type { FileUIPart } from 'ai';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
 import { Snowfall } from '@/components/ChristmasEffects';
 import { resolveChromeActionsLeft } from '@/components/layoutChromeGeometry';
+import { startHerdrNotifier } from '@/lib/herdr/notifier';
 
 interface ChatThreadInfo {
     threadId?: string;
@@ -121,6 +122,17 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                 window.ipcRenderer.off('navigate-to-thread', handleNavigateToThread);
             };
         }
+    }, [navigate]);
+
+    // Herdr agents that ask or finish show a toast; clicking it opens the agent.
+    useEffect(() => {
+        startHerdrNotifier();
+        if (!window.ipcRenderer) return;
+        const open = (_: unknown, path: string) => typeof path === 'string' && path.startsWith('/agents/') && navigate(path);
+        window.ipcRenderer.on('navigate-to-path', open);
+        return () => {
+            window.ipcRenderer.off('navigate-to-path', open);
+        };
     }, [navigate]);
 
     // Annotate-to-edit: the image lightbox uploaded an annotated PNG and asks the main window to
