@@ -46,6 +46,7 @@ SC = "org.freedesktop.portal.ScreenCast"
 RAW_FORMATS = "{BGRx,BGRA,RGBx,RGBA}"
 
 token_file = sys.argv[1] if len(sys.argv) > 1 else ""
+app_id = sys.argv[2] if len(sys.argv) > 2 else ""
 loop = GLib.MainLoop()
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 sender = bus.get_unique_name()[1:].replace(".", "_")
@@ -130,7 +131,22 @@ def write_token(token):
         pass
 
 
+def register():
+    """Names the app to the portal, or KDE's notice says an unknown app took
+    control. Only before any other portal call, and only on portals new
+    enough to have the registry (1.19+); an app the portal already knows
+    (Flatpak, a launcher's systemd scope) is refused, and keeps its name."""
+    if not app_id:
+        return
+    try:
+        bus.call_sync(PORTAL, PATH, "org.freedesktop.host.portal.Registry", "Register",
+                      GLib.Variant("(sa{sv})", (app_id, {})), None, Gio.DBusCallFlags.NONE, 2000, None)
+    except GLib.Error:
+        pass
+
+
 def start():
+    register()
     if prop(RD, "version") is None:
         die("This desktop has no remote desktop portal (xdg-desktop-portal-gnome or -kde)")
         return

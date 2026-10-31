@@ -8,6 +8,8 @@
 
 import { app, nativeImage } from 'electron';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import portalSource from './screen-portal.py?raw';
 import type { RemoteInputArgs } from './tools/computerUseManager';
@@ -21,6 +23,9 @@ const BTN_MIDDLE = 0x112;
 const FIRST_FRAME_WAIT_MS = 5_000;
 /** The helper answers a shot at once; past this it is stuck. */
 const SHOT_REPLY_MS = 5_000;
+/** The name the helper registers with the portal: KDE titles its notice from <id>.desktop. */
+const APP_ID = 'com.yetone.alma';
+const LOG_MAX_BYTES = 1_000_000;
 
 const KEYSYMS: Record<string, number> = {
     Return: 0xff0d,
@@ -168,6 +173,47 @@ export function lastWarning(stderr: string): string {
     return (m ? m[1] : line).slice(0, 300);
 }
 
+/**
+ * A hidden desktop entry under the id the helper registers, so KDE's
+ * "is controlling the screen" notice says Alma rather than an unknown app.
+ * A deb's own entry is alma.desktop and an AppImage may have none.
+ */
+function ensureDesktopEntry(): void {
+    const dir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'applications');
+    const file = path.join(dir, `${APP_ID}.desktop`);
+    const exec = process.env.APPIMAGE || process.execPath;
+    const body = `[Desktop Entry]\nType=Application\nName=Alma\nExec="${exec}" %U\nIcon=alma\nNoDisplay=true\n`;
+    try {
+        if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === body) return;
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file, body);
+    } catch (e) {
+        console.warn('[screen-portal] Could not write the desktop entry:', e);
+    }
+}
+
+/**
+ * screen-sharing.log in the app's logs folder: the helper's stderr and how
+ * each session ended. After an update restart Alma's own output goes to
+ * /dev/null, and this was the only way to see why a stream had no picture.
+ */
+function openLog(): (line: string) => void {
+    try {
+        const dir = app.getPath('logs');
+        const file = path.join(dir, 'screen-sharing.log');
+        fs.mkdirSync(dir, { recursive: true });
+        if (fs.existsSync(file) && fs.statSync(file).size > LOG_MAX_BYTES) fs.renameSync(file, `${file}.1`);
+        const out = fs.createWriteStream(file, { flags: 'a' });
+        out.on('error', () => {});
+        out.write(`\n--- ${new Date().toISOString()} Alma ${app.getVersion()} ---\n`);
+        return line => {
+            if (out.writable) out.write(line.endsWith('\n') ? line : `${line}\n`);
+        };
+    } catch {
+        return () => {};
+    }
+}
+
 export interface PortalScreen {
     shot(args: { maxWidth: number; quality: number }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
@@ -184,7 +230,9 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
     const tokenFile = path.join(app.getPath('userData'), 'screen-portal-token');
     // GStreamer's warnings on stderr say why a stream that started sends nothing.
     const env = { ...process.env, GST_DEBUG: process.env.GST_DEBUG ?? '2', GST_DEBUG_NO_COLOR: '1' };
-    const child = spawn('python3', ['-I', '-c', portalSource, tokenFile], { stdio: ['pipe', 'pipe', 'pipe'], env });
+    ensureDesktopEntry();
+    const log = openLog();
+    const child = spawn('python3', ['-I', '-c', portalSource, tokenFile, APP_ID], { stdio: ['pipe', 'pipe', 'pipe'], env });
     let latest: IabFrame | null = null;
     /** Answers to "shot", in order: a frame's header and bytes, or null for "same". */
     let shots: Array<(reply: { header: Record<string, unknown>; data: Buffer } | null) => void> = [];
@@ -203,6 +251,7 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
 
     return new Promise((resolve, reject) => {
         const fail = (e: Error) => {
+            if (!failure) log(`failed: ${e.message}`);
             failure = e;
             reject(e);
             const pending = shots;
@@ -212,8 +261,10 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
         child.on('error', e => fail((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('Install python3 to stream this screen') : e));
         child.stderr.on('data', (b: Buffer) => {
             stderr = (stderr + b.toString()).slice(-2_000);
+            log(b.toString());
         });
         child.on('exit', code => {
+            log(`helper exited (${code ?? 'killed'})`);
             const why = /No module named 'gi'|Namespace Gst not available/.test(stderr)
                 ? 'Install python3-gi and the GStreamer introspection data (gir1.2-gstreamer-1.0) to stream this screen'
                 : `The screen sharing helper stopped (${code ?? 'killed'})${stderr ? `: ${stderr.trim().split('\n').pop()}` : ''}`;
@@ -258,6 +309,7 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                     if (latest) return latest;
                     if (Date.now() > deadline) {
                         const why = lastWarning(stderr);
+                        log(`no picture after ${FIRST_FRAME_WAIT_MS}ms`);
                         throw new Error(`The screen stream sent no picture${why ? `: ${why}` : ''}`);
                     }
                     await new Promise(r => setTimeout(r, 200));
