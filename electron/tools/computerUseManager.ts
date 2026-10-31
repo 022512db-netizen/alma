@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, systemPreferences } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection, type Socket } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -287,6 +287,8 @@ class ComputerUseManager {
     private appshotMonitorListeners = new Set<(e: AppshotMonitorEvent) => void>();
     private appshotUpdateListeners = new Set<(e: AppshotUpdateEvent) => void>();
     private disconnectListeners = new Set<() => void>();
+    /** Alma is quitting: no new daemon may be spawned from a dying process. */
+    private quitting = false;
 
     // -------- Public API --------
 
@@ -504,6 +506,10 @@ class ComputerUseManager {
         return () => this.disconnectListeners.delete(listener);
     }
 
+    markQuitting() {
+        this.quitting = true;
+    }
+
     async shutdown(): Promise<void> {
         if (!this.sock && !this.child) return;
         try {
@@ -524,6 +530,10 @@ class ComputerUseManager {
             });
         }
         await this.ensureConnected();
+        return this.send(cmd, args, timeoutMs);
+    }
+
+    private send(cmd: Cmd, args: object, timeoutMs: number): Promise<unknown> {
         return new Promise((resolve, reject) => {
             const id = randomBytes(8).toString('hex');
             const timer = setTimeout(() => {
@@ -534,6 +544,12 @@ class ComputerUseManager {
                         message: `computer-use ${cmd} timed out after ${timeoutMs}ms`,
                     })
                 );
+                // The daemon answers one request per connection at a time, so a
+                // call stuck inside the helper (a ScreenCaptureKit capture that
+                // never returns) holds every later request on this connection
+                // behind it. Drop the connection; the next call opens a fresh one.
+                const s = this.sock;
+                if (s && !s.destroyed) s.destroy();
             }, timeoutMs);
             this.pending.set(id, { resolve, reject, timer });
             const payload = JSON.stringify({ id, cmd, args }) + '\n';
@@ -550,6 +566,11 @@ class ComputerUseManager {
     private async ensureConnected(): Promise<void> {
         if (this.sock && !this.sock.destroyed) return;
         if (this.connecting) return this.connecting;
+        if (this.quitting) {
+            // A daemon spawned now would outlive this process, and macOS keeps
+            // charging its permissions to the dead one (see adoptOrReplace).
+            throw new ComputerUseError({ code: 'helper_stopped', message: 'Alma is quitting.' });
+        }
 
         this.connecting = (async () => {
             const helper = resolveHelperBinary();
@@ -564,7 +585,7 @@ class ComputerUseManager {
             // already started one.
             try {
                 await this.connectOnce();
-                return;
+                if (await this.adoptOrReplace()) return;
             } catch {
                 /* fall through to spawn */
             }
@@ -593,6 +614,41 @@ class ComputerUseManager {
         });
 
         return this.connecting;
+    }
+
+    /**
+     * A daemon this process did not start may belong to an Alma that has since
+     * quit — typically one spawned while the old version was quitting for an
+     * update. macOS attributes the helper's Screen Recording and Accessibility
+     * to the process that launched it, so such an orphan is refused (or hangs
+     * inside ScreenCaptureKit) for good even though Alma itself holds both
+     * grants: the phone's remote screen then never gets a frame. Keep a daemon
+     * only when it has every permission Alma has; otherwise stop it so the
+     * caller spawns one of our own. Returns true to keep the connection.
+     */
+    private async adoptOrReplace(): Promise<boolean> {
+        if (this.child) return true;
+        const appScreen = systemPreferences.getMediaAccessStatus('screen') === 'granted';
+        const appAX = systemPreferences.isTrustedAccessibilityClient(false);
+        if (!appScreen && !appAX) return true;
+        let perms: { accessibility?: boolean; screen_recording?: boolean };
+        try {
+            perms = (await this.send('permissions', {}, 3_000)) as typeof perms;
+        } catch {
+            perms = {};
+        }
+        if ((!appScreen || perms.screen_recording) && (!appAX || perms.accessibility)) return true;
+        process.stderr.write(`[computer-use] replacing a daemon this process did not start (screen=${perms.screen_recording} ax=${perms.accessibility})\n`);
+        try {
+            await this.send('shutdown', {}, 2_000);
+        } catch {
+            // Expected: the daemon exits mid-request.
+        }
+        this.sock?.destroy();
+        this.sock = null;
+        // Let it unlink its socket before ours binds the same path.
+        await new Promise(r => setTimeout(r, 300));
+        return false;
     }
 
     private connectOnce(): Promise<void> {
@@ -756,6 +812,7 @@ export const computerUseManager = new ComputerUseManager();
 // Tear down on app quit so we don't leak a daemon when the user closes Alma.
 if (app && typeof app.on === 'function') {
     app.on('before-quit', () => {
+        computerUseManager.markQuitting();
         computerUseManager.shutdown().catch(() => {});
     });
 }
