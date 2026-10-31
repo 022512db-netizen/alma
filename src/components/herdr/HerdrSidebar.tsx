@@ -295,13 +295,17 @@ export function HerdrSidebar({
                             exit={{ opacity: 0, scale: 0.85, transition: LEAVE }}
                             className={cn(
                                 // A bell and a count, in the sidebar's greys: a word would crowd the header.
+                                // The bell is sized to the digits' cap height and nudged onto their centre line.
                                 'mr-[2px] flex h-[18px] min-w-[18px] shrink-0 items-center justify-center gap-[4px] rounded-full px-[6px] text-[11px] leading-none font-medium tabular-nums transition-[color,background-color] duration-200 ease-out active:scale-[0.94]',
                                 unreadOnly ? 'bg-foreground/[0.1] text-foreground' : 'text-foreground/45 hover:bg-foreground/[0.06] hover:text-foreground/80'
                             )}
                         >
                             <Bell
                                 aria-hidden
-                                className={cn('size-[11px] transition-colors duration-200', unreadOnly ? 'text-foreground' : 'text-foreground/45')}
+                                className={cn(
+                                    'size-[10px] translate-y-[0.5px] transition-colors duration-200',
+                                    unreadOnly ? 'text-foreground' : 'text-foreground/45'
+                                )}
                                 strokeWidth={2.2}
                             />
                             {unreadCount > 0 && unreadCount}
