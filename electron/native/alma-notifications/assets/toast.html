@@ -65,6 +65,7 @@
     [data-theme="dark"]:root,
     :root[data-theme="dark"] {
         color-scheme: dark;
+        --background: #1d1f23;
         --alma-card-shadow:
             0 6px 18px -4px rgba(0, 0, 0, 0.40),
             0 0 0 0.5px rgba(255, 255, 255, 0.10),
@@ -143,6 +144,12 @@
            cookie-cut sticker, not as an actual translucent surface.
            The inset/0-spread sub-pixel hairlines fix that. */
         box-shadow: var(--alma-card-shadow);
+        /* Alma's own surface laid over the frost: the Popover material
+           alone takes on the wallpaper and reads as a muddy grey film
+           (an orange desktop made it a flat brown-grey card). Mostly
+           opaque, so the card has the app's colour and the text its
+           contrast; a little of the frost still shows at the edges. */
+        background: color-mix(in srgb, var(--background, #ffffff) 80%, transparent);
         /* Clip the bottom progress bar to the card's rounded bottom
            corners. box-shadow paints OUTSIDE the box so it's
            unaffected by overflow clipping — the lifted-glass shadow
@@ -325,26 +332,31 @@
        Cocoa-composited layers (NSVisualEffectView frost AND the
        WKWebView together), moving the toast as one unit with no
        race or split between frame and content. */
+    /* Tight like Notification Center's cards: 12px around, the text
+       column starts right after a 32px icon, and the content sits in
+       the middle of the fixed-height card whatever its length. */
     .content {
         position: relative;
         height: 100%;
         display: flex;
         flex-direction: column;
-        padding: 16px;
+        justify-content: center;
+        padding: 12px 14px 12px 12px;
         box-sizing: border-box;
     }
 
     .body {
         display: flex;
         align-items: flex-start;
-        gap: 14px;
+        gap: 10px;
         flex: 0 0 auto;
     }
 
     .icon {
         flex: 0 0 auto;
-        width: 40px;
-        height: 40px;
+        width: 32px;
+        height: 32px;
+        margin-top: 1px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -369,10 +381,67 @@
         flex: 1 1 auto;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 2px;
     }
 
+    /* Title, where it is from, and what happened, on one line. */
+    .head {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+    }
+    .subtitle {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 11px;
+        line-height: 1.35;
+        color: var(--foreground, var(--alma-fallback-text));
+        opacity: 0.5;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .head-end {
+        flex: 0 0 auto;
+        margin-left: auto;
+        display: grid;
+        justify-items: end;
+        font-size: 11px;
+        line-height: 1.35;
+        font-weight: 500;
+        color: var(--foreground, var(--alma-fallback-text));
+    }
+    /* The status and the hover hint share one spot, crossfading. */
+    .head-end > * {
+        grid-area: 1 / 1;
+        white-space: nowrap;
+        transition: opacity 160ms ease-out;
+    }
+    .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        opacity: 0.6;
+    }
+    .status::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.6;
+    }
+    .status[data-tone="done"]::before { background: #30b25b; opacity: 1; }
+    .status[data-tone="attention"]::before { background: #f0a020; opacity: 1; }
+    .status[data-tone="attention"] { opacity: 0.85; }
+    .cta { opacity: 0; }
+    .card[data-hover="1"] .cta { opacity: 0.7; }
+    .card[data-hover="1"] .status:has(~ .cta:not([hidden])) { opacity: 0; }
+
     .title {
+        flex: 0 1 auto;
+        min-width: 0;
         font-size: 13px;
         font-weight: 600;
         line-height: 1.35;
@@ -388,7 +457,8 @@
     }
     .message {
         font-size: 12px;
-        line-height: 1.55;
+        line-height: 1.42;
+        opacity: 0.86;
         /* Same `--foreground` as the title — visual hierarchy comes from
            weight + size, not color shift. The user pushed back on
            `--muted-foreground` because Alma's base16 themes resolve it
@@ -398,39 +468,17 @@
         color: var(--foreground, var(--alma-fallback-text));
         white-space: pre-wrap;
         display: -webkit-box;
-        -webkit-line-clamp: 2;
+        -webkit-line-clamp: 3;
         -webkit-box-orient: vertical;
         overflow: hidden;
     }
-    .cta {
-        /* Hugs the card bottom — `margin-top: auto` inside `.content`'s
-           flex column absorbs the spare vertical room above the cta,
-           so even a one-line message doesn't leave dead space below. */
-        margin-top: auto;
-        /* Indent to align with the title / message column (icon width
-           40 + body gap 14 = 54). Visually anchors the cta to the
-           text, not the card edge. */
-        padding-left: 54px;
-        padding-top: 6px;
-        /* Differentiated from body via TYPOGRAPHY rather than color —
-           uppercase tracking + smaller size + lower opacity reads as a
-           "button label", clearly distinct from the body paragraph
-           but still using the regular `--foreground` so it's
-           comfortable to read on any theme. */
-        font-size: 10px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--foreground, var(--alma-fallback-text));
-        opacity: 0.55;
-    }
+    .card[data-has-actions="1"] .message { -webkit-line-clamp: 2; }
 
     /* ── Action button row ─────────────────────────────────────────────
-       Rendered when the caller passes `actions[]`. Replaces the .cta
-       slot at the card bottom (we hide .cta when actions are present
-       — both occupying the same vertical band would crowd the card).
-       Indent matches .cta (54 = icon 40 + gap 14) so the row aligns
-       with the text column, not the card edge.
+       Rendered when the caller passes `actions[]`, under the text
+       (the hover-only .cta hint is left out then). Indent 42 = icon
+       32 + gap 10, so the row aligns with the text column, not the
+       card edge.
 
        Buttons are small pill targets with subtle theme-tinted
        backgrounds. Hover/press visuals are JS-driven (data-hot /
@@ -438,9 +486,8 @@
        non-key WKWebView windows — see the AlmaToastWebView comment
        in addon.mm. */
     .actions {
-        margin-top: auto;
-        padding-left: 54px;
-        padding-top: 6px;
+        padding-left: 42px;
+        padding-top: 8px;
         display: flex;
         gap: 8px;
         flex-wrap: nowrap;
@@ -531,7 +578,6 @@
         }
     }
     .card[data-entered="1"] .body,
-    .card[data-entered="1"] .cta,
     .card[data-entered="1"] .actions {
         animation: alma-content-entrance 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
         will-change: transform, filter;
@@ -544,7 +590,6 @@
        window-level slide too — see NativeReveal / NativeBeginDismiss. */
     @media (prefers-reduced-motion: reduce) {
         .card[data-entered="1"] .body,
-        .card[data-entered="1"] .cta,
         .card[data-entered="1"] .actions {
             animation: none;
         }
@@ -581,11 +626,17 @@
                 <img id="icon-img" alt="" src="" />
             </div>
             <div class="text">
-                <div class="title" id="title"></div>
+                <div class="head">
+                    <div class="title" id="title"></div>
+                    <div class="subtitle" id="subtitle" hidden></div>
+                    <div class="head-end">
+                        <span class="status" id="status" hidden></span>
+                        <span class="cta" id="cta" hidden></span>
+                    </div>
+                </div>
                 <div class="message" id="message"></div>
             </div>
         </div>
-        <div class="cta" id="cta" hidden></div>
         <div class="actions" id="actions" hidden></div>
     </div>
     <div class="progress" id="progress"></div>
@@ -606,6 +657,18 @@
 
         titleEl.textContent   = data.title   || 'Alma';
         messageEl.textContent = data.message || '';
+        messageEl.hidden      = !data.message;
+        var subtitleEl = document.getElementById('subtitle');
+        if (data.subtitle) {
+            subtitleEl.textContent = data.subtitle;
+            subtitleEl.hidden = false;
+        }
+        var statusEl = document.getElementById('status');
+        if (data.status && data.status.label) {
+            statusEl.textContent = data.status.label;
+            if (data.status.tone) statusEl.setAttribute('data-tone', data.status.tone);
+            statusEl.hidden = false;
+        }
         // Compose an aria-label so VoiceOver reads the whole notification
         // as a single status announcement (role="status" + aria-live
         // are on .card already). Without aria-label the screen reader
@@ -613,9 +676,8 @@
         // sounding fragmented.
         card.setAttribute('aria-label',
             (data.title || 'Alma') + (data.message ? ': ' + data.message : ''));
-        // .cta and .actions occupy the same vertical slot at the card
-        // bottom; show .actions when present, otherwise fall back to
-        // the simpler single-string .cta hint.
+        // Buttons when there are actions; otherwise the single-string
+        // .cta, a hint at the end of the title row while hovered.
         var actionsEl = document.getElementById('actions');
         var actionButtons = []; // populated below; used by hover hit-test
         if (Array.isArray(data.actions) && data.actions.length > 0) {
@@ -634,6 +696,7 @@
             }
             if (actionButtons.length > 0) {
                 actionsEl.hidden = false;
+                card.setAttribute('data-has-actions', '1');
             }
         } else if (data.cta) {
             ctaEl.textContent = data.cta;

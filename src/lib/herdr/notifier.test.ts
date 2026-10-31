@@ -1,7 +1,7 @@
 // What makes a desktop toast for a Herdr agent, and what it says.
 
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentStatus, HerdrPane, HerdrSnapshot } from './models';
+import type { AgentStatus, HerdrChatItem, HerdrPane, HerdrSnapshot } from './models';
 
 vi.mock('@/lib/i18n', () => ({
     default: {
@@ -10,7 +10,7 @@ vi.mock('@/lib/i18n', () => ({
     },
 }));
 
-const { alertWords, needsYouBetween } = await import('./notifier');
+const { alertWords, lastWords, needsYouBetween } = await import('./notifier');
 
 const pane = (id: string, agentStatus: AgentStatus, agent: string | null = 'claude'): HerdrPane => ({
     id,
@@ -52,9 +52,44 @@ describe('needsYouBetween', () => {
 });
 
 describe('alertWords', () => {
-    it('names the tab, then what happened, the space and the computer', () => {
+    it('names the tab, the space and the computer, and what happened', () => {
         const s = snapshot([pane('a', 'done'), pane('b', 'blocked')]);
-        expect(alertWords(s, s.panes[0], 'hq')).toEqual({ title: 'watch discord', body: 'Finished · alma · hq' });
-        expect(alertWords(s, s.panes[1], '')).toEqual({ title: 'Tab 2', body: 'Needs your input · alma' });
+        expect(alertWords(s, s.panes[0], 'hq')).toEqual({ title: 'watch discord', subtitle: 'alma · hq', status: 'Finished' });
+        expect(alertWords(s, s.panes[1], '')).toEqual({ title: 'Tab 2', subtitle: 'alma', status: 'Needs your input' });
+    });
+});
+
+const item = (kind: HerdrChatItem['kind'], text: string | null, tool?: { name: string; summary: string | null; done: boolean }): HerdrChatItem => ({
+    id: Math.random().toString(36),
+    kind,
+    text,
+    images: [],
+    tool: tool ? { id: 't', input: {}, result: null, resultImages: [], isError: false, ...tool } : null,
+    queued: false,
+    time: null,
+});
+
+describe('lastWords', () => {
+    it('takes the reply the turn ended on, as plain text', () => {
+        const items = [
+            item('user', 'ship it'),
+            item('assistant', 'Looking.'),
+            item('tool', null, { name: 'Bash', summary: 'git push', done: true }),
+            item('assistant', '## Done\n\n- Pushed **v0.4.322** to `main`\n- See [the release](https://x.y)\n\n```sh\nnpm version\n```'),
+        ];
+        expect(lastWords(items)).toBe('Done Pushed v0.4.322 to main See the release');
+    });
+
+    it('says what a waiting agent wants to run', () => {
+        expect(lastWords([item('assistant', 'I will push.'), item('tool', null, { name: 'Bash', summary: 'git push origin main', done: false })])).toBe(
+            'Bash: git push origin main'
+        );
+    });
+
+    it('has nothing to say when the user spoke last, and cuts a long reply short', () => {
+        expect(lastWords([item('assistant', 'old'), item('user', 'new question')])).toBeNull();
+        const said = lastWords([item('assistant', 'word '.repeat(100))]);
+        expect(said!.length).toBeLessThanOrEqual(240);
+        expect(said!.endsWith('…')).toBe(true);
     });
 });

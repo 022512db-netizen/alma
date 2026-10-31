@@ -4,10 +4,12 @@
 
 import i18n from '@/lib/i18n';
 import { activityFor, attentionCount } from './activity';
+import { agentTileDataURL } from './agentMarks';
 import type { AgentsStore } from './agentsStore';
+import type { HerdrBackend } from './backend';
 import { paneRoute } from './hooks';
 import { herdrHosts } from './hosts';
-import { findTab, findWorkspace, type AgentStatus, type HerdrPane, type HerdrSnapshot } from './models';
+import { findTab, findWorkspace, parseChatPage, type AgentStatus, type HerdrChatItem, type HerdrPane, type HerdrSnapshot } from './models';
 
 /** The panes whose agent went to asking, or from working to done, between two snapshots. */
 export function needsYouBetween(before: ReadonlyMap<string, AgentStatus>, s: HerdrSnapshot): HerdrPane[] {
@@ -18,16 +20,66 @@ export function needsYouBetween(before: ReadonlyMap<string, AgentStatus>, s: Her
     });
 }
 
-/** The words of a toast: the tab, then what happened and where. */
-export function alertWords(s: HerdrSnapshot, p: HerdrPane, hostLabel: string): { title: string; body: string } {
+export interface AlertWords {
+    title: string;
+    /** The space (when the tab named the toast) and the computer. */
+    subtitle: string;
+    /** What happened: finished, or waiting on the user. */
+    status: string;
+}
+
+/** The words of a toast: the tab, where it is, and what happened. */
+export function alertWords(s: HerdrSnapshot, p: HerdrPane, hostLabel: string): AlertWords {
     const tab = findTab(s, p.tabID);
     const workspace = findWorkspace(s, p.workspaceID)?.label ?? '';
     const tabName = tab ? tab.label || i18n.t('herdr.notify.tab', { n: tab.number }) : '';
-    const what = i18n.t(p.agentStatus === 'blocked' ? 'herdr.notify.needsYou' : 'herdr.notify.finished');
     return {
         title: tabName || workspace || p.agent || 'herdr',
-        body: [what, tabName ? workspace : '', hostLabel].filter(Boolean).join(' · '),
+        subtitle: [tabName ? workspace : '', hostLabel].filter(Boolean).join(' · '),
+        status: i18n.t(p.agentStatus === 'blocked' ? 'herdr.notify.needsYou' : 'herdr.notify.finished'),
     };
+}
+
+/**
+ * What the agent last said, as a line or three of plain text: the reply it
+ * finished on, or what it wants to run when it is waiting on a permission.
+ * Markdown is flattened, so the toast reads as words, not syntax.
+ */
+export function lastWords(items: HerdrChatItem[]): string | null {
+    for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.kind === 'user') return null;
+        if (it.kind === 'tool' && it.tool && !it.tool.done) {
+            const what = it.tool.summary?.trim();
+            return what ? `${it.tool.name}: ${what}` : it.tool.name;
+        }
+        if (it.kind !== 'assistant' || !it.text?.trim()) continue;
+        const text = it.text
+            .replace(/```[\s\S]*?(```|$)/g, ' ')
+            .replace(/`([^`]*)`/g, '$1')
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+            .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
+            .replace(/\|/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!text) continue;
+        return text.length > 240 ? `${text.slice(0, 239).trimEnd()}…` : text;
+    }
+    return null;
+}
+
+/** The pane's last words, if its transcript answers in time; the toast doesn't wait long. */
+async function fetchLastWords(backend: HerdrBackend, paneID: string): Promise<string | null> {
+    // The transcript lands a moment after the status turns.
+    await new Promise(r => setTimeout(r, 700));
+    try {
+        const r = await backend.get(`/api/herdr/chat?${new URLSearchParams({ pane: paneID, limit: '12' })}`, AbortSignal.timeout(2_500));
+        const page = parseChatPage(r.json?.page);
+        return page ? lastWords(page.items) : null;
+    } catch {
+        return null;
+    }
 }
 
 let started = false;
@@ -60,12 +112,19 @@ export function startHerdrNotifier(): void {
                     if (s.muted?.has(p.workspaceID) || s.mutedTabs?.has(p.tabID)) continue;
                     const host = herdrHosts.getState().hosts.find(h => h.id === hostId);
                     const words = alertWords(s.snapshot, p, host?.remote ? host.label : '');
-                    api.alert({
-                        key: `${hostId}:${p.id}:${p.agentStatus}`,
-                        ...words,
-                        cta: i18n.t('herdr.notify.open'),
-                        path: paneRoute(hostId, p.id),
-                    });
+                    const tone = p.agentStatus === 'blocked' ? ('attention' as const) : ('done' as const);
+                    void fetchLastWords(store.backend, p.id).then(said =>
+                        api.alert({
+                            key: `${hostId}:${p.id}:${p.agentStatus}`,
+                            title: words.title,
+                            subtitle: words.subtitle,
+                            body: said ?? words.status,
+                            status: said ? { label: words.status, tone } : undefined,
+                            icon: agentTileDataURL(p.sessionAgent ?? p.agent) ?? undefined,
+                            cta: i18n.t('herdr.notify.open'),
+                            path: paneRoute(hostId, p.id),
+                        })
+                    );
                 }
             }
             statuses = new Map(s.snapshot.panes.map(p => [p.id, p.agentStatus]));

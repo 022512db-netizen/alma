@@ -257,6 +257,8 @@ class NotificationsManager {
         const resolved: ResolvedNotification = {
             id,
             title: input.title,
+            subtitle: input.subtitle,
+            status: input.status,
             message: input.message,
             cta: input.cta,
             actions: input.actions,
@@ -325,6 +327,8 @@ class NotificationsManager {
         return {
             id: n.id,
             title: n.title,
+            subtitle: n.subtitle,
+            status: n.status,
             message: n.message,
             cta: n.cta,
             actions: n.actions,

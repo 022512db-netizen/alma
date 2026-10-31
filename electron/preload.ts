@@ -256,7 +256,16 @@ contextBridge.exposeInMainWorld('almaHerdrRemote', {
         ipcRenderer.on('herdr-remote-status', handler);
         return () => ipcRenderer.removeListener('herdr-remote-status', handler);
     },
-    alert: (alert: { key: string; title: string; body: string; cta: string; path: string }) => ipcRenderer.send('herdr-alert', alert),
+    alert: (alert: {
+        key: string;
+        title: string;
+        subtitle?: string;
+        body: string;
+        status?: { label: string; tone?: 'attention' | 'done' };
+        icon?: string;
+        cta: string;
+        path: string;
+    }) => ipcRenderer.send('herdr-alert', alert),
     badge: (count: number) => ipcRenderer.send('herdr-badge', count),
 });
 

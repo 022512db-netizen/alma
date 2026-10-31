@@ -14,12 +14,22 @@ export interface AlmaNotificationAction {
     variant?: 'default' | 'destructive';
 }
 
+export interface AlmaNotificationStatus {
+    label: string;
+    /** `attention` is something waiting on the user; `done` is finished work. */
+    tone?: 'attention' | 'done';
+}
+
 export interface AlmaNotification {
     /** Stable id; auto-assigned by the manager if omitted. */
     id: string;
     title: string;
+    /** Where it comes from, in quiet text beside the title ("alma · hq"). */
+    subtitle?: string;
+    /** What happened, as a small dot and word at the right of the title row. */
+    status?: AlmaNotificationStatus;
     message: string;
-    /** Optional small CTA hint shown below the message. */
+    /** Optional small CTA hint, shown while the card is hovered. */
     cta?: string;
     /** Optional buttons rendered along the bottom of the card. */
     actions?: AlmaNotificationAction[];

@@ -12,7 +12,13 @@ export interface HerdrDesktopAlert {
     /** One change of one pane: windows that saw the same change send the same key. */
     key: string;
     title: string;
+    /** Where the agent is: its space and computer. */
+    subtitle?: string;
     body: string;
+    /** What happened, when the body is the agent's own words. */
+    status?: { label: string; tone?: 'attention' | 'done' };
+    /** The agent's icon, as a data URL. */
+    icon?: string;
     cta: string;
     /** The route that shows the agent. */
     path: string;
@@ -32,7 +38,10 @@ export function showHerdrAlert(alert: HerdrDesktopAlert): void {
     shown.set(alert.key, now);
     getNotificationsManager().notify({
         title: alert.title,
+        subtitle: alert.subtitle || undefined,
+        status: alert.status,
         message: alert.body,
+        iconDataUrl: alert.icon?.startsWith('data:image/') ? alert.icon : undefined,
         cta: alert.cta,
         onClick: () => {
             const win = getMainWindow();

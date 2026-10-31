@@ -2,7 +2,7 @@ import { AnimatePresence, motion, type PanInfo } from 'framer-motion';
 import i18n from '@/lib/i18n';
 import { X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AlmaNotification } from '@/types/notification';
+import { AlmaNotification, type AlmaNotificationStatus } from '@/types/notification';
 import almaIconUrl from '@/assets/alma-icon.png';
 import { playNotificationChime } from './chime';
 import { speakOnce } from '@/lib/ttsPlayer';
@@ -33,8 +33,8 @@ async function maybeSpeakNotification(notif: AlmaNotification): Promise<void> {
  *
  * Visual language is intentionally Littlebird-tight: every text size is
  * `text-xs`; hierarchy comes from font weight and color, not size jumps.
- * The card is a frosted glass surface (`bg-card/85` + `backdrop-blur-xl`)
- * so it reads as an OS-level notification rather than an in-window panel.
+ * The card is dense like Notification Center's: the title, where it is from
+ * and its status on one row, then up to three lines of what happened.
  *
  * The hover dance is what makes it feel weightless: while the cursor is
  * OFF the card, main is told to `setIgnoreMouseEvents(true, {forward:true})`
@@ -202,13 +202,10 @@ function NotificationFrame({ notification }: { notification: AlmaNotification })
                 'relative cursor-grab active:cursor-grabbing',
                 'w-[360px]',
                 'rounded-[18px]',
-                // Frosted-glass surface. The notification BrowserWindow is
-                // `transparent: true`, so `backdrop-filter` here actually sees
-                // through to the desktop and blurs it — gives the card the
-                // same vibrancy macOS uses for sheets and popovers, without
-                // shipping any vibrancy native code.
-                'bg-card/[0.82] dark:bg-card/[0.78]',
-                'backdrop-blur-[28px] backdrop-saturate-[1.6]',
+                // Alma's own card colour, all but opaque: a transparent
+                // window's `backdrop-filter` can't see the desktop, so a
+                // translucent card only showed a muddy tint of the wallpaper.
+                'bg-card/[0.96]',
                 'text-card-foreground',
                 'ring-1 ring-black/[0.05] dark:ring-white/[0.08]',
                 // Soft drop shadow + hairline top-edge inset highlight; the
@@ -249,19 +246,33 @@ function NotificationCard({ notification, onAutoDismiss }: { notification: AlmaN
 
     return (
         <div className="relative overflow-hidden rounded-[18px]">
-            <div className="flex flex-col gap-3 px-4 py-4">
-                <button type="button" onClick={handleBodyClick} className="group flex items-start gap-3.5 text-left focus:outline-none">
+            <div className="flex flex-col gap-2 py-3 pl-3 pr-3.5">
+                <button type="button" onClick={handleBodyClick} className="group flex items-start gap-2.5 text-left focus:outline-none">
                     <NotificationIcon iconDataUrl={notification.iconDataUrl} />
-                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        <div className="text-[13px] font-semibold tracking-tight leading-[1.35] text-foreground line-clamp-1">{notification.title}</div>
-                        <div className="text-[12px] leading-[1.55] text-foreground/[0.6] dark:text-foreground/[0.68] line-clamp-2 whitespace-pre-wrap">
-                            {notification.message}
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex min-w-0 items-baseline gap-1.5">
+                            <span className="min-w-0 shrink truncate text-left text-[13px] font-semibold leading-[1.35] tracking-tight text-foreground">
+                                {notification.title}
+                            </span>
+                            {notification.subtitle && (
+                                <span className="min-w-0 flex-1 truncate text-left text-[11px] leading-[1.35] text-foreground/50">{notification.subtitle}</span>
+                            )}
+                            <NotificationStatus status={notification.status} cta={notification.cta} />
                         </div>
-                        {notification.cta && <span className="text-[11px] font-medium text-primary">{notification.cta}</span>}
+                        {notification.message && (
+                            <div
+                                className={[
+                                    'whitespace-pre-wrap text-[12px] leading-[1.42] text-foreground/[0.82]',
+                                    hasActions ? 'line-clamp-2' : 'line-clamp-3',
+                                ].join(' ')}
+                            >
+                                {notification.message}
+                            </div>
+                        )}
                     </div>
                 </button>
                 {hasActions && (
-                    <div className="flex justify-end gap-1.5 pl-[52px]">
+                    <div className="flex justify-end gap-1.5 pl-[42px]">
                         {notification.actions!.map(action => (
                             <button
                                 key={action.id}
@@ -291,7 +302,30 @@ function NotificationIcon({ iconDataUrl }: { iconDataUrl?: string }) {
     // own macOS-style squircle alpha, and a custom `iconDataUrl` is expected
     // to follow the same convention. Adding a `rounded-*` would crop the
     // iconography. We just paint a soft drop shadow underneath for depth.
-    return <img src={src} alt="" className="size-10 min-w-10 max-w-10 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]" draggable={false} />;
+    return <img src={src} alt="" className="mt-px size-8 min-w-8 max-w-8 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]" draggable={false} />;
+}
+
+/** What happened, at the end of the title row; the card's hint takes its place while hovered. */
+function NotificationStatus({ status, cta }: { status?: AlmaNotificationStatus; cta?: string }) {
+    const hovered = useContext(HoverCtx);
+    if (!status && !cta) return null;
+    const showCta = hovered && !!cta;
+    return (
+        <span className="ml-auto grid shrink-0 justify-items-end text-[11px] font-medium leading-[1.35] text-foreground">
+            {status && (
+                <span className={['col-start-1 row-start-1 inline-flex items-center gap-1 transition-opacity', showCta ? 'opacity-0' : 'opacity-60'].join(' ')}>
+                    <span
+                        className={[
+                            'size-1.5 rounded-full',
+                            status.tone === 'done' ? 'bg-[#30b25b]' : status.tone === 'attention' ? 'bg-[#f0a020]' : 'bg-current',
+                        ].join(' ')}
+                    />
+                    {status.label}
+                </span>
+            )}
+            {cta && <span className={['col-start-1 row-start-1 transition-opacity', showCta ? 'opacity-70' : 'opacity-0'].join(' ')}>{cta}</span>}
+        </span>
+    );
 }
 
 function DismissButton({ onDismiss }: { onDismiss: () => void }) {

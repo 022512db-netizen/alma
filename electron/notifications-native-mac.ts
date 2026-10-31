@@ -220,6 +220,8 @@ export class NativeNotificationsMac {
         const resolved: ResolvedNotification = {
             id,
             title: input.title,
+            subtitle: input.subtitle,
+            status: input.status,
             message: input.message,
             cta: input.cta,
             actions: input.actions,
@@ -346,6 +348,8 @@ export class NativeNotificationsMac {
             title: n.title,
             message: n.message,
         };
+        if (n.subtitle) payload.subtitle = n.subtitle;
+        if (n.status) payload.status = { label: n.status.label, tone: n.status.tone ?? '' };
         if (n.cta) payload.cta = n.cta;
         if (n.iconDataUrl) payload.icon = n.iconDataUrl;
         // Pass through the resolved auto-dismiss budget so the in-page
