@@ -18,6 +18,7 @@ import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } fr
 import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
 import { isCoreId } from './core-snapshot';
 import { HerdrCoreSource, isCoreCall } from './core-source';
+import { claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { paneFilePath } from './files';
 import { HerdrHub, type HerdrStatusChange } from './hub';
@@ -196,6 +197,7 @@ export interface HerdrAgentAlert {
 interface PaneSession {
     pane_id: string;
     cwd?: string | null;
+    foreground_cwd?: string | null;
     agent?: string | null;
     agent_session?: { agent?: string; kind?: string; value?: string } | null;
 }
@@ -209,6 +211,8 @@ class HerdrService {
     readonly mutes: HerdrMutes;
     readonly activity: HerdrLiveActivity;
     private codexSessions = new CodexSessionFinder();
+    /** Claude sessions this run told herdr about, by pane: each is said once. */
+    private namedClaude = new Map<string, string>();
     private phoneSeenFile: string;
     private phoneSeen: boolean;
 
@@ -234,6 +238,7 @@ class HerdrService {
             if (message.type === 'snapshot') {
                 this.activity.update(message.snapshot);
                 this.nameCodexSessions(message.snapshot);
+                this.nameClaudeSessions(message.snapshot);
             }
         });
         this.hub.start();
@@ -279,6 +284,18 @@ class HerdrService {
         for (const { paneId, sessionId } of this.codexSessions.find(panes)) {
             const params = { pane_id: paneId, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
             this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s Codex session failed: ${err}`));
+        }
+    }
+
+    /** Tells herdr the sessions of Claude panes its hook left unnamed (see claude-session.ts). */
+    private nameClaudeSessions(snapshot: unknown): void {
+        const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => !isCoreId(p.pane_id));
+        if (!panes.some(p => p.agent === 'claude' && !p.agent_session?.value)) return;
+        for (const { paneId, sessionId } of claudeSessionsByFolder(panes, liveClaudeSessions(os.homedir()))) {
+            if (this.namedClaude.get(paneId) === sessionId) continue;
+            this.namedClaude.set(paneId, sessionId);
+            const params = { pane_id: paneId, source: 'herdr:claude', agent: 'claude', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
+            this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s Claude session failed: ${err}`));
         }
     }
 
