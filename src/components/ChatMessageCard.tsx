@@ -422,7 +422,21 @@ function isStandaloneToolPart(part: UIPart): boolean {
     return normalizeToolName(raw) === 'ask_user_question';
 }
 
-function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message']['parts']>): {
+/**
+ * A finished tool call whose result is an image (BrowserScreenshot, Read on an
+ * image, MCP image content). Its picture renders right below the activity
+ * segment that holds it, so the segment must END at this call — otherwise the
+ * live segment keeps absorbing later tool calls and the screenshot is pushed
+ * under each new row, trailing the bottom of the reply instead of staying
+ * where it was taken.
+ */
+function isImageResultToolPart(part: UIPart): boolean {
+    if (!(isToolUIPart(part) || isDynamicToolPart(part))) return false;
+    return extractToolImagePayload('output' in part ? part.output : undefined) !== null;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message']['parts']>): {
     groups: GroupedPart[];
     acpChildrenByTask: AcpChildrenByTask;
 } {
@@ -496,6 +510,9 @@ function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message'
                 groups.push({ type: 'single', part, index: i });
             } else {
                 pushActivityItem(part, i);
+                // The image renders below its segment: close the segment here
+                // so the picture stays at the point it was taken.
+                if (isImageResultToolPart(part)) flushActivity();
             }
             i++;
         } else {
