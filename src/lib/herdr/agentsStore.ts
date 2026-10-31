@@ -69,6 +69,15 @@ export function lacksMethod(e: unknown): boolean {
     return m.includes('unknown variant') || m.includes('not available from the phone');
 }
 
+/** herdr's answer to `agent.start` in a pane whose shell isn't at its prompt yet. */
+export function shellNotReady(e: unknown): boolean {
+    return e instanceof Error && e.message.includes('not an available shell');
+}
+
+// How long a new tab's shell gets to reach its prompt: 60 × 500ms.
+const START_ATTEMPTS = 60;
+const START_RETRY_MS = 500;
+
 export class AgentsStore {
     private state: AgentsState = {
         available: null,
@@ -345,7 +354,7 @@ export class AgentsStore {
         const res = await this.rpc('tab.create', params);
         const paneID = firstString('pane_id', res);
         if (!paneID) return null;
-        this.startAgent(agent, paneID);
+        void this.startAgent(agent, paneID);
         await this.waitForPane(paneID);
         return paneID;
     }
@@ -358,7 +367,7 @@ export class AgentsStore {
         const res = await this.rpc('workspace.create', params);
         const paneID = firstString('pane_id', res);
         if (!paneID) return null;
-        if (agent) this.startAgent(agent, paneID);
+        if (agent) void this.startAgent(agent, paneID);
         await this.waitForPane(paneID);
         return paneID;
     }
@@ -368,20 +377,33 @@ export class AgentsStore {
     }
 
     /**
-     * herdr's `agent.start` waits for the shell prompt before it types, so a
-     * slow shell rc doesn't eat the command. A herdr or host without it gets
-     * the command typed as before.
+     * herdr's `agent.start` types the command once the shell is at its
+     * prompt, and refuses a pane whose shell is still reading its rc files
+     * (a big repo, a slow prompt): that is asked again until the prompt is
+     * up. A herdr or host without it, or a shell that never settles, gets
+     * the command typed.
      */
-    private startAgent(agent: AgentKind, paneID: string): void {
-        void (async () => {
-            try {
-                const name = `${agent}-${crypto.randomUUID().slice(0, 8)}`;
-                await this.rpc('agent.start', { name, kind: agent, pane_id: paneID });
-            } catch (e) {
-                if (!lacksMethod(e)) return;
-                await this.rpc('pane.send_text', { pane_id: paneID, text: agent }).catch(() => {});
-                await this.rpc('pane.send_keys', { pane_id: paneID, keys: ['enter'] }).catch(() => {});
+    private startAgent(agent: AgentKind, paneID: string): Promise<void> {
+        return (async () => {
+            const name = `${agent}-${crypto.randomUUID().slice(0, 8)}`;
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    await this.rpc('agent.start', { name, kind: agent, pane_id: paneID });
+                    return;
+                } catch (e) {
+                    if (shellNotReady(e) && attempt < START_ATTEMPTS - 1) {
+                        await sleep(START_RETRY_MS);
+                        continue;
+                    }
+                    if (!lacksMethod(e) && !shellNotReady(e)) {
+                        console.warn(`[herdr] agent.start ${agent} in ${paneID} failed:`, e);
+                        return;
+                    }
+                    break;
+                }
             }
+            await this.rpc('pane.send_text', { pane_id: paneID, text: agent }).catch(() => {});
+            await this.rpc('pane.send_keys', { pane_id: paneID, keys: ['enter'] }).catch(() => {});
         })();
     }
 
