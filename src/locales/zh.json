@@ -4838,7 +4838,11 @@
             "needsInput": "等你回复",
             "done": "已完成",
             "working": "进行中…",
-            "nothingHere": "这里还没有对话"
+            "nothingHere": "这里还没有对话",
+            "unread": "未读",
+            "showUnread": "只看未读",
+            "showAll": "显示全部",
+            "allRead": "都看过了"
         },
         "newTab": {
             "button": "新标签页",

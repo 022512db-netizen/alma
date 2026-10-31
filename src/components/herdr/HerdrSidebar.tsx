@@ -113,6 +113,7 @@ export function HerdrSidebar({
     const [newWorkspace, setNewWorkspace] = useState(false);
     const [pending, setPending] = useState<Pending>(null);
     const [starting, setStarting] = useState(false);
+    const [unreadOnly, setUnreadOnly] = useState(false);
 
     // One project at a time, or all of them, remembered per computer.
     const [projects, setProjects] = useState<Record<string, string | null>>({});
@@ -170,6 +171,11 @@ export function HerdrSidebar({
     const workspaces = snapshot?.workspaces ?? [];
     // A project that was closed since shows everything again.
     const project = (snapshot && storedProject && findWorkspace(snapshot, storedProject)) || null;
+    const activity = useActivity(store);
+    const unreadCount = useMemo(
+        () => (snapshot ? conversations(snapshot, activity, project?.id ?? null).filter(c => c.unread).length : 0),
+        [snapshot, activity, project]
+    );
 
     const openPane = (paneID: string | null) => {
         if (host && paneID) navigate(paneRoute(host.id, paneID));
@@ -274,6 +280,31 @@ export function HerdrSidebar({
                     </PopoverContent>
                 </Popover>
                 <span className="flex-1" />
+                {/* Shows itself only while something is unread, or while it is on, so it can be turned off again. */}
+                <AnimatePresence initial={false}>
+                    {(unreadCount > 0 || unreadOnly) && (
+                        <motion.button
+                            key="unread"
+                            type="button"
+                            aria-pressed={unreadOnly}
+                            title={unreadOnly ? t('herdr.sidebar.showAll') : t('herdr.sidebar.showUnread')}
+                            onClick={() => setUnreadOnly(on => !on)}
+                            initial={{ opacity: 0, scale: 0.85 }}
+                            animate={{ opacity: 1, scale: 1, transition: ENTER }}
+                            exit={{ opacity: 0, scale: 0.85, transition: LEAVE }}
+                            className={cn(
+                                'mr-[2px] flex h-[22px] shrink-0 items-center gap-[5px] rounded-full px-[8px] text-[11.5px] font-medium tabular-nums transition-[color,background-color,box-shadow] duration-200 ease-out active:scale-[0.96]',
+                                unreadOnly
+                                    ? 'bg-foreground text-background'
+                                    : 'bg-foreground/[0.05] text-foreground/60 ring-1 ring-foreground/[0.06] ring-inset hover:bg-foreground/[0.08] hover:text-foreground'
+                            )}
+                        >
+                            <span className={cn('size-[6px] rounded-full transition-colors duration-200', unreadOnly ? 'bg-background' : 'bg-foreground/55')} />
+                            {t('herdr.sidebar.unread')}
+                            {unreadCount > 0 && <span className={cn(unreadOnly ? 'text-background/70' : 'text-foreground/40')}>{unreadCount}</span>}
+                        </motion.button>
+                    )}
+                </AnimatePresence>
                 <Popover open={moreMenu} onOpenChange={setMoreMenu}>
                     <PopoverTrigger asChild>
                         <Button
@@ -411,6 +442,8 @@ export function HerdrSidebar({
                         onProject={setProject}
                         onOpen={openPane}
                         onNewWorkspace={() => setNewWorkspace(true)}
+                        unreadOnly={unreadOnly}
+                        onShowAll={() => setUnreadOnly(false)}
                         onPending={setPending}
                         fail={fail}
                     />
@@ -560,6 +593,8 @@ function ConversationList({
     onProject,
     onOpen,
     onNewWorkspace,
+    unreadOnly,
+    onShowAll,
     onPending,
     fail,
 }: {
@@ -571,6 +606,9 @@ function ConversationList({
     onProject: (id: string | null) => void;
     onOpen: (paneID: string) => void;
     onNewWorkspace: () => void;
+    /** Only the tabs with something unread, and the one open. */
+    unreadOnly: boolean;
+    onShowAll: () => void;
     onPending: (p: Pending) => void;
     fail: (title: string) => (e: unknown) => void;
 }) {
@@ -628,10 +666,12 @@ function ConversationList({
         ...list.filter(c => c.pane.agent && c.pane.agentStatus === 'blocked'),
         ...list.filter(c => c.pane.agent && c.pane.agentStatus === 'done' && c.unread),
     ];
+    // The tab open stays while it is read, so reading it doesn't pull it out from under the pointer.
+    const shown = unreadOnly ? list.filter(c => c.unread || c.tab.id === activeTab) : list;
     // Every space with its tabs in herdr's order; a lone one is already named by its chip.
     const groups = (project ? [project] : s.workspaces)
-        .map(ws => ({ ws, items: list.filter(c => c.tab.workspaceID === ws.id) }))
-        .filter(g => g.items.length > 0 || project);
+        .map(ws => ({ ws, items: shown.filter(c => c.tab.workspaceID === ws.id) }))
+        .filter(g => g.items.length > 0 || (project && !unreadOnly));
 
     return (
         <>
@@ -698,7 +738,13 @@ function ConversationList({
                     </motion.div>
                 )}
             </AnimatePresence>
-            {list.length === 0 ? (
+            {unreadOnly && shown.length === 0 ? (
+                <Placeholder title={t('herdr.sidebar.allRead')}>
+                    <Button size="sm" variant="ghost" className="mt-2 text-foreground/60" onClick={onShowAll}>
+                        {t('herdr.sidebar.showAll')}
+                    </Button>
+                </Placeholder>
+            ) : list.length === 0 ? (
                 <Placeholder title={t('herdr.sidebar.nothingHere')} />
             ) : (
                 // Keyed throughout, so a space chosen, a tab opened or closed, makes

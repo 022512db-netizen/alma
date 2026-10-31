@@ -4720,7 +4720,11 @@
             "needsInput": "入力待ち",
             "done": "完了",
             "working": "作業中…",
-            "nothingHere": "まだ会話はありません"
+            "nothingHere": "まだ会話はありません",
+            "unread": "未読",
+            "showUnread": "未読だけ表示",
+            "showAll": "すべて表示",
+            "allRead": "すべて既読です"
         },
         "newTab": {
             "button": "新規タブ",

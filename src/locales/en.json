@@ -4854,7 +4854,11 @@
             "needsInput": "Needs input",
             "done": "Done",
             "working": "Working…",
-            "nothingHere": "No conversations here yet"
+            "nothingHere": "No conversations here yet",
+            "unread": "Unread",
+            "showUnread": "Show only unread",
+            "showAll": "Show all",
+            "allRead": "All caught up"
         },
         "newTab": {
             "button": "New tab",
