@@ -52,7 +52,8 @@ final class AgentsActivity {
             if a.attributes.pairing == pairing, activity == nil, a.activityState == .active {
                 follow(a)
             } else {
-                Task { await a.end(nil, dismissalPolicy: .immediate) }
+                let id = a.id
+                Task { await Self.end(id, nil, .immediate) }
             }
         }
     }
@@ -63,11 +64,12 @@ final class AgentsActivity {
         guard state != last || (activity == nil && state.active) else { return }
         last = state
         if let activity {
+            let id = activity.id
             if state.active {
-                Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
+                Task { await Self.update(id, state) }
             } else {
                 // The Mac ends it too; whichever lands first wins.
-                Task { await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(.now + 15 * 60)) }
+                Task { await Self.end(id, state, .after(.now + 15 * 60)) }
                 self.activity = nil
             }
         } else if state.active, UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled {
@@ -82,6 +84,18 @@ final class AgentsActivity {
                 Log.app.error("live activity not started: \(error.localizedDescription)")
             }
         }
+    }
+
+    // The iOS 27 SDK won't let a task carry an Activity off the main actor:
+    // these look theirs up by id instead.
+    private nonisolated static func update(_ id: String, _ state: AgentsActivityAttributes.ContentState) async {
+        await Activity<AgentsActivityAttributes>.activities.first { $0.id == id }?
+            .update(ActivityContent(state: state, staleDate: nil))
+    }
+
+    private nonisolated static func end(_ id: String, _ state: AgentsActivityAttributes.ContentState?, _ policy: ActivityUIDismissalPolicy) async {
+        await Activity<AgentsActivityAttributes>.activities.first { $0.id == id }?
+            .end(state.map { ActivityContent(state: $0, staleDate: nil) }, dismissalPolicy: policy)
     }
 
     /// Hands each push token to the Mac, and takes it back when the
