@@ -292,6 +292,10 @@ private struct AgentChatView: View {
     }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
+    /// The list of subagents at work, unfolded from their pill.
+    @State private var subagentsShown = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS_OPEN"] == "1"
+    /// The subagent whose transcript is open.
+    @State private var openSubagent: HerdrToolCall?
     /// The line the agent shows above its input box while it works.
     @State private var statusLine: AgentStatusLine?
     /// When the agent's own counter says this step started.
@@ -345,9 +349,32 @@ private struct AgentChatView: View {
                     .transition(.floatUp)
                 } else if pane.agentStatus == .blocked {
                     AgentPromptBanner(agents: agents, pane: pane) { composerFocus += 1 }.transition(.floatUp)
-                } else if showsWorking {
-                    WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart)
-                        .transition(.floatUp)
+                } else if showsWorking || !subagents.isEmpty {
+                    if subagentsShown && !subagents.isEmpty {
+                        SubagentList(subagents: subagents) { openSubagent = $0 }
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity),
+                                removal: .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)
+                            ))
+                    }
+                    // Background subagents outlive the turn that started them,
+                    // so their pill stands alone once the bar goes.
+                    HStack(spacing: 8) {
+                        if !subagents.isEmpty {
+                            SubagentPill(count: subagents.count, expanded: $subagentsShown)
+                                .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                        }
+                        if showsWorking {
+                            WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart)
+                                .transition(.floatUp)
+                        } else {
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .frame(height: 44)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .transition(.floatUp)
                 }
                 AgentComposer(agents: agents, pane: pane, chat: model, placeholder: "Message \(pane.agent?.capitalized ?? "agent")",
                               suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
@@ -360,6 +387,10 @@ private struct AgentChatView: View {
             .animation(Motion.settle, value: pane.agentStatus)
             .animation(Motion.settle, value: model.queued.isEmpty)
             .animation(Motion.settle, value: restart?.phase)
+            .animation(Motion.settle, value: subagents.isEmpty)
+            .animation(Motion.settle, value: showsWorking)
+            .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
+            .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
             .readableColumn()
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
@@ -455,6 +486,15 @@ private struct AgentChatView: View {
             if !working, (next == nil && waited > 2.5) || waited > 60 { return }
             try? await Task.sleep(for: .seconds(working ? 2 : next != nil ? 1 : 0.6))
         }
+    }
+
+    /// Subagents still at work in this turn, oldest first.
+    private var subagents: [HerdrChatItem] {
+        #if DEBUG
+        // Subagents at work for a simulator run: ALMA_DEV_SUBAGENTS=3.
+        if let n = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS"].flatMap(Int.init) { return HerdrChatItem.devSubagents(n) }
+        #endif
+        return model.items.filter(\.isRunningSubagent)
     }
 
     /// The bar shows while herdr says working, or while the screen shows a
@@ -652,6 +692,7 @@ private struct WorkingBar: View {
             Button(action: stop) {
                 Label("Stop", systemImage: "stop.fill")
                     .font(.footnote.weight(.semibold))
+                    .fixedSize()
                     .foregroundStyle(Theme.Text.primary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -666,9 +707,8 @@ private struct WorkingBar: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
-        .padding(.vertical, 6)
+        .frame(height: 44)
         .floatingChrome(Capsule(), interactive: false)
-        .padding(.horizontal, Theme.Spacing.gutter)
     }
 }
 

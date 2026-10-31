@@ -32,6 +32,7 @@ import {
     HerdrImageStore,
     HerdrTranscript,
     findClaudeSubagent,
+    settleBackgroundSubagents,
     findClaudeTranscript,
     claudeProcessConfigDirs,
     findCodexTranscript,
@@ -166,6 +167,8 @@ function readLoginShellEnv(): void {
 }
 
 const STREAM_POLL_MS = 350;
+/** Background subagents' meta files are read every this many stream ticks (about two seconds). */
+const AGENT_CHECK_TICKS = 6;
 const PING_MS = 20_000;
 
 export interface HerdrOptions {
@@ -483,6 +486,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
         try {
             const page = found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
+            if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
             res.json({ session_id: found.sessionId, page, queued });
@@ -722,12 +726,20 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     const { transcript, sessionId } = found;
     let offset = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);
     const tools = new Map<string, HerdrChatItem>();
+    // Background subagents still running, watched until their meta file says they finished.
+    const agents = new Map<string, HerdrChatItem>();
+    const watchAgents = (items: HerdrChatItem[]) => {
+        if (transcript.format !== 'claude') return;
+        for (const item of items) if (item.tool?.background && !item.tool.done) agents.set(item.tool.id, item);
+    };
     // Seed recent tool calls so results that arrive later find their call.
     if (offset > 0) {
         try {
-            for (const item of transcript.readBefore(offset, 40).items) {
+            const seed = transcript.readBefore(offset, 40).items;
+            for (const item of seed) {
                 if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
             }
+            watchAgents(seed);
         } catch {
             /* the stream still works, results just show as new calls */
         }
@@ -751,6 +763,7 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
             /* the next change retries */
         }
     };
+    let agentTicks = 0;
     const timer = setInterval(() => {
         // The snapshot names the session; finding its file means scanning
         // folders, which is left to the phone's reload.
@@ -764,9 +777,19 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
             const read = transcript.readFrom(offset, tools);
             if (read.items.length > 0 || read.offset !== offset) {
                 offset = read.offset;
+                watchAgents(read.items);
                 send({ type: 'items', items: read.items, end: offset });
             }
             sendQueue();
+            if (agents.size > 0 && ++agentTicks % AGENT_CHECK_TICKS === 0) {
+                const settled = settleBackgroundSubagents(transcript.path, agents.values());
+                for (const item of settled) {
+                    agents.delete(item.tool!.id);
+                    const call = tools.get(item.tool!.id);
+                    if (call?.tool) call.tool.done = true;
+                }
+                if (settled.length > 0) send({ type: 'items', items: settled, end: offset });
+            }
         } catch {
             /* the file may be mid-rotation; try again next tick */
         }

@@ -9,6 +9,7 @@ import {
     claudeConfigDirOf,
     findClaudeSubagent,
     findClaudeTranscript,
+    settleBackgroundSubagents,
     validSessionId,
     type HerdrChatItem,
 } from './transcript';
@@ -230,5 +231,32 @@ describe('findClaudeSubagent', () => {
         const items = new HerdrTranscript(agent.file, null, true).readBefore(-1, 10).items;
         expect(items.map(i => i.kind).join(',')).toBe('user,assistant');
         expect(new HerdrTranscript(agent.file, null).readBefore(-1, 10).items).toHaveLength(0);
+    });
+});
+
+describe('background subagents', () => {
+    it('keeps a background Agent call running until its meta file says it finished', () => {
+        const { transcript } = writeTranscript(
+            `{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bg","name":"Agent","input":{"description":"Dig","prompt":"p","run_in_background":true}}]}}`,
+            `{"type":"user","uuid":"u1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg","content":[{"type":"text","text":"Async agent launched successfully."}]}]},"toolUseResult":{"isAsync":true,"status":"async_launched"}}`,
+            `{"type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_fg","name":"Agent","input":{"description":"Look","prompt":"p"}}]}}`,
+            `{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fg","content":[{"type":"text","text":"found it"}]}]}}`
+        );
+        const items = transcript.readBefore(-1, 10).items;
+        const bg = items.find(i => i.tool?.id === 'toolu_bg')!;
+        expect(bg.tool).toMatchObject({ background: true, done: false });
+        expect(bg.tool!.result).toBeUndefined();
+        expect(items.find(i => i.tool?.id === 'toolu_fg')!.tool).toMatchObject({ done: true, result: 'found it' });
+
+        const sub = path.join(transcript.path.replace(/\.jsonl$/, ''), 'subagents');
+        fs.mkdirSync(sub, { recursive: true });
+        fs.writeFileSync(path.join(sub, 'agent-x.meta.json'), '{"toolUseId":"toolu_bg","requestShape":"background"}');
+        fs.writeFileSync(path.join(sub, 'agent-x.jsonl'), '');
+        expect(settleBackgroundSubagents(transcript.path, items)).toEqual([]);
+        expect(bg.tool!.done).toBe(false);
+
+        fs.writeFileSync(path.join(sub, 'agent-x.meta.json'), '{"toolUseId":"toolu_bg","requestShape":"background","finished":true}');
+        expect(settleBackgroundSubagents(transcript.path, items).map(i => i.tool!.id)).toEqual(['toolu_bg']);
+        expect(bg.tool!.done).toBe(true);
     });
 });
