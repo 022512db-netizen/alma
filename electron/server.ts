@@ -61,6 +61,7 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
 import { attachScreenLiveSocket } from './screen-live';
+import { attachSimulatorLiveSocket, bootSimulator, listSimulators, shutdownSimulator } from './simulator-live';
 import { iabRtcBridge, type RtcIceServer } from './iab-rtc-bridge';
 import { createServer } from 'http';
 import net from 'net';
@@ -4974,6 +4975,28 @@ export class APIServer {
                 }
             }
         };
+
+        // iOS simulators on this Mac, for driving one from the phone (/ws/simulator).
+        this.app.get('/api/simulators', async (_req, res) => {
+            try {
+                res.json({ devices: await listSimulators() });
+            } catch (err) {
+                res.status(500).json({ error: (err as Error)?.message || 'simctl failed' });
+            }
+        });
+        this.app.post('/api/simulators/:udid/:action', async (req, res) => {
+            const { udid, action } = req.params;
+            if (!/^[0-9A-F-]{36}$/i.test(udid) || (action !== 'boot' && action !== 'shutdown')) {
+                res.status(400).json({ error: 'bad request' });
+                return;
+            }
+            try {
+                await (action === 'boot' ? bootSimulator(udid) : shutdownSimulator(udid));
+                res.json({ ok: true });
+            } catch (err) {
+                res.status(500).json({ error: (err as Error)?.message || `${action} failed` });
+            }
+        });
 
         this.app.get('/api/computer-use/status', (_req, res) => {
             res.json({
@@ -15972,6 +15995,11 @@ export class APIServer {
                     iceServers: () => this.fetchTurnIceServers(),
                     displayId: Number.isFinite(display) && display > 0 ? display : undefined,
                 });
+            } else if (path.startsWith('/ws/simulator/')) {
+                // Live view + remote control of an iOS Simulator on this Mac (the phone's Simulator screen).
+                const udid = decodeURIComponent(path.slice('/ws/simulator/'.length));
+                if (/^[0-9A-F-]{36}$/i.test(udid)) attachSimulatorLiveSocket(ws, udid, { iceServers: () => this.fetchTurnIceServers() });
+                else ws.close(4400, 'bad simulator udid');
             } else if (path.startsWith('/ws/preview/')) {
                 // Preview server status WebSocket
                 const workspaceId = path.replace('/ws/preview/', '');

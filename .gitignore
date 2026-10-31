@@ -46,6 +46,7 @@ caltool/CalTool.app/Contents/MacOS/
 
 # HapticTool compiled binary (built via pnpm build:haptictool)
 haptictool/HapticTool.app/Contents/MacOS/
+simtool/SimTool.app/
 
 # VitePress
 .vitepress/dist
