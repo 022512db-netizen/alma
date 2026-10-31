@@ -434,6 +434,46 @@ export function claudeSuggestion(ansi: string): string | null {
     return null;
 }
 
+const SPINNERS = new Set(['·', '✢', '✳', '✶', '✻', '✽', '*', '•']);
+
+/**
+ * The line a working agent shows above its input box: Claude Code's spinner
+ * ("✽ Compacting conversation… (40s · ↓ 2.6k tokens)", "✻ Waiting for 3
+ * background agents to finish") or Codex's "• Working (12s • esc to
+ * interrupt)", without the time and tokens, which the bar counts itself.
+ * Compaction, hooks and waiting on agents leave no transcript item, so this
+ * is the only place they show. Same rules as the iOS AgentStatusLine.
+ */
+export function agentStatusLine(screen: string): string | null {
+    const edge = /^[│\s\u00a0]+|[│\s\u00a0]+$/g;
+    const lines = screen.split(/\r?\n|\r/).map(raw => {
+        // herdr's side panel sits to the right of a │ on the same rows.
+        const line = raw.replace(edge, '');
+        return line.split('│', 1)[0].replace(edge, '');
+    });
+    let input = -1;
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if (lines[i].startsWith('❯') || lines[i].startsWith('›')) {
+            input = i;
+            break;
+        }
+    }
+    if (input < 0) return null;
+    for (const line of lines.slice(Math.max(0, input - 8), input).reverse()) {
+        if (!line || line.startsWith('⎿') || [...line].every(c => '─━═╭╮╰╯'.includes(c))) continue;
+        const glyph = [...line][0];
+        if (!SPINNERS.has(glyph)) return null;
+        let text = line.slice(glyph.length).trim();
+        // Codex draws its output with the same bullet; only its status line can be interrupted.
+        if (glyph === '•' && !text.includes('interrupt')) return null;
+        // The counters in brackets, cut off at the edge when the pane is narrow.
+        const m = /\s*\(([^()]*)\)?\s*$/.exec(text);
+        if (m && /\d+s|interrupt|tokens/.test(m[1] ?? '')) text = text.slice(0, m.index);
+        return text || null;
+    }
+    return null;
+}
+
 /** An agent a new tab can start; the value is its command. */
 export type AgentKind = 'claude' | 'codex' | 'pi';
 

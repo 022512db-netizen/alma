@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { annotationDraft } from './annotate';
 import { conversations } from './activity';
-import { claudeSuggestion, commandShowsOnScreen, moving, paneOpensAsChat, tabMoveOffset, type HerdrPane, type HerdrSnapshot } from './models';
+import { agentStatusLine, claudeSuggestion, commandShowsOnScreen, moving, paneOpensAsChat, tabMoveOffset, type HerdrPane, type HerdrSnapshot } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
 import { reflow } from './terminal';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
@@ -318,5 +318,33 @@ describe('tabMoveOffset', () => {
     it('asks for nothing when the tab is back where it was', () => {
         expect(tabMoveOffset(all, 'b', ['a', 'b', 'c', 'd'])).toBeNull();
         expect(tabMoveOffset(all, 'x', ['a', 'b'])).toBeNull();
+    });
+});
+
+describe('agentStatusLine', () => {
+    it('reads compaction, which leaves no transcript item', () => {
+        const screen = '❯ B这界面是啥?\n\n✳ Compacting conversation… (40s · ↓ 2.6k tokens)\n\n────────\n❯ \n────────\n  Opus 5.5 │ magpie (main*)\n';
+        expect(agentStatusLine(screen)).toBe('Compacting conversation…');
+    });
+
+    it('reads the spinner beside the side panel, cut off when narrow', () => {
+        const screen =
+            '· Beaming… (3m 12s · ↓ 911 tok     │6 files changed\n  ⎿  Tip: run /remote-control       │x\n\n─────────│────\n❯               │…builder.yml';
+        expect(agentStatusLine(screen)).toBe('Beaming…');
+    });
+
+    it('reads waiting on agents with text in the box', () => {
+        expect(agentStatusLine('Next scan.\r\n\r\n* Waiting for 3 background agents to finish\r\n\r\n────\r\n❯ 继续\r\n────')).toBe(
+            'Waiting for 3 background agents to finish'
+        );
+    });
+
+    it('reads Codex only from its interruptible line', () => {
+        expect(agentStatusLine('• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex')).toBe('Working');
+        expect(agentStatusLine('• Ran ls\n\n› Ask Codex')).toBeNull();
+    });
+
+    it('is null when output, not a spinner, sits above the box', () => {
+        expect(agentStatusLine('Done.\n\n────\n❯ \n────')).toBeNull();
     });
 });

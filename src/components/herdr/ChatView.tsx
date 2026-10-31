@@ -10,7 +10,15 @@ import { useI18n } from '@/hooks/useI18n';
 import { AnnotateContext, type LightboxAnnotation } from '@/lib/herdr/annotate';
 import { useChat } from '@/lib/herdr/hooks';
 import type { AgentsStore, AgentRestart } from '@/lib/herdr/agentsStore';
-import { claudeSuggestion, commandShowsOnScreen, paneAgentName, paneOpensAsChat, type HerdrChatItem, type HerdrPane } from '@/lib/herdr/models';
+import {
+    agentStatusLine,
+    claudeSuggestion,
+    commandShowsOnScreen,
+    paneAgentName,
+    paneOpensAsChat,
+    type HerdrChatItem,
+    type HerdrPane,
+} from '@/lib/herdr/models';
 import { ChatItemView, QueuedStack, StepsGroup } from './ChatItems';
 import { Composer, type ComposerHandle } from './Composer';
 import { PromptBanner, RestartBar, WorkingBar } from './PaneBars';
@@ -110,12 +118,34 @@ export function ChatView({
         return () => void (cancelled = true);
     }, [store, pane.id, pane.agent, pane.agentStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // What the agent is doing: its last tool call while that runs.
+    // What the terminal says the agent is doing, read while it works:
+    // compacting, running hooks or waiting on agents leave no transcript item.
+    const [statusLine, setStatusLine] = useState<string | null>(null);
+    useEffect(() => {
+        setStatusLine(null);
+        if (pane.agentStatus !== 'working') return;
+        let cancelled = false;
+        void (async () => {
+            while (!cancelled) {
+                try {
+                    const next = agentStatusLine(await store.screen(pane, false));
+                    if (!cancelled) setStatusLine(next);
+                } catch {
+                    /* keep the last line */
+                }
+                await sleep(2000);
+            }
+        })();
+        return () => void (cancelled = true);
+    }, [store, pane.id, pane.agentStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // What the agent is doing: the terminal's status line, else its last tool call while that runs.
     const activity = useMemo(() => {
+        if (statusLine) return statusLine;
         const tool = [...items].reverse().find(i => i.kind === 'tool')?.tool;
         if (!tool || tool.done) return null;
         return [tool.name, tool.summary].filter(Boolean).join(' ');
-    }, [items]);
+    }, [items, statusLine]);
     const turnStart = useMemo(() => [...items].reverse().find(i => i.kind === 'user' && !i.queued)?.time ?? null, [items]);
 
     // Follow the end while the reader is there; keep their place when older
