@@ -272,6 +272,37 @@ describe('HerdrCoreSource', () => {
         );
     });
 
+    it('checks a Codex session label an older Alma wrote once more, and replaces it when wrong (Discord: mars_chat)', async () => {
+        const asked: (string | null | undefined)[][] = [];
+        const codex = {
+            find: (panes: { pane_id: string; agent_session?: { value?: string } | null }[]) => {
+                asked.push(panes.map(p => p.agent_session?.value));
+                return panes.some(p => p.pane_id === 't1' && !p.agent_session) ? [{ paneId: 't1', sessionId: 'right' }] : [];
+            },
+        };
+        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), { home: dir, appSocket: path.join(dir, 'app.sock'), codex });
+        const fg = { pid: 7, name: 'codex', argv: ['codex'], cwd: '/work/app' };
+        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'codex:id:wrong' }, foreground: fg }));
+        core.terminals.set(
+            't2',
+            term('t2', { labels: { 'herdr.space': 'sp1', 'alma.session': 'codex:id:kept', 'alma.session.by': 'codex-2' }, foreground: fg })
+        );
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        // The old label is not trusted; the current one is.
+        expect(asked[0]).toEqual(expect.arrayContaining([undefined, 'kept']));
+        expect(snap.panes).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'codex', kind: 'id', value: 'right' } }),
+                expect.objectContaining({ pane_id: 'hc:t2', agent_session: { agent: 'codex', kind: 'id', value: 'kept' } }),
+            ])
+        );
+        // The label goes to hc without waiting for the answer.
+        await expect
+            .poll(() => core.calls.filter(c => c.method === 'terminal.label').map(c => c.params))
+            .toEqual([{ terminal: 't1', labels: { 'alma.session': 'codex:id:right', 'alma.session.by': 'codex-2' } }]);
+    });
+
     it('finds the session a resumed pi is in: the one written to last in its folder', async () => {
         const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
         fs.mkdirSync(sessions, { recursive: true });

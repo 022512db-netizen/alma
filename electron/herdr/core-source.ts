@@ -23,6 +23,15 @@ import {
 const LAYOUT_DOC = 'herdr-app';
 /** Where Alma notes a session it found for a terminal, so the next run knows it too. */
 const SESSION_LABEL = 'alma.session';
+/**
+ * Set beside a Codex session label found by the current rules. A label
+ * without it came from an older Alma, whose finder could take a leftover
+ * rollout or the wrong resumed thread; it was never looked at again, so the
+ * update did not help that terminal (Discord: mars_chat). Such a label is
+ * checked once more, and replaced when the finder now names a thread.
+ */
+const FOUND_BY_LABEL = 'alma.session.by';
+const FOUND_BY = 'codex-2';
 const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd']);
 
 type Layout = Required<HerdrAppLayout>['spaces'];
@@ -67,6 +76,8 @@ export interface CoreSourceOptions {
     home?: string;
     /** Herdr.app's own socket: while it answers, the app tidies its window itself. */
     appSocket?: string;
+    /** Finds the thread each Codex is in; tests give their own. */
+    codex?: Pick<CodexSessionFinder, 'find'>;
 }
 
 /**
@@ -79,7 +90,7 @@ export class HerdrCoreSource {
     private readonly appSocket: string;
     /** Agents started through `agent.start`, by the name they were given. */
     private started = new Map<string, string>();
-    private codex: CodexSessionFinder;
+    private codex: Pick<CodexSessionFinder, 'find'>;
     private pi = new Map<string, number>();
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
@@ -93,7 +104,7 @@ export class HerdrCoreSource {
     ) {
         this.home = options.home ?? os.homedir();
         this.appSocket = options.appSocket ?? path.join(process.env.HERDR_APP_HOME || path.join(this.home, '.config', 'herdr-app'), 'herdr-app.sock');
-        this.codex = new CodexSessionFinder(this.home);
+        this.codex = options.codex ?? new CodexSessionFinder(this.home);
     }
 
     /** Whether `agent.start` here gave an agent this name. */
@@ -194,9 +205,12 @@ export class HerdrCoreSource {
         const panes = live.map(t => {
             const agent = coreAgentOf(t);
             const pid = t.foreground?.pid ?? null;
-            return { pane_id: t.address, pid, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: this.sessionOf(t, agent) };
+            const unchecked = agent === 'codex' && t.labels?.[FOUND_BY_LABEL] !== FOUND_BY;
+            return { pane_id: t.address, pid, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: unchecked ? null : this.sessionOf(t, agent) };
         });
-        const found = this.codex.find(panes).map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}` }));
+        const found: { address: string; value: string; codex?: true }[] = this.codex
+            .find(panes)
+            .map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true }));
 
         const now = Date.now();
         const piPanes = panes.filter(p => p.agent === 'pi' && !p.agent_session && p.cwd);
@@ -218,10 +232,11 @@ export class HerdrCoreSource {
             }
         }
 
-        for (const { address, value } of found) {
+        for (const { address, value, codex } of found) {
             const t = live.find(x => x.address === address);
-            if (t) t.labels = { ...t.labels, [SESSION_LABEL]: value };
-            this.client.call('terminal.label', { terminal: address, labels: { [SESSION_LABEL]: value } }, 2_000).catch(() => {});
+            const labels: Record<string, string> = codex ? { [SESSION_LABEL]: value, [FOUND_BY_LABEL]: FOUND_BY } : { [SESSION_LABEL]: value };
+            if (t) t.labels = { ...t.labels, ...labels };
+            this.client.call('terminal.label', { terminal: address, labels }, 2_000).catch(() => {});
         }
     }
 
