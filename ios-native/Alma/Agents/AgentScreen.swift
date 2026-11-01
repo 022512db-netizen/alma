@@ -755,7 +755,7 @@ struct AgentScreenView: View {
                     .contentTransition(.numericText(value: fontSize.rounded()))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .floatingChrome(Capsule())
+                    .floatingChrome(Capsule(), interactive: false)
                     .padding(.top, 10)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
@@ -798,11 +798,9 @@ struct AgentScreenView: View {
                         Image(systemName: "command")
                             .font(.body.weight(.medium))
                             .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Circle())
-                            .floatingChrome(Circle(), tint: showKeys ? Theme.accent : nil)
+                            .frame(width: 26, height: 26)
                     }
-                    .buttonStyle(.pressable)
+                    .glassButton(.circle, tint: showKeys ? Theme.accent : nil)
                     .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
                     TextField("Type a command", text: $line)
                         .font(.body.monospaced())
@@ -814,7 +812,7 @@ struct AgentScreenView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .frame(minHeight: 36)
-                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
                     if lineFocused {
                         Button {
                             lineFocused = false
@@ -822,11 +820,9 @@ struct AgentScreenView: View {
                             Image(systemName: "keyboard.chevron.compact.down")
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(Theme.Text.primary)
-                                .frame(width: 36, height: 36)
-                                .contentShape(Circle())
-                                .floatingChrome(Circle())
+                                .frame(width: 26, height: 26)
                         }
-                        .buttonStyle(.pressable)
+                        .glassButton(.circle)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                         .accessibilityLabel("Hide keyboard")
                     }
@@ -834,11 +830,9 @@ struct AgentScreenView: View {
                         Image(systemName: "return")
                             .font(.body.weight(.bold))
                             .foregroundStyle(Theme.Palette.primaryForeground)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Circle())
-                            .floatingChrome(Circle(), tint: Theme.accent)
+                            .frame(width: 26, height: 26)
                     }
-                    .buttonStyle(.pressable)
+                    .glassButton(.circle, tint: Theme.accent)
                     .accessibilityLabel("Send")
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)

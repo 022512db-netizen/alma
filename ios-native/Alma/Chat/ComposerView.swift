@@ -138,7 +138,7 @@ struct ComposerView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+                    .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
                     .overlay {
                         // A dragged photo or file is about to land here.
                         RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous)
@@ -152,12 +152,10 @@ struct ComposerView: View {
                     Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                         .font(.body.weight(.bold))
                         .foregroundStyle(model.isGenerating || canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Circle())
-                        .floatingChrome(Circle(), tint: model.isGenerating || canSend ? Theme.accent : nil)
+                        .frame(width: 26, height: 26)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(.pressable)
+                .glassButton(.circle, tint: model.isGenerating || canSend ? Theme.accent : nil)
                 .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
                 .disabled(!model.isGenerating && !canSend)
                 .animation(Motion.snappy, value: canSend)

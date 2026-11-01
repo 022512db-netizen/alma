@@ -624,7 +624,7 @@ private struct AgentChatView: View {
                                 .foregroundStyle(Theme.Text.primary)
                                 .frame(width: 38, height: 38)
                                 // Interactive glass would take the tap.
-                                .floatingChrome(Circle())
+                                .floatingChrome(Circle(), interactive: false)
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.pressable)
@@ -715,7 +715,7 @@ private struct WorkingBar: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .frame(height: 44)
-        .floatingChrome(Capsule())
+        .floatingChrome(Capsule(), interactive: false)
     }
 }
 
@@ -794,7 +794,7 @@ private struct RestartBar: View {
         .frame(minHeight: 28)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .floatingChrome(Capsule())
+        .floatingChrome(Capsule(), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
         .animation(Motion.snappy, value: step)
         .accessibilityElement(children: .combine)
@@ -830,7 +830,7 @@ private struct RestartBar: View {
             }
         }
         .padding(14)
-        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
     }
 
@@ -1014,7 +1014,7 @@ private struct AgentPromptBanner: View {
         // bottom inset for a pass, and Text then settles on fewer lines.
         .fixedSize(horizontal: false, vertical: true)
         .padding(14)
-        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
         .sensoryFeedback(trigger: prompt?.question) { _, new in new == nil ? nil : .warning }
         .sheet(isPresented: $showScreen) {
@@ -1324,12 +1324,10 @@ private struct AgentComposer: View {
                     Image(systemName: "command")
                         .font(.body.weight(.medium))
                         .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Circle())
-                        .floatingChrome(Circle(), tint: showKeys ? Theme.accent : nil)
+                        .frame(width: 26, height: 26)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(.pressable)
+                .glassButton(.circle, tint: showKeys ? Theme.accent : nil)
                 .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
                 if dictation.state != .idle {
                     // Speaking: the words gather here, then go into the
@@ -1338,7 +1336,7 @@ private struct AgentComposer: View {
                         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         text = typed.isEmpty ? words : typed + " " + words
                     }, sendSymbol: "checkmark", sendLabel: "Use these words")
-                    .floatingChrome(Capsule())
+                    .floatingChrome(Capsule(), interactive: false)
                     .transition(.opacity)
                 } else {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
@@ -1347,7 +1345,7 @@ private struct AgentComposer: View {
                     }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
+                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
                 }
                 if showsMic {
                     Button {
@@ -1358,11 +1356,9 @@ private struct AgentComposer: View {
                         Image(systemName: "mic.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.Palette.primaryForeground)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Circle())
-                            .floatingChrome(Circle(), tint: Theme.accent)
+                            .frame(width: 26, height: 26)
                     }
-                    .buttonStyle(.pressable)
+                    .glassButton(.circle, tint: Theme.accent)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                     .accessibilityLabel("Dictate")
                 } else if dictation.state == .idle {
@@ -1370,12 +1366,10 @@ private struct AgentComposer: View {
                         Image(systemName: "arrow.up")
                             .font(.body.weight(.bold))
                             .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Circle())
-                            .floatingChrome(Circle(), tint: canSend ? Theme.accent : nil)
+                            .frame(width: 26, height: 26)
                             .symbolEffect(.pulse, isActive: sending)
                     }
-                    .buttonStyle(.pressable)
+                    .glassButton(.circle, tint: canSend ? Theme.accent : nil)
                     .disabled(!canSend)
                     .animation(Motion.snappy, value: canSend)
                     .accessibilityLabel("Send")
@@ -1453,7 +1447,7 @@ private struct AgentComposer: View {
         }
         .accessibilityLabel("Send suggestion: \(suggestion)")
         .accessibilityAction(named: "Edit") { text = suggestion }
-        .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
     }
 

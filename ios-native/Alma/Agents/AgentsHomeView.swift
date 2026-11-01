@@ -681,7 +681,7 @@ private struct WorkspaceBar<Menu: View>: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             // Glass, the selected one tinted with the text colour.
-            .floatingChrome(Capsule(), tint: on ? Theme.Text.primary : nil)
+            .floatingChrome(Capsule(), tint: on ? Theme.Text.primary : nil, interactive: false)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -717,7 +717,7 @@ private struct NeedsYouCard: View {
         // Liquid Glass and nothing else: no fill, rim or shadow of our own.
         // Not interactive: the link under it must get the tap; the press
         // feedback is the button style's.
-        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
         .contentShape(.rect(cornerRadius: 18, style: .continuous))
     }
 }

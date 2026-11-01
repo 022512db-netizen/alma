@@ -60,11 +60,11 @@ extension ButtonStyle where Self == PressableStyle {
 struct FloatingChrome<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
-    /// Interactive glass answers touches itself: around or inside a Button
-    /// it plays its press and can keep the tap from the button, so a send
-    /// or a pill took several tries (the press showing, nothing sent).
-    /// Buttons get their press from `.pressable`; glass stays still.
-    var interactive = false
+    /// Glass that swells and lights under the finger. A Button should not
+    /// wear it: the glass tracks the touch on its own, beside the button,
+    /// and the press can show while the tap never reaches the button.
+    /// Buttons use `glassButton` instead.
+    var interactive = true
     var enabled = true
 
     // Concrete return type on purpose: an opaque `some View` whose underlying
@@ -88,8 +88,29 @@ struct FloatingChrome<S: Shape>: ViewModifier {
 }
 
 extension View {
-    func floatingChrome<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false, when enabled: Bool = true) -> some View {
+    func floatingChrome<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = true, when enabled: Bool = true) -> some View {
         modifier(FloatingChrome(shape: shape, tint: tint, interactive: interactive, enabled: enabled))
+    }
+
+    /// A Liquid Glass button: the system glass style, so the glass's press
+    /// and the button's tap are one control and every tap that presses
+    /// also acts. A tint fills the glass (prominent); none leaves it clear.
+    /// The style pads the label by `GlassButton.inset` on each side
+    /// (circles; a capsule adds `GlassButton.capsuleInset` across), so a
+    /// 36pt circle takes a 26pt label. Before iOS 26.1 it is `.pressable`
+    /// over the same material `floatingChrome` uses.
+    func glassButton(_ shape: GlassButton.Shape, tint: Color? = nil) -> AnyView {
+        if #available(iOS 26.1, *) {
+            let border: ButtonBorderShape = shape == .circle ? .circle : .capsule
+            let size: ControlSize = shape == .circle ? .small : .regular
+            if let tint {
+                return AnyView(buttonStyle(.glassProminent).buttonBorderShape(border).controlSize(size).tint(tint))
+            }
+            return AnyView(buttonStyle(.glass).buttonBorderShape(border).controlSize(size))
+        }
+        let pad = shape == .circle ? EdgeInsets(top: GlassButton.inset, leading: GlassButton.inset, bottom: GlassButton.inset, trailing: GlassButton.inset)
+            : EdgeInsets(top: GlassButton.capsuleVertical, leading: GlassButton.capsuleInset, bottom: GlassButton.capsuleVertical, trailing: GlassButton.capsuleInset)
+        return AnyView(buttonStyle(GlassFallbackStyle(shape: shape, tint: tint, pad: pad)))
     }
 
     /// No edge effect: a strip that scrolls sideways inside a page would
@@ -222,5 +243,51 @@ private struct PastEndWatch: ViewModifier {
                 idle = phase == .idle
                 if idle && past { action() }
             }
+    }
+}
+
+enum GlassButton {
+    enum Shape { case circle, capsule }
+    /// What the system glass style adds around a small circle's label.
+    static let inset: CGFloat = 5
+    /// What it adds across and down a regular capsule's label.
+    static let capsuleInset: CGFloat = 12
+    static let capsuleVertical: CGFloat = 7
+}
+
+/// `glassButton` before iOS 26.1: the label padded as the glass style
+/// pads it, on material (or the tint), pressed like `.pressable`.
+private struct GlassFallbackStyle: ButtonStyle {
+    let shape: GlassButton.Shape
+    let tint: Color?
+    let pad: EdgeInsets
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let label = configuration.label.padding(pad)
+        Group {
+            if shape == .circle {
+                label.background { fill(Circle()) }.contentShape(Circle())
+            } else {
+                label.background { fill(Capsule()) }.contentShape(Capsule())
+            }
+        }
+        .modifier(PressLook(pressed: configuration.isPressed))
+    }
+
+    @ViewBuilder
+    private func fill<S: SwiftUI.Shape>(_ s: S) -> some View {
+        if let tint { s.fill(tint.opacity(isEnabled ? 1 : 0.4)) } else { s.fill(.regularMaterial) }
+    }
+}
+
+private struct PressLook: ViewModifier {
+    let pressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+            .opacity(pressed ? 0.85 : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.snappy, value: pressed)
     }
 }

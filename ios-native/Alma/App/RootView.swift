@@ -136,7 +136,7 @@ private struct ReconnectingNote: View {
                 .padding(.leading, 12)
                 .padding(.trailing, 14)
                 .padding(.vertical, 8)
-                .floatingChrome(Capsule())
+                .floatingChrome(Capsule(), interactive: false)
                 // Under the navigation bar, clear of its title and buttons.
                 .padding(.top, 58)
                 .contentShape(Capsule())
@@ -193,7 +193,7 @@ private struct LocalRouteNote: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 20)
                 .padding(.vertical, 10)
-                .floatingChrome(Capsule())
+                .floatingChrome(Capsule(), interactive: false)
                 .padding(.top, 6)
                 .onTapGesture { withAnimation(Motion.snappy) { shown = nil } }
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
@@ -220,3 +220,4 @@ private struct LocalRouteNote: View {
         }
     }
 }
+

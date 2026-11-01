@@ -636,7 +636,7 @@ struct ImageAnnotateView: View {
             .accessibilityLabel(note.isEmpty ? "Add an overall note" : "Edit the overall note")
         }
         .padding(4)
-        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
     }
 
     /// The field for one mark's note or the overall note, over the keyboard.
@@ -698,7 +698,7 @@ struct ImageAnnotateView: View {
         .padding(.leading, 8)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 8)
         .padding(.bottom, 10)

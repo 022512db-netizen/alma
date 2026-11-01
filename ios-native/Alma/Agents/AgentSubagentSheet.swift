@@ -224,13 +224,11 @@ struct SubagentPill: View {
                     .foregroundStyle(Theme.Text.primary)
                     .contentTransition(.numericText(value: Double(count)))
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 13)
-            .frame(height: 44)
-            .contentShape(Capsule())
+            // The glass style pads it out to 44 high, 10 and 13 at the ends.
+            .padding(.trailing, 1)
+            .frame(height: 44 - 2 * GlassButton.capsuleVertical)
         }
-        .buttonStyle(.pressable)
-        .floatingChrome(Capsule())
+        .glassButton(.capsule)
         .animation(SubagentMotion.morph(reduceMotion), value: count)
         .sensoryFeedback(.selection, trigger: expanded)
         .accessibilityLabel(count == 1 ? "1 subagent working" : "\(count) subagents working")

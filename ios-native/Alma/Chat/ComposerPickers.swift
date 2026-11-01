@@ -173,7 +173,7 @@ private struct PickerPanel<Content: View>: View {
             // the cap above still holds a long list to `maxHeight`.
             .fixedSize(horizontal: false, vertical: true)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
             .padding(.horizontal, Theme.Spacing.gutter)
     }
 }
