@@ -218,6 +218,8 @@ class FakeCore {
     typed: string[] = [];
     screen = '';
     readText = 'hello\n';
+    features: string[] = [];
+    ansi = { text: '', complete: true };
     private server: net.Server;
     private next = 1;
 
@@ -290,7 +292,10 @@ class FakeCore {
                 return ok({ terminals: [...this.terminals.values()] });
             case 'terminal.get':
                 return t ? ok(t) : fail('not_found');
+            case 'hello':
+                return ok({ features: this.features });
             case 'terminal.read':
+                if (t && req.params.format === 'ansi' && this.features.includes('ansi')) return ok(this.ansi);
                 return t ? ok({ text: this.readText, complete: true }) : fail('not_found');
             case 'terminal.send':
                 // hc turns a prompt away from a program waiting on its own question.
@@ -772,6 +777,23 @@ describe('HerdrCoreSource', () => {
         });
         expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ terminal: 't1', history: 0, observe: true });
         // Scrolled back: the history stays.
+        expect(await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi', lines: 50 }, 1_000)).toMatchObject({
+            read: { text: expect.stringMatching(/^old\n/) },
+        });
+    });
+
+    it('reads colors with hc itself once it can (herdrdev/herdr-core#68), and scrolls back the old way where it cannot', async () => {
+        core.terminals.set('t1', claude('t1', { cols: 20, rows: 2 }));
+        core.features = ['framed', 'ansi'];
+        core.ansi = { text: '\x1b[0m\x1b[1m\x1b[38;5;1mred\x1b[0m plain\n', complete: true };
+        expect(await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi' }, 1_000)).toEqual({
+            read: { pane_id: 'hc:t1', text: '\x1b[0m\x1b[1m\x1b[38;5;1mred\x1b[0m plain' },
+        });
+        expect(core.calls.find(c => c.method === 'terminal.read')?.params).toEqual({ terminal: 't1', lines: 0, format: 'ansi' });
+        expect(core.calls.some(c => c.method === 'terminal.attach')).toBe(false);
+        // A full-screen app's history: hc gives only its screen.
+        core.ansi = { text: 'screen only', complete: false };
+        core.screen = '\x1b[H\x1b[2Jold\r\nnew';
         expect(await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi', lines: 50 }, 1_000)).toMatchObject({
             read: { text: expect.stringMatching(/^old\n/) },
         });

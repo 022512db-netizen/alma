@@ -297,6 +297,19 @@ export class HerdrCoreSource {
     /** Each terminal's last title: on Windows a new one is a program starting or ending in the shell. */
     private titles = new Map<string, string>();
     private readonly startedAt = Date.now();
+    private features: { at: number; list: Promise<string[]> } | null = null;
+
+    /** Whether the core says it can do `name`; asked again each minute, as hc may be updated meanwhile. */
+    private async hasFeature(name: string, timeoutMs: number): Promise<boolean> {
+        if (!this.features || Date.now() - this.features.at > 60_000) {
+            const list = (this.client.call('hello', {}, timeoutMs) as Promise<{ features?: unknown }>).then(
+                r => (Array.isArray(r?.features) ? r.features.filter((f): f is string => typeof f === 'string') : []),
+                () => []
+            );
+            this.features = { at: Date.now(), list };
+        }
+        return (await this.features.list).includes(name);
+    }
 
     constructor(
         readonly client: HerdrCoreClient,
@@ -918,7 +931,16 @@ export class HerdrCoreSource {
                 // `lines`: history above the screen, so a viewer can scroll back.
                 const lines = typeof params.lines === 'number' && params.lines > 0 ? Math.min(Math.floor(params.lines), 5000) : 0;
                 if (params.format === 'ansi') {
-                    // hc reads text only; the colors are in what an attach draws.
+                    // A core with herdrdev/herdr-core#68 reads colors itself, but a
+                    // full-screen app's history only in plain text.
+                    if (await this.hasFeature('ansi', timeoutMs)) {
+                        const r = (await this.client.call('terminal.read', { terminal: pane, lines, format: 'ansi' }, timeoutMs)) as {
+                            text?: string;
+                            complete?: boolean;
+                        };
+                        if (!lines || r?.complete !== false) return { read: { pane_id: params.pane_id, text: (r?.text ?? '').replace(/\n$/, '') } };
+                    }
+                    // Older cores read text only; the colors are in what an attach draws.
                     const screen = await this.client.observe(pane, lines, timeoutMs);
                     return { read: { pane_id: params.pane_id, text: renderRepaint(screen.data, screen.cols, lines ? undefined : screen.rows) } };
                 }
