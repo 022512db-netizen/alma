@@ -376,7 +376,13 @@ extension EnvironmentValues {
 private struct CommandCard: View {
     let command: SlashCommand
     let time: Date?
-    @State private var open = false
+    @State private var open: Bool
+
+    init(command: SlashCommand, time: Date?, open: Bool = false) {
+        self.command = command
+        self.time = time
+        _open = State(initialValue: open)
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -435,24 +441,44 @@ private struct CommandCard: View {
     }
 }
 
-/// A later run of the same command: one quiet line.
+/// A later run of the same command: one quiet line; tap it for the
+/// command in full.
 private struct CommandRerunLine: View {
     let command: SlashCommand
     let run: Int
     let time: Date?
+    @State private var open = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: command.symbol).font(.caption2.weight(.semibold))
-            Text(command.name)
-                .font(.system(.caption, design: .monospaced).weight(.semibold))
-                .foregroundStyle(Theme.Text.primary.opacity(0.75))
-            Text(time.map { "run \(run) · \($0.formatted(date: .omitted, time: .shortened))" } ?? "run \(run)")
+        VStack(spacing: 8) {
+            Button {
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: command.symbol).font(.caption2.weight(.semibold))
+                    Text(command.name)
+                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Theme.Text.primary.opacity(0.75))
+                    Text(time.map { "run \(run) · \($0.formatted(date: .omitted, time: .shortened))" } ?? "run \(run)")
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.Text.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(open ? "Hides the command" : "Shows the command")
+            if open {
+                CommandCard(command: command, time: time, open: true)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
         }
-        .font(.caption)
-        .foregroundStyle(Theme.Text.secondary)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
     }
 }
 
