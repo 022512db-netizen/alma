@@ -11,9 +11,17 @@ nonisolated enum TerminalReflow {
         case char(Character, width: Int)
     }
 
+    /// A space drawn on a background, such as the empty part of a meter or
+    /// the padding of a highlighted tab: it shows, so it is never a place to
+    /// break or a gap to close.
+    private static let painted: Character = "\u{00A0}"
+
+    /// What a meter is drawn with.
+    private static let barCells: Set<Character> = ["█", "▉", "▊", "▋", "▌", "▍", "▎", "▏", "░", "▒", "▓", painted]
+
     /// Box edges and rules: such lines are drawn, not written, so they are
     /// never joined to their neighbours.
-    private static let boxLeading: Set<Character> = ["│", "┃", "║", "╭", "╮", "╰", "╯", "├", "┤", "┌", "┐", "└", "┘", "─", "━", "═", "▐", "▌", "█"]
+    private static let boxLeading: Set<Character> = ["│", "┃", "║", "╭", "╮", "╰", "╯", "├", "┤", "┌", "┐", "└", "┘", "─", "━", "═", "▐", "▌", "█", painted]
     private static let boxTrailing: Set<Character> = ["│", "┃", "║", "╮", "╯", "┐", "┘", "┤", "─", "━", "═"]
 
     private struct Line {
@@ -60,7 +68,7 @@ nonisolated enum TerminalReflow {
         /// Cells up to the last character that isn't a space.
         var width: Int {
             let cs = chars
-            guard let last = cs.lastIndex(where: { $0.0 != " " }) else { return 0 }
+            guard let last = cs.lastIndex(where: { $0.0 != " " && $0.0 != TerminalReflow.painted }) else { return 0 }
             return cs[...last].reduce(0) { $0 + $1.1 }
         }
 
@@ -106,7 +114,7 @@ nonisolated enum TerminalReflow {
             // Drop trailing spaces, keeping escapes that follow them.
             var kept: [Token] = []
             while let last = t.last {
-                if case .char(" ", _) = last { t.removeLast(); continue }
+                if case .char(let c, _) = last, c == " " || c == TerminalReflow.painted { t.removeLast(); continue }
                 if case .escape = last { kept.insert(last, at: 0); t.removeLast(); continue }
                 break
             }
@@ -125,7 +133,7 @@ nonisolated enum TerminalReflow {
     /// `raw` as the pane drew it at `paneColumns`, laid out at `width`.
     static func reflow(_ raw: String, paneColumns: Int, to width: Int) -> String {
         guard width >= 8 else { return raw }
-        let rows = raw.split(separator: "\n", omittingEmptySubsequences: false).map(Line.init(parsing:))
+        let rows = paintingSpaces(raw).split(separator: "\n", omittingEmptySubsequences: false).map(Line.init(parsing:))
         // A TUI often wraps a little short of the pane's edge: the widest
         // written line says where.
         let written = rows.filter { !$0.isBoxy }.map(\.width).max() ?? paneColumns
@@ -171,6 +179,81 @@ nonisolated enum TerminalReflow {
             i += 1
         }
         return out.joined(separator: "\n")
+    }
+
+    /// `raw` with each space drawn on a background (or in reverse video)
+    /// made `painted`, the style carried from line to line.
+    static func paintingSpaces(_ raw: String) -> String {
+        guard raw.contains("\u{1B}[") else { return raw }
+        var bg = false
+        var reverse = false
+        func apply(_ params: Substring) {
+            let ps = params.split(separator: ";", omittingEmptySubsequences: false)
+            var k = 0
+            while k < ps.count {
+                // `48:5:102` carries its color in one parameter, `48;5;102` in the next ones.
+                let colon = ps[k].contains(":")
+                let code = Int(ps[k].split(separator: ":").first ?? "") ?? 0
+                let skip = !colon && k + 1 < ps.count ? (ps[k + 1] == "5" ? 2 : 4) : 0
+                switch code {
+                case 0: bg = false; reverse = false
+                case 7: reverse = true
+                case 27: reverse = false
+                case 40...47, 100...107: bg = true
+                case 49: bg = false
+                case 48: bg = true; k += skip
+                case 38, 58: k += skip
+                default: break
+                }
+                k += 1
+            }
+        }
+        let cs = Array(raw)
+        var out = ""
+        out.reserveCapacity(raw.utf8.count)
+        var i = 0
+        while i < cs.count {
+            let c = cs[i]
+            if c == "\u{1B}", i + 1 < cs.count, cs[i + 1] == "[" {
+                var j = i + 2
+                while j < cs.count, !(cs[j].asciiValue.map { (0x40...0x7E).contains($0) } ?? false) { j += 1 }
+                if j < cs.count, cs[j] == "m" { apply(Substring(String(cs[(i + 2)..<j]))) }
+                j = min(j + 1, cs.count)
+                out.append(contentsOf: cs[i..<j])
+                i = j
+                continue
+            }
+            out.append(c == " " && (bg || reverse) ? painted : c)
+            i += 1
+        }
+        return out
+    }
+
+    /// A meter wider than the phone: shrunk to fit, keeping evenly spaced
+    /// cells so it stays as full as it was.
+    private static func shrinkingBars(_ line: Line, to width: Int) -> Line {
+        var excess = line.width - width
+        guard excess > 0 else { return line }
+        var runs: [[Int]] = []
+        var run: [Int] = []
+        for (k, tok) in line.tokens.enumerated() {
+            guard case .char(let c, _) = tok else { continue }
+            if barCells.contains(c) { run.append(k) } else {
+                if run.count >= 10 { runs.append(run) }
+                run = []
+            }
+        }
+        if run.count >= 10 { runs.append(run) }
+        var drop = Set<Int>()
+        for run in runs.sorted(by: { $0.count > $1.count }) where excess > 0 {
+            let keep = max(8, run.count - excess)
+            guard keep < run.count else { continue }
+            let kept = Set((0..<keep).map { run[$0 * run.count / keep] })
+            drop.formUnion(run.filter { !kept.contains($0) })
+            excess -= run.count - keep
+        }
+        guard !drop.isEmpty else { return line }
+        return Line(line.tokens.enumerated().filter { !drop.contains($0.offset) }.map(\.element))
     }
 
     /// A boxed line made to fit: rules shortened and the padding before
@@ -224,7 +307,7 @@ nonisolated enum TerminalReflow {
     /// spaces where it can and around wide characters, each continuation
     /// indented by `hang`.
     private static func wrap(_ line: Line, hang: Int, width: Int) -> [String] {
-        let line = closingGaps(line, to: width)
+        let line = closingGaps(shrinkingBars(line, to: width), to: width)
         guard line.width > width else { return [line.text] }
         var rows: [String] = []
         var current: [Token] = []

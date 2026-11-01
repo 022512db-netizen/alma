@@ -250,7 +250,12 @@ type Token = { esc: string } | { ch: string; w: number };
 const isChar = (t: Token): t is { ch: string; w: number } => 'ch' in t;
 const SPACE: Token = { ch: ' ', w: 1 };
 
-const BOX_LEADING = new Set('│┃║╭╮╰╯├┤┌┐└┘─━═▐▌█');
+/** A space drawn on a background, such as the empty part of a meter or a highlighted tab's padding: it shows, so it is never a place to break or a gap to close. */
+const PAINTED = '\u00a0';
+/** What a meter is drawn with. */
+const BAR_CELLS = new Set('█▉▊▋▌▍▎▏░▒▓' + PAINTED);
+
+const BOX_LEADING = new Set('│┃║╭╮╰╯├┤┌┐└┘─━═▐▌█' + PAINTED);
 const BOX_TRAILING = new Set('│┃║╮╯┐┘┤─━═');
 
 class Line {
@@ -298,7 +303,7 @@ class Line {
     get width() {
         const cs = this.chars;
         let last = cs.length - 1;
-        while (last >= 0 && cs[last].ch === ' ') last--;
+        while (last >= 0 && (cs[last].ch === ' ' || cs[last].ch === PAINTED)) last--;
         let n = 0;
         for (let k = 0; k <= last; k++) n += cs[k].w;
         return n;
@@ -359,7 +364,7 @@ class Line {
         const kept: Token[] = [];
         while (t.length) {
             const last = t[t.length - 1];
-            if (isChar(last) && last.ch === ' ') t.pop();
+            if (isChar(last) && (last.ch === ' ' || last.ch === PAINTED)) t.pop();
             else if (!isChar(last)) kept.unshift(t.pop()!);
             else break;
         }
@@ -381,7 +386,7 @@ class Line {
 /** `raw` as the pane drew it at `paneColumns`, laid out at `width`. */
 export function reflow(raw: string, paneColumns: number, width: number): string {
     if (width < 8) return raw;
-    const rows = raw.split('\n').map(Line.parse);
+    const rows = paintingSpaces(raw).split('\n').map(Line.parse);
     // A TUI often wraps a little short of the pane's edge: the widest written line says where.
     const widths = rows.filter(r => !r.isBoxy).map(r => r.width);
     const written = widths.length ? Math.max(...widths) : paneColumns;
@@ -425,6 +430,64 @@ export function reflow(raw: string, paneColumns: number, width: number): string 
         i++;
     }
     return out.join('\n');
+}
+
+/** `raw` with each space drawn on a background (or in reverse video) made `PAINTED`, the style carried from line to line. */
+export function paintingSpaces(raw: string): string {
+    if (!raw.includes('\x1b[')) return raw;
+    let bg = false;
+    let reverse = false;
+    const apply = (params: string) => {
+        const ps = params.split(';');
+        for (let k = 0; k < ps.length; k++) {
+            // `48:5:102` carries its color in one parameter, `48;5;102` in the next ones.
+            const colon = ps[k].includes(':');
+            const code = Number(ps[k].split(':')[0]) || 0;
+            const skip = !colon && k + 1 < ps.length ? (ps[k + 1] === '5' ? 2 : 4) : 0;
+            if (code === 0) bg = reverse = false;
+            else if (code === 7) reverse = true;
+            else if (code === 27) reverse = false;
+            else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) bg = true;
+            else if (code === 49) bg = false;
+            else if (code === 48) {
+                bg = true;
+                k += skip;
+            } else if (code === 38 || code === 58) k += skip;
+        }
+    };
+    // eslint-disable-next-line no-control-regex
+    return raw.replace(/\x1b\[([0-9;:?]*)([\x40-\x7e])| /g, (m, params: string | undefined, final: string | undefined) => {
+        if (final === undefined) return bg || reverse ? PAINTED : m;
+        if (final === 'm') apply(params ?? '');
+        return m;
+    });
+}
+
+/** A meter wider than `width`: shrunk to fit, keeping evenly spaced cells so it stays as full as it was. */
+function shrinkingBars(line: Line, width: number): Line {
+    let excess = line.width - width;
+    if (excess <= 0) return line;
+    const runs: number[][] = [];
+    let run: number[] = [];
+    line.tokens.forEach((tok, k) => {
+        if (!isChar(tok)) return;
+        if (BAR_CELLS.has(tok.ch)) run.push(k);
+        else {
+            if (run.length >= 10) runs.push(run);
+            run = [];
+        }
+    });
+    if (run.length >= 10) runs.push(run);
+    const drop = new Set<number>();
+    for (const r of runs.sort((a, b) => b.length - a.length)) {
+        if (excess <= 0) break;
+        const keep = Math.max(8, r.length - excess);
+        if (keep >= r.length) continue;
+        const kept = new Set(Array.from({ length: keep }, (_, i) => r[Math.floor((i * r.length) / keep)]));
+        r.forEach(k => !kept.has(k) && drop.add(k));
+        excess -= r.length - keep;
+    }
+    return drop.size ? new Line(line.tokens.filter((_, k) => !drop.has(k))) : line;
 }
 
 /** A boxed line made to fit: rules shortened and the padding before the right edge taken in. */
@@ -486,7 +549,7 @@ function closingGaps(line: Line, width: number): Line {
 
 /** One logical line broken into rows of at most `width` cells, each continuation indented by `hang`. */
 function wrap(input: Line, hang: number, width: number): string[] {
-    const line = closingGaps(input, width);
+    const line = closingGaps(shrinkingBars(input, width), width);
     if (line.width <= width) return [line.text];
     const rows: string[] = [];
     let current: Token[] = [];

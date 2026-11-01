@@ -670,6 +670,11 @@ struct AgentScreenView: View {
     @State private var pinchBase: Double?
     @State private var viewport: CGSize = .zero
     @State private var line = ""
+    /// The part of `line` already typed into the pane: a slash command goes
+    /// in as it is typed, so the agent's own list of commands shows on screen.
+    @State private var mirrored = ""
+    /// Keys go one call after another, in the order typed.
+    @State private var typing: Task<Void, Never>?
     @State private var showKeys = true
     @FocusState private var lineFocused: Bool
 
@@ -787,7 +792,15 @@ struct AgentScreenView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if showKeys {
-                    AgentKeyStrip { keys in Task { try? await agents.sendKeys(pane, keys) } }
+                    AgentKeyStrip { keys in
+                        // A key picks from the command list or edits what was
+                        // typed there: the pane's input is its own from now on.
+                        if !mirrored.isEmpty {
+                            mirrored = ""
+                            line = ""
+                        }
+                        type { try? await agents.sendKeys(pane, keys) }
+                    }
                         .transition(.floatUp)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
@@ -808,6 +821,7 @@ struct AgentScreenView: View {
                         .autocorrectionDisabled()
                         .submitLabel(.send)
                         .onSubmit(send)
+                        .onChange(of: line) { _, now in mirror(now) }
                         .focused($lineFocused)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -853,12 +867,46 @@ struct AgentScreenView: View {
 
     private func send() {
         let typed = line
+        let already = mirrored
+        mirrored = ""
         line = ""
         Haptics.impact(.light)
-        Task {
-            if !typed.isEmpty { try? await agents.sendText(pane, typed) }
+        type {
+            if !already.isEmpty {
+                await retype(from: already, to: typed)
+            } else if !typed.isEmpty {
+                try? await agents.sendText(pane, typed)
+            }
             try? await agents.sendKeys(pane, ["enter"])
         }
+    }
+
+    /// Runs `work` after everything typed before it has landed.
+    private func type(_ work: @escaping @MainActor () async -> Void) {
+        let before = typing
+        typing = Task {
+            await before?.value
+            await work()
+        }
+    }
+
+    /// Keeps the pane's input in step with a slash command being typed;
+    /// anything else waits for Send.
+    private func mirror(_ now: String) {
+        let target = now.hasPrefix("/") ? now : ""
+        guard target != mirrored else { return }
+        let from = mirrored
+        mirrored = target
+        type { await retype(from: from, to: target) }
+    }
+
+    /// Backspaces over what differs from `old`, then types the rest of `new`.
+    private func retype(from old: String, to new: String) async {
+        let same = zip(old, new).prefix { $0 == $1 }.count
+        let erase = old.count - same
+        if erase > 0 { try? await agents.sendKeys(pane, Array(repeating: "backspace", count: erase)) }
+        let rest = String(new.dropFirst(same))
+        if !rest.isEmpty { try? await agents.sendText(pane, rest) }
     }
 }
 

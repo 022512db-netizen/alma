@@ -16,7 +16,7 @@ import {
     type HerdrSnapshot,
 } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
-import { reflow } from './terminal';
+import { reflow, stripAnsi, textWidth } from './terminal';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
 
 const permission = `╭──────────────────────────────────────────────────────────╮
@@ -194,6 +194,19 @@ describe('reflow', () => {
     it('keeps list items and blank lines apart', () => {
         const raw = '- one\n- two\n\nlast';
         expect(reflow(raw, 40, 80)).toBe(raw);
+    });
+
+    // Claude Code's /usage, as an 80-column pane draws it: a meter's empty part and a selected tab are spaces on a background.
+    it('keeps meters and highlighted tabs whole, shrinking a meter to fit', () => {
+        const bar = (full: number) => `   \x1b[38;5;153m\x1b[48;5;102m${'█'.repeat(full)}${' '.repeat(50 - full)}\x1b[39m\x1b[49m ${full * 2}% used`;
+        const raw = [bar(5), '', bar(0), '', '   \x1b[1m\x1b[38;5;153mSettings\x1b[0m  Status  \x1b[1m\x1b[48;5;153m Usage \x1b[0m  Stats'].join('\n');
+        const rows = reflow(raw, 80, 40).split('\n');
+        const plain = rows.map(stripAnsi);
+        expect(plain.every(r => textWidth(r) <= 40)).toBe(true);
+        // Each meter stays on one row with its figure, as full as it was.
+        expect(plain[0]).toMatch(/^ {3}█{3,4}\u00a0+ 10% used$/);
+        expect(plain[2]).toMatch(/^ {3}\u00a0{8,} 0% used$/);
+        expect(plain[4]).toContain('\u00a0Usage\u00a0');
     });
 });
 
