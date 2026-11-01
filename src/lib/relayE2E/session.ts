@@ -6,6 +6,10 @@
 // Handshake messages are JSON text frames; once the session is established all
 // traffic is binary AEAD frames. That split lets `onMessage` tell them apart
 // by type without any in-band signalling.
+//
+// Inner frames are JSON, or binary (see frames.ts) when both peers put
+// `bin: 1` in their `hi`. Callers hand bytes over as Uint8Array in `b` and
+// get them back the same way; the session picks the encoding.
 
 import {
     AeadStream,
@@ -18,6 +22,7 @@ import {
     type EphemeralKeyPair,
     type SessionKeys,
 } from './crypto';
+import { BINARY_FRAMES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
 
 export type E2ERole = 'initiator' | 'responder';
 
@@ -28,10 +33,9 @@ export interface E2ESessionOptions {
     onReady: () => void;
     onFrame: (frame: Record<string, unknown>) => void;
     onError: (message: string) => void;
+    /** Offer (initiator) or accept (responder) binary inner frames. Default true. */
+    binaryFrames?: boolean;
 }
-
-const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 export class E2ESession {
     private role: E2ERole;
@@ -40,6 +44,9 @@ export class E2ESession {
     private onReady: () => void;
     private onFrame: (frame: Record<string, unknown>) => void;
     private onError: (message: string) => void;
+    private offerBinary: boolean;
+    /** Both sides agreed on binary inner frames. */
+    private binary = false;
 
     private eph: EphemeralKeyPair | null = null;
     private myNonce = randomNonce16();
@@ -58,6 +65,7 @@ export class E2ESession {
         this.onReady = opts.onReady;
         this.onFrame = opts.onFrame;
         this.onError = opts.onError;
+        this.offerBinary = opts.binaryFrames ?? true;
     }
 
     /** Initiator only: kick off the handshake once the socket is open. */
@@ -65,11 +73,18 @@ export class E2ESession {
         if (this.role !== 'initiator') return;
         this.eph = await generateEphemeralKeyPair();
         this.state = 'await-hi';
-        this.send(JSON.stringify({ t: 'hi', epk: b64uEncode(this.eph.publicKeyRaw), n: b64uEncode(this.myNonce) }));
+        const hi: Record<string, unknown> = { t: 'hi', epk: b64uEncode(this.eph.publicKeyRaw), n: b64uEncode(this.myNonce) };
+        if (this.offerBinary) hi[BINARY_FRAMES_FIELD] = 1;
+        this.send(JSON.stringify(hi));
     }
 
     isReady(): boolean {
         return this.state === 'ready';
+    }
+
+    /** Whether inner frames go out binary (both peers offered it). */
+    usesBinaryFrames(): boolean {
+        return this.binary;
     }
 
     /** Queue (pre-handshake) or send (post-handshake) an inner protocol frame. */
@@ -83,7 +98,7 @@ export class E2ESession {
         // finish out of order, losing HTTP chunks before their end frame.
         const work = this.outgoing.then(async () => {
             if (this.state === 'failed' || !this.sendStream) throw new Error('E2E session failed');
-            const sealed = await this.sendStream.seal(enc.encode(JSON.stringify(frame)));
+            const sealed = await this.sendStream.seal(encodeInnerFrame(frame, this.binary));
             this.send(sealed);
         });
         this.outgoing = work.catch(error => this.fail(error instanceof Error ? error.message : String(error)));
@@ -103,7 +118,7 @@ export class E2ESession {
             } else {
                 if (!this.recvStream) return; // stray data before ready
                 const plaintext = await this.recvStream.open(data);
-                this.onFrame(JSON.parse(dec.decode(plaintext)));
+                this.onFrame(decodeInnerFrame(plaintext));
             }
         } catch (error) {
             this.fail(error instanceof Error ? error.message : String(error));
@@ -114,6 +129,7 @@ export class E2ESession {
         if (this.role === 'responder' && msg.t === 'hi' && this.state === 'init') {
             const peerPub = b64uDecode(String(msg.epk));
             const peerNonce = b64uDecode(String(msg.n));
+            this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
             this.eph = await generateEphemeralKeyPair();
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph.privateKey,
@@ -125,20 +141,21 @@ export class E2ESession {
                 responderNonce: this.myNonce,
             });
             this.state = 'await-ok';
-            this.send(
-                JSON.stringify({
-                    t: 'hi',
-                    epk: b64uEncode(this.eph.publicKeyRaw),
-                    n: b64uEncode(this.myNonce),
-                    cr: b64uEncode(this.keys.confirmResponder),
-                })
-            );
+            const hi: Record<string, unknown> = {
+                t: 'hi',
+                epk: b64uEncode(this.eph.publicKeyRaw),
+                n: b64uEncode(this.myNonce),
+                cr: b64uEncode(this.keys.confirmResponder),
+            };
+            if (this.binary) hi[BINARY_FRAMES_FIELD] = 1;
+            this.send(JSON.stringify(hi));
             return;
         }
 
         if (this.role === 'initiator' && msg.t === 'hi' && this.state === 'await-hi') {
             const peerPub = b64uDecode(String(msg.epk));
             const peerNonce = b64uDecode(String(msg.n));
+            this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph!.privateKey,
                 peerPublicKeyRaw: peerPub,

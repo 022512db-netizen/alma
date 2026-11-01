@@ -30,6 +30,15 @@ const CHUNK_SIZE = 32 * 1024;
 /** Answered here, not proxied: the LAN-direct candidates ({ port, hosts } or null). See lan-direct-server.ts. */
 const LAN_INFO_PATH = '/__alma_lan__';
 
+/** An inner `hreq`; the session has already turned a base64 body into bytes. */
+interface HttpRequestFrame {
+    id: string;
+    method: string;
+    path: string;
+    headers: Record<string, string>;
+    b?: Uint8Array;
+}
+
 export class RelayE2EResponder {
     private session: E2ESession;
     private localPort: number;
@@ -94,7 +103,7 @@ export class RelayE2EResponder {
     private onInnerFrame(frame: { t?: string } & Record<string, unknown>): void {
         switch (frame.t) {
             case 'hreq':
-                void this.proxyHttp(frame as unknown as { id: string; method: string; path: string; headers: Record<string, string>; b?: string });
+                void this.proxyHttp(frame as unknown as HttpRequestFrame);
                 break;
             case 'hcancel': {
                 const controller = this.httpAborts.get(String(frame.id));
@@ -111,7 +120,7 @@ export class RelayE2EResponder {
                 const socket = this.localSockets.get(String(frame.id));
                 if (!socket || socket.readyState !== WebSocket.OPEN) return;
                 if (typeof frame.s === 'string') socket.send(frame.s);
-                else if (typeof frame.b === 'string') socket.send(Buffer.from(frame.b, 'base64'));
+                else if (frame.b instanceof Uint8Array) socket.send(frame.b);
                 break;
             }
             case 'wclose': {
@@ -134,7 +143,7 @@ export class RelayE2EResponder {
         }
     }
 
-    private async proxyHttp(req: { id: string; method: string; path: string; headers: Record<string, string>; b?: string }): Promise<void> {
+    private async proxyHttp(req: HttpRequestFrame): Promise<void> {
         const { id } = req;
         const controller = new AbortController();
         this.httpAborts.set(id, controller);
@@ -148,7 +157,7 @@ export class RelayE2EResponder {
             headers['accept-encoding'] = 'identity';
 
             const method = (req.method || 'GET').toUpperCase();
-            const body = req.b && method !== 'GET' && method !== 'HEAD' ? Buffer.from(req.b, 'base64') : undefined;
+            const body = req.b instanceof Uint8Array && method !== 'GET' && method !== 'HEAD' ? Buffer.from(req.b) : undefined;
 
             const isLanQuery = method === 'GET' && (req.path || '').split('?')[0] === LAN_INFO_PATH;
             const response =
@@ -184,7 +193,7 @@ export class RelayE2EResponder {
                         // all of it, and a slow uplink can't buffer megabytes.
                         await this.drain();
                         if (this.destroyed || !this.httpAborts.has(id)) return;
-                        await this.session.sendFrame({ t: 'hchunk', id, b: Buffer.from(value.subarray(offset, offset + CHUNK_SIZE)).toString('base64') });
+                        await this.session.sendFrame({ t: 'hchunk', id, b: value.subarray(offset, offset + CHUNK_SIZE) });
                     }
                 }
             }
@@ -218,7 +227,8 @@ export class RelayE2EResponder {
         socket.on('open', () => this.send({ t: 'wopened', id }));
         socket.on('message', (data, isBinary) => {
             if (isBinary) {
-                this.send({ t: 'wmsg', id, b: Buffer.isBuffer(data) ? data.toString('base64') : Buffer.from(data as ArrayBuffer).toString('base64') });
+                const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data);
+                this.send({ t: 'wmsg', id, b: bytes });
             } else {
                 this.send({ t: 'wmsg', id, s: data.toString() });
             }

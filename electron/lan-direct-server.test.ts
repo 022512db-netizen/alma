@@ -58,6 +58,7 @@ describe('LanDirectServer', () => {
         expect(server.port).toBeGreaterThan(0);
         const client = connectClient(server.port!, CODE);
         await client.ready;
+        expect(client.session.usesBinaryFrames()).toBe(true);
         await client.session.sendFrame({ t: 'hreq', id: '1', method: 'GET', path: '/__alma_lan__?x=1', headers: {} });
         await waitFor(() => client.frames.some(frame => frame.t === 'hend'));
 
@@ -66,7 +67,7 @@ describe('LanDirectServer', () => {
         expect(res.headers['content-type']).toContain('application/json');
         const body = client.frames
             .filter(frame => frame.t === 'hchunk')
-            .map(frame => Buffer.from(String(frame.b), 'base64').toString())
+            .map(frame => Buffer.from(frame.b as Uint8Array).toString())
             .join('');
         const parsed = JSON.parse(body) as { port: number; hosts: string[] };
         expect(parsed.port).toBe(server.port);
@@ -77,7 +78,7 @@ describe('LanDirectServer', () => {
         await client.session.sendFrame({ t: 'hreq', id: '2', method: 'GET', path: '/api/x', headers: {} });
         await waitFor(() => client.frames.some(frame => frame.t === 'hend' && frame.id === '2'));
         const chunk = client.frames.find(frame => frame.t === 'hchunk' && frame.id === '2');
-        expect(Buffer.from(String(chunk?.b), 'base64').toString()).toBe('local');
+        expect(Buffer.from(chunk?.b as Uint8Array).toString()).toBe('local');
         client.ws.close();
     });
 

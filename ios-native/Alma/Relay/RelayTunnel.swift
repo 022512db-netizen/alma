@@ -1,6 +1,7 @@
 // The E2E tunnel: one WebSocket to the relay, a three-message handshake,
-// then AEAD-sealed JSON frames that multiplex HTTP requests and WebSockets
-// to the Mac's local Alma server. Port of src/lib/relayE2E/{session,client}.ts.
+// then AEAD-sealed frames (JSON, or binary with a Mac that offers it — see
+// InnerFrame.swift) that multiplex HTTP requests and WebSockets to the Mac's
+// local Alma server. Port of src/lib/relayE2E/{session,client}.ts.
 // On the Mac's own network the same WebSocket goes straight to the Mac
 // instead (see LanDirect.swift); everything above the dial is unchanged.
 
@@ -30,7 +31,7 @@ final class TunneledSocket: Sendable {
     }
 
     func send(text: String) async throws { try await tunnel.sendFrame(["t": "wmsg", "id": id, "s": text]) }
-    func send(data: Data) async throws { try await tunnel.sendFrame(["t": "wmsg", "id": id, "b": Base64URL.encode(data)]) }
+    func send(data: Data) async throws { try await tunnel.sendFrame(["t": "wmsg", "id": id, "b": data]) }
     func close(code: Int = 1000, reason: String = "") async {
         try? await tunnel.sendFrame(["t": "wclose", "id": id, "code": code, "reason": reason])
         await tunnel.forgetSocket(id)
@@ -163,6 +164,8 @@ actor RelayTunnel {
     // Crypto (set when a dial completes its handshake)
     private var sendStream: AeadStream?
     private var recvStream: AeadStream?
+    /// The Mac agreed to binary inner frames in its handshake `hi`.
+    private var binaryFrames = false
 
     // Multiplexing
     private var counter = 0
@@ -379,6 +382,7 @@ actor RelayTunnel {
         session = nil
         sendStream = nil
         recvStream = nil
+        binaryFrames = false
         let waiters = readyWaiters
         readyWaiters = []
         waiters.forEach { $0.resume(throwing: RelayError.closed(reason)) }
@@ -406,6 +410,7 @@ actor RelayTunnel {
         let route: TunnelRoute
         let send: AeadStream
         let recv: AeadStream
+        let binary: Bool
 
         func cancel() {
             task.cancel(with: .normalClosure, reason: nil)
@@ -462,7 +467,12 @@ actor RelayTunnel {
                 // First frame on the wire is our handshake hello.
                 let eph = P256.KeyAgreement.PrivateKey()
                 let myNonce = RelayCrypto.randomNonce16()
-                let hi: [String: Any] = ["t": "hi", "epk": Base64URL.encode(eph.publicKey.x963Representation), "n": Base64URL.encode(myNonce)]
+                let hi: [String: Any] = [
+                    "t": "hi",
+                    "epk": Base64URL.encode(eph.publicKey.x963Representation),
+                    "n": Base64URL.encode(myNonce),
+                    InnerFrame.binaryField: 1,
+                ]
                 do {
                     try await task.send(.string(json(hi)))
                 } catch {
@@ -508,7 +518,9 @@ actor RelayTunnel {
                         } catch {
                             throw DialError.failed(closed)
                         }
-                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c))
+                        // An older Mac ignores our offer and doesn't echo it: stay on JSON.
+                        let binary = (obj[InnerFrame.binaryField] as? Int) == 1
+                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c), binary: binary)
                     case "err":
                         throw DialError.failed("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")")
                     default:
@@ -542,6 +554,7 @@ actor RelayTunnel {
         session = link.session
         sendStream = link.send
         recvStream = link.recv
+        binaryFrames = link.binary
         lastProgress = .now
         let task = link.task
         let closed = link.route == .relay ? "Relay tunnel closed" : "Direct connection closed"
@@ -715,9 +728,7 @@ actor RelayTunnel {
             do {
                 let plaintext = try stream.open(data)
                 recvStream = stream
-                if let obj = try JSONSerialization.jsonObject(with: plaintext) as? [String: Any] {
-                    dispatch(obj)
-                }
+                dispatch(try InnerFrame.decode(plaintext))
             } catch {
                 fail("E2E session failed: \(error.localizedDescription)")
             }
@@ -879,7 +890,7 @@ actor RelayTunnel {
             call.head = nil
             httpCalls[id] = call
         case "hchunk":
-            guard let call = httpCalls[id], let b = frame["b"] as? String, let bytes = Base64URL.decode(b) else { return }
+            guard let call = httpCalls[id], let bytes = frame["b"] as? Data else { return }
             call.body.yield(bytes)
         case "hend":
             guard let call = httpCalls.removeValue(forKey: id) else { return }
@@ -900,7 +911,7 @@ actor RelayTunnel {
         case "wmsg":
             guard let s = sockets[id] else { return }
             if let text = frame["s"] as? String { s._deliver(.text(text)) }
-            else if let b = frame["b"] as? String, let bytes = Base64URL.decode(b) { s._deliver(.data(bytes)) }
+            else if let bytes = frame["b"] as? Data { s._deliver(.data(bytes)) }
         case "wclose":
             Log.relay.info("socket \(id) closed by desktop")
             pendingOpens.removeValue(forKey: id)?.resume(throwing: RelayError.closed("Socket closed"))
@@ -913,7 +924,7 @@ actor RelayTunnel {
     // MARK: Outbound
 
     func sendFrame(_ obj: [String: Any]) async throws {
-        try await sendEncoded(Data(Self.json(obj).utf8))
+        try await sendEncoded(InnerFrame.encode(obj, binary: binaryFrames))
     }
 
     func sendEncoded(_ plaintext: Data) async throws {
@@ -940,13 +951,13 @@ actor RelayTunnel {
         let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream(bufferingPolicy: .unbounded)
         let m = method.uppercased()
         var frame: [String: Any] = ["t": "hreq", "id": id, "method": m, "path": path, "headers": headers]
-        if let body, m != "GET", m != "HEAD" { frame["b"] = Base64URL.encode(body) }
+        if let body, m != "GET", m != "HEAD" { frame["b"] = body }
         continuation.onTermination = { [weak self] termination in
             if case .cancelled = termination {
                 Task { await self?.cancelRequest(id) }
             }
         }
-        let encoded = Data(Self.json(frame).utf8)
+        let encoded = InnerFrame.encode(frame, binary: binaryFrames)
         let sent = ContinuousClock.now
         let head: RelayResponseHead = try await withCheckedThrowingContinuation { c in
             httpCalls[id] = HTTPCall(head: c, body: continuation)

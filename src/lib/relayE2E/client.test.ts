@@ -6,8 +6,6 @@ interface Options {
 const peer = vi.hoisted(() => ({ frames: [] as Record<string, unknown>[], sessions: [] as Options[] }));
 vi.mock('./crypto', () => ({
     deriveRoutingToken: async () => 'routing-token',
-    b64uEncode: (bytes: Uint8Array) => Array.from(bytes).join(','),
-    b64uDecode: () => new Uint8Array(),
 }));
 vi.mock('./session', () => ({
     E2ESession: class {
@@ -140,7 +138,7 @@ describe('encrypted relay cancellation and connection lifecycle', () => {
         const id = peer.frames.find(frame => frame.t === 'wopen')!.id;
         peer.sessions[0].onFrame({ t: 'wopened', id });
         socket.send(new Uint8Array([99, 1, 2, 99]).subarray(1, 3));
-        expect(peer.frames.find(frame => frame.t === 'wmsg')?.b).toBe('1,2');
+        expect(peer.frames.find(frame => frame.t === 'wmsg')?.b).toEqual(new Uint8Array([1, 2]));
         socket.close();
         peer.sessions[0].onFrame({ t: 'wopened', id });
         expect(socket.readyState).toBe(3);

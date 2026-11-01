@@ -9,7 +9,7 @@
 // global one (browser). Returns real Response objects and a WebSocket-like
 // shim so the existing renderer code is unchanged.
 
-import { b64uDecode, b64uEncode, deriveRoutingToken } from './crypto';
+import { deriveRoutingToken } from './crypto';
 import { E2ESession } from './session';
 
 export type E2EClientState = 'connecting' | 'ready' | 'closed' | 'error';
@@ -279,9 +279,7 @@ export class RelayE2EClient {
         }
         // Observe the head immediately: cancellation may occur while encryption
         // is in flight, before sendFrame completes.
-        const request = this.httpCalls.has(id)
-            ? this.session!.sendFrame({ t: 'hreq', id, method, path, headers, b: body ? b64uEncode(body) : undefined })
-            : Promise.resolve();
+        const request = this.httpCalls.has(id) ? this.session!.sendFrame({ t: 'hreq', id, method, path, headers, b: body ?? undefined }) : Promise.resolve();
         const [res] = await Promise.all([head, request]).catch(error => {
             const call = this.httpCalls.get(id);
             this.httpCalls.delete(id);
@@ -322,7 +320,7 @@ export class RelayE2EClient {
                 break;
             }
             case 'hchunk': {
-                this.httpCalls.get(id)?.enqueue?.(b64uDecode(String(frame.b || '')));
+                if (frame.b instanceof Uint8Array) this.httpCalls.get(id)?.enqueue?.(frame.b);
                 break;
             }
             case 'hend': {
@@ -353,7 +351,7 @@ export class RelayE2EClient {
                 const bridge = this.bridges.get(id);
                 if (!bridge) return;
                 if (typeof frame.s === 'string') bridge._deliver(frame.s);
-                else if (typeof frame.b === 'string') bridge._deliver(b64uDecode(frame.b).buffer);
+                else if (frame.b instanceof Uint8Array) bridge._deliver(frame.b.buffer.slice(frame.b.byteOffset, frame.b.byteOffset + frame.b.byteLength));
                 break;
             }
             case 'wclose':
@@ -421,8 +419,9 @@ class TunneledWebSocket implements WebSocketLike {
         if (typeof data === 'string') {
             frame = { t: 'wmsg', id: this.id, s: data };
         } else {
-            const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-            frame = { t: 'wmsg', id: this.id, b: b64uEncode(bytes) };
+            // Copied: the frame may be sealed after the caller reuses its buffer.
+            const bytes = data instanceof ArrayBuffer ? new Uint8Array(data.slice(0)) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+            frame = { t: 'wmsg', id: this.id, b: bytes };
         }
         if (this.readyState === 1) this.emit(frame);
         else this.sendQueue.push(frame);
