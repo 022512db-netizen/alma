@@ -256,6 +256,10 @@ struct ThreadsView: View {
         // upright hides it), and its own watch for these isn't running.
         .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inAgents) || Self.folds { openRequestedThread() } }
         .task { if Self.folds { openRequestedThread() } }
+        #if DEBUG && targetEnvironment(simulator)
+        // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs).
+        .task { if ProcessInfo.processInfo.environment["ALMA_DEV_AGENTS"] != nil { path = [AgentRoute.home] } }
+        #endif
     }
 
     /// The page column: the open page, and the pages stacked over it.
@@ -334,6 +338,10 @@ struct ThreadsView: View {
         NavigationStack(path: agentsListPath) {
             AgentsHomeView()
                 .environment(\.agentSidebarSelection, agentSelection)
+                // On a Duo the list sits in a plain navigation column with no
+                // sidebar glass behind it: paint the same sidebar tone as the
+                // chats list, or the column's black shows through.
+                .background { if Self.folds { Theme.Surface.grouped.ignoresSafeArea() } }
                 .navigationDestination(for: String.self) { _ in EmptyView() }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
