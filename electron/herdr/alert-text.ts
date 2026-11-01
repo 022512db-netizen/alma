@@ -4,7 +4,8 @@
  * The title names the tab the way the phone's list does, then what the
  * agent is on (its terminal title); the body says what happened. A
  * terminal title that only names the agent ("Claude Code", "π - folder")
- * is no task and is left out.
+ * is no task and is left out. That title is the session's first ask, so
+ * when the latest turn has been named (turn-title.ts) that name is the task.
  */
 
 export interface AlertSnapshot {
@@ -21,12 +22,12 @@ export interface AlertFacts {
 }
 
 /** `what` is what happened: "Finished", a question, "Needs your input". */
-export function alertText(change: AlertFacts, snap: AlertSnapshot | null, what: string): { title: string; body: string } {
+export function alertText(change: AlertFacts, snap: AlertSnapshot | null, what: string, turnTitle?: string | null): { title: string; body: string } {
     const agent = change.agent ? change.agent.charAt(0).toUpperCase() + change.agent.slice(1) : 'Agent';
     const tab = snap?.tabs?.find(t => t.tab_id === change.tab_id);
     const tabName = tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '';
     const workspace = snap?.workspaces?.find(w => w.workspace_id === change.workspace_id)?.label || '';
-    const task = taskOf(change.agent, change.title);
+    const task = turnTitle || taskOf(change.agent, change.title);
     const title = [tabName || workspace || agent, task].filter(Boolean).join(' · ');
     // The space only when the tab didn't stand in for it.
     const body = [what, tabName ? workspace : ''].filter(Boolean).join(' · ');

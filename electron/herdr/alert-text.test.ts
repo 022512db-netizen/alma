@@ -30,4 +30,9 @@ describe('alertText', () => {
         expect(alertText({ tab_id: 'gone', workspace_id: 'w1', agent: 'claude', title: '' }, snap, 'Finished')).toEqual({ title: 'Eragon_s', body: 'Finished' });
         expect(alertText({ tab_id: 'gone', workspace_id: 'gone', agent: 'pi', title: '' }, null, 'Finished').title).toBe('Pi');
     });
+    it("names the latest turn over the session's first-turn title", () => {
+        expect(alertText({ tab_id: 't1', workspace_id: 'w1', agent: 'claude', title: 'Slack 浏览器控制' }, snap, 'Finished', '通知标题用最新一轮').title).toBe(
+            'leader · 通知标题用最新一轮'
+        );
+    });
 });

@@ -27,6 +27,7 @@ import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes } from './mutes';
 import { restartAgent, type RestartResult } from './restart';
 import { alertText, type AlertSnapshot } from './alert-text';
+import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import {
@@ -183,6 +184,8 @@ export interface HerdrOptions {
     onAgentNeedsYou?: (alert: HerdrAgentAlert) => void;
     /** Sends an update for the phone's Live Activity (APNs `liveactivity`). */
     onLiveActivity?: (push: HerdrActivityPush) => void;
+    /** Names a turn for its notification (the tool model); without it the terminal title is used. */
+    summarizeTurn?: TurnSummarizer;
 }
 
 export interface HerdrAgentAlert {
@@ -221,6 +224,7 @@ class HerdrService {
     private namedPi = new Map<string, string>();
     private phoneSeenFile: string;
     private phoneSeen: boolean;
+    private readonly turnTitles: TurnTitles | null;
 
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
@@ -235,6 +239,7 @@ class HerdrService {
         if (!session) readLoginShellEnv();
         this.hub = new HerdrHub(this.client, this.core);
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
+        this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
@@ -332,17 +337,41 @@ class HerdrService {
     }
 
     private async alert(change: HerdrStatusChange, send: (alert: HerdrAgentAlert) => void): Promise<void> {
-        const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
+        const turnTitle = this.turnTitle(change.pane_id);
         if (change.to === 'done') {
-            send({ paneId: change.pane_id, ...alertText(change, snap, 'Finished'), actions: 'done' });
+            const title = await turnTitle;
+            const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
+            send({ paneId: change.pane_id, ...alertText(change, snap, 'Finished', title), actions: 'done' });
             return;
         }
         // A yes/no question can be answered from the lock screen.
-        const prompt = await this.call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
-            .then(r => permissionPrompt((r as { read?: { text?: string } }).read?.text ?? ''))
-            .catch(() => null);
+        const [prompt, title] = await Promise.all([
+            this.call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
+                .then(r => permissionPrompt((r as { read?: { text?: string } }).read?.text ?? ''))
+                .catch(() => null),
+            turnTitle,
+        ]);
+        const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
         const what = prompt ? prompt.question : 'Needs your input';
-        send({ paneId: change.pane_id, ...alertText(change, snap, what), ...(prompt ? { actions: 'blocked' as const, screen: prompt.screen } : {}) });
+        send({
+            paneId: change.pane_id,
+            ...alertText(change, snap, what, title),
+            ...(prompt ? { actions: 'blocked' as const, screen: prompt.screen } : {}),
+        });
+    }
+
+    /** The name of the latest turn in a pane's session (see turn-title.ts), or null to keep the terminal title. */
+    private async turnTitle(paneId: string): Promise<string | null> {
+        if (!this.turnTitles) return null;
+        try {
+            const found = this.transcriptFor(paneId);
+            if ('error' in found) return null;
+            const turn = latestTurn(found.transcript.readBefore(-1, 60).items);
+            return turn ? await this.turnTitles.titleOf(found.sessionId, turn) : null;
+        } catch (err) {
+            console.warn(`[herdr] naming ${paneId}'s turn failed: ${err}`);
+            return null;
+        }
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */

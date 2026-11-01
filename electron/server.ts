@@ -6971,6 +6971,22 @@ export class APIServer {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),
             onAgentNeedsYou: firePhoneAgentNotification,
             onLiveActivity: push => mobilePush?.updateActivity(push),
+            // The session's name is its first ask; a notification is named after the latest turn.
+            summarizeTurn: async turn => {
+                const toolModelResult = await getEffectiveToolModel();
+                const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
+                const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId) : null;
+                if (!aiModel) return null;
+                const result = await generateText({
+                    model: aiModel,
+                    abortSignal: AbortSignal.timeout(20_000),
+                    system: `You name one turn of a conversation between a user and a coding agent, for a phone notification.
+Reply with a short title (3-8 words, or about 6-15 characters in Chinese/Japanese) saying what this turn was about — the user's latest ask, not the whole project.
+Write it in the same language as the user's message. No quotes, no trailing punctuation, no explanation: only the title.`,
+                    prompt: turn,
+                });
+                return result.text?.trim() || null;
+            },
         });
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
