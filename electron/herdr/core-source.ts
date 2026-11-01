@@ -20,7 +20,8 @@ import {
 } from './core-snapshot';
 import { renderRepaint } from './core-screen';
 import { piSessionIn } from './pi-session';
-import { claudeProcessConfigDirsAsync } from './transcript';
+import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { claudeProcessConfigDirsAsync, findClaudeTranscript, findCodexTranscript, findPiTranscript } from './transcript';
 
 /** The doc Herdr.app keeps its window in. */
 const LAYOUT_DOC = 'herdr-app';
@@ -286,6 +287,16 @@ export class HerdrCoreSource {
     private processDirsAsked = 0;
     /** When text was last typed into each terminal, by address. */
     private typedAt = new Map<string, number>();
+    /** Each terminal's turn as its agent's transcript tells it, where hc reports no status. */
+    private turns = new Map<string, { file: string; mtime: number; turn: Turn | null; state: string | null; since: number }>();
+    /** Transcript files found, by agent and session. */
+    private transcripts = new Map<string, string>();
+    /** Terminals whose screen asks the person to allow something, and when each screen was last read. */
+    private asking = new Map<string, boolean>();
+    private screenReadAt = new Map<string, number>();
+    /** Each terminal's last title: on Windows a new one is a program starting or ending in the shell. */
+    private titles = new Map<string, string>();
+    private readonly startedAt = Date.now();
 
     constructor(
         readonly client: HerdrCoreClient,
@@ -308,7 +319,10 @@ export class HerdrCoreSource {
             this.seen(),
         ]);
         const terminals = list?.terminals ?? [];
+        this.noticeTitles(terminals);
+        this.dropLeftStatus(terminals);
         this.findSessions(terminals);
+        this.inferStatus(terminals);
         return {
             version: 'herdr-core',
             ...coreSnapshot(
@@ -596,10 +610,11 @@ export class HerdrCoreSource {
      * snapshot on: only while some terminal's agent or Claude session is
      * unknown, at most every few seconds.
      */
-    private refreshProcesses(): Promise<void> {
+    private refreshProcesses(force = false): Promise<void> {
         const now = Date.now();
         // Windows' process list takes a PowerShell, so it is asked for less often.
-        if (this.processesAsked > now - (this.shellHidesChildren ? 5_000 : 3_000)) return this.processesLoading ?? Promise.resolve();
+        const every = force ? 750 : this.shellHidesChildren ? 5_000 : 3_000;
+        if (this.processesAsked > now - every) return this.processesLoading ?? Promise.resolve();
         this.processesAsked = now;
         const list = this.options.processes ?? listProcesses;
         this.processesLoading = list().then(
@@ -662,6 +677,121 @@ export class HerdrCoreSource {
             if (t) t.labels = { ...t.labels, ...labels };
             this.client.call('terminal.label', { terminal: address, labels }, 2_000).catch(() => {});
         }
+    }
+
+    // MARK: Status where hc has none
+
+    /**
+     * On Windows a program starting or ending in a shell shows only as the
+     * terminal's title changing (hc names the shell either way), so a new
+     * title asks for the process list at once instead of at the next turn.
+     */
+    private noticeTitles(terminals: CoreTerminal[]): void {
+        let changed = false;
+        for (const t of terminals) {
+            const title = t.title ?? '';
+            const before = this.titles.get(t.address);
+            if (before !== undefined && before !== title && isShell(t)) changed = true;
+            this.titles.set(t.address, title);
+        }
+        for (const a of this.titles.keys()) if (!terminals.some(t => t.address === a)) this.titles.delete(a);
+        if (changed && this.shellHidesChildren) void this.refreshProcesses(true);
+    }
+
+    /**
+     * hc keeps the last status an agent reported after the agent exits to
+     * its shell (herdrdev/herdr-core#57), which would list a bare shell as an
+     * agent. A terminal back at the shell it started with has no agent: hc
+     * says so elsewhere; on Windows, where hc names the shell regardless,
+     * the process list does.
+     */
+    private dropLeftStatus(terminals: CoreTerminal[]): void {
+        let ask = false;
+        for (const t of terminals) {
+            if (!t.status?.state && !t.status?.app) continue;
+            if (!isShell(t) || !t.foreground?.pid || (t.pid && t.foreground.pid !== t.pid)) continue;
+            if (this.shellHidesChildren) {
+                ask = true;
+                if (!this.processes.size || this.agentUnderShell(t)) continue;
+            }
+            t.status = null;
+        }
+        if (ask) void this.refreshProcesses();
+    }
+
+    private transcriptFile(agent: string, session: { kind: string; value: string }, cwd: string | undefined): string | null {
+        const key = `${agent}:${session.kind}:${session.value}`;
+        const known = this.transcripts.get(key);
+        if (known && fs.existsSync(known)) return known;
+        const file =
+            agent === 'claude'
+                ? findClaudeTranscript(session.value, cwd, this.home, this.claudeDirs())
+                : agent === 'codex'
+                  ? findCodexTranscript(session.value, this.home)
+                  : agent === 'pi'
+                    ? findPiTranscript(session.kind, session.value, this.home)
+                    : null;
+        if (file) this.transcripts.set(key, file);
+        return file;
+    }
+
+    /**
+     * Status for agents hc reports none for, from their transcripts (see
+     * core-status.ts): working, done, and blocked when a tool waits and the
+     * screen asks to allow it. A turn that ended before Alma was watching is
+     * idle, as one the person has seen.
+     */
+    private inferStatus(terminals: CoreTerminal[]): void {
+        const now = Date.now();
+        const kept = new Set<string>();
+        for (const t of terminals) {
+            if (t.status?.state || !(t.state === 'live' || t.state === undefined)) continue;
+            const agent = this.agentOf(t);
+            const read = agent ? TURN_READERS[agent] : undefined;
+            const session = agent && read ? this.sessionOf(t, agent) : null;
+            const file = session && agent ? this.transcriptFile(agent, session, t.foreground?.cwd || t.cwd || undefined) : null;
+            if (!agent || !read || !file) continue;
+            let mtime: number;
+            try {
+                mtime = fs.statSync(file).mtimeMs;
+            } catch {
+                continue;
+            }
+            kept.add(t.address);
+            let entry = this.turns.get(t.address);
+            if (!entry || entry.file !== file || entry.mtime !== mtime) {
+                entry = { file, mtime, turn: read(tailLines(file)), state: entry?.file === file ? entry.state : null, since: entry?.since ?? 0 };
+                this.turns.set(t.address, entry);
+            }
+            if (!entry.turn) continue;
+            let state: string = entry.turn.state;
+            if (state === 'done' && mtime < this.startedAt) state = 'idle';
+            // A tool that hasn't answered for a moment may be waiting to be allowed.
+            if (state === 'working' && entry.turn.toolPending && now - mtime > 1_500) {
+                this.readScreen(t.address);
+                if (this.asking.get(t.address)) state = 'blocked';
+            } else this.asking.delete(t.address);
+            if (state !== entry.state) {
+                entry.state = state;
+                entry.since = now;
+            }
+            t.status = { ...t.status, app: agent, state };
+            t.status_ms = entry.since;
+        }
+        for (const a of this.turns.keys()) if (!kept.has(a)) this.turns.delete(a);
+        for (const a of this.asking.keys()) if (!kept.has(a)) this.asking.delete(a);
+        for (const a of this.screenReadAt.keys()) if (!kept.has(a)) this.screenReadAt.delete(a);
+    }
+
+    /** Reads a terminal's screen in the background, at most every 2 s, for `asking`. */
+    private readScreen(address: string): void {
+        const now = Date.now();
+        if ((this.screenReadAt.get(address) ?? 0) > now - 2_000) return;
+        this.screenReadAt.set(address, now);
+        (this.client.call('terminal.read', { terminal: address, lines: 0 }, 3_000) as Promise<{ text?: string }>).then(
+            r => this.asking.set(address, waitsOnPerson(r?.text ?? '')),
+            () => {}
+        );
     }
 
     private askStart(pid: number): void {

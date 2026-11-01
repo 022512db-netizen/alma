@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import { cellWidth, renderRepaint } from './core-screen';
 
 describe('renderRepaint', () => {
@@ -52,4 +54,26 @@ describe('renderRepaint', () => {
         expect(renderRepaint('x\x1b[3Cy\x1b[2Dz', 10)).toBe('x  zy');
         expect(renderRepaint('a\x1b[2Bb\x1b[1Ac', 10)).toBe('a\n  c\n b');
     });
+});
+
+describe('renderRepaint on hc 0.1.16 redraws captured on Windows', () => {
+    const dir = path.join(__dirname, '__fixtures__', 'hc-windows');
+    // eslint-disable-next-line no-control-regex
+    const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
+    const rows = (s: string) =>
+        s
+            .split('\n')
+            .map(l => l.replace(/\s+$/, ''))
+            .join('\n')
+            .replace(/\n+$/, '');
+    for (const name of ['shell', 'claude', 'claude2']) {
+        it(`draws the same characters hc's own text read gives (${name})`, () => {
+            const f = JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf8')) as { cols: number; rows: number; repaint: string; text: string };
+            const out = renderRepaint(f.repaint, f.cols, f.rows);
+            expect(rows(strip(out))).toBe(rows(f.text));
+            // Colors survive: every row hc drew in color comes out in color.
+            // eslint-disable-next-line no-control-regex
+            expect(out).toMatch(/\x1b\[0;[0-9;]*38;[25];/);
+        });
+    }
 });

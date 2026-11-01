@@ -217,6 +217,7 @@ class FakeCore {
     calls: { method: string; params: Record<string, unknown> }[] = [];
     typed: string[] = [];
     screen = '';
+    readText = 'hello\n';
     private server: net.Server;
     private next = 1;
 
@@ -290,7 +291,7 @@ class FakeCore {
             case 'terminal.get':
                 return t ? ok(t) : fail('not_found');
             case 'terminal.read':
-                return t ? ok({ text: 'hello\n', complete: true }) : fail('not_found');
+                return t ? ok({ text: this.readText, complete: true }) : fail('not_found');
             case 'terminal.send':
                 // hc turns a prompt away from a program waiting on its own question.
                 if (t?.status?.state === 'blocked') return fail('blocked');
@@ -582,6 +583,104 @@ describe('HerdrCoreSource', () => {
             await source.snapshot();
             await new Promise(r => setTimeout(r, 100));
             for (const p of (await source.snapshot()).panes as { agent: string | null }[]) expect(p.agent).toBeNull();
+        });
+    });
+
+    describe('status from the transcript, where hc reports none', () => {
+        const sid = 'a7a71234-0000-4000-8000-000000000001';
+        let file: string;
+        const write = (...lines: object[]) => fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+        const statusOf = async () => ((await source.snapshot()).panes as { pane_id: string; agent_status: string }[])[0]?.agent_status;
+        const ago = (ms: number) => new Date(Date.now() - ms);
+        const labels = { 'herdr.space': 'sp1' };
+
+        beforeEach(() => {
+            fs.mkdirSync(path.join(dir, '.claude', 'sessions'), { recursive: true });
+            fs.writeFileSync(path.join(dir, '.claude', 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: sid }));
+            const project = path.join(dir, '.claude', 'projects', '-work-app');
+            fs.mkdirSync(project, { recursive: true });
+            file = path.join(project, `${sid}.jsonl`);
+            core.terminals.set('t1', claude('t1', { labels, status: null }));
+        });
+
+        it('is working while Claude answers, and done when the turn ends', async () => {
+            write({ type: 'user', message: { role: 'user', content: 'fix it' } });
+            expect(await statusOf()).toBe('working');
+            write(
+                { type: 'user', message: { role: 'user', content: 'fix it' } },
+                { type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixed.' }] } },
+                { type: 'system', subtype: 'turn_duration' }
+            );
+            // A different mtime is what tells the source to read again.
+            fs.utimesSync(file, new Date(), new Date(Date.now() + 1_000));
+            expect(await statusOf()).toBe('done');
+        });
+
+        it('is idle for a turn that ended before Alma was watching', async () => {
+            write({ type: 'system', subtype: 'turn_duration' });
+            fs.utimesSync(file, ago(3_600_000), ago(3_600_000));
+            expect(await statusOf()).toBe('idle');
+        });
+
+        it('is blocked when a tool waits and the screen asks to allow it', async () => {
+            write({ type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'Bash' }] } });
+            fs.utimesSync(file, ago(5_000), ago(5_000));
+            core.readText =
+                ' Bash command\n   rm -rf build\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don’t ask again\n   3. No, and tell Claude what to do differently (esc)\n';
+            expect(await statusOf()).toBe('working');
+            await vi.waitFor(async () => expect(await statusOf()).toBe('blocked'), { timeout: 2_000, interval: 50 });
+        });
+
+        it("keeps hc's own status when it has one", async () => {
+            write({ type: 'user', message: { role: 'user', content: 'fix it' } });
+            core.terminals.set('t1', claude('t1', { labels, status: { app: 'claude-code', state: 'blocked' } }));
+            expect(await statusOf()).toBe('blocked');
+        });
+    });
+
+    describe('the status hc keeps after the agent left for its shell (herdrdev/herdr-core#57)', () => {
+        const left = () => term('t1', { labels: { 'herdr.space': 'sp1' }, pid: 10, status: { app: 'claude-code', state: 'done' } });
+        const agentOf = async () => ((await source.snapshot()).panes as { agent: string | null }[])[0]?.agent;
+        const make = (platform: NodeJS.Platform, procs: Map<number, ProcessInfo>) =>
+            new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                home: dir,
+                appSocket: path.join(dir, 'app.sock'),
+                claudeConfigDirs: () => [],
+                processes: async () => new Map(procs),
+                platform,
+            });
+
+        it('is dropped when the shell is in front again', async () => {
+            source = make('darwin', new Map());
+            core.terminals.set('t1', left());
+            expect(await agentOf()).toBeNull();
+        });
+
+        it('is dropped on Windows once the process list shows nothing under the shell', async () => {
+            const procs = new Map<number, ProcessInfo>([[10, { ppid: 1, start: Date.now() - 10_000, command: 'powershell.exe' }]]);
+            source = make('win32', procs);
+            core.terminals.set('t1', left());
+            await vi.waitFor(async () => expect(await agentOf()).toBeNull(), { timeout: 2_000, interval: 50 });
+        });
+
+        it('is kept on Windows while the agent still runs under the shell', async () => {
+            const procs = new Map<number, ProcessInfo>([
+                [10, { ppid: 1, start: Date.now() - 10_000, command: 'powershell.exe' }],
+                [
+                    11,
+                    {
+                        ppid: 10,
+                        start: Date.now() - 5_000,
+                        command: '"C:\\Users\\me\\.local\\bin\\claude.exe"',
+                        argv: ['C:\\Users\\me\\.local\\bin\\claude.exe'],
+                    },
+                ],
+            ]);
+            source = make('win32', procs);
+            core.terminals.set('t1', left());
+            await source.snapshot();
+            await new Promise(r => setTimeout(r, 200));
+            expect(await agentOf()).toBe('claude');
         });
     });
 
