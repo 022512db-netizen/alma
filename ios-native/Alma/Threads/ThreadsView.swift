@@ -295,7 +295,10 @@ struct ThreadsView: View {
         }
         .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-        .routeTitle("Alma")
+        // A sidebar's bar has no room for the title beside its buttons: it
+        // was squeezed down to the road glyph, alone between them. The
+        // title goes in the band under the search field instead.
+        .routeTitle("Alma", menuShown: false, inHeading: split) { EmptyView() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -344,6 +347,12 @@ struct ThreadsView: View {
             // refreshing, the spinner in the room it opens up. Pulling
             // moves the list underneath, not this.
             VStack(spacing: 0) {
+                if split {
+                    RouteHeading(title: "Alma", menuShown: false) { EmptyView() }
+                        .padding(.horizontal, Theme.Spacing.gutter + 4)
+                        .padding(.top, 4)
+                        .padding(.bottom, 8)
+                }
                 if app.threadsLoaded && !app.threads.isEmpty {
                     Picker("Layout", selection: $layout) {
                         ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
