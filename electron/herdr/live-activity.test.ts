@@ -29,11 +29,32 @@ describe('activityState', () => {
         expect(activityState(snap(['working'])).title).toBe('Tab 1');
         expect(activityState(null)).toMatchObject({ working: 0, blocked: 0, status: 'idle', agents: [] });
     });
+
+    it('names a pane after its latest turn, behind the tab', () => {
+        const state = activityState(snap(['working', 'blocked']), new Map([['p1', '通知标题用最新一轮']]));
+        expect(state.title).toBe('fix tests · 通知标题用最新一轮');
+        expect(state.agents[1].title).toBe('Tab 1');
+    });
 });
 
 describe('HerdrLiveActivity', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-la-'));
     afterEach(() => vi.useRealTimers());
+
+    it("pushes a pane's turn title when it arrives", () => {
+        const sent: HerdrActivityPush[] = [];
+        let now = 1_000_000;
+        const la = new HerdrLiveActivity(
+            path.join(dir, 't.json'),
+            p => sent.push(p),
+            () => (now += 10_000)
+        );
+        la.register({ token: 'cd'.repeat(40), environment: 'production' }, snap(['working']));
+        la.setTurnTitle('p0', 'Fix the build');
+        la.setTurnTitle('p0', 'Fix the build'); // unchanged: nothing more
+        expect(sent).toHaveLength(2);
+        expect((sent[1].payload.aps as { 'content-state': { title: string } })['content-state'].title).toBe('Tab 1 · Fix the build');
+    });
 
     it('pushes changes, holds a burst back and ends with the agents', () => {
         vi.useFakeTimers();

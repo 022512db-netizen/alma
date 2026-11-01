@@ -79,7 +79,7 @@ export class TurnTitles {
     ) {}
 
     /** The title of `turn` in `session`, or null when the model is unavailable, fails or is too slow. */
-    async titleOf(session: string, turn: LatestTurn): Promise<string | null> {
+    async titleOf(session: string, turn: LatestTurn, timeoutMs = this.timeoutMs): Promise<string | null> {
         const key = `${session}\u0000${turn.id}`;
         const hit = this.cache.get(key);
         if (hit) return hit;
@@ -103,7 +103,7 @@ export class TurnTitles {
         }
         // A slow model doesn't hold the notification; a later alert in this turn gets the name.
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const late = new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), this.timeoutMs)));
+        const late = new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), timeoutMs)));
         try {
             return await Promise.race([p, late]);
         } finally {

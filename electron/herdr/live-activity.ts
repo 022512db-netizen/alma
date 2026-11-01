@@ -49,8 +49,12 @@ interface Snap {
     panes?: { pane_id: string; tab_id: string; workspace_id: string; agent?: string | null; agent_status?: string | null }[];
 }
 
-/** The same rule the phone draws its first state with (AgentsActivity.swift). */
-export function activityState(snapshot: unknown): HerdrActivityState {
+/**
+ * The same rule the phone draws its first state with (AgentsActivity.swift).
+ * `turns` names each pane's latest turn (turn-title.ts): the title is the
+ * tab, then what the agent is on now.
+ */
+export function activityState(snapshot: unknown, turns?: ReadonlyMap<string, string>): HerdrActivityState {
     const snap = (snapshot ?? {}) as Snap;
     const agents = (snap.panes ?? []).filter(p => p.agent);
     const blocked = agents.filter(p => p.agent_status === 'blocked');
@@ -59,7 +63,7 @@ export function activityState(snapshot: unknown): HerdrActivityState {
         const tab = snap.tabs?.find(t => t.tab_id === p.tab_id);
         const agent = p.agent ?? '';
         return {
-            title: (tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '').slice(0, TITLE_MAX),
+            title: [tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '', turns?.get(p.pane_id) ?? ''].filter(Boolean).join(' · ').slice(0, TITLE_MAX),
             workspace: snap.workspaces?.find(w => w.workspace_id === p.workspace_id)?.label || '',
             agent: agent ? agent.charAt(0).toUpperCase() + agent.slice(1) : '',
             status: p.agent_status ?? 'idle',
@@ -89,6 +93,8 @@ export class HerdrLiveActivity {
     private sentAt = 0;
     private pending: ReturnType<typeof setTimeout> | null = null;
     private latest: unknown = null;
+    /** Each pane's latest turn, named. */
+    private readonly turns = new Map<string, string>();
 
     constructor(
         private readonly file: string,
@@ -115,6 +121,13 @@ export class HerdrLiveActivity {
         this.update(snapshot);
     }
 
+    /** A pane's latest turn got its name; the activity shows it if the pane is listed. */
+    setTurnTitle(paneId: string, title: string): void {
+        if (this.turns.get(paneId) === title) return;
+        this.turns.set(paneId, title);
+        if (this.latest !== null) this.update(this.latest);
+    }
+
     unregister(token?: string): void {
         if (token && this.token?.token !== token) return;
         this.token = null;
@@ -132,7 +145,9 @@ export class HerdrLiveActivity {
     update(snapshot: unknown): void {
         if (!this.token) return;
         this.latest = snapshot;
-        const state = activityState(snapshot);
+        const panes = (snapshot as Snap | null)?.panes;
+        if (panes) for (const id of this.turns.keys()) if (!panes.some(p => p.pane_id === id)) this.turns.delete(id);
+        const state = activityState(snapshot, this.turns);
         const json = JSON.stringify(state);
         if (json === this.last) return;
         const urgent = state.blocked > this.lastBlocked;

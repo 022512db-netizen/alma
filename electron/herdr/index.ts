@@ -330,6 +330,10 @@ class HerdrService {
     }
 
     private statusChanged(change: HerdrStatusChange): void {
+        // A new turn (or one stopped on the user) renames the pane on the Live Activity.
+        // Starting work, give the agent a moment to write the user's message down.
+        if (change.to === 'working') this.nameTurnForActivity(change.pane_id, 1_500);
+        else if (change.to === 'blocked') this.nameTurnForActivity(change.pane_id, 0);
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
         if (this.mutes.has(change.workspace_id, change.tab_id)) return;
@@ -360,14 +364,30 @@ class HerdrService {
         });
     }
 
+    /** Names the panes the Live Activity lists (they may have been at work before it began). */
+    nameActivityTurns(snapshot: unknown): void {
+        const panes = (snapshot as { panes?: { pane_id: string; agent_status?: string | null }[] } | null)?.panes ?? [];
+        for (const p of panes) if (p.agent_status === 'working' || p.agent_status === 'blocked') this.nameTurnForActivity(p.pane_id, 0);
+    }
+
+    private nameTurnForActivity(paneId: string, delayMs: number): void {
+        if (!this.turnTitles || !this.activity.active) return;
+        setTimeout(() => {
+            // Nothing waits on this one: the model may take its time.
+            void this.turnTitle(paneId, 20_000).then(title => {
+                if (title) this.activity.setTurnTitle(paneId, title);
+            });
+        }, delayMs);
+    }
+
     /** The name of the latest turn in a pane's session (see turn-title.ts), or null to keep the terminal title. */
-    private async turnTitle(paneId: string): Promise<string | null> {
+    private async turnTitle(paneId: string, timeoutMs?: number): Promise<string | null> {
         if (!this.turnTitles) return null;
         try {
             const found = this.transcriptFor(paneId);
             if ('error' in found) return null;
             const turn = latestTurn(found.transcript.readBefore(-1, 60).items);
-            return turn ? await this.turnTitles.titleOf(found.sessionId, turn) : null;
+            return turn ? await this.turnTitles.titleOf(found.sessionId, turn, timeoutMs) : null;
         } catch (err) {
             console.warn(`[herdr] naming ${paneId}'s turn failed: ${err}`);
             return null;
@@ -473,6 +493,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!/^[0-9a-f]{64,200}$/.test(token)) return res.status(400).json({ error: { code: 'bad_request', message: 'token is required' } });
         const environment = req.body?.environment === 'development' ? 'development' : 'production';
         svc.activity.register({ token, environment }, svc.hub.currentSnapshot());
+        svc.nameActivityTurns(svc.hub.currentSnapshot());
         res.json({ ok: true });
     });
 
