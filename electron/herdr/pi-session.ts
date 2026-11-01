@@ -1,0 +1,84 @@
+// pi sessions for panes nothing named.
+//
+// pi does not say which session it is in unless herdr's pi extension is
+// installed (`herdr integration install pi`). Without it a pi pane in the
+// herdr command line had no session, and Alma's chat view stayed empty while
+// the terminal showed the talk (Discord: oioio). pi names each session file
+// for the folder and the moment it began, which picks the pane out.
+
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+export interface UnnamedPiPane {
+    pane_id: string;
+    agent?: string | null;
+    cwd?: string | null;
+    foreground_cwd?: string | null;
+    agent_session?: { value?: string } | null;
+}
+
+/**
+ * The one pi session begun in `cwd` since `since` that no pane has, by its
+ * ID. A pi that resumed an older session (`pi -c`, `/resume`) or began a
+ * second one (`/new`) has no such single file; when it is the only pi in that
+ * folder, its session is the one written to last (Discord: mars_chat).
+ */
+export function piSessionIn(home: string, cwd: string, since: number, claimed: Set<string | undefined>, alone: boolean): string | null {
+    const dir = path.join(home, '.pi', 'agent', 'sessions', `--${cwd.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`);
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir);
+    } catch {
+        return null;
+    }
+    const fits = names
+        .map(n => {
+            const m = n.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([\w-]+)\.jsonl$/);
+            return m ? { id: m[6], at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`), name: n } : null;
+        })
+        .filter((f): f is { id: string; at: number; name: string } => !!f && !claimed.has(f.id));
+    const begun = fits.filter(f => f.at >= since);
+    if (begun.length === 1) return begun[0].id;
+    if (!alone) return null;
+    let latest: { id: string; mtime: number } | null = null;
+    for (const f of fits) {
+        try {
+            const mtime = fs.statSync(path.join(dir, f.name)).mtimeMs;
+            if (!latest || mtime > latest.mtime) latest = { id: f.id, mtime };
+        } catch {
+            // Gone since the listing.
+        }
+    }
+    return latest?.id ?? null;
+}
+
+/**
+ * Names the herdr command line's pi panes that have no session. A pane's pi
+ * began no earlier than a minute before Alma first saw it without one; a pi
+ * Alma saw start is named by the file it began, an older one only when it is
+ * alone in its folder.
+ */
+export class PiSessionFinder {
+    private firstSeen = new Map<string, number>();
+
+    constructor(private readonly home = os.homedir()) {}
+
+    find(panes: UnnamedPiPane[], now = Date.now()): { paneId: string; sessionId: string }[] {
+        const missing = panes.filter(p => p.agent === 'pi' && !p.agent_session?.value && (p.foreground_cwd || p.cwd));
+        for (const id of this.firstSeen.keys()) if (!missing.some(p => p.pane_id === id)) this.firstSeen.delete(id);
+        if (missing.length === 0) return [];
+        const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
+        const folder = (p: UnnamedPiPane) => (p.foreground_cwd || p.cwd)!;
+        const out: { paneId: string; sessionId: string }[] = [];
+        for (const p of missing) {
+            if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, now);
+            const alone = missing.filter(q => folder(q) === folder(p)).length === 1;
+            const id = piSessionIn(this.home, folder(p), this.firstSeen.get(p.pane_id)! - 60_000, claimed, alone);
+            if (!id) continue;
+            claimed.add(id);
+            out.push({ paneId: p.pane_id, sessionId: id });
+        }
+        return out;
+    }
+}

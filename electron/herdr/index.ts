@@ -20,6 +20,7 @@ import { isCoreId } from './core-snapshot';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
+import { PiSessionFinder } from './pi-session';
 import { paneFilePath } from './files';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
@@ -216,6 +217,8 @@ class HerdrService {
     private codexSessions = new CodexSessionFinder();
     /** Claude sessions this run told herdr about, by pane: each is said once. */
     private namedClaude = new Map<string, string>();
+    private piSessions = new PiSessionFinder();
+    private namedPi = new Map<string, string>();
     private phoneSeenFile: string;
     private phoneSeen: boolean;
 
@@ -242,6 +245,7 @@ class HerdrService {
                 this.activity.update(message.snapshot);
                 this.nameCodexSessions(message.snapshot);
                 this.nameClaudeSessions(message.snapshot);
+                this.namePiSessions(message.snapshot);
             }
         });
         this.hub.start();
@@ -299,6 +303,24 @@ class HerdrService {
             this.namedClaude.set(paneId, sessionId);
             const params = { pane_id: paneId, source: 'herdr:claude', agent: 'claude', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
             this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s Claude session failed: ${err}`));
+        }
+    }
+
+    /** Tells herdr the sessions of pi panes without herdr's pi extension (see pi-session.ts). */
+    private namePiSessions(snapshot: unknown): void {
+        // A session Alma named is looked at again: a pi that began a newer one
+        // since (or had written none yet when first seen) moves to it.
+        const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? [])
+            .filter(p => !isCoreId(p.pane_id))
+            .map(p =>
+                p.agent === 'pi' && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value ? { ...p, agent_session: null } : p
+            );
+        for (const id of this.namedPi.keys()) if (!panes.some(p => p.pane_id === id && p.agent === 'pi')) this.namedPi.delete(id);
+        for (const { paneId, sessionId } of this.piSessions.find(panes)) {
+            if (this.namedPi.get(paneId) === sessionId) continue;
+            this.namedPi.set(paneId, sessionId);
+            const params = { pane_id: paneId, source: 'herdr:pi', agent: 'pi', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
+            this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s pi session failed: ${err}`));
         }
     }
 
