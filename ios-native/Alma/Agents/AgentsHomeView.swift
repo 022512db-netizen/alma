@@ -53,13 +53,20 @@ struct AgentsHomeView: View {
     /// Padding inside the header's rows: the sidebar clears its insets and
     /// pads its own; a phone already sits at the list's margin.
     private var headerGutter: CGFloat { sidebarSelection != nil ? Theme.Spacing.gutter : 0 }
+    /// Where the header's boxes (the space bar's chips, the Needs You
+    /// cards) start: at the header's own edge, which in the sidebar is the
+    /// selected row's fill, as text starts at the row's text.
+    private let boxGutter: CGFloat = 0
+    /// How far in from the cell an iPad sidebar's selected row is filled.
+    /// The cell already stands well in from the sidebar's edges, so the
+    /// fill takes the cell's full width.
+    private static let fillInset: CGFloat = 0
     /// How far an iPad sidebar row's content sits in from the system's row
-    /// inset. The selected row's fill is drawn 8pt in from the cell, so
-    /// without this the title and status dot sat only ~12pt inside it;
-    /// this makes it 20pt on both sides. The header moves by the same
-    /// amount, so the heading, the bar and the cards stay in line with
-    /// the chats.
-    private var rowInset: CGFloat { sidebarSelection != nil ? 8 : 0 }
+    /// inset: whatever keeps the title and status dot 20pt inside the
+    /// selected row's fill (the system's own inset gives 20pt from the
+    /// cell). The header moves by the same amount, so the heading, the bar
+    /// and the cards stay in line with the chats.
+    private var rowInset: CGFloat { sidebarSelection != nil ? Self.fillInset : 0 }
     @State private var renaming: HerdrTab?
     @State private var closing: HerdrTab?
     /// The workspace a new Claude tab is starting in.
@@ -219,7 +226,7 @@ struct AgentsHomeView: View {
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
-                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? [], inset: headerGutter) { muteButton($0) }
+                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? [], inset: boxGutter) { muteButton($0) }
                     }
                     if !urgent.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
@@ -236,7 +243,7 @@ struct AgentsHomeView: View {
                                             .buttonStyle(.jelly)
                                     }
                                 }
-                                .padding(.horizontal, headerGutter)
+                                .padding(.horizontal, boxGutter)
                                 .padding(.vertical, 2)
                             }
                             .noScrollEdges()
@@ -335,7 +342,7 @@ struct AgentsHomeView: View {
     private func rowBackground(_ route: String) -> some View {
         if let sidebarSelection {
             if sidebarSelection.wrappedValue == route {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer).padding(.horizontal, 8)
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer).padding(.horizontal, Self.fillInset)
             }
         } else {
             Color.clear
