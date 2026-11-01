@@ -82,7 +82,13 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private var updatingLayout = false
     private var reported: DuoState?
     private var layout: DuoLayout {
-        DuoLayout(size: view.bounds.size, regular: traitCollection.horizontalSizeClass == .regular, book: bookPosture)
+        var size = view.bounds.size
+        #if DEBUG && targetEnvironment(simulator)
+        // ALMA_DEV_DUO_WIDE: an upright iPad simulator laid out as the Duo
+        // held sideways (no simctl command turns a simulator).
+        if ProcessInfo.processInfo.environment["ALMA_DEV_DUO_WIDE"] != nil, size.width < size.height { size = CGSize(width: size.height, height: size.width) }
+        #endif
+        return DuoLayout(size: size, regular: traitCollection.horizontalSizeClass == .regular, book: bookPosture)
     }
     private var wide: Bool { layout.sideBySide }
 
@@ -99,12 +105,14 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         let page = UIColor(Theme.Surface.background)
         view.backgroundColor = page
         split.delegate = self
-        // The system's sidebar glass behind the list, as the iPad's
-        // sidebar has; the hosted views stay clear so it shows through.
-        split.primaryBackgroundStyle = .sidebar
-        listHost.view.backgroundColor = .clear
-        detailHost.view.backgroundColor = .clear
-        primary.view.backgroundColor = .clear
+        // As lody: no sidebar material; every pane paints its own opaque
+        // colour, the same in the split and in the book arrangement (the
+        // material showed as black behind a clear list in the book).
+        split.primaryBackgroundStyle = .none
+        let sidebar = UIColor(Theme.Surface.grouped)
+        listHost.view.backgroundColor = sidebar
+        primary.view.backgroundColor = sidebar
+        detailHost.view.backgroundColor = page
         secondary.view.backgroundColor = page
         split.preferredDisplayMode = .oneBesideSecondary
         split.displayModeButtonVisibility = .never
@@ -119,11 +127,18 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         primary.delegate = self
         primary.interactivePopGestureRecognizer?.delegate = self
         adopt(split)
-        DuoFoldHost.observeHinge(on: view) { [weak self] book in
+        #if DEBUG && targetEnvironment(simulator)
+        // ALMA_DEV_DUO_BOOK: the book posture, without a hinge to fold.
+        let forcedBook = ProcessInfo.processInfo.environment["ALMA_DEV_DUO_BOOK"] != nil
+        if forcedBook { bookPosture = true }
+        #else
+        let forcedBook = false
+        #endif
+        if !forcedBook { DuoFoldHost.observeHinge(on: view) { [weak self] book in
             guard let self, self.bookPosture != book else { return }
             self.bookPosture = book
             self.layoutColumns()
-        }
+        } }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -254,7 +269,6 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
             split.setViewController(secondary, for: .secondary)
         }
         folded = value
-        primary.view.backgroundColor = value ? UIColor(Theme.Surface.background) : .clear
         adopt(value ? foldHost.controller : split)
     }
 

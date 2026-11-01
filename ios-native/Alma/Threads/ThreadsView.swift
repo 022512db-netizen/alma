@@ -252,7 +252,10 @@ struct ThreadsView: View {
         .tint(Theme.accent)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A notification or a menu opens its page while the list is showing.
-        .onChange(of: app.requestedThreadId) { _, _ in if usesSplit && inAgents { openRequestedThread() } }
+        // On a Duo the list can be off screen (an opened-out Duo held
+        // upright hides it), and its own watch for these isn't running.
+        .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inAgents) || Self.folds { openRequestedThread() } }
+        .task { if Self.folds { openRequestedThread() } }
     }
 
     /// The page column: the open page, and the pages stacked over it.
@@ -356,7 +359,12 @@ struct ThreadsView: View {
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         // In an iPad's sidebar the system's glass panel is the background.
-        .background { if !split { Theme.Surface.background.ignoresSafeArea() } }
+        .background {
+            if !split { Theme.Surface.background.ignoresSafeArea() }
+            // A Duo's list paints its own sidebar tone, as lody's does: no
+            // system material behind it to go black in the book posture.
+            else if Self.folds { Theme.Surface.grouped.ignoresSafeArea() }
+        }
         .animation(Motion.snappy, value: layout)
         .onChange(of: layout) { _, _ in Haptics.selection() }
         .task {

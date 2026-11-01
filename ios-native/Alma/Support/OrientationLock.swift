@@ -37,6 +37,8 @@ enum OrientationLock {
 
     static let isDuo: Bool = {
         #if targetEnvironment(simulator)
+        // ALMA_DEV_DUO: an iPad simulator stands in for the Duo opened out.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_DUO"] != nil { return true }
         let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
         #else
         var info = utsname()
