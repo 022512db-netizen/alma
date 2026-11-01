@@ -1,0 +1,322 @@
+// The iPhone Duo's home: the list and the open page in UIKit's own
+// containers, the way the system means a foldable to be laid out. Folded,
+// a collapsed split view (the list, the page pushed over it). Half open as
+// a book, an arrangement that puts the list and the page on either side of
+// the hinge. Flat, a split view with the list beside the page. The same
+// two panes move between the containers, never rebuilt, and on each move
+// they glide from where they were to where they land.
+
+import SwiftUI
+import UIKit
+
+enum DuoLayout: Equatable {
+    case compact, tall, wide, book
+
+    init(size: CGSize, regular: Bool, book: Bool) {
+        if !regular || size.width <= 0 || size.height <= 0 { self = .compact }
+        else if size.width < size.height { self = .tall }
+        else if book { self = .book }
+        else { self = .wide }
+    }
+
+    var sideBySide: Bool { self == .wide || self == .book }
+}
+
+/// What the page's bar needs to know: a way back when the page is pushed
+/// over the list, a sidebar button when the list sits beside it.
+struct DuoState: Equatable {
+    var layout: DuoLayout = .compact
+    var collapsed = true
+    var sidebarShown = true
+}
+
+struct DuoHome<Sidebar: View, Detail: View>: UIViewControllerRepresentable {
+    let list: Sidebar
+    let detail: Detail
+    /// A page is open (the detail column has something to show).
+    let open: Bool
+    /// The page has pages stacked over it: the edge swipe is theirs.
+    let deep: Bool
+    let onPop: () -> Void
+    let onState: (DuoState) -> Void
+    @Environment(AppModel.self) private var app
+
+    private func hosted<V: View>(_ v: V) -> AnyView { AnyView(v.environment(app).tint(Theme.accent)) }
+
+    func makeUIViewController(context: Context) -> DuoHomeController {
+        let c = DuoHomeController(list: hosted(list), detail: hosted(detail))
+        c.onPop = onPop
+        c.onState = onState
+        c.deep = deep
+        c.update(open: open)
+        return c
+    }
+
+    func updateUIViewController(_ c: DuoHomeController, context: Context) {
+        c.listHost.rootView = hosted(list)
+        c.detailHost.rootView = hosted(detail)
+        c.onPop = onPop
+        c.onState = onState
+        c.deep = deep
+        c.update(open: open)
+    }
+}
+
+@MainActor
+final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
+    static weak var current: DuoHomeController?
+    let listHost: UIHostingController<AnyView>
+    let detailHost: UIHostingController<AnyView>
+    var onPop: () -> Void = {}
+    var onState: (DuoState) -> Void = { _ in }
+    var deep = false
+    private let split = UISplitViewController(style: .doubleColumn)
+    private let primary = UINavigationController()
+    private let secondary = UINavigationController()
+    private var open = false
+    private var layoutKey = ""
+    private lazy var foldHost = DuoFoldHost.make { [weak self] in self?.view.setNeedsLayout() }
+    private var folded = false
+    private var bookPosture = false
+    private var foldPlaced = false
+    private var updatingLayout = false
+    private var reported: DuoState?
+    private var layout: DuoLayout {
+        DuoLayout(size: view.bounds.size, regular: traitCollection.horizontalSizeClass == .regular, book: bookPosture)
+    }
+    private var wide: Bool { layout.sideBySide }
+
+    init(list: AnyView, detail: AnyView) {
+        listHost = UIHostingController(rootView: list)
+        detailHost = UIHostingController(rootView: detail)
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        Self.current = self
+        view.backgroundColor = .systemBackground
+        split.delegate = self
+        split.primaryBackgroundStyle = .none
+        split.preferredDisplayMode = .oneBesideSecondary
+        split.displayModeButtonVisibility = .never
+        split.preferredPrimaryColumnWidth = 320
+        primary.setViewControllers([listHost], animated: false)
+        secondary.setViewControllers([detailHost], animated: false)
+        for (controller, column) in zip([primary, secondary], [UISplitViewController.Column.primary, .secondary]) {
+            // The pages draw their own bars (SwiftUI's navigation stacks).
+            controller.setNavigationBarHidden(true, animated: false)
+            split.setViewController(controller, for: column)
+        }
+        primary.delegate = self
+        primary.interactivePopGestureRecognizer?.delegate = self
+        adopt(split)
+        DuoFoldHost.observeHinge(on: view) { [weak self] book in
+            guard let self, self.bookPosture != book else { return }
+            self.bookPosture = book
+            self.layoutColumns()
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        invalidateLayout()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        primary.traitOverrides.horizontalSizeClass = traitCollection.horizontalSizeClass
+        secondary.traitOverrides.horizontalSizeClass = traitCollection.horizontalSizeClass
+        (folded ? foldHost?.controller : split)?.view.frame = view.bounds
+        layoutColumns()
+    }
+
+    /// The page opened or closed: pushed over the list when they share
+    /// the screen, brought out from under an overlaid list otherwise.
+    func update(open next: Bool) {
+        guard next != open else { return }
+        open = next
+        guard isViewLoaded, !folded else { return }
+        if split.isCollapsed { split.show(next ? .secondary : .primary) }
+        else if next, !wide { split.show(.secondary) }
+    }
+
+    func toggleSidebar() {
+        if split.displayMode == .secondaryOnly { split.show(.primary) } else { split.hide(.primary) }
+    }
+
+    func splitViewController(_ svc: UISplitViewController, topColumnForCollapsingToProposedTopColumn proposed: UISplitViewController.Column) -> UISplitViewController.Column {
+        open ? .secondary : .primary
+    }
+
+    func splitViewController(_ svc: UISplitViewController, willChangeTo displayMode: UISplitViewController.DisplayMode) {
+        report(sidebarShown: displayMode != .secondaryOnly)
+    }
+
+    func splitViewControllerDidCollapse(_ svc: UISplitViewController) { report() }
+    func splitViewControllerDidExpand(_ svc: UISplitViewController) { report() }
+
+    /// Back on the list by the edge swipe: the page is closed.
+    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        guard viewController === listHost, open, split.isCollapsed, !folded else { return }
+        open = false
+        onPop()
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        primary.viewControllers.count > 1 && !deep
+    }
+
+    private func report(sidebarShown: Bool? = nil) {
+        guard isViewLoaded else { return }
+        let state = DuoState(layout: layout, collapsed: !folded && split.isCollapsed,
+                             sidebarShown: sidebarShown ?? (split.displayMode != .secondaryOnly))
+        guard state != reported else { return }
+        reported = state
+        DispatchQueue.main.async { [weak self] in self?.onState(state) }
+    }
+
+    private func layoutColumns() {
+        guard isViewLoaded, !updatingLayout else { return }
+        let mode = layout
+        let key = "\(mode):\(split.isCollapsed)"
+        guard key != layoutKey else { report(); return }
+        layoutKey = key
+        updatingLayout = true
+        defer { updatingLayout = false }
+        let useFold = mode == .book && foldHost != nil
+        let frames = useFold != folded ? visiblePaneFrames() : []
+        setFolded(useFold)
+        if folded {
+            placeFoldPanes()
+            animatePaneFrames(from: frames)
+            report()
+            return
+        }
+        split.preferredSplitBehavior = wide ? .tile : .overlay
+        if wide { split.show(.primary) }
+        else if !split.isCollapsed { split.hide(.primary) }
+        animatePaneFrames(from: frames)
+        report()
+    }
+
+    private func invalidateLayout() { layoutKey = ""; if isViewLoaded { view.setNeedsLayout() } }
+
+    private func visiblePaneFrames() -> [(UIView, CGRect)] {
+        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled else { return [] }
+        return [primary, secondary].compactMap { controller in
+            guard controller.view.window != nil, !controller.view.isHidden else { return nil }
+            let frame = controller.view.convert(controller.view.bounds, to: view)
+            return frame.intersects(view.bounds) ? (controller.view, frame) : nil
+        }
+    }
+
+    private func animatePaneFrames(from frames: [(UIView, CGRect)]) {
+        guard !frames.isEmpty else { return }
+        view.layoutIfNeeded()
+        let panes = frames.compactMap { pane, previous -> UIView? in
+            guard pane.window != nil else { return nil }
+            let target = pane.convert(pane.bounds, to: view)
+            guard target.width > 0, target.height > 0 else { return nil }
+            pane.transform = CGAffineTransform(translationX: previous.midX - target.midX, y: previous.midY - target.midY)
+                .scaledBy(x: previous.width / target.width, y: previous.height / target.height)
+            return pane
+        }
+        UIView.animate(withDuration: 0.32, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut, .allowUserInteraction]) {
+            panes.forEach { $0.transform = .identity }
+        }
+    }
+
+    private func setFolded(_ value: Bool) {
+        guard value != folded, let foldHost else { return }
+        release(folded ? foldHost.controller : split)
+        if value {
+            for column in [UISplitViewController.Column.primary, .secondary] { split.setViewController(nil, for: column) }
+        } else {
+            foldHost.show(leading: nil, trailing: nil)
+            foldPlaced = false
+            split.setViewController(primary, for: .primary)
+            split.setViewController(secondary, for: .secondary)
+        }
+        folded = value
+        adopt(value ? foldHost.controller : split)
+    }
+
+    private func placeFoldPanes() {
+        guard let foldHost, !foldPlaced else { return }
+        foldHost.show(leading: primary, trailing: secondary)
+        foldPlaced = true
+    }
+
+    private func adopt(_ controller: UIViewController) {
+        addChild(controller)
+        view.insertSubview(controller.view, at: 0)
+        controller.view.frame = view.bounds
+        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        controller.didMove(toParent: self)
+    }
+
+    private func release(_ controller: UIViewController) {
+        guard controller.parent != nil else { return }
+        controller.willMove(toParent: nil)
+        controller.view.removeFromSuperview()
+        controller.removeFromParent()
+    }
+}
+
+/// The book posture's container: the arrangement view controller, which
+/// splits the window exactly at the hinge.
+@MainActor
+final class DuoFoldHost {
+    let controller: UIViewController
+    private let place: (UIViewController?, UIViewController?) -> Void
+
+    // The arrangement API ships in the iOS 27.1 SDK (Swift 6.4); older
+    // toolchains keep the plain split everywhere.
+    static func make(onLayout: @escaping () -> Void) -> DuoFoldHost? {
+        #if compiler(>=6.4)
+        guard #available(iOS 27.1, *) else { return nil }
+        let arrangement = DuoArrangementController()
+        arrangement.onLayout = onLayout
+        arrangement.view.backgroundColor = .systemBackground
+        arrangement.updateArrangement(.split)
+        return DuoFoldHost(controller: arrangement) { leading, trailing in
+            arrangement.setViewController(leading, for: .primary)
+            arrangement.setViewController(trailing, for: .secondary)
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    static func observeHinge(on view: UIView, onChange: @escaping (Bool) -> Void) {
+        #if compiler(>=6.4)
+        guard #available(iOS 27.1, *) else { return }
+        view.addInteraction(UIHingeInteraction { _, update in
+            onChange(update.hinge?.status == .partiallyOpen)
+        })
+        #endif
+    }
+
+    private init(controller: UIViewController, place: @escaping (UIViewController?, UIViewController?) -> Void) {
+        self.controller = controller
+        self.place = place
+    }
+
+    func show(leading: UIViewController?, trailing: UIViewController?) {
+        place(leading, trailing)
+    }
+}
+
+#if compiler(>=6.4)
+@available(iOS 27.1, *)
+final class DuoArrangementController: UIArrangementViewController {
+    var onLayout: (() -> Void)?
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        onLayout?()
+    }
+}
+#endif
