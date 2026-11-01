@@ -159,7 +159,12 @@ struct ThreadsView: View {
     /// The list's highlighted row on an iPad: the page beside it. Picking
     /// a row opens that page alone, like the phone's list does.
     private var selection: Binding<String?> {
-        Binding(get: { path.first }, set: { id in steady { path = id.map { [$0] } ?? [] } })
+        Binding(get: { path.first }, set: { id in
+            // On a Duo the list lets go of its row as it moves between
+            // containers (folding, unfolding): that is not closing the page.
+            if Self.folds, id == nil { return }
+            steady { path = id.map { [$0] } ?? [] }
+        })
     }
 
     /// The split view's visibility as shown or hidden only. On a pick the
@@ -205,7 +210,7 @@ struct ThreadsView: View {
     }
 
     private var agentSelection: Binding<String?> {
-        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in steady { path = [AgentRoute.home] + (id.map { [$0] } ?? []) } })
+        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in if Self.folds, id == nil { return }; steady { path = [AgentRoute.home] + (id.map { [$0] } ?? []) } })
     }
 
     private var agentsDetailPath: Binding<[String]> {

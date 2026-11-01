@@ -96,9 +96,16 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     override func viewDidLoad() {
         super.viewDidLoad()
         Self.current = self
-        view.backgroundColor = .systemBackground
+        let page = UIColor(Theme.Surface.background)
+        view.backgroundColor = page
         split.delegate = self
-        split.primaryBackgroundStyle = .none
+        // The system's sidebar glass behind the list, as the iPad's
+        // sidebar has; the hosted views stay clear so it shows through.
+        split.primaryBackgroundStyle = .sidebar
+        listHost.view.backgroundColor = .clear
+        detailHost.view.backgroundColor = .clear
+        primary.view.backgroundColor = .clear
+        secondary.view.backgroundColor = page
         split.preferredDisplayMode = .oneBesideSecondary
         split.displayModeButtonVisibility = .never
         split.preferredPrimaryColumnWidth = 320
@@ -157,11 +164,18 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     func splitViewControllerDidCollapse(_ svc: UISplitViewController) { report() }
     func splitViewControllerDidExpand(_ svc: UISplitViewController) { report() }
 
-    /// Back on the list by the edge swipe: the page is closed.
-    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
-        guard viewController === listHost, open, split.isCollapsed, !folded else { return }
-        open = false
-        onPop()
+    /// Back on the list by the edge swipe, and only by it: the page is
+    /// closed. The split view pops and pushes the same stack itself when
+    /// it collapses and expands (the Duo folding and unfolding), and
+    /// that must never read as the reader closing the page.
+    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        guard viewController === listHost, let transition = navigationController.transitionCoordinator,
+              transition.isInteractive else { return }
+        transition.notifyWhenInteractionChanges { [weak self] context in
+            guard let self, !context.isCancelled else { return }
+            self.open = false
+            self.onPop()
+        }
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -240,6 +254,7 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
             split.setViewController(secondary, for: .secondary)
         }
         folded = value
+        primary.view.backgroundColor = value ? UIColor(Theme.Surface.background) : .clear
         adopt(value ? foldHost.controller : split)
     }
 
@@ -279,7 +294,7 @@ final class DuoFoldHost {
         guard #available(iOS 27.1, *) else { return nil }
         let arrangement = DuoArrangementController()
         arrangement.onLayout = onLayout
-        arrangement.view.backgroundColor = .systemBackground
+        arrangement.view.backgroundColor = UIColor(Theme.Surface.background)
         arrangement.updateArrangement(.split)
         return DuoFoldHost(controller: arrangement) { leading, trailing in
             arrangement.setViewController(leading, for: .primary)
