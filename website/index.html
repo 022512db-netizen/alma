@@ -472,6 +472,52 @@
                 color: var(--band-ink);
                 font-weight: 600;
             }
+            .remote {
+                margin-top: 96px;
+                display: grid;
+                grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+                gap: 56px;
+                align-items: center;
+            }
+            .remote-frame {
+                margin: 0;
+                border-radius: 40px;
+                background: var(--phone);
+                padding: 8px;
+                box-shadow: 0 50px 90px -40px rgba(0, 0, 0, 0.7);
+            }
+            .remote-frame img {
+                display: block;
+                width: 100%;
+                height: auto;
+                border-radius: 32px;
+                cursor: zoom-in;
+            }
+            .remote h3 {
+                margin: 10px 0 0;
+                font-size: 32px;
+                line-height: 1.15;
+                font-weight: 600;
+                letter-spacing: -0.02em;
+            }
+            .remote-copy > p {
+                margin: 16px 0 0;
+                font-size: 17px;
+                color: var(--band-muted);
+            }
+            .remote ul {
+                margin: 24px 0 0;
+                padding: 0;
+                list-style: none;
+                display: grid;
+                gap: 10px;
+                font-size: 15px;
+                color: var(--band-faint);
+            }
+            .remote li b {
+                color: var(--band-ink);
+                font-weight: 600;
+            }
             .band-points {
                 margin-top: 88px;
                 padding-top: 48px;
@@ -663,6 +709,10 @@
                 .band-points {
                     grid-template-columns: repeat(2, minmax(0, 1fr));
                 }
+                .remote {
+                    grid-template-columns: minmax(0, 1fr);
+                    gap: 32px;
+                }
                 /* Five phones don't fit side by side: swipe through them. */
                 .phones {
                     display: flex;
@@ -717,6 +767,16 @@
                 }
                 .phone {
                     flex-basis: 72%;
+                }
+                .remote-frame {
+                    border-radius: 24px;
+                    padding: 5px;
+                }
+                .remote-frame img {
+                    border-radius: 19px;
+                }
+                .remote h3 {
+                    font-size: 26px;
                 }
                 .nav-download {
                     display: none;
@@ -933,10 +993,26 @@
                         </figure>
                     </div>
 
+                    <div class="remote">
+                        <figure class="remote-frame">
+                            <img src="assets/site/ios-remote-screen.webp" width="1680" height="773" loading="lazy" alt="Remote Screen on an iPhone held sideways: the Mac's desktop with Alma open, live" data-zoom />
+                        </figure>
+                        <div class="remote-copy">
+                            <p class="eyebrow" data-i18n="ios.rs.eyebrow">Remote Screen</p>
+                            <h3 data-i18n="ios.rs.title">Your Mac's screen, in your hand.</h3>
+                            <p data-i18n="ios.rs.d">See the whole desktop live and drive it from the phone. Turn it sideways and it fills the screen.</p>
+                            <ul>
+                                <li data-i18n="ios.rs.l1"><b>Touch is the mouse.</b> Tap to click, hold to right-click, drag to scroll, pinch to zoom.</li>
+                                <li data-i18n="ios.rs.l2"><b>A real keyboard.</b> Type into whatever has focus, with esc, tab and arrow keys.</li>
+                                <li data-i18n="ios.rs.l3"><b>Talk and paste.</b> Dictate into the Mac; copy on one, paste on the other.</li>
+                            </ul>
+                        </div>
+                    </div>
+
                     <div class="band-points">
                         <div>
-                            <h3 data-i18n="ios.p1.t">Drive your Mac</h3>
-                            <p data-i18n="ios.p1.d">Stream the whole screen, tap and type, dictate, share the clipboard.</p>
+                            <h3 data-i18n="ios.p1.t">Knows when you're needed</h3>
+                            <p data-i18n="ios.p1.d">A notification when an agent asks a question or a reply lands.</p>
                         </div>
                         <div>
                             <h3 data-i18n="ios.p2.t">The Mac's browser, live</h3>
@@ -1121,8 +1197,14 @@
                 'ios.f3': '<b>看清每一步。</b>Codex、Claude Code、pi 的过程都是干净的对话记录。',
                 'ios.f4': '<b>真实终端。</b>按手机宽度折行，带 esc、^C 和方向键。',
                 'ios.f5': '<b>所有对话。</b>和 Mac 上一样的会话和模型。',
-                'ios.p1.t': '操控你的 Mac',
-                'ios.p1.d': '串流整个屏幕，点按、打字、听写，共享剪贴板。',
+                'ios.p1.t': '需要你时会叫你',
+                'ios.p1.d': 'Agent 提问或回复到达时，推送通知提醒你。',
+                'ios.rs.eyebrow': '远程屏幕',
+                'ios.rs.title': 'Mac 的屏幕，握在手里。',
+                'ios.rs.d': '实时看到整个桌面，直接用手机操控。横过来，画面铺满整屏。',
+                'ios.rs.l1': '<b>手指就是鼠标。</b>点按即单击，长按即右键，拖动滚动，双指缩放。',
+                'ios.rs.l2': '<b>真正的键盘。</b>输入到当前焦点处，还有 esc、tab 和方向键。',
+                'ios.rs.l3': '<b>说话与粘贴。</b>对着 Mac 听写；一边复制，另一边粘贴。',
                 'ios.p2.t': '实时查看 Mac 浏览器',
                 'ios.p2.d': '看 Agent 在浏览器里做什么，双指缩放，支持画中画。',
                 'ios.p3.t': '真正的终端',
