@@ -980,10 +980,13 @@ function WorkspaceBar({
 function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: boolean; space: string; onOpen: () => void }) {
     const { t } = useI18n();
     const blocked = c.pane.agentStatus === 'blocked';
+    // What the agent was doing, else where it is; the space stays in the tooltip.
+    const task = latestTask(c.pane, c.title);
     return (
         <button
             type="button"
             onClick={onOpen}
+            title={task ? space : undefined}
             aria-current={active || undefined}
             className={cn(
                 'flex w-full flex-col rounded-[10px] border px-[10px] py-[7px] text-left transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.98]',
@@ -998,7 +1001,7 @@ function NeedsYouCard({ c, active, space, onOpen }: { c: Conversation; active: b
                     {blocked ? t('herdr.sidebar.needsInput') : t('herdr.sidebar.done')}
                 </span>
             </span>
-            <span className="mt-[1px] w-full truncate pl-[18px] text-left text-[11px] leading-[15px] text-foreground/45">{space}</span>
+            <span className="mt-[1px] w-full truncate pl-[18px] text-left text-[11px] leading-[15px] text-foreground/45">{task ?? space}</span>
         </button>
     );
 }
