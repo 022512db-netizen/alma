@@ -138,7 +138,7 @@ struct ComposerView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
+                    .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
                     .overlay {
                         // A dragged photo or file is about to land here.
                         RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous)

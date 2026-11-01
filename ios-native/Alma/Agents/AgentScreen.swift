@@ -755,7 +755,7 @@ struct AgentScreenView: View {
                     .contentTransition(.numericText(value: fontSize.rounded()))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .floatingChrome(Capsule(), interactive: false)
+                    .floatingChrome(Capsule())
                     .padding(.top, 10)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
@@ -814,7 +814,7 @@ struct AgentScreenView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .frame(minHeight: 36)
-                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
+                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
                     if lineFocused {
                         Button {
                             lineFocused = false

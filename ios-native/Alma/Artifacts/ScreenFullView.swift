@@ -142,7 +142,7 @@ struct ScreenFullView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 30)
-            .floatingChrome(Capsule(), interactive: false)
+            .floatingChrome(Capsule())
 
             Spacer(minLength: 0)
 

@@ -251,7 +251,7 @@ struct SubagentDetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
                 .contentShape(Capsule())
-                .floatingChrome(Capsule(), interactive: false)
+                .floatingChrome(Capsule())
             }
             .buttonStyle(.pressable)
             .disabled(model?.resuming == true || !app.status.isOnline)

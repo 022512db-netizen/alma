@@ -245,7 +245,7 @@ struct AgentQueuedStack: View {
                     .lineLimit(3)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .floatingChrome(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: false)
+                    .floatingChrome(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity)))
             }
         }

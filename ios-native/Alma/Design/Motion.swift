@@ -60,7 +60,12 @@ extension ButtonStyle where Self == PressableStyle {
 struct FloatingChrome<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
-    var interactive = true
+    /// Interactive glass answers touches itself: around or inside a Button
+    /// it plays its press and can keep the tap from the button, so a send
+    /// or a pill took several tries (the press showing, nothing sent).
+    /// Buttons get their press from `.pressable`; glass stays still.
+    var interactive = false
+    var enabled = true
 
     // Concrete return type on purpose: an opaque `some View` whose underlying
     // type depends on `#available` crashes in swift_getOpaqueTypeMetadata on
@@ -68,6 +73,7 @@ struct FloatingChrome<S: Shape>: ViewModifier {
     // 26.0 still faults resolving glassEffect's own result type, so glass
     // starts at 26.1 and 26.0 keeps the material.
     func body(content: Content) -> AnyView {
+        if !enabled { return AnyView(content) }
         if #available(iOS 26.1, *) {
             var glass: Glass = .regular
             if let tint { glass = glass.tint(tint) }
@@ -82,8 +88,8 @@ struct FloatingChrome<S: Shape>: ViewModifier {
 }
 
 extension View {
-    func floatingChrome<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = true) -> some View {
-        modifier(FloatingChrome(shape: shape, tint: tint, interactive: interactive))
+    func floatingChrome<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false, when enabled: Bool = true) -> some View {
+        modifier(FloatingChrome(shape: shape, tint: tint, interactive: interactive, enabled: enabled))
     }
 
     /// No edge effect: a strip that scrolls sideways inside a page would
@@ -95,6 +101,17 @@ extension View {
         } else {
             self
         }
+    }
+
+    /// A band pinned over the top of a scroll view. On iOS 26 it is a bar:
+    /// the scroll edge effect runs under it the way it does under the
+    /// toolbar, so rows blur out behind it instead of showing through.
+    /// (AnyView and 26.1 for the reason FloatingChrome gives.)
+    func topBand<Band: View>(@ViewBuilder _ band: () -> Band) -> AnyView {
+        if #available(iOS 26.1, *) {
+            return AnyView(safeAreaBar(edge: .top, spacing: 0, content: band))
+        }
+        return AnyView(safeAreaInset(edge: .top, spacing: 0, content: band))
     }
 
     /// Soft scroll-edge fade under floating chrome instead of a hard line.

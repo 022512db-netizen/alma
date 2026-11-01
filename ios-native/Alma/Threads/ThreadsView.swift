@@ -332,7 +332,7 @@ struct ThreadsView: View {
                 .disabled(!app.status.isOnline)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .topBand {
             // Chrome above the list: the layout switch, and while
             // refreshing, the spinner in the room it opens up. Pulling
             // moves the list underneath, not this.
@@ -342,6 +342,10 @@ struct ThreadsView: View {
                         ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    // Beside a page the band is see-through: the switch is
+                    // glass of its own, like the search field over it.
+                    .padding(split ? 3 : 0)
+                    .floatingChrome(Capsule(), when: split)
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .padding(.top, 2)
                     .padding(.bottom, 6)

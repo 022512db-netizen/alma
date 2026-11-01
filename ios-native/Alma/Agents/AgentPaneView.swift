@@ -624,7 +624,7 @@ private struct AgentChatView: View {
                                 .foregroundStyle(Theme.Text.primary)
                                 .frame(width: 38, height: 38)
                                 // Interactive glass would take the tap.
-                                .floatingChrome(Circle(), interactive: false)
+                                .floatingChrome(Circle())
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.pressable)
@@ -715,7 +715,7 @@ private struct WorkingBar: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .frame(height: 44)
-        .floatingChrome(Capsule(), interactive: false)
+        .floatingChrome(Capsule())
     }
 }
 
@@ -794,7 +794,7 @@ private struct RestartBar: View {
         .frame(minHeight: 28)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .floatingChrome(Capsule(), interactive: false)
+        .floatingChrome(Capsule())
         .padding(.horizontal, Theme.Spacing.gutter)
         .animation(Motion.snappy, value: step)
         .accessibilityElement(children: .combine)
@@ -830,7 +830,7 @@ private struct RestartBar: View {
             }
         }
         .padding(14)
-        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
+        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal, Theme.Spacing.gutter)
     }
 
@@ -1014,7 +1014,7 @@ private struct AgentPromptBanner: View {
         // bottom inset for a pass, and Text then settles on fewer lines.
         .fixedSize(horizontal: false, vertical: true)
         .padding(14)
-        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
+        .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal, Theme.Spacing.gutter)
         .sensoryFeedback(trigger: prompt?.question) { _, new in new == nil ? nil : .warning }
         .sheet(isPresented: $showScreen) {
@@ -1338,7 +1338,7 @@ private struct AgentComposer: View {
                         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         text = typed.isEmpty ? words : typed + " " + words
                     }, sendSymbol: "checkmark", sendLabel: "Use these words")
-                    .floatingChrome(Capsule(), interactive: false)
+                    .floatingChrome(Capsule())
                     .transition(.opacity)
                 } else {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
@@ -1347,7 +1347,7 @@ private struct AgentComposer: View {
                     }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
+                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous))
                 }
                 if showsMic {
                     Button {
@@ -1453,7 +1453,7 @@ private struct AgentComposer: View {
         }
         .accessibilityLabel("Send suggestion: \(suggestion)")
         .accessibilityAction(named: "Edit") { text = suggestion }
-        .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
+        .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, Theme.Spacing.gutter)
     }
 

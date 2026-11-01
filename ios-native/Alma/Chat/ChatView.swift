@@ -535,7 +535,7 @@ struct ChatView: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Theme.Text.primary)
                                 .frame(width: 36, height: 36)
-                                .floatingChrome(Circle(), interactive: false)
+                                .floatingChrome(Circle())
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.pressable)
