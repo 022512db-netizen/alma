@@ -170,16 +170,7 @@ struct ThreadsView: View {
     /// while the list fills the half that swung in. Only once the hinge
     /// is flat does the list glide to its own width; closing glides it
     /// back first, so the page goes back to the outer display as it is.
-    private static let folds: Bool = {
-        #if targetEnvironment(simulator)
-        let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
-        #else
-        var info = utsname()
-        uname(&info)
-        let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
-        #endif
-        return model == "iPhone19,4"
-    }()
+    private static var folds: Bool { OrientationLock.isDuo }
     /// The list and the page in a split view, collapsed or not.
     private var usesSplit: Bool { split || Self.folds }
     /// The page's width on the outer display.
@@ -195,6 +186,25 @@ struct ThreadsView: View {
     @State private var openedAt: Date?
 
     private var holding: Bool { Self.folds && split && !released && foldedWidth > 0 && columns != .detailOnly }
+    /// How firmly the page is held at the folded width while a glide runs:
+    /// 1 held, 0 free.
+    @State private var glideHold: CGFloat?
+    /// The detail column's width as laid out.
+    @State private var detailWidth: CGFloat = 0
+
+    /// The page's own width while the Duo opens or closes. Set on the page
+    /// itself, not left to the column: the split view keeps its sidebar
+    /// no narrower than its own minimum whatever width it is asked for, so
+    /// a held list of 200 came out wider and the page shrank. The page sits
+    /// at the trailing edge, where the outer display was, at the width it
+    /// had there; whatever the column has over is the page's background.
+    private var pageHoldWidth: CGFloat? {
+        guard Self.folds, split, foldedWidth > 0, columns != .detailOnly else { return nil }
+        let h = glideHold ?? (holding ? 1 : 0)
+        guard h > 0 else { return nil }
+        guard detailWidth > 0 else { return foldedWidth }
+        return (detailWidth + (foldedWidth - detailWidth) * h).rounded()
+    }
     private func heldListWidth(_ w: CGFloat) -> CGFloat { min(max(w - foldedWidth, 200), maxListWidth(w)) }
 
     /// Glides the list to `target` by hand: the split view follows a
@@ -209,6 +219,7 @@ struct ThreadsView: View {
             let from = listWidth
             let to = target()
             glideListWidth = from
+            glideHold = thenHold ? 0 : 1
             let clock = ContinuousClock()
             let start = clock.now
             let duration = 0.45
@@ -216,18 +227,21 @@ struct ThreadsView: View {
                 let t = min(1, (clock.now - start) / .seconds(duration))
                 let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
                 glideListWidth = (from + (to - from) * eased).rounded()
+                glideHold = thenHold ? eased : 1 - eased
                 if t >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))
             }
             if Task.isCancelled { return }
             released = !thenHold
             glideListWidth = nil
+            glideHold = nil
         }
     }
 
     private func sizeClassChanged(opened: Bool) {
         glideTask?.cancel()
         glideListWidth = nil
+        glideHold = nil
         guard opened else {
             released = false
             openedAt = nil
@@ -277,6 +291,10 @@ struct ThreadsView: View {
     private var columnsShown: Binding<NavigationSplitViewVisibility> {
         Binding(get: { columns }, set: { v in
             let shown = v != .detailOnly
+            // Folded, the split view is a stack and writes its own idea
+            // of the columns (the page alone while it's on top): kept, it
+            // opened the Duo with the list hidden and the page full-width.
+            if Self.folds, !split { return }
             // Just opened, the split view may decide on its own to hide
             // the list; the half that swung in is the list's.
             if !shown, Self.folds, let t = openedAt, Date.now.timeIntervalSince(t) < 1.5 { return }
@@ -350,40 +368,46 @@ struct ThreadsView: View {
                     .navigationSplitViewColumnWidth(listWidth(in: layoutWidth))
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
                 } detail: {
-                    if inAgents {
-                        NavigationStack(path: agentsDetailPath) {
-                            Group {
-                                if path.count > 1 {
-                                    page(path[1]).id(path[1])
-                                } else {
-                                    ContentUnavailableView {
-                                        Label {
-                                            Text("No agent open")
-                                        } icon: {
-                                            Image("HerdrMark").resizable().scaledToFit().frame(width: 48, height: 48)
+                    Group {
+                        if inAgents {
+                            NavigationStack(path: agentsDetailPath) {
+                                Group {
+                                    if path.count > 1 {
+                                        page(path[1]).id(path[1])
+                                    } else {
+                                        ContentUnavailableView {
+                                            Label {
+                                                Text("No agent open")
+                                            } icon: {
+                                                Image("HerdrMark").resizable().scaledToFit().frame(width: 48, height: 48)
+                                            }
+                                        } description: {
+                                            Text("Pick a chat on the left.")
                                         }
-                                    } description: {
-                                        Text("Pick a chat on the left.")
-                                    }
-                                    .background(Theme.Surface.background.ignoresSafeArea())
-                                }
-                            }
-                            .navigationDestination(for: String.self) { page($0) }
-                        }
-                    } else {
-                        NavigationStack(path: detailPath) {
-                            Group {
-                                if let first = path.first {
-                                    page(first).id(first)
-                                } else {
-                                    ContentUnavailableView("No chat open", systemImage: "bubble.left.and.text.bubble.right",
-                                                           description: Text("Pick a chat, or start a new one."))
                                         .background(Theme.Surface.background.ignoresSafeArea())
+                                    }
                                 }
+                                .navigationDestination(for: String.self) { page($0) }
                             }
-                            .navigationDestination(for: String.self) { page($0) }
+                        } else {
+                            NavigationStack(path: detailPath) {
+                                Group {
+                                    if let first = path.first {
+                                        page(first).id(first)
+                                    } else {
+                                        ContentUnavailableView("No chat open", systemImage: "bubble.left.and.text.bubble.right",
+                                                               description: Text("Pick a chat, or start a new one."))
+                                            .background(Theme.Surface.background.ignoresSafeArea())
+                                    }
+                                }
+                                .navigationDestination(for: String.self) { page($0) }
+                            }
                         }
                     }
+                    .frame(width: pageHoldWidth, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .background(Theme.Surface.background.ignoresSafeArea())
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
                 }
                 // The list stays beside the page, in portrait too, instead
                 // of a panel over it.
