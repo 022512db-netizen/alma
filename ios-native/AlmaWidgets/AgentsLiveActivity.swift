@@ -49,8 +49,7 @@ struct AgentsLiveActivity: Widget {
 /// crops whatever is taller from the top and the bottom alike, so three
 /// agents each take one line; one or two keep the second line for who.
 /// Each row's mark stands in the header icon's column and its title starts
-/// where "Alma" does. The header wears Alma's face in one ink, as the other
-/// apps' cards wear theirs, not the white tile of the app icon.
+/// where "Alma" does.
 private struct LockScreenView: View {
     let state: AgentsActivityAttributes.ContentState
 
@@ -59,11 +58,11 @@ private struct LockScreenView: View {
         let oneLine = rows.count > 2
         VStack(alignment: .leading, spacing: oneLine ? 8 : 10) {
             HStack(spacing: AgentRow.gap) {
-                Image("AlmaGlyph")
+                Image("AlmaMark")
                     .resizable()
                     .interpolation(.high)
                     .frame(width: AgentRow.column, height: AgentRow.column)
-                    .foregroundStyle(.secondary)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 Text("Alma").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Counts(state: state, compact: true)
