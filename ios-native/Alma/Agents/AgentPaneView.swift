@@ -82,18 +82,18 @@ struct AgentPaneView: View {
                 let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
                 if rail {
                     // iPhone Duo stands the bar up along the window's right
-                    // edge, with room to spare: as in Mail, the tools gather
-                    // at its foot, near the thumb and the composer, and the
-                    // view switch stands apart below them, like Mail's
-                    // compose button.
-                    ToolbarItemGroup(placement: .bottomBar) {
+                    // edge, with room to spare: the tools all show, gathered
+                    // at its head under the back button, and the view switch
+                    // stands apart below them. At the foot they sat far
+                    // from the back button and read as a second bar.
+                    ToolbarItemGroup(placement: .topBarTrailing) {
                         tools(agents, pane, roomy: true)
                     }
                     if toggles {
                         if #available(iOS 26.0, *) {
-                            ToolbarSpacer(.fixed, placement: .bottomBar)
+                            ToolbarSpacer(.fixed, placement: .topBarTrailing)
                         }
-                        ToolbarItem(placement: .bottomBar) { viewSwitch(current) }
+                        ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
                     }
                 } else {
                     if toggles {
