@@ -57,6 +57,11 @@ describe('alertWords', () => {
         expect(alertWords(s, s.panes[0], 'hq')).toEqual({ title: 'watch discord', subtitle: 'alma · hq', status: 'Finished' });
         expect(alertWords(s, s.panes[1], '')).toEqual({ title: 'Tab 2', subtitle: 'alma', status: 'Needs your input' });
     });
+
+    it('names the latest task when the host has one, with the tab beside the space', () => {
+        const s = snapshot([{ ...pane('a', 'done'), turnTitle: 'Toast title is the task' }]);
+        expect(alertWords(s, s.panes[0], 'hq')).toEqual({ title: 'Toast title is the task', subtitle: 'watch discord · alma · hq', status: 'Finished' });
+    });
 });
 
 const item = (kind: HerdrChatItem['kind'], text: string | null, tool?: { name: string; summary: string | null; done: boolean }): HerdrChatItem => ({

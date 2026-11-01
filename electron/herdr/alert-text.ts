@@ -5,7 +5,8 @@
  * agent is on (its terminal title); the body says what happened. A
  * terminal title that only names the agent ("Claude Code", "π - folder")
  * is no task and is left out. That title is the session's first ask, so
- * when the latest turn has been named (turn-title.ts) that name is the task.
+ * when the latest turn has been named (turn-title.ts) that name is the whole
+ * title, and the tab moves to the body.
  */
 
 export interface AlertSnapshot {
@@ -27,7 +28,8 @@ export function alertText(change: AlertFacts, snap: AlertSnapshot | null, what: 
     const tab = snap?.tabs?.find(t => t.tab_id === change.tab_id);
     const tabName = tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '';
     const workspace = snap?.workspaces?.find(w => w.workspace_id === change.workspace_id)?.label || '';
-    const task = turnTitle || taskOf(change.agent, change.title);
+    if (turnTitle) return { title: turnTitle, body: [what, tabName, workspace].filter(Boolean).join(' · ') };
+    const task = taskOf(change.agent, change.title);
     const title = [tabName || workspace || agent, task].filter(Boolean).join(' · ');
     // The space only when the tab didn't stand in for it.
     const body = [what, tabName ? workspace : ''].filter(Boolean).join(' · ');

@@ -21,21 +21,24 @@ export function needsYouBetween(before: ReadonlyMap<string, AgentStatus>, s: Her
 
 export interface AlertWords {
     title: string;
-    /** The space (when the tab named the toast) and the computer. */
+    /** The tab (when the latest task named the toast), the space (unless the tab is the title) and the computer. */
     subtitle: string;
     /** What happened: finished, or waiting on the user. */
     status: string;
 }
 
-/** The words of a toast: the tab, where it is, and what happened. */
+/** The words of a toast: the latest task (else the tab), where it is, and what happened. */
 export function alertWords(s: HerdrSnapshot, p: HerdrPane, hostLabel: string): AlertWords {
     const tab = findTab(s, p.tabID);
     const workspace = findWorkspace(s, p.workspaceID)?.label ?? '';
     const tabName = tab ? tab.label || i18n.t('herdr.notify.tab', { n: tab.number }) : '';
+    const status = i18n.t(p.agentStatus === 'blocked' ? 'herdr.notify.needsYou' : 'herdr.notify.finished');
+    const task = p.turnTitle?.trim();
+    if (task) return { title: task, subtitle: [tabName, workspace, hostLabel].filter(Boolean).join(' · '), status };
     return {
         title: tabName || workspace || p.agent || 'herdr',
         subtitle: [tabName ? workspace : '', hostLabel].filter(Boolean).join(' · '),
-        status: i18n.t(p.agentStatus === 'blocked' ? 'herdr.notify.needsYou' : 'herdr.notify.finished'),
+        status,
     };
 }
 
