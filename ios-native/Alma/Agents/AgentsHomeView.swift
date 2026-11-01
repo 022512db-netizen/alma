@@ -53,6 +53,13 @@ struct AgentsHomeView: View {
     /// Padding inside the header's rows: the sidebar clears its insets and
     /// pads its own; a phone already sits at the list's margin.
     private var headerGutter: CGFloat { sidebarSelection != nil ? Theme.Spacing.gutter : 0 }
+    /// How far an iPad sidebar row's content sits in from the system's row
+    /// inset. The selected row's fill is drawn 8pt in from the cell, so
+    /// without this the title and status dot sat only ~12pt inside it;
+    /// this makes it 20pt on both sides. The header moves by the same
+    /// amount, so the heading, the bar and the cards stay in line with
+    /// the chats.
+    private var rowInset: CGFloat { sidebarSelection != nil ? 8 : 0 }
     @State private var renaming: HerdrTab?
     @State private var closing: HerdrTab?
     /// The workspace a new Claude tab is starting in.
@@ -240,11 +247,12 @@ struct AgentsHomeView: View {
                 .textCase(nil)
                 .foregroundStyle(Theme.Text.primary)
                 // The sidebar's headers sit 16pt further in than listRowInsets
-                // clears; pulling back lines the title, the bar and the cards
-                // up with the chats. A phone keeps the list's own header
-                // margin, the one "Chats" and the rows below start at.
+                // clears; pulling back (less the rows' own inset) lines the
+                // title, the bar and the cards up with the chats. A phone
+                // keeps the list's own header margin, the one "Chats" and the
+                // rows below start at.
                 .listRowInsets(sidebarSelection != nil ? EdgeInsets() : nil)
-                .padding(.leading, sidebarSelection != nil ? -16 : 0)
+                .padding(.leading, sidebarSelection != nil ? rowInset - 16 : 0)
                 .padding(.bottom, 4)
             }
         }
@@ -256,6 +264,7 @@ struct AgentsHomeView: View {
                     .onMove(perform: chatSort == .herdr ? { from, to in move(tabs, from: from, to: to) } : nil)
                 if starting == ws.id {
                     StartingRow()
+                        .padding(.horizontal, rowInset)
                         .listRowBackground(Color.clear)
                         .transition(.opacity.combined(with: .offset(y: -6)))
                 }
@@ -301,7 +310,7 @@ struct AgentsHomeView: View {
 
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         let route = route(for: tab, in: snapshot)
-        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true) }
+        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true).padding(.horizontal, rowInset) }
             .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
