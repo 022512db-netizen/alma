@@ -75,6 +75,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     var cwd: String?
     var agent: String?
     var title: String?
+    /// What the session's latest turn was about, named by the Mac's tool model.
+    /// The terminal title is set once, from the session's first message.
+    var turnTitle: String?
     var agentStatus: AgentStatus
     var sessionAgent: String?
     var sessionKind: String?
@@ -88,6 +91,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         cwd = j["cwd"]?.string
         agent = j["agent"]?.string
         title = j["terminal_title_stripped"]?.string
+        turnTitle = j["turn_title"]?.string
         agentStatus = AgentStatus(j["agent_status"])
         sessionAgent = j["agent_session"]?["agent"]?.string
         sessionKind = j["agent_session"]?["kind"]?.string

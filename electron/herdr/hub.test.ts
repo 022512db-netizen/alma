@@ -53,6 +53,27 @@ describe('HerdrHub', () => {
         expect(initial.map(m => m.type)).toEqual(['herdr', 'snapshot']);
     });
 
+    it("sends a pane's latest turn title with its snapshot, again when the title arrives", async () => {
+        vi.useFakeTimers();
+        const hub = new HerdrHub(fakeClient([pane('idle')]));
+        const titles = new Map<string, string>();
+        hub.setPaneExtras(id => (titles.has(id) ? { turn_title: titles.get(id) } : undefined));
+        const got: HerdrHubMessage[] = [];
+        hub.join(m => got.push(m));
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        titles.set('w1:p1', 'Toast fits its text');
+        hub.redecorate();
+        hub.redecorate();
+        hub.stop();
+
+        const snaps = got.filter(m => m.type === 'snapshot').map(m => (m as { snapshot: { panes: Record<string, unknown>[] } }).snapshot.panes[0]);
+        expect(snaps).toHaveLength(2);
+        expect(snaps[0].turn_title).toBeUndefined();
+        expect(snaps[1]).toMatchObject({ terminal_title_stripped: 'Fix the bug', turn_title: 'Toast fits its text' });
+        expect(got.filter(m => m.type === 'status')).toHaveLength(0);
+    });
+
     it('moves to another socket when the first one has no server behind it', async () => {
         vi.useFakeTimers();
         // A stale socket file first, then the one herdr really serves.

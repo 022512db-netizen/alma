@@ -225,6 +225,13 @@ class HerdrService {
     private phoneSeenFile: string;
     private phoneSeen: boolean;
     private readonly turnTitles: TurnTitles | null;
+    /**
+     * Each agent pane's latest turn, named, sent as the pane's `turn_title`:
+     * the phone's agent list shows it under the tab, where the terminal title
+     * still says what the session's first message asked.
+     */
+    private readonly paneTurns = new Map<string, string>();
+    private readonly panesNamed = new Set<string>();
 
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
@@ -244,9 +251,14 @@ class HerdrService {
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
+        this.hub.setPaneExtras(id => {
+            const title = this.paneTurns.get(id);
+            return title ? { turn_title: title } : undefined;
+        });
         this.hub.join(message => {
             if (message.type === 'status') this.statusChanged(message.change);
             if (message.type === 'snapshot') {
+                this.nameNewPanes(message.snapshot);
                 this.activity.update(message.snapshot);
                 this.nameCodexSessions(message.snapshot);
                 this.nameClaudeSessions(message.snapshot);
@@ -334,6 +346,8 @@ class HerdrService {
         // Starting work, give the agent a moment to write the user's message down.
         if (change.to === 'working') this.nameTurnForActivity(change.pane_id, 1_500);
         else if (change.to === 'blocked') this.nameTurnForActivity(change.pane_id, 0);
+        // The list's line follows the turn: named as it starts, again once it ends.
+        this.namePaneTurn(change.pane_id, change.to === 'working' ? 1_500 : 0);
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
         if (this.mutes.has(change.workspace_id, change.tab_id)) return;
@@ -362,6 +376,28 @@ class HerdrService {
             ...alertText(change, snap, what, title),
             ...(prompt ? { actions: 'blocked' as const, screen: prompt.screen } : {}),
         });
+    }
+
+    /** Names the latest turn of agent panes seen for the first time; forgets panes that closed. */
+    private nameNewPanes(snapshot: unknown): void {
+        if (!this.turnTitles) return;
+        const panes = (snapshot as { panes?: { pane_id: string; agent?: string | null }[] } | null)?.panes ?? [];
+        const ids = new Set(panes.map(p => p.pane_id));
+        for (const id of this.panesNamed) if (!ids.has(id)) this.panesNamed.delete(id);
+        for (const id of this.paneTurns.keys()) if (!ids.has(id)) this.paneTurns.delete(id);
+        for (const p of panes) if (p.agent && !this.panesNamed.has(p.pane_id)) this.namePaneTurn(p.pane_id, 0);
+    }
+
+    private namePaneTurn(paneId: string, delayMs: number): void {
+        if (!this.turnTitles) return;
+        this.panesNamed.add(paneId);
+        setTimeout(() => {
+            void this.turnTitle(paneId, 20_000).then(title => {
+                if (!title || this.paneTurns.get(paneId) === title || !this.panesNamed.has(paneId)) return;
+                this.paneTurns.set(paneId, title);
+                this.hub.redecorate();
+            });
+        }, delayMs);
     }
 
     /** Names the panes the Live Activity lists (they may have been at work before it began). */

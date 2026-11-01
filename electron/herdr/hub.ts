@@ -88,6 +88,9 @@ const DEBOUNCE_MS = 80;
 export class HerdrHub {
     private snapshotJson: string | null = null;
     private snapshot: unknown = null;
+    /** The last snapshot as herdr gave it, before `paneExtras` were added. */
+    private raw: Record<string, unknown> | null = null;
+    private paneExtras: ((paneId: string) => Record<string, unknown> | undefined) | null = null;
     private status = new Map<string, string>();
     private online = false;
     private backendsOnline = { herdr: false, core: false };
@@ -135,6 +138,16 @@ export class HerdrHub {
         const initial: HerdrHubMessage[] = [{ type: 'herdr', online: this.online, reason: this.offlineReason }];
         if (this.snapshot) initial.push({ type: 'snapshot', snapshot: this.snapshot });
         return { initial, leave: () => this.listeners.delete(listener) };
+    }
+
+    /** Adds fields of Alma's own to each pane of the snapshots sent out, e.g. the latest turn's title. */
+    setPaneExtras(extras: (paneId: string) => Record<string, unknown> | undefined): void {
+        this.paneExtras = extras;
+    }
+
+    /** Sends the snapshot again because a pane's extras changed. */
+    redecorate(): void {
+        if (this.raw && this.online) this.apply(this.raw);
     }
 
     currentSnapshot(): unknown {
@@ -188,7 +201,9 @@ export class HerdrHub {
         }
     }
 
-    private apply(snap: Record<string, unknown>): void {
+    private apply(raw: Record<string, unknown>): void {
+        this.raw = raw;
+        const snap = this.decorate(raw);
         const json = JSON.stringify(snap);
         const changed = json !== this.snapshotJson;
         const first = this.snapshotJson === null;
@@ -221,6 +236,16 @@ export class HerdrHub {
 
         if (changed) this.broadcast({ type: 'snapshot', snapshot: snap });
         for (const change of changes) this.broadcast({ type: 'status', change });
+    }
+
+    private decorate(raw: Record<string, unknown>): Record<string, unknown> {
+        const extras = this.paneExtras;
+        if (!extras || !Array.isArray(raw.panes)) return raw;
+        const panes = (raw.panes as SnapPane[]).map(p => {
+            const more = extras(p.pane_id);
+            return more ? { ...p, ...more } : p;
+        });
+        return { ...raw, panes };
     }
 
     private setOnline(on: boolean, reason?: string): void {
