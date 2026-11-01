@@ -46,13 +46,13 @@ export interface HerdrActivityPush extends HerdrActivityToken {
 interface Snap {
     workspaces?: { workspace_id: string; label?: string | null }[];
     tabs?: { tab_id: string; label?: string | null; number?: number }[];
-    panes?: { pane_id: string; tab_id: string; workspace_id: string; agent?: string | null; agent_status?: string | null }[];
+    panes?: { pane_id: string; tab_id: string; workspace_id: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null }[];
 }
 
 /**
  * The same rule the phone draws its first state with (AgentsActivity.swift).
- * `turns` names each pane's latest turn (turn-title.ts): the title is the
- * tab, then what the agent is on now.
+ * `turns` names each pane's latest turn (turn-title.ts), as does the pane's
+ * own `turn_title`: the title is what the agent is on now, else the tab.
  */
 export function activityState(snapshot: unknown, turns?: ReadonlyMap<string, string>): HerdrActivityState {
     const snap = (snapshot ?? {}) as Snap;
@@ -63,7 +63,7 @@ export function activityState(snapshot: unknown, turns?: ReadonlyMap<string, str
         const tab = snap.tabs?.find(t => t.tab_id === p.tab_id);
         const agent = p.agent ?? '';
         return {
-            title: [tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '', turns?.get(p.pane_id) ?? ''].filter(Boolean).join(' · ').slice(0, TITLE_MAX),
+            title: (turns?.get(p.pane_id) || p.turn_title || (tab ? tab.label || `Tab ${tab.number ?? ''}`.trim() : '')).slice(0, TITLE_MAX),
             workspace: snap.workspaces?.find(w => w.workspace_id === p.workspace_id)?.label || '',
             agent: agent ? agent.charAt(0).toUpperCase() + agent.slice(1) : '',
             status: p.agent_status ?? 'idle',

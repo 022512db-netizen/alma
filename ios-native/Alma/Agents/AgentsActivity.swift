@@ -19,7 +19,7 @@ extension AgentsActivityAttributes.ContentState {
         let top = blocked.first ?? working.first
         func row(_ p: HerdrPane) -> Agent {
             Agent(
-                title: snap.tab(p.tabID)?.displayName ?? "",
+                title: Self.title(of: p, in: snap),
                 workspace: snap.workspace(p.workspaceID)?.label ?? "",
                 agent: p.agent?.capitalized ?? "",
                 status: p.agentStatus.rawValue
@@ -30,10 +30,16 @@ extension AgentsActivityAttributes.ContentState {
             blocked: blocked.count,
             workspace: top.flatMap { snap.workspace($0.workspaceID)?.label } ?? "",
             agent: top?.agent?.capitalized ?? "",
-            title: top.flatMap { snap.tab($0.tabID)?.displayName } ?? "",
+            title: top.map { Self.title(of: $0, in: snap) } ?? "",
             status: top?.agentStatus.rawValue ?? "idle",
             agents: (blocked + working).prefix(Self.listed).map(row)
         )
+    }
+
+    /// What the agent is on now (its latest turn, named by the Mac), else its tab.
+    private static func title(of p: HerdrPane, in snap: HerdrSnapshot) -> String {
+        if let turn = p.turnTitle, !turn.isEmpty { return turn }
+        return snap.tab(p.tabID)?.displayName ?? ""
     }
 }
 

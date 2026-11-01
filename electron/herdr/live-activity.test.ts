@@ -30,10 +30,16 @@ describe('activityState', () => {
         expect(activityState(null)).toMatchObject({ working: 0, blocked: 0, status: 'idle', agents: [] });
     });
 
-    it('names a pane after its latest turn, behind the tab', () => {
+    it('names a pane after its latest turn, in place of the tab', () => {
         const state = activityState(snap(['working', 'blocked']), new Map([['p1', '通知标题用最新一轮']]));
-        expect(state.title).toBe('fix tests · 通知标题用最新一轮');
+        expect(state.title).toBe('通知标题用最新一轮');
         expect(state.agents[1].title).toBe('Tab 1');
+    });
+
+    it("takes the latest turn from the snapshot's panes too", () => {
+        const s = snap(['working']) as { panes: Record<string, unknown>[] };
+        s.panes[0].turn_title = 'Live Activity 显示任务简介';
+        expect(activityState(s).title).toBe('Live Activity 显示任务简介');
     });
 });
 
@@ -53,7 +59,7 @@ describe('HerdrLiveActivity', () => {
         la.setTurnTitle('p0', 'Fix the build');
         la.setTurnTitle('p0', 'Fix the build'); // unchanged: nothing more
         expect(sent).toHaveLength(2);
-        expect((sent[1].payload.aps as { 'content-state': { title: string } })['content-state'].title).toBe('Tab 1 · Fix the build');
+        expect((sent[1].payload.aps as { 'content-state': { title: string } })['content-state'].title).toBe('Fix the build');
     });
 
     it('pushes changes, holds a burst back and ends with the agents', () => {
