@@ -232,11 +232,16 @@ struct HerdrToolCall: Hashable, Sendable {
 
 struct HerdrChatItem: Identifiable, Hashable, Sendable {
     /// `recap`: Claude Code's summary of where an idle session stands.
-    enum Kind: String, Sendable { case user, assistant, thinking, tool, notice, recap }
+    /// `teammate`: a message an agent-teams teammate sent to this (lead) session.
+    enum Kind: String, Sendable { case user, assistant, thinking, tool, notice, recap, teammate }
 
     var id: String
     var kind: Kind
     var text: String?
+    /// `teammate`: who sent it.
+    var from: String?
+    /// `teammate`: the sender's one-line summary, if any.
+    var summary: String?
     var images: [HerdrImage]
     var tool: HerdrToolCall?
     /// A message the user sent while the agent was working, which it took
@@ -261,6 +266,8 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
         self.id = id
         self.kind = kind
         text = j["text"]?.string
+        from = j["from"]?.string
+        summary = j["summary"]?.string
         images = (j["images"]?.array ?? []).compactMap(HerdrImage.init)
         tool = j["tool"].flatMap(HerdrToolCall.init)
         queued = j["queued"]?.bool ?? false

@@ -14,6 +14,7 @@ struct AgentChatItemView: View {
         case .tool: if let tool = item.tool { AgentToolCard(tool: tool) }
         case .notice: NoticeView(text: item.text ?? "")
         case .recap: RecapView(text: item.text ?? "")
+        case .teammate: TeammateView(item: item)
         }
     }
 }
@@ -162,7 +163,7 @@ extension HerdrChatItem {
         case .user: paths = images.map(\.url) + HerdrMedia.imagePaths(in: text ?? "")
         case .assistant: paths = HerdrMedia.imagePaths(in: text ?? "")
         case .tool: paths = tool?.resultImages.map(\.url) ?? []
-        case .thinking, .notice, .recap: paths = []
+        case .thinking, .notice, .recap, .teammate: paths = []
         }
         return paths.map(HerdrMedia.url(for:))
     }
@@ -325,6 +326,57 @@ private struct RecapView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// A message an agent-teams teammate sent to this session: one line until
+/// tapped, as Claude Code's own view shows it.
+private struct TeammateView: View {
+    let item: HerdrChatItem
+    @State private var open = false
+
+    private var text: String { (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var preview: String {
+        if let s = item.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { return s }
+        return text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "bubble.left")
+                        .font(.caption)
+                        .foregroundStyle(Theme.Text.secondary)
+                    Text(verbatim: "Message from @\(item.from ?? "?")")
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Text(open ? "" : preview)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                MarkdownText(text: text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
+        }
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
