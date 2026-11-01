@@ -337,7 +337,7 @@ struct SlashCommand: Equatable {
         args = m.2.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
     }
 
-    var symbol: String { name == "/loop" ? "arrow.trianglehead.2.clockwise" : "command" }
+    var symbol: String { name == "/loop" ? "infinity" : "command" }
     var kind: String? { name == "/loop" ? "Recurring" : nil }
 }
 
