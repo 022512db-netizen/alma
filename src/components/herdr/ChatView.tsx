@@ -372,7 +372,8 @@ export function ChatView({
                                                             <SubagentList key="subagents" backend={store.backend} paneID={pane.id} subagents={subagents} />
                                                         )}
                                                     </AnimatePresence>
-                                                    <div className="flex items-center gap-2">
+                                                    {/* Stretched, so the pill stands exactly as tall as the working bar. */}
+                                                    <div className="flex items-stretch gap-2">
                                                         <AnimatePresence initial={false} mode="popLayout">
                                                             {subagents.length > 0 && (
                                                                 <SubagentPill

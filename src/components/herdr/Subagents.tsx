@@ -119,7 +119,7 @@ function SubagentFace({ size, phase = 0 }: { size: number; phase?: number }) {
     );
 }
 
-/** A small pill beside the working bar: her face and how many are at work. A click opens the list. */
+/** A small pill beside the working bar, as tall as it: her face and how many are at work. A click opens the list. */
 export function SubagentPill({ count, expanded, onToggle }: { count: number; expanded: boolean; onToggle: () => void }) {
     const { t } = useI18n();
     return (
@@ -135,7 +135,7 @@ export function SubagentPill({ count, expanded, onToggle }: { count: number; exp
             exit={{ opacity: 0, scale: 0.4, transition: LEAVE }}
             style={{ transformOrigin: '0% 50%' }}
             className={cn(
-                'flex h-[38px] shrink-0 items-center gap-1 rounded-full border border-border/70 bg-background/95 pr-3 pl-2 shadow-sm backdrop-blur',
+                'flex shrink-0 items-center gap-1 rounded-full only:min-h-[38px] border border-border/70 bg-background/95 pr-3 pl-2 shadow-sm backdrop-blur',
                 'transition-[background-color,transform] duration-150 ease-out hover:bg-muted/60 active:scale-[0.96]',
                 expanded && 'bg-muted/60'
             )}
