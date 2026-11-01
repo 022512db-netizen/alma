@@ -7,6 +7,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import type { HerdrBackend } from './backend';
+import { herdrHosts } from './hosts';
 
 export interface SimulatorDevice {
     udid: string;
@@ -34,6 +35,8 @@ const INITIAL: SimulatorLiveState = { phase: 'connecting', name: null, width: 0,
 
 const RTC_ATTEMPTS = 3;
 const VIDEO_WATCHDOG_MS = 5_000;
+/** A socket that closes this soon after the tunnel moved was closed by the move. */
+const REDIAL_WINDOW_MS = 3_000;
 const PHASES: SimulatorPhase[] = ['booting', 'waiting', 'live', 'gone', 'error'];
 
 export type SimulatorInput =
@@ -67,6 +70,9 @@ export class SimulatorLive {
     private attempts = 0;
     private reconnects = 0;
     private timers = new Set<ReturnType<typeof setTimeout>>();
+    private retry: ReturnType<typeof setTimeout> | null = null;
+    private kickedAt = 0;
+    private unredial: () => void;
     private watchdog: ReturnType<typeof setTimeout> | null = null;
     private closed = false;
 
@@ -74,6 +80,22 @@ export class SimulatorLive {
         private readonly backend: HerdrBackend,
         private readonly udid: string
     ) {
+        this.unredial = herdrHosts.onRedial(backend.hostId, () => this.redial());
+        this.connect();
+    }
+
+    /**
+     * The tunnel came back or moved between the relay and the LAN: a socket
+     * waiting out its backoff dials now, and one the switch is closing
+     * redials without waiting.
+     */
+    private redial(): void {
+        if (this.closed || this.state.phase === 'gone') return;
+        this.kickedAt = Date.now();
+        if (this.ws || !this.retry) return;
+        clearTimeout(this.retry);
+        this.retry = null;
+        this.reconnects = 0;
         this.connect();
     }
 
@@ -121,7 +143,11 @@ export class SimulatorLive {
             // A simulator that was shut down stays shut down.
             if (this.state.phase === 'gone') return;
             this.set({ phase: this.state.phase === 'error' ? 'error' : 'connecting', video: false, stream: null });
-            this.later(Math.min(8, 1.6 ** this.reconnects++) * 1000, () => this.connect());
+            const delay = Date.now() - this.kickedAt < REDIAL_WINDOW_MS ? 0 : Math.min(8, 1.6 ** this.reconnects++) * 1000;
+            this.retry = setTimeout(() => {
+                this.retry = null;
+                if (!this.closed) this.connect();
+            }, delay);
         };
     }
 
@@ -248,6 +274,9 @@ export class SimulatorLive {
         this.closed = true;
         for (const t of this.timers) clearTimeout(t);
         this.timers.clear();
+        if (this.retry) clearTimeout(this.retry);
+        this.retry = null;
+        this.unredial();
         this.stopRTC(true);
         const ws = this.ws;
         this.ws = null;

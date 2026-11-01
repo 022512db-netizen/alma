@@ -48,6 +48,7 @@ class HostsRegistry {
     private state: HostsState = { ready: false, hosts: [], canRemember: false, selected: readSelected() };
     private listeners = new Set<() => void>();
     private stores = new Map<string, AgentsStore>();
+    private redials = new Map<string, Set<() => void>>();
     private base: string | null = null;
     private token = '';
     private loading: Promise<void> | null = null;
@@ -61,6 +62,14 @@ class HostsRegistry {
         void this.load();
         return () => this.listeners.delete(fn);
     };
+
+    /** Called whenever the host's tunnel comes back or moves between the relay and the LAN. */
+    onRedial(id: string, fn: () => void): () => void {
+        const set = this.redials.get(id) ?? new Set();
+        this.redials.set(id, set);
+        set.add(fn);
+        return () => set.delete(fn);
+    }
 
     private set(patch: Partial<HostsState>): void {
         this.state = { ...this.state, ...patch };
@@ -111,7 +120,10 @@ class HostsRegistry {
         hosts[i] = { ...hosts[i], status };
         this.set({ hosts });
         // The tunnel came back, or moved between the relay and the LAN: redial now rather than after a backoff.
-        if (status.state === 'ready' && (before?.state !== 'ready' || before.route !== status.route)) this.stores.get(id)?.kick();
+        if (status.state === 'ready' && (before?.state !== 'ready' || before.route !== status.route)) {
+            this.stores.get(id)?.kick();
+            for (const fn of this.redials.get(id) ?? []) fn();
+        }
         this.watchHealth(id, status);
     }
 
