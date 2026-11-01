@@ -77,6 +77,9 @@ final class SimulatorLiveModel {
     @ObservationIgnored private var framesThisSecond = 0
     @ObservationIgnored private var fpsTimer: Task<Void, Never>?
     @ObservationIgnored private var lastMoveAt: TimeInterval = 0
+    @ObservationIgnored private var redial: UUID?
+    @ObservationIgnored private var backoff: Task<Void, Never>?
+    @ObservationIgnored private var redialedAt: Date = .distantPast
 
     init(app: AppModel, device: SimulatorDevice) {
         self.app = app
@@ -88,6 +91,7 @@ final class SimulatorLiveModel {
     func start() {
         guard socketLoop == nil, let backend = app.api?.backend else { return }
         lastError = nil
+        redial = app.onRedial { [weak self] in self?.tunnelMoved() }
         socketLoop = Task { [weak self, udid = device.udid] in
             var attempt = 0
             while !Task.isCancelled {
@@ -109,8 +113,18 @@ final class SimulatorLiveModel {
                 rtcAttempts = 0
                 if state == "gone" { return }
                 state = "connecting"
+                // A socket closed by the tunnel moving redials straight away.
+                if Date.now.timeIntervalSince(redialedAt) < 3 {
+                    redialedAt = .distantPast
+                    attempt = 0
+                    continue
+                }
                 attempt += 1
-                try? await Task.sleep(for: .seconds(min(8.0, pow(1.6, Double(attempt - 1)))))
+                let delay = min(8.0, pow(1.6, Double(attempt - 1)))
+                let wait = Task { try? await Task.sleep(for: .seconds(delay)) }
+                backoff = wait
+                await wait.value
+                backoff = nil
             }
         }
         fpsTimer = Task { [weak self] in
@@ -123,7 +137,17 @@ final class SimulatorLiveModel {
         }
     }
 
+    /// The tunnel came back or moved between the relay and the LAN: a socket
+    /// waiting out its backoff dials now.
+    private func tunnelMoved() {
+        redialedAt = .now
+        backoff?.cancel()
+    }
+
     func stop() {
+        if let redial { app.removeRedial(redial) }
+        redial = nil
+        backoff?.cancel()
         socketLoop?.cancel()
         socketLoop = nil
         fpsTimer?.cancel()

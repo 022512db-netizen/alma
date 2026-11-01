@@ -40,8 +40,20 @@ final class AppModel {
             // Off the relay and onto the Mac's own network: worth a word.
             if route == .direct, lastRoute == .relay { movedToLocal = .now }
             lastRoute = route
+            for fn in redialers.values { fn() }
         }
     }
+    /// Live sockets that redial the moment the tunnel comes back or moves
+    /// between the relay and the LAN, rather than after their backoff.
+    @ObservationIgnored private var redialers: [UUID: @MainActor () -> Void] = [:]
+
+    func onRedial(_ fn: @escaping @MainActor () -> Void) -> UUID {
+        let id = UUID()
+        redialers[id] = fn
+        return id
+    }
+
+    func removeRedial(_ id: UUID) { redialers[id] = nil }
     /// The road before the last one, through the gaps of a switch.
     @ObservationIgnored private var lastRoute: TunnelRoute?
     /// When the tunnel last moved from the relay onto the local network;
