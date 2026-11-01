@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ipcPath } from './client';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
 import { HerdrCoreSource, claudeArg, isClaudeCommand, isCoreCall, parseEtime, parsePs, rawKeys, seenTerminals, type ProcessInfo } from './core-source';
@@ -107,6 +108,22 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(fg(['vim', 'claude.md']))).toBeNull();
     });
 
+    it("names Herdr.app's agents as the old herdr does", () => {
+        const app = (name: string) => coreAgentOf(term('t1', { status: { app: name, state: 'idle' } }));
+        expect(app('github-copilot')).toBe('copilot');
+        expect(app('kiro-cli')).toBe('kiro');
+        expect(app('agy')).toBe('agy');
+        expect(app('qodercli')).toBe('qodercli');
+        expect(app('cursor-agent')).toBe('cursor');
+        for (const name of ['grok', 'hermes', 'amp', 'kimi', 'mastracode', 'droid', 'opencode']) expect(app(name)).toBe(name);
+        expect(app('zsh')).toBeNull();
+        const fg = (argv: string[]) => coreAgentOf(term('t1', { foreground: { argv } }));
+        expect(fg(['cursor-agent'])).toBe('cursor');
+        expect(fg(['kiro-cli', 'chat'])).toBe('kiro');
+        expect(fg(['copilot'])).toBe('copilot');
+        expect(fg(['happy', 'gemini'])).toBe('gemini');
+    });
+
     it('knows the agent happy or Claude Code Router runs, and not their other commands', () => {
         const fg = (argv: string[]) => term('t1', { foreground: { pid: 1, name: path.basename(argv[0]), argv } });
         expect(coreAgentOf(fg(['happy']))).toBe('claude');
@@ -172,6 +189,7 @@ class FakeCore {
     doc: { value: HerdrAppLayout | null; version: number } = { value: null, version: 0 };
     calls: { method: string; params: Record<string, unknown> }[] = [];
     typed: string[] = [];
+    screen = '';
     private server: net.Server;
     private next = 1;
 
@@ -179,12 +197,15 @@ class FakeCore {
         this.server = net.createServer(conn => this.serve(conn));
     }
 
-    listen = () => new Promise<void>(r => this.server.listen(this.socket, r));
+    // On Windows, the pipe named after the path, as herdr-core does there.
+    listen = () => new Promise<void>(r => this.server.listen(ipcPath(this.socket), r));
     close = () => new Promise<void>(r => this.server.close(() => r()));
 
     private serve(conn: net.Socket): void {
         let buf: Buffer = Buffer.alloc(0);
         let framed = false;
+        // A watcher hangs up as soon as it has the screen.
+        conn.on('error', () => {});
         conn.on('data', (chunk: Buffer) => {
             buf = Buffer.concat([buf, chunk]);
             if (!framed) {
@@ -206,9 +227,22 @@ class FakeCore {
                 if (f.channel === 0) {
                     const req = JSON.parse(f.payload.toString());
                     this.calls.push({ method: req.method, params: req.params });
-                    conn.write(
-                        encodeFrame(0, 0, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { channel: 7, terminal: req.params.terminal } })))
-                    );
+                    const t = this.terminals.get(String(req.params.terminal));
+                    if (!t) {
+                        conn.write(
+                            encodeFrame(
+                                0,
+                                0,
+                                Buffer.from(
+                                    JSON.stringify({ jsonrpc: '2.0', id: req.id, error: { code: -32000, message: 'no terminal', data: { kind: 'not_found' } } })
+                                )
+                            )
+                        );
+                        continue;
+                    }
+                    conn.write(encodeFrame(0, 0, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { channel: 7, terminal: t } }))));
+                    // A watcher is sent the screen redrawn first.
+                    if (req.params.observe) conn.write(encodeFrame(7, 0, Buffer.from(this.screen)));
                 } else if (f.type === 0) {
                     this.typed.push(f.payload.toString());
                 } else if (f.type === 2) {
@@ -229,7 +263,7 @@ class FakeCore {
             case 'terminal.get':
                 return t ? ok(t) : fail('not_found');
             case 'terminal.read':
-                return ok({ text: 'hello\n', complete: true });
+                return t ? ok({ text: 'hello\n', complete: true }) : fail('not_found');
             case 'terminal.send':
                 // hc turns a prompt away from a program waiting on its own question.
                 if (t?.status?.state === 'blocked') return fail('blocked');
@@ -319,37 +353,44 @@ describe('HerdrCoreSource', () => {
         expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'conf1234-0000' } })]);
     });
 
-    it('finds the session of a Claude a wrapper started, by who started whom, even beside another Claude in the folder', async () => {
-        const sessions = path.join(dir, '.claude', 'sessions');
-        fs.mkdirSync(sessions, { recursive: true });
-        // This test is the wrapper hc reports; the Claude it started is a child of it.
-        const child = spawn('sleep', ['30'], { stdio: 'ignore' });
-        try {
-            fs.writeFileSync(path.join(sessions, `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: 'kid12345-0000', cwd: '/work/app' }));
-            // A Claude in the same folder under no terminal's processes.
-            fs.writeFileSync(path.join(sessions, `${process.ppid}.json`), JSON.stringify({ pid: process.ppid, sessionId: 'far12345-0000', cwd: '/work/app' }));
-            const labels = { 'herdr.space': 'sp1' };
-            const fg = (pid: number) => ({ pid, name: 'claude-wrapper', argv: ['claude'], cwd: '/work/app' });
-            core.terminals.set('t1', claude('t1', { labels, foreground: fg(process.pid) }));
-            core.terminals.set('t2', claude('t2', { labels, foreground: fg(8) }));
-            await vi.waitFor(
-                async () => {
-                    const snap = await source.snapshot();
-                    expect(snap.panes).toEqual(
-                        expect.arrayContaining([
-                            expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'kid12345-0000' } }),
-                            expect.objectContaining({ pane_id: 'hc:t2', agent_session: { agent: 'claude', kind: 'id', value: 'far12345-0000' } }),
-                        ])
-                    );
-                },
-                { timeout: 4_000, interval: 300 }
-            );
-        } finally {
-            child.kill();
+    // Who started whom comes from ps, which Windows hasn't got.
+    it.skipIf(process.platform === 'win32')(
+        'finds the session of a Claude a wrapper started, by who started whom, even beside another Claude in the folder',
+        async () => {
+            const sessions = path.join(dir, '.claude', 'sessions');
+            fs.mkdirSync(sessions, { recursive: true });
+            // This test is the wrapper hc reports; the Claude it started is a child of it.
+            const child = spawn('sleep', ['30'], { stdio: 'ignore' });
+            try {
+                fs.writeFileSync(path.join(sessions, `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: 'kid12345-0000', cwd: '/work/app' }));
+                // A Claude in the same folder under no terminal's processes.
+                fs.writeFileSync(
+                    path.join(sessions, `${process.ppid}.json`),
+                    JSON.stringify({ pid: process.ppid, sessionId: 'far12345-0000', cwd: '/work/app' })
+                );
+                const labels = { 'herdr.space': 'sp1' };
+                const fg = (pid: number) => ({ pid, name: 'claude-wrapper', argv: ['claude'], cwd: '/work/app' });
+                core.terminals.set('t1', claude('t1', { labels, foreground: fg(process.pid) }));
+                core.terminals.set('t2', claude('t2', { labels, foreground: fg(8) }));
+                await vi.waitFor(
+                    async () => {
+                        const snap = await source.snapshot();
+                        expect(snap.panes).toEqual(
+                            expect.arrayContaining([
+                                expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'kid12345-0000' } }),
+                                expect.objectContaining({ pane_id: 'hc:t2', agent_session: { agent: 'claude', kind: 'id', value: 'far12345-0000' } }),
+                            ])
+                        );
+                    },
+                    { timeout: 4_000, interval: 300 }
+                );
+            } finally {
+                child.kill();
+            }
         }
-    });
+    );
 
-    describe('a Claude under a wrapper', () => {
+    describe.skipIf(process.platform === 'win32')('a Claude under a wrapper', () => {
         let procs: Map<number, ProcessInfo>;
         const now = Date.now();
         const proc = (pid: number, ppid: number, command: string, age = 10_000) => procs.set(pid, { ppid, start: now - age, command });
@@ -500,6 +541,29 @@ describe('HerdrCoreSource', () => {
             { terminal: 't1', text: 'go on' },
         ]);
         expect(await source.call('pane.get', { pane_id: 'hc:t1' }, 1_000)).toMatchObject({ pane: { agent: 'claude', foreground_cwd: '/work/app' } });
+    });
+
+    it("reads a screen's colors from what an attach draws, since hc reads text only", async () => {
+        core.terminals.set('t1', claude('t1', { cols: 20, rows: 2 }));
+        core.screen = '\x18\x1b[!p\x1b[?1049h\x1b[H\x1b[2Jold\r\n\x1b[1;31m⏺\x1b[0m hi\x1b(B\r\n\x1b[38;5;0m❯\x1b[0m\x1b[3;3H\x1b[>4;2m\x1b]2;title\x07';
+        expect(await source.call('pane.read', { pane_id: 'hc:t1', source: 'visible', format: 'ansi' }, 1_000)).toEqual({
+            read: { pane_id: 'hc:t1', text: '\x1b[0;1;31m⏺\x1b[0m hi\n\x1b[0;38;5;0m❯\x1b[0m' },
+        });
+        expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ terminal: 't1', history: 0, observe: true });
+        // Scrolled back: the history stays.
+        expect(await source.call('pane.read', { pane_id: 'hc:t1', format: 'ansi', lines: 50 }, 1_000)).toMatchObject({
+            read: { text: expect.stringMatching(/^old\n/) },
+        });
+    });
+
+    it("calls a gone terminal a pane that's no longer open, as the old herdr does", async () => {
+        for (const [method, params] of [
+            ['pane.read', { pane_id: 'hc:t9' }],
+            ['pane.read', { pane_id: 'hc:t9', format: 'ansi' }],
+            ['pane.layout', { pane_id: 'hc:t9' }],
+            ['agent.prompt', { target: 'hc:t9', text: 'hi' }],
+        ] as const)
+            await expect(source.call(method, params, 1_000)).rejects.toMatchObject({ code: 'pane_not_found' });
     });
 
     it('types raw text over an attach at the terminal size', async () => {

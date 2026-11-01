@@ -194,6 +194,77 @@ export class HerdrCoreClient {
     }
 
     /**
+     * The terminal's screen as it is drawn, colors and all: what a watch-only
+     * attach sends first (the screen redrawn, with `history` lines of
+     * scrollback above it), and the terminal's size. `terminal.read` gives
+     * the text alone.
+     */
+    observe(terminal: string, history = 0, timeoutMs = 3_000): Promise<{ data: string; cols: number; rows: number }> {
+        return new Promise((resolve, reject) => {
+            const conn = net.createConnection(ipcPath(this.socket));
+            let stage: 'hello' | 'attach' | 'screen' = 'hello';
+            let lines = '';
+            let frames: Buffer = Buffer.alloc(0);
+            let channel = 0;
+            let size = { cols: 80, rows: 24 };
+            const screen: Buffer[] = [];
+            let quiet: ReturnType<typeof setTimeout> | null = null;
+            let settled = false;
+            const finish = (err: Error | null) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                if (quiet) clearTimeout(quiet);
+                if (channel) conn.write(encodeFrame(channel, FRAME_CLOSE, Buffer.alloc(0)));
+                conn.destroy();
+                if (err) reject(err);
+                else resolve({ data: Buffer.concat(screen).toString('utf8'), ...size });
+            };
+            const timer = setTimeout(() => (screen.length ? finish(null) : finish(new HerdrRpcError('timeout', 'reading the screen timed out'))), timeoutMs);
+            conn.on('connect', () => conn.write(JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'hello', params: { framed: true, generation: 1 } }) + '\n'));
+            conn.on('data', (chunk: Buffer) => {
+                if (stage === 'hello') {
+                    lines += chunk.toString('latin1');
+                    const nl = lines.indexOf('\n');
+                    if (nl < 0) return;
+                    const reply = JSON.parse(Buffer.from(lines.slice(0, nl), 'latin1').toString('utf8'));
+                    if (reply.error || !reply.result?.framed) return finish(rpcError(reply.error ?? { message: 'herdr-core would not frame' }));
+                    frames = Buffer.from(lines.slice(nl + 1), 'latin1');
+                    stage = 'attach';
+                    // Watch only: never types or resizes, so the size asked for doesn't matter.
+                    const attach = { jsonrpc: '2.0', id: 1, method: 'terminal.attach', params: { terminal, cols: 80, rows: 24, history, observe: true } };
+                    conn.write(encodeFrame(0, FRAME_DATA, Buffer.from(JSON.stringify(attach))));
+                } else {
+                    frames = Buffer.concat([frames, chunk]);
+                }
+                const { frames: got, rest } = decodeFrames(frames);
+                frames = rest;
+                for (const f of got) {
+                    if (stage === 'attach' && f.channel === 0 && f.type === FRAME_DATA) {
+                        const reply = JSON.parse(f.payload.toString('utf8'));
+                        if (reply.id !== 1) continue;
+                        if (reply.error) return finish(rpcError(reply.error));
+                        channel = Number(reply.result?.channel);
+                        if (!channel) return finish(new HerdrRpcError('error', 'herdr-core gave no channel'));
+                        const t = reply.result?.terminal as { cols?: number; rows?: number } | undefined;
+                        size = { cols: t?.cols || 80, rows: t?.rows || 24 };
+                        stage = 'screen';
+                    } else if (stage === 'screen' && f.channel === channel) {
+                        if (f.type === FRAME_CLOSE) return finish(null);
+                        if (f.type !== FRAME_DATA) continue;
+                        screen.push(f.payload);
+                        // The redraw is one write; whatever follows closely is the program drawing on.
+                        if (quiet) clearTimeout(quiet);
+                        quiet = setTimeout(() => finish(null), 15);
+                    }
+                }
+            });
+            conn.on('error', err => finish(new HerdrRpcError('herdr_unavailable', err.message)));
+            conn.on('close', () => finish(screen.length ? null : new HerdrRpcError('herdr_unavailable', 'herdr-core closed the connection')));
+        });
+    }
+
+    /**
      * Types `data` into a terminal as a person at a keyboard would: raw
      * bytes, no Enter added, any script. hc's own `terminal.send` always
      * presses Enter and `terminal.keys` takes key names only, so this

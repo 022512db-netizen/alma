@@ -18,6 +18,7 @@ import {
     type CoreTerminal,
     type HerdrAppLayout,
 } from './core-snapshot';
+import { renderRepaint } from './core-screen';
 import { piSessionIn } from './pi-session';
 import { claudeProcessConfigDirsAsync } from './transcript';
 
@@ -656,6 +657,17 @@ export class HerdrCoreSource {
     // MARK: The old herdr's methods
 
     async call(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+        try {
+            return await this.callCore(method, params, timeoutMs);
+        } catch (err) {
+            // hc names a gone terminal `not_found`; the clients know the old herdr's word for it.
+            if (err instanceof HerdrRpcError && err.code === 'not_found' && (/terminal/i.test(err.message) || /^(pane|agent)\./.test(method)))
+                throw new HerdrRpcError('pane_not_found', `pane ${String(params.pane_id ?? '')} is no longer open`);
+            throw err;
+        }
+    }
+
+    private async callCore(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
         const pane = typeof params.pane_id === 'string' ? fromCoreId(params.pane_id) : '';
         switch (method) {
             case 'ping':
@@ -664,6 +676,11 @@ export class HerdrCoreSource {
             case 'pane.read': {
                 // `lines`: history above the screen, so a viewer can scroll back.
                 const lines = typeof params.lines === 'number' && params.lines > 0 ? Math.min(Math.floor(params.lines), 5000) : 0;
+                if (params.format === 'ansi') {
+                    // hc reads text only; the colors are in what an attach draws.
+                    const screen = await this.client.observe(pane, lines, timeoutMs);
+                    return { read: { pane_id: params.pane_id, text: renderRepaint(screen.data, screen.cols, lines ? undefined : screen.rows) } };
+                }
                 const r = (await this.client.call('terminal.read', { terminal: pane, lines }, timeoutMs)) as { text?: string };
                 return { read: { pane_id: params.pane_id, text: r?.text ?? '' } };
             }

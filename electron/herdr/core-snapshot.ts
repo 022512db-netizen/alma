@@ -54,7 +54,58 @@ export interface AgentSession {
 export const SPACE_LABEL = 'herdr.space';
 export const TAB_LABEL = 'herdr.tab';
 
-const AGENTS = new Set(['claude', 'codex', 'pi', 'opencode', 'gemini', 'amp', 'droid', 'cursor-agent', 'qwen', 'kimi', 'goose', 'crush']);
+/** Agents by the names the old herdr gives them. */
+const AGENTS = new Set([
+    'claude',
+    'codex',
+    'pi',
+    'opencode',
+    'gemini',
+    'amp',
+    'droid',
+    'cursor',
+    'copilot',
+    'kiro',
+    'agy',
+    'qodercli',
+    'qwen',
+    'kimi',
+    'grok',
+    'hermes',
+    'mastracode',
+    'devin',
+    'cline',
+    'kilo',
+    'omp',
+    'letta',
+    'goose',
+    'crush',
+]);
+/**
+ * Herdr.app's names for them (its status `app`) and their programs' names,
+ * where those differ from the old herdr's.
+ */
+const ALIASES: Record<string, string> = {
+    'claude-code': 'claude',
+    'github-copilot': 'copilot',
+    'cursor-agent': 'cursor',
+    'kiro-cli': 'kiro',
+    antigravity: 'agy',
+    'antigravity-cli': 'agy',
+    qoder: 'qodercli',
+    'kilo-code': 'kilo',
+    kilocode: 'kilo',
+    'open-code': 'opencode',
+    open_code: 'opencode',
+    'qwen-code': 'qwen',
+    'gemini-cli': 'gemini',
+    'kimi-cli': 'kimi',
+    'grok-cli': 'grok',
+};
+const agentNamed = (name: string): string | null => {
+    const n = ALIASES[name] ?? name;
+    return AGENTS.has(n) ? n : null;
+};
 const RUNTIMES = new Set(['node', 'bun', 'deno', 'python', 'python3']);
 /** What runs a package by name, and their subcommands that do. */
 const LAUNCHERS = new Set(['npx', 'bunx', 'pnpx', 'pnpm', 'yarn', 'dlx', 'exec', 'x']);
@@ -76,7 +127,8 @@ function wrappedAgent(wrapper: string, next: string | undefined): string | null 
     if (wrapper === 'ccr') return next === 'code' ? 'claude' : null;
     if (wrapper !== 'happy') return undefined;
     if (!next) return 'claude';
-    if (AGENTS.has(next)) return next;
+    const named = agentNamed(next);
+    if (named) return named;
     return /^(daemon|auth|doctor|notify|logout|connect|install|uninstall|help|version)$/.test(next) ? null : 'claude';
 }
 
@@ -91,8 +143,8 @@ export function coreAgentOf(t: CoreTerminal): string | null {
     const app = t.status?.app?.toLowerCase();
     if (app) {
         if (app.startsWith('claude')) return 'claude';
-        const word = app.split(/[-_ ]/)[0];
-        if (AGENTS.has(word)) return word;
+        const named = agentNamed(app) ?? agentNamed(app.split(/[-_ ]/)[0]);
+        if (named) return named;
     }
     const argv = t.foreground?.argv?.length ? t.foreground.argv : (t.argv ?? []);
     for (const arg of argv.slice(0, 6)) {
@@ -104,7 +156,8 @@ export function coreAgentOf(t: CoreTerminal): string | null {
         // A package by name, or ccr's script run by node.
         const pkg = arg.replace(/(?<=.)@[^/@]*$/, '');
         const base = PACKAGES[pkg] ?? (/[\\/]claude-code-router[\\/]/.test(arg) ? 'ccr' : path.basename(arg).replace(/\.(js|mjs|cjs|exe)$/, ''));
-        if (AGENTS.has(base)) return base;
+        const named = agentNamed(base);
+        if (named) return named;
         const wrapped = wrappedAgent(
             base,
             argv.slice(argv.indexOf(arg) + 1).find(a => !a.startsWith('-'))
