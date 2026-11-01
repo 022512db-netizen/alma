@@ -101,14 +101,16 @@ struct RouteBadge: ViewModifier {
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .topTrailing) {
+        content.overlay {
             if let route = app.shownRoute {
-                // Inside the screen's top right corner: the "display"
-                // glyph's frame is 3.5pt thick on the right, 2.5pt on top.
+                // Shown on the computer's screen, centred in it: one glyph,
+                // not a sticker pressed against the frame. The screen's
+                // middle is 1.5pt above the "display" glyph's, its stand
+                // taking the bottom.
                 Image(systemName: route == .direct ? "wifi" : "globe")
-                    .font(.system(size: 6, weight: .bold))
+                    .font(.system(size: 7, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .offset(x: -3.5, y: 3.5)
+                    .offset(y: -1.5)
                     .transition(.opacity)
                     .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
             }
