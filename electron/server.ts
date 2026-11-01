@@ -15,7 +15,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { macDisplayName, mobilePairingKey } from './mobile-identity';
+import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName } from './mobile-identity';
 import imageSize from 'image-size';
 import JSZip from 'jszip';
 import { app, BrowserWindow, powerMonitor } from 'electron';
@@ -15100,6 +15100,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 });
             }
 
+            // The "Device name" setting: /api/health answers with it at once,
+            // and the relay syncs below re-register under it when it changed.
+            setCustomDeviceName(mergedSettings.deviceName);
+
             // Sync mobile relay client if its settings changed
             if (mergedSettings.mobileRelay) {
                 this.syncMobileRelayFromSettings();
@@ -15125,6 +15129,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return res.status(404).json({ error: 'No settings found to reset' });
             }
             invalidateNetworkSettingsCache();
+            setCustomDeviceName(undefined);
             // Windows shell preference may have changed — re-resolve on next spawn.
             try {
                 const raw = databaseService.getSettings();
@@ -26435,6 +26440,9 @@ Never:
                     // Start WeChat bot if enabled
                     this.initializeWeixinBot();
 
+                    // The user's "Device name", before anything advertises this computer.
+                    this.applyDeviceNameFromSettings();
+
                     // Start mobile relay client if enabled
                     this.syncMobileRelayFromSettings();
 
@@ -31807,6 +31815,8 @@ ${result.logs}
             pairingLink,
             hasToken: !!registrationKey,
             accountEmail,
+            // The Device name field shows the automatic name as its placeholder.
+            autoDeviceName: autoDeviceName(),
             state: status.state,
             lastError: status.lastError,
             connectedAt: status.connectedAt,
@@ -31843,11 +31853,23 @@ ${result.logs}
 
     private mobileRelayAppliedConfig: string | null = null;
 
+    private applyDeviceNameFromSettings(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
+            setCustomDeviceName(settings?.deviceName);
+        } catch {
+            setCustomDeviceName(undefined);
+        }
+    }
+
     private syncMobileRelayFromSettings(): void {
         try {
             const cfg = this.readMobileRelaySettings();
             const shouldRun = cfg.enabled && cfg.serverUrl.length > 0 && cfg.connectCode.length > 0;
-            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption]) : null;
+            // The name is in the key so renaming this computer re-registers under the new one.
+            const deviceName = macDisplayName();
+            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption, deviceName]) : null;
             if (key === this.mobileRelayAppliedConfig) return;
 
             if (this.mobileRelay) {
@@ -31872,7 +31894,7 @@ ${result.logs}
                 connectCode: cfg.connectCode,
                 registrationKey: cfg.registrationKey,
                 localPort: this.port,
-                deviceName: os.hostname(),
+                deviceName,
                 e2eEncryption: cfg.e2eEncryption,
                 lan: () => this.lanDirect?.candidates() ?? null,
                 onPushResult: frame => mobilePush?.handleResult(frame),
@@ -32077,7 +32099,8 @@ ${result.logs}
 
     private syncTeamRelay(cfg: TeamHostSettings): void {
         const { serverUrl, registrationKey, shouldRun } = this.teamRelayConfig(cfg);
-        const key = shouldRun ? JSON.stringify([serverUrl, cfg.relayCode, registrationKey, cfg.port]) : null;
+        const deviceName = `team:${macDisplayName()}`;
+        const key = shouldRun ? JSON.stringify([serverUrl, cfg.relayCode, registrationKey, cfg.port, deviceName]) : null;
         if (key === this.teamRelayAppliedConfig) return;
         if (this.teamRelay) {
             this.teamRelay.stop();
@@ -32095,7 +32118,7 @@ ${result.logs}
             connectCode: cfg.relayCode,
             registrationKey,
             localPort: cfg.port,
-            deviceName: `team:${os.hostname()}`,
+            deviceName,
             e2eEncryption: false,
             // The invite link exists only while the tunnel is up — tell the
             // Team page the moment that changes (after the browser sign-in

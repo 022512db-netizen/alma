@@ -22,6 +22,7 @@ import { claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { PiSessionFinder } from './pi-session';
 import { paneFilePath } from './files';
+import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
@@ -502,7 +503,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     const svc = (service = new HerdrService(options));
 
     app.get('/api/herdr/info', async (_req: Request, res: Response) => {
-        const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: os.hostname().replace(/\.(local|lan)$/, '') };
+        const info: Record<string, unknown> = { online: svc.hub.isOnline(), host: macDisplayName() };
         if (!svc.hub.isOnline()) info.offline_reason = svc.hub.whyOffline();
         try {
             info.herdr = await svc.call('ping', {}, 3_000);

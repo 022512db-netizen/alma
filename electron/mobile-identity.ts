@@ -6,6 +6,9 @@
  * notification to the pairing it came from (`mobilePairingKey`). The key is
  * a hash of the connect code, never the code itself: notifications travel
  * through Apple.
+ *
+ * The name is the user's "Device name" setting (Settings → Remote Access)
+ * when set, and the machine's own name otherwise.
  */
 
 import crypto from 'crypto';
@@ -18,11 +21,22 @@ export function mobilePairingKey(connectCode: string | null | undefined): string
     return crypto.createHash('sha256').update(code).digest('hex').slice(0, 16);
 }
 
-let cachedName: string | null = null;
+/** Longest name we advertise; a pasted paragraph would break every list it appears in. */
+export const MAX_DEVICE_NAME_LENGTH = 60;
+
+/** The custom name if it has any visible characters, else the automatic one. */
+export function resolveDeviceName(custom: unknown, auto: string): string {
+    if (typeof custom !== 'string') return auto;
+    const trimmed = custom.replace(/\s+/g, ' ').trim().slice(0, MAX_DEVICE_NAME_LENGTH).trim();
+    return trimmed || auto;
+}
+
+let cachedAutoName: string | null = null;
+let customName: string | null = null;
 
 /** "yetone's MacBook Pro" rather than "Yetones-MacBook-Pro.local". */
-export function macDisplayName(): string {
-    if (cachedName) return cachedName;
+export function autoDeviceName(): string {
+    if (cachedAutoName) return cachedAutoName;
     let name = '';
     if (process.platform === 'darwin') {
         try {
@@ -31,6 +45,21 @@ export function macDisplayName(): string {
             // No ComputerName set; the host name below still names this Mac.
         }
     }
-    cachedName = name || os.hostname().replace(/\.local$/i, '');
-    return cachedName;
+    cachedAutoName = name || os.hostname().replace(/\.(local|lan)$/i, '');
+    return cachedAutoName;
+}
+
+/**
+ * Apply the "Device name" setting. Empty or missing clears it, so the name
+ * falls back to the automatic one. Also forgets the cached automatic name,
+ * which picks up a ComputerName changed since launch.
+ */
+export function setCustomDeviceName(name: unknown): void {
+    customName = resolveDeviceName(name, '') || null;
+    cachedAutoName = null;
+}
+
+/** The name phones and other devices see for this computer. */
+export function macDisplayName(): string {
+    return customName ?? autoDeviceName();
 }

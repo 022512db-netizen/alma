@@ -9,7 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AppSettings, APIServerInfo } from '@/types';
 import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink, Monitor, X } from 'lucide-react';
-import { useI18n } from '@/hooks';
+import { useI18n, useSettings } from '@/hooks';
 
 // The official relay + the community web app that mints access tokens for it.
 const DEFAULT_RELAY_URL = 'https://relay.alma.now';
@@ -45,6 +45,80 @@ interface RelayStatus {
     phones?: PairedPhonesStatus;
     /** Linux only: a firewall that likely keeps the phone off the LAN-direct port. */
     lanFirewall?: { name: 'ufw' | 'firewalld'; port: number } | null;
+    /** The machine's own name, shown when no Device name is set. */
+    autoDeviceName?: string;
+}
+
+/** Must match MAX_DEVICE_NAME_LENGTH in electron/mobile-identity.ts. */
+const MAX_DEVICE_NAME_LENGTH = 60;
+
+/**
+ * The name phones and other devices see for this computer. Saved on its own
+ * (not through the window's Save button) so the relay re-registers under it
+ * at once; empty falls back to the machine's own name.
+ */
+function DeviceNameField({ autoName }: { autoName: string | undefined }) {
+    const { t } = useI18n();
+    const { settings, updateSettings } = useSettings();
+    const stored = settings?.deviceName ?? '';
+    const [value, setValue] = useState(stored);
+    const [saving, setSaving] = useState(false);
+    const [saved, setSaved] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        setValue(stored);
+    }, [stored]);
+
+    const dirty = value.trim() !== stored.trim();
+
+    const save = async () => {
+        if (!dirty || saving) return;
+        setSaving(true);
+        setError(null);
+        try {
+            await updateSettings({ deviceName: value.trim() });
+            setSaved(true);
+            setTimeout(() => setSaved(false), 2000);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div className="space-y-2">
+            <label htmlFor="remote-device-name" className="block text-left text-sm font-medium">
+                {t('settings.mobileRelay.deviceName', 'Device name')}
+            </label>
+            <div className="flex items-center gap-2">
+                <Input
+                    id="remote-device-name"
+                    value={value}
+                    maxLength={MAX_DEVICE_NAME_LENGTH}
+                    onChange={e => {
+                        setValue(e.target.value);
+                        setSaved(false);
+                    }}
+                    onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) void save();
+                    }}
+                    placeholder={autoName}
+                    className="flex-1"
+                    spellCheck={false}
+                />
+                <Button size="sm" variant="outline" onClick={() => void save()} disabled={!dirty || saving}>
+                    {saving ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : saved ? <Check size={14} className="mr-1.5" /> : null}
+                    {saved ? t('settings.mobileRelay.deviceNameSaved', 'Saved') : t('settings.mobileRelay.deviceNameSave', 'Save')}
+                </Button>
+            </div>
+            <p className="text-left text-xs text-muted-foreground">
+                {t('settings.mobileRelay.deviceNameHint', 'How your phone and other devices list this computer. Leave empty to use the name from the system.')}
+            </p>
+            {error && <p className="text-left text-xs text-destructive">{error}</p>}
+        </div>
+    );
 }
 
 interface PairedPhonesStatus {
@@ -331,6 +405,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                 </p>
 
                 <div className="space-y-4">
+                    <DeviceNameField autoName={status?.autoDeviceName} />
                     {window.almaRemoteHandoff && (
                         <div className="space-y-3 rounded-md border border-border p-3">
                             <div className="text-sm font-medium">{t('remoteHandoff.title')}</div>
