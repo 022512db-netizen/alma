@@ -426,9 +426,13 @@ export function mediaPath(ref: string): string {
     return `/api/herdr/file?path=${encodeURIComponent(ref)}`;
 }
 
-/** Absolute image paths mentioned in a piece of text, for showing screenshots an agent talks about. */
+/**
+ * Absolute image paths mentioned in a piece of text, for showing screenshots an agent talks about.
+ * A path may follow any punctuation ("全开：/tmp/a.png") but not a word or another path, and "//"
+ * is a URL's, not a path; CJK punctuation ends one.
+ */
 export function imagePathsIn(text: string): string[] {
-    const re = /(?:^|[\s`(["'])(\/[^\s`)\]"']+\.(?:png|jpe?g|gif|webp|heic))/gi;
+    const re = /(?:^|[^A-Za-z0-9_./~\\-])(~?\/(?!\/)[^\s`)\]"'<>，。；、！？）」》]+\.(?:png|jpe?g|gif|webp|heic))(?![A-Za-z0-9_-]|\.[A-Za-z0-9])/gi;
     const seen = new Set<string>();
     const out: string[] = [];
     for (const m of text.matchAll(re)) {

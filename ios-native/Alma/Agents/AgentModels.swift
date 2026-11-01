@@ -322,9 +322,11 @@ enum HerdrMedia {
     }
 
     /// Absolute image paths mentioned in a piece of text, for showing the
-    /// screenshots an agent talks about.
+    /// screenshots an agent talks about. A path may follow any punctuation
+    /// ("全开：/tmp/a.png") but not a word or another path, and "//" is a
+    /// URL's, not a path; CJK punctuation ends one.
     static func imagePaths(in text: String) -> [String] {
-        let pattern = /(?:^|[\s`(\["'])(\/[^\s`)\]"']+\.(?:png|jpe?g|gif|webp|heic))/.ignoresCase()
+        let pattern = /(?:^|[^A-Za-z0-9_.\/~\\-])(~?\/(?!\/)[^\s`)\]"'<>，。；、！？）」》]+\.(?:png|jpe?g|gif|webp|heic))(?![A-Za-z0-9_-]|\.[A-Za-z0-9])/.ignoresCase()
         var seen = Set<String>()
         return text.matches(of: pattern).compactMap { m in
             let p = String(m.output.1)
