@@ -1,76 +1,97 @@
 ---
 name: video-reader
-description: Read, watch, and listen to video/audio files. Use Gemini for native video understanding, or extract key frames + Whisper transcription as fallback. Use when a user sends a video/audio and asks about its content, what's in it, what someone said, etc.
+description: Read, watch, and listen to video/audio files. Default is a local pipeline (speech-to-text transcript + ffmpeg contact sheets + targeted high-res frames) that uploads nothing; Gemini native video understanding (`alma video analyze`) when the user agrees to upload or the task needs motion across frames. Use when a user sends a video/audio and asks about its content, what's in it, what someone said, etc.
 tools: [Bash]
 ---
 
 # Video Reader Skill
 
-## Primary Method: Gemini Native Video Understanding
+Two routes. Pick one per the decision flow below; don't run both by reflex.
 
-### 🚨 MANDATORY: Use `alma video analyze` for ALL video tasks. DO NOT use ffmpeg frame extraction unless `alma video analyze` explicitly fails. Frame extraction is a LAST RESORT, not a default.
-
-**Always use this** — Gemini can understand video natively (visual + audio).
-
-```bash
-# Analyze a video with Gemini (uploads to Gemini Files API)
-alma video analyze "/path/to/video.mp4" "Describe what's happening in this video"
-
-# Custom prompts
-alma video analyze "/path/to/video.mp4" "What language are they speaking? Summarize what they said"
-alma video analyze "/path/to/video.mp4" "Is this video funny? Why?"
-alma video analyze "/path/to/video.mp4" "Transcribe all spoken words in this video"
-```
-
-This uses Gemini's native multimodal video input — no frame extraction needed. Works with mp4, mov, webm, avi, mkv, m4v, 3gp. Max file size: 2GB.
-
-**When to use Gemini:**
-- Any video understanding task
-- "What's in this video", "What did they say", "Summarize this"
-- Best quality results — sees motion, hears audio, understands context
-
-## Fallback Method: Frame Extraction + Whisper
-
-Use this if Gemini fails (no Google provider, API error, unsupported format):
-
-```bash
-# Get video info
-ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of json "$VIDEO_PATH"
-
-# Extract key frames (1 per second, max 12 frames)
-OUTDIR=/tmp/alma-frames-$(date +%s)
-mkdir -p "$OUTDIR"
-DURATION=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$VIDEO_PATH" | cut -d. -f1)
-FPS_RATE=$(echo "scale=2; 12 / $DURATION" | bc 2>/dev/null || echo "1")
-if (( $(echo "$FPS_RATE > 1" | bc -l 2>/dev/null || echo 0) )); then FPS_RATE=1; fi
-ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" -vf "fps=$FPS_RATE,scale=720:-1" -frames:v 12 "$OUTDIR/frame_%02d.jpg"
-ls "$OUTDIR"
-```
-
-### Audio Transcription (Whisper)
-
-```bash
-# Extract audio
-ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" -vn -acodec pcm_s16le -ar 16000 -ac 1 "/tmp/alma-audio-$(date +%s).wav"
-
-# Transcribe
-whisper "/tmp/alma-audio.wav" --model turbo --output_format txt --output_dir /tmp/alma-whisper
-cat /tmp/alma-whisper/*.txt
-```
-
-### Thumbnail Grid (quick overview)
-
-```bash
-ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" \
-  -vf "fps=1/$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$VIDEO_PATH" | awk '{printf "%.1f", $1/9}'),scale=320:-1,tile=3x3" \
-  -frames:v 1 "$OUTDIR/grid.jpg"
-```
+- **Local pipeline** — transcript + contact sheets + targeted frames. Nothing leaves the machine. Works without a Google provider.
+- **Gemini native** — `alma video analyze` uploads the file to the Gemini Files API. Sees motion and hears audio together, but the video leaves the machine and costs tokens (about 1 frame/second for the whole file).
 
 ## Decision Flow
 
-1. **ALWAYS**: Use `alma video analyze` (Gemini native) — this is the ONLY correct first choice
-2. **ONLY if `alma video analyze` returns an error**: Fall back to frame extraction + Whisper
-3. **Audio only** ("what did they say"): Can use Whisper directly
-4. **Always clean up**: `rm -rf "$OUTDIR" /tmp/alma-whisper /tmp/alma-audio*.wav`
+1. **The user agreed to upload, or the question is about motion across frames** (how something moves, what happens between two moments, a fast action that stills can't show) → `alma video analyze`.
+2. **Otherwise — the default, a private video, or no Google provider** → the local pipeline.
+3. **Audio only** ("what did they say", an audio file) → just the transcript step of the local pipeline.
+4. If the local pipeline can't answer (no speech-to-text tool and the answer is in the audio, or the question really needs motion), say so and ask before uploading with `alma video analyze`.
+5. If `alma video analyze` fails (no Google provider, API error, unsupported format), fall back to the local pipeline.
 
-⚠️ **NEVER skip step 1.** Frame extraction loses motion, audio, and context. Gemini native video understanding is dramatically better. If you find yourself writing `ffmpeg` or `ffprobe` for video analysis WITHOUT first trying `alma video analyze`, you are doing it wrong.
+## Local Pipeline
+
+Work in a temp dir and clean it up at the end:
+
+```bash
+WORK=$(mktemp -d /tmp/alma-video-XXXXXX)
+ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of json "$VIDEO"
+```
+
+`ffprobe` tells you the duration and whether there is an audio stream at all. No audio stream → skip the transcript.
+
+### 1. Transcript (find where things are said)
+
+```bash
+ffmpeg -v error -i "$VIDEO" -vn -ac 1 -ar 16000 "$WORK/audio.wav"
+```
+
+Then transcribe `$WORK/audio.wav` with a speech-to-text tool **already on this machine**. Alma doesn't ship one, so resolve it — don't assume `whisper` exists:
+
+1. A tool named in memory, USER.md or earlier in the conversation → use it, with the options recorded there.
+2. Otherwise look for a common one: `command -v whisper whisper-cli whisper-cpp mlx_whisper mlx-qwen3-asr faster-whisper 2>/dev/null`.
+3. None found → tell the user no speech-to-text tool is set up, suggest one for their machine (e.g. `pip install openai-whisper`, or an MLX build on Apple Silicon), and ask whether to install it or to upload with `alma video analyze`. Don't fail silently, and don't install anything without asking.
+
+Ask for timestamped output (JSON/SRT/VTT) so you can jump to moments. Examples — adapt to the tool you found:
+
+```bash
+whisper "$WORK/audio.wav" --model turbo --output_format json --output_dir "$WORK"
+mlx-qwen3-asr "$WORK/audio.wav" --language Chinese --output-format json
+```
+
+Notes:
+- A domain hint (`--initial_prompt`, `--context`, …) helps a lot with names and jargon, especially in Chinese. But on a video with no speech it can be "heard" as speech — if a hinted transcript looks suspiciously on-topic, re-run without the hint.
+- Music-only or silent videos are common: the information is in on-screen text. A near-empty transcript means "read the frames", not "nothing there".
+- Timestamps are segment boundaries, not word-level alignment.
+
+### 2. Contact sheets (overview of the picture)
+
+Sample frames across the whole video and tile them with the time printed on each cell, then Read the sheets. Several dozen frames in 2–3 sheets cost far fewer image tokens than separate frames.
+
+```bash
+DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$VIDEO")
+# one frame every STEP seconds, ~48 frames total, at least 1s apart
+STEP=$(awk -v d="$DUR" 'BEGIN{s=d/48; if(s<1)s=1; printf "%.2f", s}')
+ffmpeg -v error -i "$VIDEO" -vf "fps=1/$STEP,scale=480:-1,drawtext=text='%{pts\:hms}':x=8:y=8:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.6,tile=4x4" -q:v 3 "$WORK/sheet-%02d.jpg"
+ls "$WORK"/sheet-*.jpg
+```
+
+If `drawtext` isn't available in this ffmpeg build, drop that filter and work out times from the cell position: cell n (from 0) of sheet k (from 1) is at `((k-1)*16 + n) * STEP` seconds.
+
+For a short video, or when something happens fast, lower `STEP`.
+
+### 3. Targeted frames (the details)
+
+For a moment the transcript or a sheet points to, take one full-resolution frame:
+
+```bash
+ffmpeg -v error -ss 83.5 -i "$VIDEO" -frames:v 1 -vf scale=1500:-1 "$WORK/at-83.5.jpg"
+```
+
+Use this to read on-screen text, UI, code or small details a sheet cell is too small for.
+
+### Clean up
+
+```bash
+rm -rf "$WORK"
+```
+
+## Gemini Native (`alma video analyze`)
+
+```bash
+alma video analyze "/path/to/video.mp4" "Describe what's happening in this video"
+alma video analyze "/path/to/video.mp4" "What language are they speaking? Summarize what they said"
+alma video analyze "/path/to/video.mp4" "Transcribe all spoken words in this video"
+```
+
+Uploads to the Gemini Files API; needs a Google provider. Works with mp4, mov, webm, avi, mkv, m4v, 3gp, up to 2GB. Best when the user is fine with uploading and the answer depends on motion, or on picture and sound together.
