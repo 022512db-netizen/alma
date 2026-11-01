@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
+    @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.apple.rawValue
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
@@ -130,7 +131,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                 }
-                Section("Terminal") {
+                Section {
                     NavigationLink {
                         TerminalFontPicker()
                     } label: {
@@ -141,6 +142,12 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Color scheme", value: TerminalScheme.title(of: .init(rawValue: terminalSchemeRaw)))
                     }
+                    Toggle("Line input", isOn: $terminalLineInput)
+                        .tint(Theme.accent)
+                } header: {
+                    Text("Terminal")
+                } footer: {
+                    Text("Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim.")
                 }
                 Section("Voice Input") {
                     NavigationLink {

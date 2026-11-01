@@ -6,6 +6,12 @@
 // everyone (`terminal_resize`), so lines wrap to the phone while it is
 // looking and the Mac's own size comes back when it leaves. The emulator's
 // grid is always the server's answer, never a guess from the phone's bounds.
+//
+// Two ways to type. Per key (the default): the emulator takes the keyboard
+// and every key goes to the Mac as it is pressed, which is what vim, Tab
+// completion and Ctrl-C need. Line input: a native field above the keyboard
+// is edited on the phone with no round trips, and Return sends the line and
+// "\r" as one `input` message, for slow links (Discord: ylorn).
 
 import SwiftUI
 import UIKit
@@ -37,13 +43,18 @@ struct TerminalTabView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    WorkspaceTabStrip(
-                        tabs: ws.terminals.map { StripTab(id: $0.id, title: $0.name, symbol: "terminal") },
-                        activeId: ws.activeTerminal?.id ?? "",
-                        onSelect: { ws.activeTerminalId = $0 },
-                        onClose: { id in Task { await ws.closeTerminal(id) } },
-                        onAdd: { Task { await ws.createTerminal() } }
-                    )
+                    HStack(spacing: 0) {
+                        WorkspaceTabStrip(
+                            tabs: ws.terminals.map { StripTab(id: $0.id, title: $0.name, symbol: "terminal") },
+                            activeId: ws.activeTerminal?.id ?? "",
+                            onSelect: { ws.activeTerminalId = $0 },
+                            onClose: { id in Task { await ws.closeTerminal(id) } },
+                            onAdd: { Task { await ws.createTerminal() } }
+                        )
+                        TerminalInputModeButton()
+                            .padding(.trailing, Theme.Spacing.gutter)
+                    }
+                    .background(Theme.Surface.background)
                     Divider().overlay(Theme.Surface.separator)
                     if let session = ws.activeTerminal, let api = ws.api {
                         TerminalSessionView(session: session, api: api)
@@ -59,18 +70,51 @@ struct TerminalTabView: View {
 
 // MARK: - One session
 
+/// Where the line-input preference lives (a phone-wide choice, like the
+/// terminal's font and colours).
+enum TerminalInput {
+    static let lineModeKey = "terminal.lineInput"
+}
+
+/// The chip at the end of the session strip that switches between per-key
+/// typing and line input.
+struct TerminalInputModeButton: View {
+    @AppStorage(TerminalInput.lineModeKey) private var lineMode = false
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            lineMode.toggle()
+        } label: {
+            Image(systemName: lineMode ? "text.cursor" : "keyboard")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(lineMode ? Theme.accent : Theme.Text.secondary)
+                .frame(width: 30, height: 30)
+                .background(Theme.Surface.composer, in: Circle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Line input")
+        .accessibilityValue(lineMode ? "On" : "Off")
+        .accessibilityHint("Type a whole line on the phone and send it at once")
+    }
+}
+
 struct TerminalSessionView: View {
     let session: TerminalSessionInfo
     let api: AlmaAPI
+    @AppStorage(TerminalInput.lineModeKey) private var lineMode = false
     @State private var state = TerminalSessionState()
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            // The host keeps its bounds under the keyboard and measures the
-            // overlap itself (TerminalHostView.keyboardOverlap): the grid
-            // stops above the keyboard without the sheet's content jumping.
-            TerminalHost(session: session, api: api, state: state)
-                .ignoresSafeArea(.keyboard, edges: .bottom)
+            // Per key, the host keeps its bounds under the keyboard and
+            // measures the overlap itself (TerminalHostView.keyboardOverlap):
+            // the grid stops above the keyboard without the sheet's content
+            // jumping. With line input the bar rides the keyboard, so the
+            // host simply ends above the bar.
+            TerminalHost(session: session, api: api, state: state, lineMode: lineMode)
+                .ignoresSafeArea(lineMode ? [] : .keyboard, edges: .bottom)
             if let note = state.note {
                 Text(note)
                     .font(.footnote)
@@ -83,6 +127,16 @@ struct TerminalSessionView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: state.note)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if lineMode { TerminalLineBar(state: state) }
+        }
+        .onChange(of: lineMode) { _, on in
+            // A switch made by hand: put the keyboard where the typing now goes.
+            if on { state.wantsLineFocus = true } else { state.focusTerminal?() }
+        }
+        #if DEBUG
+        .task { await state.devType() }
+        #endif
     }
 }
 
@@ -90,6 +144,270 @@ struct TerminalSessionView: View {
 final class TerminalSessionState {
     /// "Session ended" / "Reconnecting…" shown over the grid.
     var note: String?
+    /// Line input: what is typed on the phone and not sent yet.
+    var line = ""
+    /// Put the caret in the line field (the switch was turned on, or the
+    /// grid was tapped while line input is on); the field clears it.
+    var wantsLineFocus = false
+    /// The session's input path (the same chained socket sends the keys
+    /// use); false when there is no socket to take it.
+    @ObservationIgnored var send: ((String) -> Bool)?
+    /// Whether the Mac's program asked for application cursor keys.
+    @ObservationIgnored var applicationCursor: (() -> Bool)?
+    @ObservationIgnored var focusTerminal: (() -> Void)?
+    #if DEBUG
+    @ObservationIgnored var devKey: ((String) -> Void)?
+    #endif
+
+    /// The whole line and its Return, as one message. An empty line is
+    /// just the Return.
+    func submitLine() {
+        if send?(line + "\r") == true { line = "" }
+    }
+
+    func press(_ key: TerminalKey) {
+        switch key {
+        // Tab completes what has been typed so far: it goes with the line.
+        case .tab:
+            if send?(line + "\t") == true { line = "" }
+        // Ctrl-C drops the line, as the shell would.
+        case .interrupt:
+            if send?("\u{03}") == true { line = "" }
+        default:
+            _ = send?(key.sequence(applicationCursor: applicationCursor?() ?? false))
+        }
+    }
+
+    #if DEBUG
+    /// ALMA_DEV_TERMINAL_TYPE: type this once the socket is up, through
+    /// the field (line input) or the emulator's own key path (per key).
+    func devType() async {
+        guard let text = ProcessInfo.processInfo.environment["ALMA_DEV_TERMINAL_TYPE"], !text.isEmpty else { return }
+        try? await Task.sleep(for: .seconds(2.5))
+        if UserDefaults.standard.bool(forKey: TerminalInput.lineModeKey) {
+            line = text
+            try? await Task.sleep(for: .seconds(3))
+            submitLine()
+        } else {
+            for ch in text {
+                devKey?(String(ch))
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            devKey?("\n")
+        }
+    }
+    #endif
+}
+
+/// The keys line input still sends straight away.
+enum TerminalKey: CaseIterable {
+    case escape, tab, interrupt, left, up, down, right
+
+    var label: String {
+        switch self {
+        case .escape: "esc"
+        case .tab: "tab"
+        case .interrupt: "⌃C"
+        case .left: "←"
+        case .up: "↑"
+        case .down: "↓"
+        case .right: "→"
+        }
+    }
+
+    var symbol: String? {
+        switch self {
+        case .left: "arrow.left"
+        case .up: "arrow.up"
+        case .down: "arrow.down"
+        case .right: "arrow.right"
+        default: nil
+        }
+    }
+
+    var accessibilityName: String {
+        switch self {
+        case .escape: "Escape"
+        case .tab: "Tab"
+        case .interrupt: "Control C"
+        case .left: "Left arrow"
+        case .up: "Up arrow"
+        case .down: "Down arrow"
+        case .right: "Right arrow"
+        }
+    }
+
+    func sequence(applicationCursor app: Bool) -> String {
+        switch self {
+        case .escape: "\u{1b}"
+        case .tab: "\t"
+        case .interrupt: "\u{03}"
+        case .left: app ? "\u{1b}OD" : "\u{1b}[D"
+        case .up: app ? "\u{1b}OA" : "\u{1b}[A"
+        case .down: app ? "\u{1b}OB" : "\u{1b}[B"
+        case .right: app ? "\u{1b}OC" : "\u{1b}[C"
+        }
+    }
+}
+
+/// Line input's bar: the keys that cannot wait for a line, then the field
+/// and its send button. The Screen tab's keyboard bar, for a shell.
+private struct TerminalLineBar: View {
+    @Bindable var state: TerminalSessionState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(TerminalKey.allCases, id: \.self) { k in
+                        Button {
+                            Haptics.selection()
+                            state.press(k)
+                        } label: {
+                            Group {
+                                if let s = k.symbol { Image(systemName: s) } else { Text(k.label) }
+                            }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.Text.primary)
+                            .frame(minWidth: 34)
+                            .frame(height: 30)
+                            .padding(.horizontal, 8)
+                            .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.pressable)
+                        .accessibilityLabel(k.accessibilityName)
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+            }
+
+            HStack(spacing: 8) {
+                TerminalLineField(text: $state.line, wantsFocus: state.wantsLineFocus,
+                                  onFocused: { state.wantsLineFocus = false },
+                                  onSubmit: { state.submitLine() },
+                                  onKey: { state.press($0) },
+                                  onEmptyDelete: { _ = state.send?("\u{7f}") })
+                    .padding(.horizontal, 12)
+                    .frame(height: 36)
+                    .background(Theme.Surface.composer, in: Capsule())
+
+                Button {
+                    Haptics.impact(.light)
+                    state.submitLine()
+                } label: {
+                    Image(systemName: state.line.isEmpty ? "return" : "arrow.up.circle.fill")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(state.line.isEmpty ? Theme.Text.primary : Theme.accent)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Send line")
+            }
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .padding(.vertical, 8)
+        }
+        .background(Theme.Surface.background)
+        .overlay(alignment: .top) { Divider().overlay(Theme.Surface.separator) }
+    }
+}
+
+/// The line field: a UITextField so Return keeps the keyboard up, nothing
+/// "smart" rewrites a command, and a hardware keyboard's Ctrl-C, Tab, Esc
+/// and Up/Down reach the shell. Left/Right stay in the field to edit the
+/// line. Backspace in an empty field deletes on the Mac's line.
+private struct TerminalLineField: UIViewRepresentable {
+    @Binding var text: String
+    let wantsFocus: Bool
+    let onFocused: () -> Void
+    let onSubmit: () -> Void
+    let onKey: (TerminalKey) -> Void
+    let onEmptyDelete: () -> Void
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.placeholder = String(localized: "Type a command")
+        field.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .regular)
+        field.textColor = UIColor(Theme.Text.primary)
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        field.smartInsertDeleteType = .no
+        field.returnKeyType = .send
+        field.enablesReturnKeyAutomatically = false
+        field.accessibilityIdentifier = "terminal.lineField"
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        context.coordinator.parent = self
+        field.onKey = onKey
+        field.onEmptyDelete = onEmptyDelete
+        // Never while composing: that would throw the IME's candidate away.
+        if field.markedTextRange == nil, field.text != text { field.text = text }
+        if wantsFocus {
+            DispatchQueue.main.async {
+                field.becomeFirstResponder()
+                onFocused()
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Field: UITextField {
+        var onKey: ((TerminalKey) -> Void)?
+        var onEmptyDelete: (() -> Void)?
+
+        override func deleteBackward() {
+            if (text ?? "").isEmpty { onEmptyDelete?() } else { super.deleteBackward() }
+        }
+
+        override var keyCommands: [UIKeyCommand]? {
+            let commands = [
+                UIKeyCommand(input: "c", modifierFlags: .control, action: #selector(interrupt)),
+                UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tab)),
+                UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape)),
+                UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(up)),
+                UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(down)),
+            ]
+            for c in commands { c.wantsPriorityOverSystemBehavior = true }
+            return commands
+        }
+
+        @objc private func interrupt() { onKey?(.interrupt) }
+        @objc private func tab() { onKey?(.tab) }
+        @objc private func escape() { onKey?(.escape) }
+        @objc private func up() { onKey?(.up) }
+        @objc private func down() { onKey?(.down) }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: TerminalLineField
+
+        init(parent: TerminalLineField) { self.parent = parent }
+
+        @objc func changed(_ field: UITextField) {
+            let t = field.text ?? ""
+            if parent.text != t { parent.text = t }
+        }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            // Return while composing picks the candidate; it is not a send.
+            guard field.markedTextRange == nil else { return true }
+            changed(field)
+            parent.onSubmit()
+            return false
+        }
+    }
 }
 
 /// Hosts the emulator in a scroll view. The grid is the server's (the
@@ -99,18 +417,33 @@ private struct TerminalHost: UIViewRepresentable {
     let session: TerminalSessionInfo
     let api: AlmaAPI
     let state: TerminalSessionState
+    let lineMode: Bool
 
     func makeUIView(context: Context) -> TerminalHostView {
         let v = TerminalHostView(cols: session.cols, rows: session.rows)
         v.terminal.terminalDelegate = context.coordinator
+        v.terminal.lineMode = lineMode
         context.coordinator.attach(v)
         context.coordinator.connect(sessionId: session.id, api: api, state: state)
+        let coordinator = context.coordinator
+        state.send = { [weak coordinator] text in coordinator?.sendInput(text) ?? false }
+        state.applicationCursor = { [weak v] in v?.terminal.getTerminal().applicationCursor ?? false }
+        state.focusTerminal = { [weak v] in
+            v?.terminal.lineMode = false
+            _ = v?.terminal.becomeFirstResponder()
+        }
+        // A tap on the grid while line input is on asks for the field.
+        v.terminal.onWantsKeys = { [weak state] in state?.wantsLineFocus = true }
+        #if DEBUG
+        state.devKey = { [weak v] in v?.terminal.insertText($0) }
+        #endif
         return v
     }
 
     func updateUIView(_ v: TerminalHostView, context: Context) {
         // The session snapshot's grid is only the first frame; the socket
         // has the live one.
+        v.terminal.lineMode = lineMode
     }
 
     static func dismantleUIView(_ v: TerminalHostView, coordinator: Coordinator) {
@@ -230,10 +563,11 @@ private struct TerminalHost: UIViewRepresentable {
         /// came out a character at a time long after (Discord: ylorn). Keys
         /// typed while a send is in flight now go together in the next one,
         /// still in order.
-        private func sendInput(_ text: String) {
-            guard socket != nil, !ended else { return }
+        @discardableResult
+        func sendInput(_ text: String) -> Bool {
+            guard socket != nil, !ended else { return false }
             pendingInput += text
-            guard !flushingInput else { return }
+            guard !flushingInput else { return true }
             flushingInput = true
             let prev = sendChain
             sendChain = Task { [weak self] in
@@ -246,6 +580,7 @@ private struct TerminalHost: UIViewRepresentable {
                 }
                 self?.flushingInput = false
             }
+            return true
         }
 
         // MARK: TerminalViewDelegate
@@ -302,6 +637,11 @@ final class TerminalHostView: UIScrollView {
     /// accessory bar): the grid stops above it, so the rows being typed
     /// into are the rows on screen.
     private var keyboardOverlap: CGFloat = 0
+    /// The keyboard's frame in window coordinates while it is up. The
+    /// overlap is measured from it at layout, so a host that moves or
+    /// shrinks with the keyboard (line input's bar) is measured where it
+    /// ends up, not where it was when the notification came.
+    private var keyboardFrame: CGRect?
 
     init(cols: Int, rows: Int) {
         self.cols = cols
@@ -323,19 +663,27 @@ final class TerminalHostView: UIScrollView {
 
     @objc private func keyboardChanged(_ n: Notification) {
         guard let window, let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
-        let mine = convert(bounds, to: window)
         let kb = window.convert(end, from: nil)
         // Off the bottom of the screen means going away.
-        let overlap = kb.minY >= window.bounds.maxY ? 0 : max(0, mine.maxY - max(kb.minY, mine.minY))
-        setKeyboardOverlap(overlap)
+        keyboardFrame = kb.minY >= window.bounds.maxY ? nil : kb
+        if measureKeyboard() { setNeedsLayout() }
     }
 
-    @objc private func keyboardHidden() { setKeyboardOverlap(0) }
+    @objc private func keyboardHidden() {
+        keyboardFrame = nil
+        if measureKeyboard() { setNeedsLayout() }
+    }
 
-    private func setKeyboardOverlap(_ v: CGFloat) {
-        guard v != keyboardOverlap else { return }
-        keyboardOverlap = v
-        setNeedsLayout()
+    /// Recomputes `keyboardOverlap`; true when it changed.
+    private func measureKeyboard() -> Bool {
+        var overlap: CGFloat = 0
+        if let window, let kb = keyboardFrame {
+            let mine = convert(bounds, to: window)
+            overlap = max(0, mine.maxY - max(kb.minY, mine.minY))
+        }
+        guard overlap != keyboardOverlap else { return false }
+        keyboardOverlap = overlap
+        return true
     }
 
     @objc private func schemeChanged() { applyColors() }
@@ -357,6 +705,7 @@ final class TerminalHostView: UIScrollView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        _ = measureKeyboard()
         let availW = bounds.width - inset * 2
         let availH = bounds.height - inset * 2 - keyboardOverlap
         guard availW > 0, availH > 0 else { return }
@@ -395,6 +744,14 @@ final class MirrorTerminalView: TerminalView {
     private var wantedCols: Int
     private var wantedRows: Int
     private var fontKey = ""
+    /// Line input is on: the keyboard belongs to the line field, and a tap
+    /// that would have given it to the emulator asks for the field instead.
+    var lineMode = false {
+        didSet {
+            if lineMode, !oldValue, isFirstResponder { _ = resignFirstResponder() }
+        }
+    }
+    var onWantsKeys: (() -> Void)?
 
     init(cols: Int, rows: Int) {
         wantedCols = cols
@@ -456,6 +813,14 @@ final class MirrorTerminalView: TerminalView {
     override func layoutSubviews() {
         super.layoutSubviews()
         enforceGrid()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        if lineMode {
+            onWantsKeys?()
+            return false
+        }
+        return super.becomeFirstResponder()
     }
 
     /// Replies the emulator generates on its own (device attributes, XTVERSION,

@@ -10,6 +10,8 @@ struct RootView: View {
             #if DEBUG
             if let screen = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"], screen.hasPrefix("msg") {
                 DevMessageSurfaces(screen: screen)
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "terminal" {
+                DevTerminalSurface()
             } else if app.pairing == nil {
                 PairingView()
             } else {
@@ -54,6 +56,29 @@ struct RootView: View {
 }
 
 #if DEBUG
+/// One terminal session against a stand-in server, no pairing:
+/// ALMA_DEV_SCREEN=terminal ALMA_DEV_TERMINAL_URL=http://127.0.0.1:PORT
+/// (the server's `/ws/terminal/dev`), plus ALMA_DEV_TERMINAL_TYPE to type.
+private struct DevTerminalSurface: View {
+    private let api = AlmaAPI(backend: DirectBackend(base: URL(string: ProcessInfo.processInfo.environment["ALMA_DEV_TERMINAL_URL"] ?? "http://127.0.0.1:23999")!))
+    private let session = TerminalSessionInfo(["id": "dev", "name": "zsh", "cols": 40, "rows": 20])!
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Terminal").font(.headline)
+                Spacer()
+                TerminalInputModeButton()
+            }
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .padding(.vertical, 8)
+            Divider().overlay(Theme.Surface.separator)
+            TerminalSessionView(session: session, api: api)
+        }
+        .background(Theme.Surface.background)
+    }
+}
+
 /// Screenshot stand-ins for what a long press shows, which the simulator
 /// cannot trigger: ALMA_DEV_SCREEN=msgpreview | msgselect.
 private struct DevMessageSurfaces: View {
