@@ -221,14 +221,30 @@ private struct TerminalHost: UIViewRepresentable {
         /// Keystrokes go out in the order they were typed: one chained
         /// task, never a task per key (those interleave).
         private var sendChain: Task<Void, Never>?
+        /// Typed while a send was still going out; leaves as one message.
+        private var pendingInput = ""
+        private var flushingInput = false
 
+        /// One message per key, each waiting for the last, paced typing at
+        /// one key per round trip: on a slow link, five seconds of typing
+        /// came out a character at a time long after (Discord: ylorn). Keys
+        /// typed while a send is in flight now go together in the next one,
+        /// still in order.
         private func sendInput(_ text: String) {
-            guard let socket, !ended else { return }
-            let msg: JSONValue = ["type": "input", "data": .string(text)]
+            guard socket != nil, !ended else { return }
+            pendingInput += text
+            guard !flushingInput else { return }
+            flushingInput = true
             let prev = sendChain
-            sendChain = Task {
+            sendChain = Task { [weak self] in
                 await prev?.value
-                try? await socket.send(text: msg.text)
+                while let self, let socket = self.socket, !self.ended, !self.pendingInput.isEmpty {
+                    let batch = self.pendingInput
+                    self.pendingInput = ""
+                    let msg: JSONValue = ["type": "input", "data": .string(batch)]
+                    try? await socket.send(text: msg.text)
+                }
+                self?.flushingInput = false
             }
         }
 
