@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import useSWR from 'swr';
 import almaIcon from '@/assets/alma-icon.png';
 import herdrIcon from '@/assets/herdr-icon.png';
+import { useUnreadThreads } from '@/contexts/useUnreadThreads';
+import { shownUnreadCount } from '@/contexts/unreadThreadsCount';
 import { useI18n } from '@/hooks/useI18n';
+import type { ChatThread } from '@/lib/newChatThreads';
 import { cn } from '@/lib/utils';
 import { isAgentsPath, lastSidePath, useNeedsYouCount, useRememberSidePaths } from '@/lib/herdr/hooks';
 
@@ -10,6 +14,19 @@ import { isAgentsPath, lastSidePath, useNeedsYouCount, useRememberSidePaths } fr
 // switching sides mounts a new one; it starts from here and slides over
 // instead of appearing at its end.
 let shownAgents: boolean | null = null;
+
+/**
+ * Alma threads that finished a reply the user hasn't seen, for the Alma
+ * side's count while herdr shows, as herdr's agents get one on the Alma side
+ * (Discord: Been). Read from the thread lists Alma already keeps (no fetch
+ * of its own), so a mark whose thread is gone doesn't count.
+ */
+function useAlmaUnreadCount(on: boolean): number {
+    const { unreadIds } = useUnreadThreads();
+    const { data: threads } = useSWR<ChatThread[]>(on ? 'threads' : null, null);
+    const { data: withExternal } = useSWR<ChatThread[]>(on ? 'threads?showExternal=true' : null, null);
+    return on ? shownUnreadCount(unreadIds, [threads, withExternal]) : 0;
+}
 
 /**
  * Which sidebar the card shows: Alma's threads or the agents in herdr. The
@@ -22,6 +39,7 @@ export function SidebarSideToggle({ className }: { className?: string }) {
     const { pathname } = useLocation();
     const agents = isAgentsPath(pathname);
     const waiting = useNeedsYouCount();
+    const almaUnread = useAlmaUnreadCount(agents);
     useRememberSidePaths();
     const thumbRef = useRef<HTMLSpanElement>(null);
 
@@ -113,7 +131,7 @@ export function SidebarSideToggle({ className }: { className?: string }) {
                     aria-hidden
                     className="absolute top-[2px] bottom-[2px] left-[2px] w-[calc(50%-2px)] rounded-[8px] bg-background shadow-[0_1px_2px_rgba(0,0,0,0.08),0_0_0_0.5px_rgba(0,0,0,0.06)] transition-transform duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none dark:bg-white/[0.09] dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),inset_0_0.5px_0_rgba(255,255,255,0.06)]"
                 />
-                {segment(false, 'Alma', almaIcon)}
+                {segment(false, 'Alma', almaIcon, almaUnread)}
                 {segment(true, 'Herdr', herdrIcon, agents ? 0 : waiting)}
             </div>
         </div>
