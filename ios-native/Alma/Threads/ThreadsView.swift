@@ -131,24 +131,31 @@ struct ThreadsView: View {
     /// asked (an open Duo held sideways got 260 for 340).
     private var narrowBar: Bool { split && (shownListWidth > 0 ? shownListWidth : listWidth) < 330 }
     @State private var shownListWidth: CGFloat = 0
-    private var defaultListWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded(.down)) : 340 }
+    private func defaultListWidth(_ w: CGFloat) -> CGFloat { w < 820 ? max(260, (w * 0.4).rounded(.down)) : 340 }
     /// As wide as the list may be dragged: 40% of the window. Give the
     /// page less than the other 60% and the split view stops setting it
     /// beside the list, lays it full-window beneath the list instead, and
     /// doesn't come back when the list narrows again.
-    private var maxListWidth: CGFloat { max(260, min(520, (width * 0.4).rounded(.down))) }
+    private func maxListWidth(_ w: CGFloat) -> CGFloat { max(260, min(520, (w * 0.4).rounded(.down))) }
     /// The width the reader dragged the list to (0: never dragged), kept
     /// across launches; and the width while a drag is under way.
     @AppStorage("threadListWidth") private var draggedListWidth: Double = 0
     @State private var dragListWidth: CGFloat?
-    private var listWidth: CGFloat {
-        if holdPageWidth != nil { return heldListWidth }
+    private var listWidth: CGFloat { listWidth(in: width) }
+    /// The list's width in a window `w` wide. Worked out from the width
+    /// this very layout pass hands down, not from `width` (set only after
+    /// the pass): the first frame the Duo lays out open is the one the
+    /// system's transition carries, and that frame must already keep the
+    /// page at its folded width.
+    private func listWidth(in w: CGFloat) -> CGFloat {
+        if dragListWidth != nil { return settledListWidth(w) }
         if let glide = glideListWidth { return glide }
-        return settledListWidth
+        if holding { return heldListWidth(w) }
+        return settledListWidth(w)
     }
-    private var settledListWidth: CGFloat {
-        let chosen = dragListWidth ?? (draggedListWidth > 0 ? draggedListWidth : defaultListWidth)
-        return min(max(chosen, 260), maxListWidth)
+    private func settledListWidth(_ w: CGFloat) -> CGFloat {
+        let chosen = dragListWidth ?? (draggedListWidth > 0 ? draggedListWidth : defaultListWidth(w))
+        return min(max(chosen, 260), maxListWidth(w))
     }
     /// Whether the list is showing. Held here: left to itself, the split
     /// view hid the sidebar on every pick and then slid it straight back.
@@ -177,19 +184,24 @@ struct ThreadsView: View {
     private var usesSplit: Bool { split || Self.folds }
     /// The page's width on the outer display.
     @State private var foldedWidth: CGFloat = 0
-    /// The page's width held while the Duo opens or closes.
-    @State private var holdPageWidth: CGFloat?
+    /// Open and the list has glided to its own width. Until then (on by
+    /// default, from the very first open frame) the page keeps the folded
+    /// width and the list takes the rest.
+    @State private var released = false
     @State private var glideListWidth: CGFloat?
     @State private var glideTask: Task<Void, Never>?
-    /// Whether the hinge is flat; nil before it reports.
-    @State private var hingeFlat: Bool?
+    /// The hinge's pose; nil before it reports (or with no hinge).
+    @State private var hinge: HingePose?
+    @State private var openedAt: Date?
 
-    private var heldListWidth: CGFloat { min(max(width - foldedWidth, 200), maxListWidth) }
+    private var holding: Bool { Self.folds && split && !released && foldedWidth > 0 && columns != .detailOnly }
+    private func heldListWidth(_ w: CGFloat) -> CGFloat { min(max(w - foldedWidth, 200), maxListWidth(w)) }
 
     /// Glides the list to `target` by hand: the split view follows a
     /// column width set frame by frame (as under a drag) but jumps on an
     /// animated one. `thenHold`: keep the page at the folded width after.
     private func glideList(to target: @escaping @MainActor () -> CGFloat, after delay: Double = 0, thenHold: Bool) {
+        guard Self.folds, foldedWidth > 0, columns != .detailOnly else { return }
         glideTask?.cancel()
         glideTask = Task { @MainActor in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
@@ -197,7 +209,6 @@ struct ThreadsView: View {
             let from = listWidth
             let to = target()
             glideListWidth = from
-            holdPageWidth = nil
             let clock = ContinuousClock()
             let start = clock.now
             let duration = 0.45
@@ -209,7 +220,7 @@ struct ThreadsView: View {
                 try? await Task.sleep(for: .milliseconds(8))
             }
             if Task.isCancelled { return }
-            if thenHold { holdPageWidth = foldedWidth }
+            released = !thenHold
             glideListWidth = nil
         }
     }
@@ -217,26 +228,36 @@ struct ThreadsView: View {
     private func sizeClassChanged(opened: Bool) {
         glideTask?.cancel()
         glideListWidth = nil
-        guard opened, Self.folds, foldedWidth > 0, columns != .detailOnly else {
-            holdPageWidth = nil
+        guard opened else {
+            released = false
+            openedAt = nil
             return
         }
-        steady { holdPageWidth = foldedWidth }
+        openedAt = .now
         // Flat already (or a hinge that never reports): let the system's
-        // own transition play out, then glide.
-        if hingeFlat != false { glideList(to: { settledListWidth }, after: hingeFlat == nil ? 0.7 : 0.45, thenHold: false) }
+        // own transition play out, then glide. Still turning: the glide
+        // waits for the hinge to lie flat.
+        switch hinge {
+        case .flat: glideList(to: { settledListWidth(width) }, after: 0.45, thenHold: false)
+        case nil: glideList(to: { settledListWidth(width) }, after: 0.8, thenHold: false)
+        default: break
+        }
     }
 
-    private func hingeChanged(flat: Bool?) {
-        let was = hingeFlat
-        hingeFlat = flat
-        guard Self.folds, split, let flat, was != flat, foldedWidth > 0, columns != .detailOnly else { return }
-        if flat {
-            if holdPageWidth != nil { glideList(to: { settledListWidth }, after: 0.15, thenHold: false) }
-        } else {
+    private func hingeChanged(_ pose: HingePose?) {
+        let was = hinge
+        hinge = pose
+        guard Self.folds, pose != was else { return }
+        // Leaving closed: the system is about to open the app out; the
+        // width it reports from here on is no longer the outer display's.
+        if !split, was == .closed || was == nil, pose != .closed, width > 0 { foldedWidth = width }
+        guard split else { return }
+        if pose == .flat {
+            if !released { glideList(to: { settledListWidth(width) }, after: 0.15, thenHold: false) }
+        } else if was == .flat {
             // Closing: the page narrows back to the outer display's width
             // while the hinge turns, before the system moves it there.
-            glideList(to: { heldListWidth }, thenHold: true)
+            glideList(to: { heldListWidth(width) }, thenHold: true)
         }
     }
 
@@ -256,6 +277,9 @@ struct ThreadsView: View {
     private var columnsShown: Binding<NavigationSplitViewVisibility> {
         Binding(get: { columns }, set: { v in
             let shown = v != .detailOnly
+            // Just opened, the split view may decide on its own to hide
+            // the list; the half that swung in is the list's.
+            if !shown, Self.folds, let t = openedAt, Date.now.timeIntervalSince(t) < 1.5 { return }
             if shown != (columns != .detailOnly) { columns = shown ? .all : .detailOnly }
         })
     }
@@ -310,7 +334,8 @@ struct ThreadsView: View {
     }
 
     var body: some View {
-        Group {
+        GeometryReader { geo in
+            let layoutWidth = geo.size.width
             if usesSplit {
                 NavigationSplitView(columnVisibility: columnsShown, preferredCompactColumn: compactColumn) {
                     Group {
@@ -322,7 +347,7 @@ struct ThreadsView: View {
                             ColumnResizeHandle(width: listWidth, dragging: $dragListWidth) { draggedListWidth = $0 }
                         }
                     }
-                    .navigationSplitViewColumnWidth(listWidth)
+                    .navigationSplitViewColumnWidth(listWidth(in: layoutWidth))
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
                 } detail: {
                     if inAgents {
@@ -373,10 +398,13 @@ struct ThreadsView: View {
         .tint(Theme.accent)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             width = $0
-            if !split { foldedWidth = $0 }
+            // Only while the hinge is shut (or there is none to ask): the
+            // width can grow to the inner display's a moment before the
+            // size class says so.
+            if !split, hinge == .closed || hinge == nil { foldedWidth = $0 }
         }
         .onChange(of: split) { was, now in sizeClassChanged(opened: !was && now) }
-        .onHinge { hingeChanged(flat: $0) }
+        .onHinge { hingeChanged($0) }
         // A notification or a menu opens its page while the list is showing.
         .onChange(of: app.requestedThreadId) { _, _ in if split && inAgents { openRequestedThread() } }
     }
@@ -684,9 +712,18 @@ extension ThreadsView {
 private extension View {
     /// The hinge turning: whether it's flat, nil when there is none.
     @ViewBuilder
-    func onHinge(_ action: @escaping (Bool?) -> Void) -> some View {
+    func onHinge(_ action: @escaping (HingePose?) -> Void) -> some View {
         if #available(iOS 27.1, *) {
-            onHingeChange { _, new in action(new.hinge.map { $0.status == .fullyOpen }) }
+            onHingeChange { _, new in
+                action(new.hinge.flatMap { hinge -> HingePose? in
+                    switch hinge.status {
+                    case .closed: .closed
+                    case .partiallyOpen: .partial
+                    case .fullyOpen: .flat
+                    default: nil
+                    }
+                })
+            }
         } else {
             self
         }
@@ -883,3 +920,5 @@ private struct ColumnResizeHandle: View {
             .accessibilityHint("Drag sideways to resize; double-tap for the standard width.")
     }
 }
+
+private enum HingePose { case closed, partial, flat }

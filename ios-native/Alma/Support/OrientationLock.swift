@@ -19,15 +19,36 @@ enum OrientationLock {
     /// The window's answer: everything for a regular-width window, else
     /// what the pages on show allow.
     static func supported(for window: UIWindow?) -> UIInterfaceOrientationMask {
-        isFree(window?.windowScene) ? .all : mask
+        if let window { watchHinge(on: window) }
+        return isFree(window?.windowScene) ? .all : mask
     }
 
     /// A window that turns freely: regular width (iPad, iPhone Duo open).
     /// The iPad stays free in a compact Slide Over or split too, as before.
     static func isFree(_ scene: UIWindowScene?) -> Bool {
         if UIDevice.current.userInterfaceIdiom == .pad { return true }
+        // An iPhone Duo opening: UIKit asks while the window is still the
+        // outer display's compact one, and a portrait answer then turned
+        // the inner display upright under a phone held sideways.
+        if hingeOpen { return true }
         guard let scene else { return false }
         return scene.traitCollection.horizontalSizeClass == .regular
+    }
+
+    /// Whether an iPhone Duo's hinge is open at all (partly or flat).
+    private(set) static var hingeOpen = false
+    private static var hingeWatched = Set<ObjectIdentifier>()
+
+    /// Follows the hinge from the window, so the answer above is ready
+    /// before the window moves to the inner display.
+    private static func watchHinge(on window: UIWindow) {
+        guard #available(iOS 27.1, *), hingeWatched.insert(ObjectIdentifier(window)).inserted else { return }
+        window.addInteraction(UIHingeInteraction { _, update in
+            let open = update.hinge.map { $0.status == .partiallyOpen || $0.status == .fullyOpen } ?? false
+            guard open != hingeOpen else { return }
+            hingeOpen = open
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) { noteChange(in: scene) }
+        })
     }
 
     /// The window's width class changed (an iPhone Duo folded or opened):
