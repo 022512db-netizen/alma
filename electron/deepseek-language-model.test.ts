@@ -3,6 +3,7 @@ import {
     buildDeepSeekProviderOptions,
     createDeepSeekLanguageModel,
     mapDeepSeekReasoningEffort,
+    reorderDeepSeekResponsesInput,
     supportsDeepSeekResponsesApi,
     translateDeepSeekResponsesBody,
     translateDeepSeekResponsesChunk,
@@ -402,5 +403,29 @@ describe('createDeepSeekLanguageModel', () => {
                 ],
             });
         });
+    });
+});
+
+describe('reorderDeepSeekResponsesInput', () => {
+    const user = { role: 'user', content: 'add' };
+    const call = (id: string) => ({ type: 'function_call', call_id: id, name: 'add', arguments: '{}' });
+    const output = (id: string) => ({ type: 'function_call_output', call_id: id, output: '5' });
+    const text = { role: 'assistant', content: [{ type: 'output_text', text: 'hmm' }] };
+
+    it('moves assistant text written after the tool calls to before them', () => {
+        expect(reorderDeepSeekResponsesInput([user, call('a'), call('b'), text, output('a'), output('b'), user])).toEqual([
+            user,
+            text,
+            call('a'),
+            call('b'),
+            output('a'),
+            output('b'),
+            user,
+        ]);
+    });
+
+    it('leaves a well-ordered input untouched', () => {
+        const input = [user, text, call('a'), output('a'), text, user];
+        expect(reorderDeepSeekResponsesInput(input)).toBe(input);
     });
 });

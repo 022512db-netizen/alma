@@ -224,9 +224,52 @@ function withTranslatedBody(response: Response, body: BodyInit | null): Response
     return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
+// DeepSeek's /responses requires every function_call's output to follow the
+// call batch directly: any message item in between (assistant text the model
+// wrote after its tool calls in the same step, which Alma replays in stream
+// order) fails the whole request with "No tool output found for tool call …"
+// (verified live against api.deepseek.com; reported on X with deepseek-flash).
+// Move such items to just before the call batch they interrupted.
+export function reorderDeepSeekResponsesInput(input: unknown[]): unknown[] {
+    const out: unknown[] = [];
+    const pending = new Set<string>();
+    let batchStart = -1;
+    let moved = false;
+    for (const item of input) {
+        const record = isJsonRecord(item) ? item : undefined;
+        if (record?.type === 'function_call' && typeof record.call_id === 'string') {
+            if (pending.size === 0) batchStart = out.length;
+            pending.add(record.call_id);
+            out.push(item);
+        } else if (record?.type === 'function_call_output' && typeof record.call_id === 'string') {
+            pending.delete(record.call_id);
+            out.push(item);
+        } else if (pending.size > 0 && record && (record.type === 'message' || typeof record.role === 'string')) {
+            out.splice(batchStart, 0, item);
+            batchStart++;
+            moved = true;
+        } else {
+            out.push(item);
+        }
+    }
+    return moved ? out : input;
+}
+
+function withReorderedRequestBody(init: RequestInit | undefined): RequestInit | undefined {
+    if (typeof init?.body !== 'string') return init;
+    try {
+        const body: unknown = JSON.parse(init.body);
+        if (!isJsonRecord(body) || !Array.isArray(body.input)) return init;
+        const input = reorderDeepSeekResponsesInput(body.input);
+        return input === body.input ? init : { ...init, body: JSON.stringify({ ...body, input }) };
+    } catch {
+        return init;
+    }
+}
+
 export function createDeepSeekResponsesFetch(baseFetch: typeof fetch): typeof fetch {
     return async (input, init) => {
-        const response = await baseFetch(input, init);
+        const response = await baseFetch(input, withReorderedRequestBody(init));
         if (!response.ok || !response.body) {
             return response;
         }
