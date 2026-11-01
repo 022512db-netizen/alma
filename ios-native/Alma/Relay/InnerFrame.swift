@@ -16,6 +16,10 @@ import Foundation
 enum InnerFrame {
     /// Handshake `hi` field that offers / accepts binary inner frames.
     static let binaryField = "bin"
+    /// Handshake `hi` field that offers / accepts streamed request bodies:
+    /// `hreq` with `stream: true` and no "b", the body in `hbody` frames,
+    /// then `hreqend`; the Mac paces it with `hack {n}`. See frames.ts.
+    static let streamedBodiesField = "sb"
     private static let marker: UInt8 = 0x00
 
     static func encode(_ frame: [String: Any], binary: Bool) -> Data {

@@ -10,6 +10,9 @@
 // Inner frames are JSON, or binary (see frames.ts) when both peers put
 // `bin: 1` in their `hi`. Callers hand bytes over as Uint8Array in `b` and
 // get them back the same way; the session picks the encoding.
+//
+// Streamed request bodies (`sb: 1`, see frames.ts) are agreed the same way;
+// the session only negotiates them, the caller speaks them.
 
 import {
     AeadStream,
@@ -22,7 +25,7 @@ import {
     type EphemeralKeyPair,
     type SessionKeys,
 } from './crypto';
-import { BINARY_FRAMES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
+import { BINARY_FRAMES_FIELD, STREAMED_BODIES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
 
 export type E2ERole = 'initiator' | 'responder';
 
@@ -35,6 +38,8 @@ export interface E2ESessionOptions {
     onError: (message: string) => void;
     /** Offer (initiator) or accept (responder) binary inner frames. Default true. */
     binaryFrames?: boolean;
+    /** Offer (initiator) or accept (responder) streamed request bodies. Default false: the caller must speak them. */
+    streamedBodies?: boolean;
 }
 
 export class E2ESession {
@@ -47,6 +52,9 @@ export class E2ESession {
     private offerBinary: boolean;
     /** Both sides agreed on binary inner frames. */
     private binary = false;
+    private offerStreamed: boolean;
+    /** Both sides agreed on streamed request bodies. */
+    private streamed = false;
 
     private eph: EphemeralKeyPair | null = null;
     private myNonce = randomNonce16();
@@ -66,6 +74,7 @@ export class E2ESession {
         this.onFrame = opts.onFrame;
         this.onError = opts.onError;
         this.offerBinary = opts.binaryFrames ?? true;
+        this.offerStreamed = opts.streamedBodies ?? false;
     }
 
     /** Initiator only: kick off the handshake once the socket is open. */
@@ -75,6 +84,7 @@ export class E2ESession {
         this.state = 'await-hi';
         const hi: Record<string, unknown> = { t: 'hi', epk: b64uEncode(this.eph.publicKeyRaw), n: b64uEncode(this.myNonce) };
         if (this.offerBinary) hi[BINARY_FRAMES_FIELD] = 1;
+        if (this.offerStreamed) hi[STREAMED_BODIES_FIELD] = 1;
         this.send(JSON.stringify(hi));
     }
 
@@ -85,6 +95,11 @@ export class E2ESession {
     /** Whether inner frames go out binary (both peers offered it). */
     usesBinaryFrames(): boolean {
         return this.binary;
+    }
+
+    /** Whether request bodies may be streamed (both peers offered it). */
+    usesStreamedBodies(): boolean {
+        return this.streamed;
     }
 
     /** Queue (pre-handshake) or send (post-handshake) an inner protocol frame. */
@@ -130,6 +145,7 @@ export class E2ESession {
             const peerPub = b64uDecode(String(msg.epk));
             const peerNonce = b64uDecode(String(msg.n));
             this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
+            this.streamed = this.offerStreamed && msg[STREAMED_BODIES_FIELD] === 1;
             this.eph = await generateEphemeralKeyPair();
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph.privateKey,
@@ -148,6 +164,7 @@ export class E2ESession {
                 cr: b64uEncode(this.keys.confirmResponder),
             };
             if (this.binary) hi[BINARY_FRAMES_FIELD] = 1;
+            if (this.streamed) hi[STREAMED_BODIES_FIELD] = 1;
             this.send(JSON.stringify(hi));
             return;
         }
@@ -156,6 +173,7 @@ export class E2ESession {
             const peerPub = b64uDecode(String(msg.epk));
             const peerNonce = b64uDecode(String(msg.n));
             this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
+            this.streamed = this.offerStreamed && msg[STREAMED_BODIES_FIELD] === 1;
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph!.privateKey,
                 peerPublicKeyRaw: peerPub,

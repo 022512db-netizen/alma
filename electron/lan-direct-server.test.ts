@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +9,7 @@ import { LanDirectServer, lanHosts, ufwEnabled } from './lan-direct-server';
 const CODE = 'A'.repeat(43);
 
 /** Drives the phone side (initiator) of the tunnel over a real socket. */
-function connectClient(port: number, code: string) {
+function connectClient(port: number, code: string, opts: { streamedBodies?: boolean } = {}) {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/__alma_e2e__?v=1`);
     const frames: Record<string, unknown>[] = [];
     let readyResolve!: () => void;
@@ -18,6 +19,7 @@ function connectClient(port: number, code: string) {
     const session = new E2ESession({
         role: 'initiator',
         code,
+        streamedBodies: opts.streamedBodies,
         send: data => ws.send(data, { binary: typeof data !== 'string' }),
         onReady: () => readyResolve(),
         onFrame: frame => frames.push(frame),
@@ -43,7 +45,17 @@ describe('LanDirectServer', () => {
     let server: LanDirectServer;
 
     beforeEach(async () => {
-        local = http.createServer((_req, res) => res.end('local'));
+        local = http.createServer((req, res) => {
+            if (req.url !== '/upload') return void res.end('local');
+            // Answers with what arrived, so a test can check the body byte for byte.
+            const hash = createHash('sha256');
+            let size = 0;
+            req.on('data', (chunk: Buffer) => {
+                hash.update(chunk);
+                size += chunk.length;
+            });
+            req.on('end', () => res.end(JSON.stringify({ size, sha: hash.digest('hex') })));
+        });
         await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
         server = new LanDirectServer({ code: CODE, localPort: (local.address() as AddressInfo).port });
         await server.start();
@@ -79,6 +91,48 @@ describe('LanDirectServer', () => {
         await waitFor(() => client.frames.some(frame => frame.t === 'hend' && frame.id === '2'));
         const chunk = client.frames.find(frame => frame.t === 'hchunk' && frame.id === '2');
         expect(Buffer.from(chunk?.b as Uint8Array).toString()).toBe('local');
+        client.ws.close();
+    });
+
+    it('streams a request body in hbody frames and acknowledges all of it', async () => {
+        const client = connectClient(server.port!, CODE, { streamedBodies: true });
+        await client.ready;
+        expect(client.session.usesStreamedBodies()).toBe(true);
+        const body = new Uint8Array(3 * 1024 * 1024 + 123);
+        for (let i = 0; i < body.length; i++) body[i] = (i * 31 + 7) & 0xff;
+        await client.session.sendFrame({
+            t: 'hreq',
+            id: 'u',
+            method: 'POST',
+            path: '/upload',
+            headers: { 'content-type': 'application/octet-stream' },
+            stream: true,
+        });
+        for (let offset = 0; offset < body.length; offset += 64 * 1024) {
+            await client.session.sendFrame({ t: 'hbody', id: 'u', b: body.subarray(offset, offset + 64 * 1024) });
+        }
+        await client.session.sendFrame({ t: 'hreqend', id: 'u' });
+        await waitFor(() => client.frames.some(frame => frame.t === 'hend' && frame.id === 'u'));
+
+        const text = client.frames
+            .filter(frame => frame.t === 'hchunk' && frame.id === 'u')
+            .map(frame => Buffer.from(frame.b as Uint8Array).toString())
+            .join('');
+        expect(JSON.parse(text)).toEqual({ size: body.length, sha: createHash('sha256').update(body).digest('hex') });
+        const acked = client.frames.filter(frame => frame.t === 'hack' && frame.id === 'u').reduce((n, frame) => n + Number(frame.n), 0);
+        expect(acked).toBe(body.length);
+        client.ws.close();
+    });
+
+    it('agrees on streamed bodies only when the phone offers them', async () => {
+        const client = connectClient(server.port!, CODE);
+        await client.ready;
+        expect(client.session.usesStreamedBodies()).toBe(false);
+        // The inline body an older phone sends still arrives whole.
+        await client.session.sendFrame({ t: 'hreq', id: 'i', method: 'POST', path: '/upload', headers: {}, b: new Uint8Array([1, 2, 3]) });
+        await waitFor(() => client.frames.some(frame => frame.t === 'hend' && frame.id === 'i'));
+        const chunk = client.frames.find(frame => frame.t === 'hchunk' && frame.id === 'i');
+        expect(JSON.parse(Buffer.from(chunk?.b as Uint8Array).toString()).size).toBe(3);
         client.ws.close();
     });
 

@@ -20,6 +20,12 @@ export type InnerFrame = Record<string, unknown>;
 
 /** Handshake `hi` field that offers / accepts binary inner frames. */
 export const BINARY_FRAMES_FIELD = 'bin';
+/**
+ * Handshake `hi` field that offers / accepts streamed request bodies: an
+ * `hreq` with `stream: true` and no `b`, then `hbody` frames carrying the
+ * body, then `hreqend`; the responder paces it with `hack {n}`.
+ */
+export const STREAMED_BODIES_FIELD = 'sb';
 const MARKER = 0x00;
 
 const enc = new TextEncoder();

@@ -12,10 +12,10 @@
 
 import WebSocket from 'ws';
 import { E2ESession } from '../src/lib/relayE2E/session';
-import { HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
+import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { subscribeToolApprovals } from './tool-approval';
-import { HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
+import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
 import { subscribeUserQuestions } from './user-question';
 
@@ -29,6 +29,10 @@ import { subscribeUserQuestions } from './user-question';
 const CHUNK_SIZE = 32 * 1024;
 /** Answered here, not proxied: the LAN-direct candidates ({ port, hosts } or null). See lan-direct-server.ts. */
 const LAN_INFO_PATH = '/__alma_lan__';
+/** A streamed body is acknowledged once this much has been taken in (or the queue runs dry). */
+const BODY_ACK_BYTES = 256 * 1024;
+/** Answered in-process from a whole body; a streamed body for them is gathered first, up to this. */
+const SMALL_BODY_LIMIT = 64 * 1024;
 
 /** An inner `hreq`; the session has already turned a base64 body into bytes. */
 interface HttpRequestFrame {
@@ -37,6 +41,17 @@ interface HttpRequestFrame {
     path: string;
     headers: Record<string, string>;
     b?: Uint8Array;
+    /** The body follows as `hbody` frames up to `hreqend` (streamed bodies, negotiated as `sb: 1`). */
+    stream?: boolean;
+}
+
+/** A streamed request body: what the phone has sent that fetch has not taken yet. */
+interface StreamedBody {
+    queue: Uint8Array[];
+    ended: boolean;
+    failed: Error | null;
+    wake: (() => void) | null;
+    unacked: number;
 }
 
 export class RelayE2EResponder {
@@ -45,6 +60,7 @@ export class RelayE2EResponder {
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
     private approvalSockets = new Map<string, () => void>();
+    private streamedBodies = new Map<string, StreamedBody>();
     private destroyed = false;
     private drain: () => Promise<void>;
     private lan: (() => { port: number; hosts: string[] } | null) | undefined;
@@ -66,6 +82,7 @@ export class RelayE2EResponder {
             role: 'responder',
             code: opts.code,
             send: opts.send,
+            streamedBodies: true,
             onReady: () => {},
             onFrame: frame => this.onInnerFrame(frame),
             onError: message => {
@@ -84,6 +101,8 @@ export class RelayE2EResponder {
         this.destroyed = true;
         for (const controller of this.httpAborts.values()) controller.abort();
         this.httpAborts.clear();
+        for (const body of this.streamedBodies.values()) this.failStreamedBody(body, 'Tunnel closed');
+        this.streamedBodies.clear();
         for (const socket of this.localSockets.values()) {
             try {
                 socket.close();
@@ -105,7 +124,28 @@ export class RelayE2EResponder {
             case 'hreq':
                 void this.proxyHttp(frame as unknown as HttpRequestFrame);
                 break;
+            case 'hbody': {
+                const body = this.streamedBodies.get(String(frame.id));
+                // A body the response already finished without is dropped.
+                if (!body || body.ended || body.failed || !(frame.b instanceof Uint8Array)) break;
+                body.queue.push(frame.b);
+                body.wake?.();
+                break;
+            }
+            case 'hreqend': {
+                const body = this.streamedBodies.get(String(frame.id));
+                if (body && !body.failed) {
+                    body.ended = true;
+                    body.wake?.();
+                }
+                break;
+            }
             case 'hcancel': {
+                const body = this.streamedBodies.get(String(frame.id));
+                if (body) {
+                    this.streamedBodies.delete(String(frame.id));
+                    this.failStreamedBody(body, 'Request cancelled by the phone');
+                }
                 const controller = this.httpAborts.get(String(frame.id));
                 if (controller) {
                     this.httpAborts.delete(String(frame.id));
@@ -143,10 +183,60 @@ export class RelayE2EResponder {
         }
     }
 
+    private failStreamedBody(body: StreamedBody, message: string): void {
+        if (body.ended || body.failed) return;
+        body.failed = new Error(message);
+        body.wake?.();
+    }
+
+    /**
+     * A streamed body as a stream the local fetch pulls from. Bytes are
+     * acknowledged as fetch takes them, so the phone keeps only a window in
+     * flight and a slow handler slows the upload instead of filling memory.
+     */
+    private openStreamedBody(id: string): ReadableStream<Uint8Array> {
+        const body: StreamedBody = { queue: [], ended: false, failed: null, wake: null, unacked: 0 };
+        this.streamedBodies.set(id, body);
+        const ack = () => {
+            if (body.unacked > 0 && this.streamedBodies.get(id) === body) this.send({ t: 'hack', id, n: body.unacked });
+            body.unacked = 0;
+        };
+        return new ReadableStream<Uint8Array>({
+            pull: async controller => {
+                while (!body.queue.length && !body.ended && !body.failed) {
+                    await new Promise<void>(resolve => {
+                        body.wake = resolve;
+                    });
+                    body.wake = null;
+                }
+                if (body.failed) {
+                    controller.error(body.failed);
+                    return;
+                }
+                const chunk = body.queue.shift();
+                if (chunk) {
+                    controller.enqueue(chunk);
+                    body.unacked += chunk.byteLength;
+                    if (body.unacked >= BODY_ACK_BYTES || !body.queue.length) ack();
+                    return;
+                }
+                controller.close();
+            },
+            cancel: () => {
+                body.failed = new Error('Request body cancelled');
+                this.streamedBodies.delete(id);
+            },
+        });
+    }
+
     private async proxyHttp(req: HttpRequestFrame): Promise<void> {
         const { id } = req;
         const controller = new AbortController();
         this.httpAborts.set(id, controller);
+        const method = (req.method || 'GET').toUpperCase();
+        const hasBody = method !== 'GET' && method !== 'HEAD';
+        // Opened before anything awaits: the body frames follow `hreq` at once.
+        const streamed = req.stream && hasBody ? this.openStreamedBody(id) : null;
         try {
             const headers: Record<string, string> = {};
             for (const [key, value] of Object.entries(req.headers || {})) {
@@ -156,21 +246,30 @@ export class RelayE2EResponder {
             }
             headers['accept-encoding'] = 'identity';
 
-            const method = (req.method || 'GET').toUpperCase();
-            const body = req.b instanceof Uint8Array && method !== 'GET' && method !== 'HEAD' ? Buffer.from(req.b) : undefined;
+            const inProcess = req.path === HANDOFF_APPROVAL_PATH || req.path === HANDOFF_QUESTION_PATH;
+            const whole = !hasBody
+                ? undefined
+                : streamed && inProcess
+                  ? await gather(streamed, SMALL_BODY_LIMIT)
+                  : req.b instanceof Uint8Array
+                    ? Buffer.from(req.b)
+                    : undefined;
+            const body = whole ?? (streamed && !inProcess ? streamed : undefined);
 
             const isLanQuery = method === 'GET' && (req.path || '').split('?')[0] === LAN_INFO_PATH;
             const response =
                 (isLanQuery ? new Response(JSON.stringify(this.lan?.() ?? null), { headers: { 'content-type': 'application/json' } }) : undefined) ??
-                handleHandoffApprovalRequest(req.path, method, body) ??
-                handleHandoffQuestionRequest(req.path, method, body) ??
+                handleHandoffApprovalRequest(req.path, method, whole) ??
+                handleHandoffQuestionRequest(req.path, method, whole) ??
                 (await fetch(`http://127.0.0.1:${this.localPort}${req.path}`, {
                     method,
                     headers,
                     body,
                     signal: controller.signal,
                     redirect: 'manual',
-                }));
+                    // A stream body needs half duplex (Node's fetch insists).
+                    ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
+                } as RequestInit));
 
             const resHeaders: Record<string, string> = {};
             response.headers.forEach((value, key) => {
@@ -204,6 +303,12 @@ export class RelayE2EResponder {
             }
         } finally {
             this.httpAborts.delete(id);
+            // Answered before the body ended: the rest of it has no reader.
+            const body = this.streamedBodies.get(id);
+            if (body) {
+                this.streamedBodies.delete(id);
+                this.failStreamedBody(body, 'Response already sent');
+            }
         }
     }
 
@@ -246,4 +351,22 @@ export class RelayE2EResponder {
             }
         });
     }
+}
+
+/** Read a small stream whole; past `limit` the rest is dropped and the result is too big to pass the handler's own check. */
+async function gather(stream: ReadableStream<Uint8Array>, limit: number): Promise<Buffer> {
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    const reader = stream.getReader();
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        size += value.byteLength;
+        if (size > limit) {
+            await reader.cancel();
+            break;
+        }
+    }
+    return Buffer.concat(parts);
 }

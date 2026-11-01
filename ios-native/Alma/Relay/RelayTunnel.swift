@@ -1,7 +1,9 @@
 // The E2E tunnel: one WebSocket to the relay, a three-message handshake,
 // then AEAD-sealed frames (JSON, or binary with a Mac that offers it — see
 // InnerFrame.swift) that multiplex HTTP requests and WebSockets to the Mac's
-// local Alma server. Port of src/lib/relayE2E/{session,client}.ts.
+// local Alma server. A big request body goes up in small frames, paced by
+// the Mac's acknowledgements, when the Mac offers it (`sb: 1`).
+// Port of src/lib/relayE2E/{session,client}.ts.
 // On the Mac's own network the same WebSocket goes straight to the Mac
 // instead (see LanDirect.swift); everything above the dial is unchanged.
 
@@ -89,6 +91,14 @@ actor RelayTunnel {
         headTimeout + .seconds(bodyBytes / slowUplinkBytesPerSecond)
     }
     static let slowUplinkBytesPerSecond = 16 * 1024
+    /// Bodies bigger than this go up streamed to a Mac that takes it: in
+    /// `bodyChunkBytes` frames with at most `bodyWindowBytes` unacknowledged.
+    /// One 8 MB frame used to hold every other request and socket behind it
+    /// until it had all gone up; small frames let them through in between,
+    /// and the relay's 24 MiB message cap no longer bounds a request.
+    static let streamBodyThreshold = 256 * 1024
+    static let bodyChunkBytes = 64 * 1024
+    static let bodyWindowBytes = 1024 * 1024
     /// The heartbeat only reaches the relay's edge, which answers for itself:
     /// a tunnel whose far side is gone (the Mac reconnected, so the relay no
     /// longer routes this socket anywhere) passes it forever while every
@@ -166,6 +176,8 @@ actor RelayTunnel {
     private var recvStream: AeadStream?
     /// The Mac agreed to binary inner frames in its handshake `hi`.
     private var binaryFrames = false
+    /// The Mac agreed to streamed request bodies in its handshake `hi`.
+    private var streamedBodies = false
 
     // Multiplexing
     private var counter = 0
@@ -173,6 +185,10 @@ actor RelayTunnel {
     private var sockets: [String: TunneledSocket] = [:]
     private var pendingOpens: [String: CheckedContinuation<Void, Error>] = [:]
     private var probing = false
+    /// Streamed uploads in flight: request id → body bytes the Mac has acknowledged.
+    private var uploads: [String: Int] = [:]
+    /// An upload waiting for room in its window.
+    private var uploadWaiters: [String: CheckedContinuation<Void, Never>] = [:]
 
     private struct HTTPCall {
         var head: CheckedContinuation<RelayResponseHead, Error>?
@@ -383,6 +399,11 @@ actor RelayTunnel {
         sendStream = nil
         recvStream = nil
         binaryFrames = false
+        streamedBodies = false
+        uploads = [:]
+        let uploading = uploadWaiters
+        uploadWaiters = [:]
+        uploading.values.forEach { $0.resume() }
         let waiters = readyWaiters
         readyWaiters = []
         waiters.forEach { $0.resume(throwing: RelayError.closed(reason)) }
@@ -411,6 +432,7 @@ actor RelayTunnel {
         let send: AeadStream
         let recv: AeadStream
         let binary: Bool
+        let streamedBodies: Bool
 
         func cancel() {
             task.cancel(with: .normalClosure, reason: nil)
@@ -472,6 +494,7 @@ actor RelayTunnel {
                     "epk": Base64URL.encode(eph.publicKey.x963Representation),
                     "n": Base64URL.encode(myNonce),
                     InnerFrame.binaryField: 1,
+                    InnerFrame.streamedBodiesField: 1,
                 ]
                 do {
                     try await task.send(.string(json(hi)))
@@ -520,7 +543,8 @@ actor RelayTunnel {
                         }
                         // An older Mac ignores our offer and doesn't echo it: stay on JSON.
                         let binary = (obj[InnerFrame.binaryField] as? Int) == 1
-                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c), binary: binary)
+                        let streamed = (obj[InnerFrame.streamedBodiesField] as? Int) == 1
+                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c), binary: binary, streamedBodies: streamed)
                     case "err":
                         throw DialError.failed("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")")
                     default:
@@ -555,6 +579,7 @@ actor RelayTunnel {
         sendStream = link.send
         recvStream = link.recv
         binaryFrames = link.binary
+        streamedBodies = link.streamedBodies
         lastProgress = .now
         let task = link.task
         let closed = link.route == .relay ? "Relay tunnel closed" : "Direct connection closed"
@@ -892,11 +917,17 @@ actor RelayTunnel {
         case "hchunk":
             guard let call = httpCalls[id], let bytes = frame["b"] as? Data else { return }
             call.body.yield(bytes)
+        case "hack":
+            guard let acked = uploads[id], let n = frame["n"] as? Int, n > 0 else { return }
+            uploads[id] = acked + n
+            uploadWaiters.removeValue(forKey: id)?.resume()
         case "hend":
+            wakeUpload(id)
             guard let call = httpCalls.removeValue(forKey: id) else { return }
             call.head?.resume(throwing: RelayError.upstream("Upstream ended before response head"))
             call.body.finish()
         case "herr":
+            wakeUpload(id)
             guard let call = httpCalls.removeValue(forKey: id) else { return }
             let msg = frame["message"] as? String ?? "Upstream error"
             call.head?.resume(throwing: RelayError.upstream(msg))
@@ -951,7 +982,15 @@ actor RelayTunnel {
         let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream(bufferingPolicy: .unbounded)
         let m = method.uppercased()
         var frame: [String: Any] = ["t": "hreq", "id": id, "method": m, "path": path, "headers": headers]
-        if let body, m != "GET", m != "HEAD" { frame["b"] = body }
+        var streamed: Data?
+        if let body, m != "GET", m != "HEAD" {
+            if streamedBodies, body.count > Self.streamBodyThreshold {
+                frame["stream"] = true
+                streamed = body
+            } else {
+                frame["b"] = body
+            }
+        }
         continuation.onTermination = { [weak self] termination in
             if case .cancelled = termination {
                 Task { await self?.cancelRequest(id) }
@@ -962,18 +1001,51 @@ actor RelayTunnel {
         let head: RelayResponseHead = try await withCheckedThrowingContinuation { c in
             httpCalls[id] = HTTPCall(head: c, body: continuation)
             Task { [weak self] in
-                do { try await self?.sendEncoded(encoded) } catch { await self?.failCall(id, error) }
+                do {
+                    try await self?.sendEncoded(encoded)
+                    if let streamed { try await self?.upload(id, streamed) }
+                } catch {
+                    await self?.failCall(id, error)
+                }
             }
             Task { [weak self] in
                 try? await Task.sleep(for: Self.stallProbeAfter)
                 await self?.probeIfStalled(id, since: sent)
             }
             Task { [weak self] in
-                try? await Task.sleep(for: Self.headTimeout(bodyBytes: encoded.count))
+                try? await Task.sleep(for: Self.headTimeout(bodyBytes: encoded.count + (streamed?.count ?? 0)))
                 await self?.timeOutHead(id)
             }
         }
         return (head, stream)
+    }
+
+    /// Send a streamed body after its `hreq`: `hbody` frames, never more
+    /// than `bodyWindowBytes` ahead of the Mac's `hack`s, then `hreqend`.
+    /// Stops quietly once the call is over (answered, cancelled, torn down).
+    private func upload(_ id: String, _ body: Data) async throws {
+        uploads[id] = 0
+        defer {
+            uploads[id] = nil
+            uploadWaiters.removeValue(forKey: id)?.resume()
+        }
+        var offset = 0
+        while offset < body.count {
+            let end = min(offset + Self.bodyChunkBytes, body.count)
+            while let acked = uploads[id], end - acked > Self.bodyWindowBytes, httpCalls[id] != nil {
+                await withCheckedContinuation { uploadWaiters[id] = $0 }
+            }
+            guard httpCalls[id] != nil, uploads[id] != nil else { return }
+            try await sendEncoded(InnerFrame.encode(["t": "hbody", "id": id, "b": body.subdata(in: offset..<end)], binary: binaryFrames))
+            offset = end
+        }
+        guard httpCalls[id] != nil else { return }
+        try await sendFrame(["t": "hreqend", "id": id])
+    }
+
+    /// The call is over: an upload waiting on its window stops.
+    private func wakeUpload(_ id: String) {
+        uploadWaiters.removeValue(forKey: id)?.resume()
     }
 
     private func timeOutHead(_ id: String) {
@@ -984,12 +1056,14 @@ actor RelayTunnel {
 
     private func failCall(_ id: String, _ error: Error) {
         guard let call = httpCalls.removeValue(forKey: id) else { return }
+        wakeUpload(id)
         call.head?.resume(throwing: error)
         call.body.finish(throwing: error)
     }
 
     private func cancelRequest(_ id: String) async {
         guard httpCalls.removeValue(forKey: id) != nil else { return }
+        wakeUpload(id)
         try? await sendFrame(["t": "hcancel", "id": id])
     }
 
