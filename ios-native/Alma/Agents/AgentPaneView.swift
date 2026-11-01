@@ -85,21 +85,27 @@ struct AgentPaneView: View {
                                 .contentTransition(.symbolEffect(.replace))
                         }
                         .accessibilityLabel(current == .chat ? "Show screen" : "Show chat")
+                        .tint(Theme.Text.primary)
                     }
                 }
                 // In a wide window the actions stand in the bar themselves;
-                // in a phone's they wait in the menu.
+                // in a phone's they wait in the menu. Every button in the bar
+                // wears the text color, as More does: a few in the accent
+                // read as a second, unrelated set.
                 if sizeClass == .regular {
                     if pane.cwd != nil {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Browse Files", systemImage: "folder") { browseFiles() }
+                                .tint(Theme.Text.primary)
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Control Computer", systemImage: "display") { controlComputer() }
+                            .tint(Theme.Text.primary)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
+                            .tint(Theme.Text.primary)
                     }
                 }
                 // The folder lives here rather than under the title, where it
