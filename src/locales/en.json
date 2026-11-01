@@ -5042,7 +5042,10 @@
             "calls_other": "{{count}} tool calls",
             "outdated": "Update Alma on your computer to follow the subagent's own steps. Its result is below.",
             "missing": "This Claude Code version keeps no transcript for the subagent.",
-            "loadFailed": "Couldn't load the subagent"
+            "loadFailed": "Couldn't load the subagent",
+            "pill_one": "{{count}} subagent working",
+            "pill_other": "{{count}} subagents working",
+            "openLog": "Open the subagent's log"
         },
         "errors": {
             "http": "The computer answered with HTTP {{status}}."

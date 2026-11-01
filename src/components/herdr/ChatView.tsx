@@ -24,6 +24,7 @@ import { ChatItemView, QueuedStack, StepsGroup } from './ChatItems';
 import { Composer, type ComposerHandle } from './Composer';
 import { PromptBanner, RestartBar, WorkingBar } from './PaneBars';
 import { ENTER, LEAVE, RISE, SPRING } from './motion';
+import { isRunningSubagent, SubagentList, SubagentPill } from './Subagents';
 
 /** Within this of the end, the view follows new items. */
 const BOTTOM_SLACK = 60;
@@ -82,6 +83,12 @@ export function ChatView({
     const following = useRef(true);
     const [atBottom, setAtBottom] = useState(true);
     const items = state?.items ?? NO_ITEMS;
+    // Subagents still at work, oldest first, and whether their list is unfolded from the pill.
+    const subagents = useMemo(() => items.filter(isRunningSubagent), [items]);
+    const [subagentsShown, setSubagentsShown] = useState(false);
+    useEffect(() => {
+        if (!subagents.length) setSubagentsShown(false);
+    }, [subagents.length]);
 
     // Anything that may mean a transcript now exists, or moved on.
     useEffect(() => chat?.nudge(), [chat, pane.agentStatus, pane.sessionID, sent, restart?.phase.kind]);
@@ -246,7 +253,10 @@ export function ChatView({
         </motion.div>
     );
 
-    const bar = restart && restart.phase.kind !== 'done' ? 'restart' : pane.agentStatus === 'blocked' ? 'prompt' : showsWorking ? 'working' : null;
+    // Background subagents outlive the turn that started them, so their
+    // pill stands alone once the working bar goes.
+    const bar =
+        restart && restart.phase.kind !== 'done' ? 'restart' : pane.agentStatus === 'blocked' ? 'prompt' : showsWorking || subagents.length ? 'working' : null;
 
     const unavailable =
         phase.kind === 'unavailable'
@@ -356,7 +366,30 @@ export function ChatView({
                                             ) : bar === 'prompt' ? (
                                                 <PromptBanner store={store} pane={pane} onChat={() => composer.current?.focus()} />
                                             ) : (
-                                                <WorkingBar store={store} pane={pane} activity={activity} turnStart={turnStart} />
+                                                <>
+                                                    <AnimatePresence initial={false}>
+                                                        {subagentsShown && subagents.length > 0 && (
+                                                            <SubagentList key="subagents" backend={store.backend} paneID={pane.id} subagents={subagents} />
+                                                        )}
+                                                    </AnimatePresence>
+                                                    <div className="flex items-center gap-2">
+                                                        <AnimatePresence initial={false} mode="popLayout">
+                                                            {subagents.length > 0 && (
+                                                                <SubagentPill
+                                                                    key="pill"
+                                                                    count={subagents.length}
+                                                                    expanded={subagentsShown}
+                                                                    onToggle={() => setSubagentsShown(v => !v)}
+                                                                />
+                                                            )}
+                                                        </AnimatePresence>
+                                                        {showsWorking && (
+                                                            <div className="min-w-0 flex-1">
+                                                                <WorkingBar store={store} pane={pane} activity={activity} turnStart={turnStart} />
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </>
                                             )}
                                         </motion.div>
                                     </AnimatePresence>

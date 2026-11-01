@@ -481,7 +481,7 @@ export function QueuedStack({ queued }: { queued: HerdrQueuedMessage[] }) {
 type SubagentPhase = 'loading' | 'ready' | 'missing' | 'outdated' | { failed: string };
 
 /** A Claude Code subagent's own transcript, followed every two seconds until it finishes. */
-function SubagentDialog({ backend, paneID, tool, onClose }: { backend: HerdrBackend; paneID: string; tool: HerdrToolCall; onClose: () => void }) {
+export function SubagentDialog({ backend, paneID, tool, onClose }: { backend: HerdrBackend; paneID: string; tool: HerdrToolCall; onClose: () => void }) {
     const { t } = useI18n();
     const [items, setItems] = useState<HerdrChatItem[]>([]);
     const [phase, setPhase] = useState<SubagentPhase>('loading');

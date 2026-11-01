@@ -5024,7 +5024,9 @@
             "calls_other": "{{count}} 次工具调用",
             "outdated": "请更新电脑上的 Alma 以查看子 Agent 的每一步。它的结果如下。",
             "missing": "这个版本的 Claude Code 不保存子 Agent 的记录。",
-            "loadFailed": "无法加载子 Agent"
+            "loadFailed": "无法加载子 Agent",
+            "pill_other": "{{count}} 个子 Agent 在工作",
+            "openLog": "打开子 Agent 的日志"
         },
         "errors": {
             "http": "电脑返回了 HTTP {{status}}。"
