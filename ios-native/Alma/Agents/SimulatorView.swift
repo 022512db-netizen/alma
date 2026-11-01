@@ -1,4 +1,4 @@
-// The Mac's iOS Simulators on the phone. The list says which ones the Mac
+// The computer's iOS Simulators and Android emulators on the phone. The list says which ones the Mac
 // has; picking one fills the whole phone with its screen — no bars, no
 // status bar, system edge gestures deferred — because the point is to use
 // the app inside it. The only Alma thing left is a small dot that can be
@@ -32,12 +32,12 @@ struct SimulatorPickerSheet: View {
                 } else if let error {
                     ContentUnavailableView("No Simulators", systemImage: "iphone.slash", description: Text(error))
                 } else if devices != nil {
-                    ContentUnavailableView("No Simulators", systemImage: "iphone.slash", description: Text("Install an iOS runtime in Xcode on the computer."))
+                    ContentUnavailableView("No Simulators", systemImage: "iphone.slash", description: Text("Install an iOS runtime in Xcode or an Android emulator on the computer."))
                 } else {
                     ProgressView()
                 }
             }
-            .navigationTitle("iOS Simulators")
+            .navigationTitle("Simulators")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -50,7 +50,7 @@ struct SimulatorPickerSheet: View {
     }
 
     private func groups(_ devices: [SimulatorDevice]) -> [(String, [SimulatorDevice])] {
-        let order = ["iPhone", "iPad"]
+        let order = ["iPhone", "iPad", "Android"]
         let grouped = Dictionary(grouping: devices) { order.contains($0.family) ? $0.family : "Other" }
         return (order + ["Other"]).compactMap { k in grouped[k].map { (k, $0) } }
     }
@@ -340,6 +340,9 @@ struct SimulatorFullView: View {
                 .accessibilityLabel("Exit")
             }
             HStack(spacing: 10) {
+                if live.device.android {
+                    bigButton("Back", "chevron.backward") { live.button("back") }
+                }
                 bigButton("Home", "circle") { live.button("home") }
                 bigButton("Keyboard", typing ? "keyboard.chevron.compact.down" : "keyboard") {
                     typing.toggle()
@@ -357,17 +360,21 @@ struct SimulatorFullView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     chip("Switch", "arrow.left.arrow.right") { onSwitch() }
-                    chip("App Switcher", "square.stack") { live.button("switcher") }
-                    chip("Lock", "lock") { live.button("lock") }
+                    chip(live.device.android ? "Recents" : "App Switcher", "square.stack") { live.button("switcher") }
+                    chip(live.device.android ? "Power" : "Lock", live.device.android ? "power" : "lock") { live.button("lock") }
                     chip("Volume Up", "speaker.plus") { live.button("volumeUp") }
                     chip("Volume Down", "speaker.minus") { live.button("volumeDown") }
                     chip("Rotate", "rotate.left") { live.rotate() }
-                    chip("Shake", "iphone.radiowaves.left.and.right") { live.shake() }
+                    if !live.device.android {
+                        chip("Shake", "iphone.radiowaves.left.and.right") { live.shake() }
+                    }
                     chip(dark ? "Light" : "Dark", dark ? "sun.max" : "moon") {
                         dark.toggle()
                         live.appearance(dark: dark)
                     }
-                    chip("Siri", "mic") { live.button("siri") }
+                    if !live.device.android {
+                        chip("Siri", "mic") { live.button("siri") }
+                    }
                 }
             }
         }

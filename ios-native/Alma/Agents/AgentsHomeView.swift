@@ -139,7 +139,7 @@ struct AgentsHomeView: View {
                         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
                             .disabled(agents?.connected != true || agents?.herdrOnline == false)
                         if let ws = current(snapshot) { muteButton(ws) }
-                        Button("iOS Simulators", systemImage: "iphone") { simulatorsShown = true }
+                        Button("Simulators", systemImage: "iphone") { simulatorsShown = true }
                         Divider()
                         Button("Reorder Chats", systemImage: "line.3.horizontal") {
                             chatSort = .herdr

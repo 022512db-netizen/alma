@@ -4924,7 +4924,7 @@
         },
         "simulator": {
             "title": "模拟器",
-            "open": "打开这台电脑上的 iOS 模拟器",
+            "open": "打开这台电脑上的模拟器或 Android 模拟器",
             "openLocal": "打开 Simulator",
             "home": "主屏幕 (⌘⇧H)",
             "screenshot": "截图 (⌘S)",
@@ -4939,12 +4939,16 @@
             "close": "关闭",
             "keepOnTop": "保持在最前",
             "saved": "截图已存到“下载”并已复制",
-            "none": "这台电脑上没有模拟器。请在那台电脑上安装 Xcode，或更新它的 Alma。",
+            "none": "这台电脑上没有模拟器。请在那台电脑上安装 Xcode 或 Android Studio，或更新它的 Alma。",
             "other": "其他",
             "running": "运行中",
             "gone": "这个模拟器已经关闭。",
             "booting": "正在启动模拟器…",
-            "failed": "无法显示 {{name}} 上的模拟器"
+            "failed": "无法显示 {{name}} 上的模拟器",
+            "back": "返回 (⌘⌫)",
+            "homeAndroid": "主屏幕",
+            "recents": "最近任务",
+            "power": "电源键"
         },
         "pane": {
             "chat": "对话",

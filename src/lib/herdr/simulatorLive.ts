@@ -14,8 +14,13 @@ export interface SimulatorDevice {
     name: string;
     state: string;
     runtime: string;
+    /** 'iPhone', 'iPad', 'Android' or 'other'. */
     family: string;
+    platform?: 'ios' | 'android';
 }
+
+/** An Android emulator's id on the wire: `android:<avd name>`. */
+export const isAndroidSimulator = (udid: string | null | undefined) => !!udid?.startsWith('android:');
 
 export type SimulatorPhase = 'connecting' | 'booting' | 'waiting' | 'live' | 'gone' | 'error';
 
@@ -41,7 +46,7 @@ const PHASES: SimulatorPhase[] = ['booting', 'waiting', 'live', 'gone', 'error']
 
 export type SimulatorInput =
     | { type: 'touch'; phase: 'down' | 'move' | 'up'; x: number; y: number; x2?: number; y2?: number }
-    | { type: 'button'; name: 'home' | 'lock' | 'side' | 'siri' | 'switcher' | 'volumeUp' | 'volumeDown' }
+    | { type: 'button'; name: 'home' | 'back' | 'lock' | 'side' | 'siri' | 'switcher' | 'volumeUp' | 'volumeDown' }
     | { type: 'key'; usage: number; mods?: number[] }
     | { type: 'text'; text: string }
     | { type: 'appearance'; value: 'light' | 'dark' }

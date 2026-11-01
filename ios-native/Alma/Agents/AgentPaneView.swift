@@ -190,7 +190,7 @@ extension AgentPaneView {
             }
             Button("Control Computer", systemImage: "display") { controlComputer() }
                 .tint(Theme.Text.primary)
-            Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
+            Button("Simulators", systemImage: "iphone") { showSimulators() }
                 .tint(Theme.Text.primary)
         }
         // The folder lives here rather than under the title, where it ran
@@ -213,7 +213,7 @@ extension AgentPaneView {
             }
             if !roomy {
                 Button("Control Computer", systemImage: "display") { controlComputer() }
-                Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
+                Button("Simulators", systemImage: "iphone") { showSimulators() }
             }
         }
         .tint(Theme.Text.primary)

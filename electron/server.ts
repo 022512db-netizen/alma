@@ -61,7 +61,8 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
 import { attachScreenLiveSocket } from './screen-live';
-import { attachSimulatorLiveSocket, bootSimulator, listSimulators, shutdownSimulator } from './simulator-live';
+import { SIMULATOR_ID } from './simulator-driver';
+import { attachSimulatorLiveSocket, bootAnySimulator, listAllSimulators, shutdownAnySimulator } from './simulator-live';
 import { iabRtcBridge, type RtcIceServer } from './iab-rtc-bridge';
 import { createServer } from 'http';
 import net from 'net';
@@ -5011,22 +5012,22 @@ export class APIServer {
             }
         };
 
-        // iOS simulators on this Mac, for driving one from the phone (/ws/simulator).
+        // iOS simulators and Android emulators on this computer, for driving one from the phone (/ws/simulator).
         this.app.get('/api/simulators', async (_req, res) => {
             try {
-                res.json({ devices: await listSimulators() });
+                res.json({ devices: await listAllSimulators() });
             } catch (err) {
                 res.status(500).json({ error: (err as Error)?.message || 'simctl failed' });
             }
         });
         this.app.post('/api/simulators/:udid/:action', async (req, res) => {
             const { udid, action } = req.params;
-            if (!/^[0-9A-F-]{36}$/i.test(udid) || (action !== 'boot' && action !== 'shutdown')) {
+            if (!SIMULATOR_ID.test(udid) || (action !== 'boot' && action !== 'shutdown')) {
                 res.status(400).json({ error: 'bad request' });
                 return;
             }
             try {
-                await (action === 'boot' ? bootSimulator(udid) : shutdownSimulator(udid));
+                await (action === 'boot' ? bootAnySimulator(udid) : shutdownAnySimulator(udid));
                 res.json({ ok: true });
             } catch (err) {
                 res.status(500).json({ error: (err as Error)?.message || `${action} failed` });
@@ -16047,9 +16048,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     displayId: Number.isFinite(display) && display > 0 ? display : undefined,
                 });
             } else if (path.startsWith('/ws/simulator/')) {
-                // Live view + remote control of an iOS Simulator on this Mac (the phone's Simulator screen).
+                // Live view + remote control of an iOS Simulator or Android emulator on this computer (the phone's Simulator screen).
                 const udid = decodeURIComponent(path.slice('/ws/simulator/'.length));
-                if (/^[0-9A-F-]{36}$/i.test(udid)) attachSimulatorLiveSocket(ws, udid, { iceServers: () => this.fetchTurnIceServers() });
+                if (SIMULATOR_ID.test(udid)) attachSimulatorLiveSocket(ws, udid, { iceServers: () => this.fetchTurnIceServers() });
                 else ws.close(4400, 'bad simulator udid');
             } else if (path.startsWith('/ws/preview/')) {
                 // Preview server status WebSocket

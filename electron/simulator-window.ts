@@ -8,6 +8,7 @@ import { BrowserWindow, app, clipboard, ipcMain, nativeImage } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { SIMULATOR_ID } from './simulator-driver';
 
 export interface SimulatorTarget {
     host: string;
@@ -22,7 +23,7 @@ interface Options {
     mainWindow: () => BrowserWindow | null;
 }
 
-const UDID = /^[A-Fa-f0-9-]{36}$/;
+const UDID = SIMULATOR_ID;
 /** The picture's shape until the page reports the real one: an iPhone 17 Pro in points. */
 const DEFAULT_SCREEN = { width: 402, height: 874 };
 const POPPED_HEIGHT = 720;

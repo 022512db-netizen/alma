@@ -4940,7 +4940,7 @@
         },
         "simulator": {
             "title": "Simulator",
-            "open": "Open an iOS simulator on this computer",
+            "open": "Open a simulator or Android emulator on this computer",
             "openLocal": "Open Simulator",
             "home": "Home (⌘⇧H)",
             "screenshot": "Screenshot (⌘S)",
@@ -4955,12 +4955,16 @@
             "close": "Close",
             "keepOnTop": "Keep on top",
             "saved": "Screenshot saved to Downloads and copied",
-            "none": "No simulators on this computer. Install Xcode there, or update its Alma.",
+            "none": "No simulators or emulators on this computer. Install Xcode or Android Studio there, or update its Alma.",
             "other": "Other",
             "running": "Running",
             "gone": "This simulator was shut down.",
             "booting": "Starting the simulator…",
-            "failed": "Can't show the simulator on {{name}}"
+            "failed": "Can't show the simulator on {{name}}",
+            "back": "Back (⌘⌫)",
+            "homeAndroid": "Home",
+            "recents": "Recents",
+            "power": "Power"
         },
         "pane": {
             "chat": "Chat",

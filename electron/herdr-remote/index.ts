@@ -6,8 +6,8 @@
 //   /api/herdr-remote/<token>/<host>/api/herdr/...   HTTP
 //   /api/herdr-remote/<token>/<host>/ws/herdr...     WebSocket
 //   /api/herdr-remote/<token>/<host>/ws/screen       the Mac's screen
-//   /api/herdr-remote/<token>/<host>/api/simulators  its iOS simulators (list, boot, shutdown)
-//   /api/herdr-remote/<token>/<host>/ws/simulator/<udid>  one simulator's screen and input
+//   /api/herdr-remote/<token>/<host>/api/simulators  its iOS simulators and Android emulators (list, boot, shutdown)
+//   /api/herdr-remote/<token>/<host>/ws/simulator/<id>  one simulator's screen and input
 //
 // The token is made per launch and only handed to this app's own windows
 // over IPC: a phone paired with this desktop reaches the same API server
@@ -61,8 +61,8 @@ export function parseRemotePath(pathAndQuery: string): { host: string; rest: str
         /^\/api\/herdr\/[^/]/.test(decoded) ||
         /^\/ws\/herdr(\/[a-z]+)?$/.test(decoded) ||
         decoded === '/ws/screen' ||
-        /^\/api\/simulators(\/[A-Fa-f0-9-]{36}\/(boot|shutdown))?$/.test(decoded) ||
-        /^\/ws\/simulator\/[A-Fa-f0-9-]{36}$/.test(decoded);
+        /^\/api\/simulators(\/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})\/(boot|shutdown))?$/.test(decoded) ||
+        /^\/ws\/simulator\/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$/.test(decoded);
     if (!allowed) return null;
     return { host: m[2], rest };
 }

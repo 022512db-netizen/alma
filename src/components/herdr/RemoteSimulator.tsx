@@ -6,10 +6,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+    ArrowLeft,
     Camera,
     Check,
     Circle,
     Ellipsis,
+    LayoutGrid,
     Loader2,
     Lock,
     PanelRightClose,
@@ -30,6 +32,7 @@ import { readTextFromClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import type { HerdrBackend } from '@/lib/herdr/backend';
 import {
+    isAndroidSimulator,
     keyUsage,
     screenRadius,
     simulatorDock,
@@ -88,9 +91,9 @@ async function snapshot(video: HTMLVideoElement | null, still: string | null): P
     return canvas.toDataURL('image/png');
 }
 
-type SimulatorAction = 'home' | 'screenshot' | 'rotateLeft' | 'rotateRight' | 'shake' | 'lock' | 'volumeUp' | 'volumeDown';
+type SimulatorAction = 'home' | 'back' | 'switcher' | 'screenshot' | 'rotateLeft' | 'rotateRight' | 'shake' | 'lock' | 'volumeUp' | 'volumeDown';
 
-function useFingerInput(live: SimulatorLive | null, onShortcut: (name: SimulatorAction) => void) {
+function useFingerInput(live: SimulatorLive | null, onShortcut: (name: SimulatorAction) => void, android: boolean) {
     const surface = useRef<HTMLDivElement>(null);
     const typing = useRef<HTMLTextAreaElement>(null);
     const down = useRef<number | null>(null);
@@ -243,7 +246,13 @@ function useFingerInput(live: SimulatorLive | null, onShortcut: (name: Simulator
                 onShortcut(n.code === 'ArrowLeft' ? 'rotateLeft' : 'rotateRight');
                 return;
             }
-            if (n.metaKey && n.ctrlKey && n.code === 'KeyZ') {
+            // Android Studio's: ⌘⌫ goes back, ⌘O opens Recents.
+            if (android && n.metaKey && !n.shiftKey && !n.ctrlKey && !n.altKey && (n.code === 'Backspace' || n.code === 'KeyO')) {
+                e.preventDefault();
+                onShortcut(n.code === 'Backspace' ? 'back' : 'switcher');
+                return;
+            }
+            if (!android && n.metaKey && n.ctrlKey && n.code === 'KeyZ') {
                 e.preventDefault();
                 onShortcut('shake');
                 return;
@@ -303,17 +312,19 @@ function SimulatorScreen({
     onShortcut,
     videoRef,
     className,
+    android = false,
 }: {
     live: SimulatorLive | null;
     state: SimulatorLiveState;
     hostName: string;
     autoFocus: boolean;
+    android?: boolean;
     onShortcut: (name: SimulatorAction) => void;
     videoRef: React.RefObject<HTMLVideoElement>;
     className?: string;
 }) {
     const { t } = useI18n();
-    const { surface, typing, handlers, typingHandlers, cursor } = useFingerInput(live, onShortcut);
+    const { surface, typing, handlers, typingHandlers, cursor } = useFingerInput(live, onShortcut, android);
     const [focused, setFocused] = useState(false);
 
     const ready = state.phase === 'live';
@@ -430,8 +441,8 @@ function useSimulatorActions(live: SimulatorLive | null, name: string, popped = 
     const video = useRef<HTMLVideoElement>(null);
     const stillRef = useRef<string | null>(null);
     const act = (what: SimulatorAction) => {
-        if (what === 'home') {
-            live?.input({ type: 'button', name: 'home' });
+        if (what === 'home' || what === 'back' || what === 'switcher') {
+            live?.input({ type: 'button', name: what });
             return;
         }
         if (what === 'rotateLeft' || what === 'rotateRight') {
@@ -462,18 +473,19 @@ function useSimulatorActions(live: SimulatorLive | null, name: string, popped = 
 }
 
 /**
- * The device's side buttons and its shake, which a bar has no room for. Like
- * the bar's buttons it never takes the keyboard from the simulator, and the
- * volume stays open to be pressed again.
+ * The device's side buttons and its shake (Recents on Android), which a bar
+ * has no room for. Like the bar's buttons it never takes the keyboard from
+ * the simulator, and the volume stays open to be pressed again.
  */
-function HardwareMenu({ act, triggerClassName }: { act: (what: SimulatorAction) => void; triggerClassName: string }) {
+function HardwareMenu({ act, triggerClassName, android = false }: { act: (what: SimulatorAction) => void; triggerClassName: string; android?: boolean }) {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const items: { what: SimulatorAction; icon: typeof Lock; label: string; keys: string; stay?: boolean }[] = [
-        { what: 'lock', icon: Lock, label: t('herdr.simulator.lock'), keys: '⌘L' },
+        ...(android ? [{ what: 'switcher' as const, icon: LayoutGrid, label: t('herdr.simulator.recents'), keys: '⌘O' }] : []),
+        { what: 'lock', icon: Lock, label: t(android ? 'herdr.simulator.power' : 'herdr.simulator.lock'), keys: '⌘L' },
         { what: 'volumeUp', icon: Volume2, label: t('herdr.simulator.volumeUp'), keys: '⌃⌘↑', stay: true },
         { what: 'volumeDown', icon: Volume1, label: t('herdr.simulator.volumeDown'), keys: '⌃⌘↓', stay: true },
-        { what: 'shake', icon: Vibrate, label: t('herdr.simulator.shake'), keys: '⌃⌘Z' },
+        ...(android ? [] : [{ what: 'shake' as const, icon: Vibrate, label: t('herdr.simulator.shake'), keys: '⌃⌘Z' }]),
     ];
     return (
         <Popover open={open} onOpenChange={setOpen}>
@@ -525,7 +537,7 @@ export function SimulatorPicker({
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const { data, error, isLoading } = useSimulators(open ? backend : null);
-    const families: string[] = ['iPhone', 'iPad', 'other'];
+    const families: string[] = ['iPhone', 'iPad', 'Android', 'other'];
     const groups = families
         .map(f => [f, (data ?? []).filter(d => (families.includes(d.family) ? d.family : 'other') === f)] as const)
         .filter(([, list]) => list.length > 0);
@@ -556,7 +568,7 @@ export function SimulatorPicker({
                                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-muted"
                                 >
                                     <span className="flex-1 truncate text-left">{d.name}</span>
-                                    <span className="shrink-0 text-[11px] text-muted-foreground">{d.runtime.replace(/^iOS\s*/, '')}</span>
+                                    <span className="shrink-0 text-[11px] text-muted-foreground">{d.runtime.replace(/^(iOS|Android)\s*/, '')}</span>
                                     {d.udid === current ? (
                                         <Check className="size-3.5 shrink-0" />
                                     ) : d.state === 'Booted' ? (
@@ -584,6 +596,7 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
     const name = state.name ?? target.name ?? t('herdr.simulator.title');
     const { video, stillRef, act } = useSimulatorActions(live, name);
     stillRef.current = state.still;
+    const android = isAndroidSimulator(target.udid);
     const [width, setWidth] = useState(() => simulatorDock.width());
 
     const startResize = (e: React.PointerEvent) => {
@@ -626,7 +639,18 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
                 </SimulatorPicker>
                 <span className="min-w-0 shrink truncate text-[12px] text-muted-foreground">{hostName}</span>
                 <span className="flex-1" />
-                <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('herdr.simulator.home')} onClick={() => act('home')}>
+                {android && (
+                    <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('herdr.simulator.back')} onClick={() => act('back')}>
+                        <ArrowLeft className="size-3.5" />
+                    </Button>
+                )}
+                <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    className="text-muted-foreground"
+                    title={t(android ? 'herdr.simulator.homeAndroid' : 'herdr.simulator.home')}
+                    onClick={() => act('home')}
+                >
                     <Circle className="size-3.5" />
                 </Button>
                 <Button
@@ -641,7 +665,7 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
                 <Button size="icon-xs" variant="ghost" className="text-muted-foreground" title={t('herdr.simulator.rotate')} onClick={() => act('rotateLeft')}>
                     <RotateCcw className="size-3.5" />
                 </Button>
-                <HardwareMenu act={act} triggerClassName="text-muted-foreground" />
+                <HardwareMenu act={act} android={android} triggerClassName="text-muted-foreground" />
                 {window.almaSimulator && (
                     <Button
                         size="icon-xs"
@@ -666,7 +690,16 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
                     <X className="size-3.5" />
                 </Button>
             </div>
-            <SimulatorScreen live={live} state={state} hostName={hostName} autoFocus onShortcut={act} videoRef={video} className="mx-3 mb-3" />
+            <SimulatorScreen
+                live={live}
+                state={state}
+                hostName={hostName}
+                autoFocus
+                onShortcut={act}
+                videoRef={video}
+                android={android}
+                className="mx-3 mb-3"
+            />
         </div>
     );
 }
@@ -678,6 +711,7 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
     const name = state.name ?? target.name ?? t('herdr.simulator.title');
     const { video, stillRef, act } = useSimulatorActions(live, name, true);
     stillRef.current = state.still;
+    const android = isAndroidSimulator(target.udid);
     const [onTop, setOnTop] = useState(false);
     // The window is the device: its corners are the screen's.
     const [radius, setRadius] = useState(() => screenRadius(window.innerWidth, window.innerHeight));
@@ -696,7 +730,7 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
 
     return (
         <div style={{ borderRadius: radius }} className="group/sim relative flex h-screen flex-col overflow-hidden bg-transparent [-webkit-app-region:drag]">
-            <SimulatorScreen live={live} state={state} hostName={hostName} autoFocus onShortcut={act} videoRef={video} />
+            <SimulatorScreen live={live} state={state} hostName={hostName} autoFocus onShortcut={act} videoRef={video} android={android} />
             {/* Inset by the corners, or their curve cuts into the name and the close button. */}
             <div
                 style={{ paddingInline: Math.max(12, radius * 0.55) }}
@@ -709,11 +743,22 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
                 </span>
                 <span className="flex-1" />
                 <div className="flex items-center gap-0.5 [-webkit-app-region:no-drag]" onMouseDown={e => e.preventDefault()}>
+                    {android && (
+                        <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            className="text-white/80 hover:bg-white/15 hover:text-white"
+                            title={t('herdr.simulator.back')}
+                            onClick={() => act('back')}
+                        >
+                            <ArrowLeft className="size-3.5" />
+                        </Button>
+                    )}
                     <Button
                         size="icon-xs"
                         variant="ghost"
                         className="text-white/80 hover:bg-white/15 hover:text-white"
-                        title={t('herdr.simulator.home')}
+                        title={t(android ? 'herdr.simulator.homeAndroid' : 'herdr.simulator.home')}
                         onClick={() => act('home')}
                     >
                         <Circle className="size-3.5" />
@@ -736,7 +781,7 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
                     >
                         <RotateCcw className="size-3.5" />
                     </Button>
-                    <HardwareMenu act={act} triggerClassName="text-white/80 hover:bg-white/15 hover:text-white" />
+                    <HardwareMenu act={act} android={android} triggerClassName="text-white/80 hover:bg-white/15 hover:text-white" />
                     <Button
                         size="icon-xs"
                         variant="ghost"

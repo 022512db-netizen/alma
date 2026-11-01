@@ -1,6 +1,6 @@
-// An iOS Simulator on the Mac, on the phone: its screen edge to edge and
-// the phone's finger as its finger, so iOS work can go on away from the
-// desk. Talks to `/ws/simulator/<udid>` (simulator-live.ts): a `status`
+// An iOS Simulator or Android emulator on the computer, on the phone: its
+// screen edge to edge and the phone's finger as its finger, so app work can
+// go on away from the desk. Talks to `/ws/simulator/<udid>` (simulator-live.ts): a `status`
 // (booting, live, gone), JPEG `frame`s each time the simulator's screen
 // changes until a WebRTC upgrade carries them as video, and `touch`,
 // `button`, `key` and `text` going up. Positions are fractions (0…1) of the
@@ -21,7 +21,9 @@ struct SimulatorDevice: Identifiable, Hashable, Sendable {
 
     var id: String { udid }
     var booted: Bool { state == "Booted" }
-    var symbol: String { family == "iPad" ? "ipad" : "iphone" }
+    /// Android emulators come as `android:<avd>` and take Back, not Siri or Shake.
+    var android: Bool { udid.hasPrefix("android:") }
+    var symbol: String { android ? "smartphone" : family == "iPad" ? "ipad" : "iphone" }
 
     init?(_ json: JSONValue) {
         guard let udid = json["udid"]?.string, let name = json["name"]?.string else { return nil }
