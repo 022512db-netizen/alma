@@ -697,13 +697,13 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
     return (
         <div style={{ borderRadius: radius }} className="group/sim relative flex h-screen flex-col overflow-hidden bg-transparent [-webkit-app-region:drag]">
             <SimulatorScreen live={live} state={state} hostName={hostName} autoFocus onShortcut={act} videoRef={video} />
-            {/* Inset by the corners, or their curve cuts into the name and the close button.
-                The screen fills the window and takes every click, so this bar is the handle that moves it. */}
+            {/* Inset by the corners, or their curve cuts into the name and the close button. */}
             <div
                 style={{ paddingInline: Math.max(12, radius * 0.55) }}
-                className="absolute inset-x-0 top-0 z-10 flex h-11 items-center gap-1 bg-gradient-to-b from-black/70 to-transparent text-white opacity-0 transition-opacity duration-150 [-webkit-app-region:drag] group-hover/sim:opacity-100"
+                className="absolute inset-x-0 top-0 z-10 flex h-11 items-center gap-1 bg-gradient-to-b from-black/70 to-transparent text-white opacity-0 transition-opacity duration-150 group-hover/sim:opacity-100"
             >
-                <span className="min-w-0 truncate text-[12px] font-medium">
+                {/* The screen fills the window and takes every touch, even at its top edge; the name is the handle that moves it. */}
+                <span className="min-w-0 truncate text-[12px] font-medium [-webkit-app-region:drag]">
                     {name}
                     <span className="text-white/60"> · {hostName}</span>
                 </span>
