@@ -103,10 +103,12 @@ struct RouteBadge: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .topTrailing) {
             if let route = app.shownRoute {
+                // Inside the screen's top right corner: the "display"
+                // glyph's frame is 3.5pt thick on the right, 2.5pt on top.
                 Image(systemName: route == .direct ? "wifi" : "globe")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 6, weight: .bold))
                     .foregroundStyle(.secondary)
-                    .offset(x: 5, y: -4)
+                    .offset(x: -3.5, y: 3.5)
                     .transition(.opacity)
                     .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
             }
