@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Camera, ShieldAlert, Loader2 } from 'lucide-react';
 import type { AppSettings } from '@/types';
 
-type Hotkey = 'DoubleCommand' | 'DoubleOption' | 'DoubleShift';
+type Hotkey = 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift';
 
 interface AppshotState {
     supported: boolean;
@@ -16,7 +16,7 @@ interface AppshotState {
     error?: { code: string; message: string } | null;
 }
 
-const HOTKEY_OPTIONS: Array<{ value: Hotkey; label: string; hintKey: string }> = [
+const HOTKEY_OPTIONS: Array<{ value: Hotkey; label: string; hintKey: string; together?: boolean }> = [
     {
         value: 'DoubleCommand',
         label: '⌘ + ⌘',
@@ -32,7 +32,30 @@ const HOTKEY_OPTIONS: Array<{ value: Hotkey; label: string; hintKey: string }> =
         label: '⇧ + ⇧',
         hintKey: 'settings.appshots.hintDoubleShift',
     },
+    // Both keys held together only — a quick double tap does nothing.
+    {
+        value: 'BothCommand',
+        label: '⌘ + ⌘',
+        together: true,
+        hintKey: 'settings.appshots.hintBothCommand',
+    },
+    {
+        value: 'BothOption',
+        label: '⌥ + ⌥',
+        together: true,
+        hintKey: 'settings.appshots.hintBothOption',
+    },
+    {
+        value: 'BothShift',
+        label: '⇧ + ⇧',
+        together: true,
+        hintKey: 'settings.appshots.hintBothShift',
+    },
 ];
+
+function hotkeyLabel(opt: (typeof HOTKEY_OPTIONS)[number]): string {
+    return opt.together ? `${opt.label} ${i18n.t('settings.appshots.togetherOnly')}` : opt.label;
+}
 
 interface Props {
     settings: AppSettings;
@@ -126,7 +149,8 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
 
     const supported = state?.supported ?? false;
     const current = pending !== undefined ? pending : (state?.configuredHotkey ?? null);
-    const currentLabel = HOTKEY_OPTIONS.find(o => o.value === current)?.label ?? i18n.t('settings.appshots.none');
+    const currentOption = HOTKEY_OPTIONS.find(o => o.value === current);
+    const currentLabel = currentOption ? hotkeyLabel(currentOption) : i18n.t('settings.appshots.none');
     const currentHintKey = HOTKEY_OPTIONS.find(o => o.value === current)?.hintKey ?? null;
     const showSpinner = warmingDaemon || pending !== undefined;
 
@@ -201,7 +225,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                         <SelectContent>
                             {HOTKEY_OPTIONS.map(opt => (
                                 <SelectItem key={opt.value} value={opt.value} className="focus:bg-muted focus:text-foreground">
-                                    {opt.label}
+                                    {hotkeyLabel(opt)}
                                 </SelectItem>
                             ))}
                             <SelectItem value="__none__" className="focus:bg-muted focus:text-foreground">

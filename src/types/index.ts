@@ -411,7 +411,7 @@ export interface AppSettings {
     };
     appshots?: {
         /** `null` disables. Same vocabulary as Codex. */
-        hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+        hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift' | null;
         /**
          * Where the captured shot lands:
          *   - 'current' — drop into the currently-open chat thread (default;

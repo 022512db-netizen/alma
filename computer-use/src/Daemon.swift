@@ -1249,7 +1249,7 @@ final class Daemon {
         // -- Appshots ---------------------------------------------------------
         // Codex-style "press double-modifier to grab the frontmost window
         // as a chat attachment". Three commands:
-        //   appshot_monitor_start { hotkey: "DoubleCommand"|"DoubleOption"|"DoubleShift"|null }
+        //   appshot_monitor_start { hotkey: "DoubleCommand"|"DoubleOption"|"DoubleShift"|"BothCommand"|"BothOption"|"BothShift"|null }
         //     Long-lived: subscribes this connection to `appshot.monitor`
         //     events. Re-call to switch hotkey; pass null to disable.
         //   appshot_monitor_stop
@@ -1266,7 +1266,7 @@ final class Daemon {
                 return BareModifierMonitor.Hotkey(rawValue: s)
             }()
             if let raw = hkRaw, !raw.isEmpty, hk == nil {
-                throw CUError.invalidArg("Unknown hotkey: \(raw). Valid: DoubleCommand, DoubleOption, DoubleShift")
+                throw CUError.invalidArg("Unknown hotkey: \(raw). Valid: DoubleCommand, DoubleOption, DoubleShift, BothCommand, BothOption, BothShift")
             }
 
             if let ctx = ctx {

@@ -35,7 +35,7 @@ interface WireEvent {
     payload: unknown;
 }
 
-export type AppshotHotkey = 'DoubleCommand' | 'DoubleOption' | 'DoubleShift';
+export type AppshotHotkey = 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift';
 
 export interface AppshotMonitorEvent {
     type: 'ready' | 'down' | 'error';

@@ -363,10 +363,11 @@ contextBridge.exposeInMainWorld('appshots', {
         ipcRenderer.invoke('appshot:get-state') as Promise<{
             supported: boolean;
             platform: NodeJS.Platform;
-            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift' | null;
             isActive: boolean;
         }>,
-    setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null) => ipcRenderer.invoke('appshot:set-hotkey', hotkey),
+    setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift' | null) =>
+        ipcRenderer.invoke('appshot:set-hotkey', hotkey),
     captureNow: () => ipcRenderer.invoke('appshot:capture-now') as Promise<boolean>,
     prewarm: () => ipcRenderer.invoke('appshot:prewarm') as Promise<{ ok: boolean; error?: string }>,
     // Main → renderer broadcast for the lifecycle of a capture. The chat

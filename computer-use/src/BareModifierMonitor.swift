@@ -33,6 +33,18 @@ final class BareModifierMonitor {
         case doubleCommand = "DoubleCommand"
         case doubleOption  = "DoubleOption"
         case doubleShift   = "DoubleShift"
+        // Both sides held together only: no double-tap fallback, for people
+        // who tap a modifier twice in normal typing (Discord: Lutra.x).
+        case bothCommand   = "BothCommand"
+        case bothOption    = "BothOption"
+        case bothShift     = "BothShift"
+
+        var chordOnly: Bool {
+            switch self {
+            case .bothCommand, .bothOption, .bothShift: return true
+            default: return false
+            }
+        }
     }
 
     static let shared = BareModifierMonitor()
@@ -274,9 +286,9 @@ final class BareModifierMonitor {
         let bits = flags.rawValue
         let (leftMask, rightMask): (UInt64, UInt64) = {
             switch hk {
-            case .doubleCommand: return (Self.bitLeftCmd,    Self.bitRightCmd)
-            case .doubleOption:  return (Self.bitLeftOption, Self.bitRightOption)
-            case .doubleShift:   return (Self.bitLeftShift,  Self.bitRightShift)
+            case .doubleCommand, .bothCommand: return (Self.bitLeftCmd,    Self.bitRightCmd)
+            case .doubleOption, .bothOption:   return (Self.bitLeftOption, Self.bitRightOption)
+            case .doubleShift, .bothShift:     return (Self.bitLeftShift,  Self.bitRightShift)
             }
         }()
 
@@ -311,6 +323,11 @@ final class BareModifierMonitor {
         // simultaneously — Codex's primary "press both ⌘ keys" gesture.
         if nowLeft && nowRight {
             fire(hk)
+            firstTapAt = nil
+            return
+        }
+
+        if hk.chordOnly {
             firstTapAt = nil
             return
         }

@@ -91,14 +91,14 @@ interface Window {
         getState: () => Promise<{
             supported: boolean;
             platform: NodeJS.Platform;
-            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift' | null;
             isActive: boolean;
             error?: { code: string; message: string } | null;
         }>;
-        setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null) => Promise<{
+        setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift' | null) => Promise<{
             supported: boolean;
             platform: NodeJS.Platform;
-            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | 'BothCommand' | 'BothOption' | 'BothShift' | null;
             isActive: boolean;
             error?: { code: string; message: string } | null;
         }>;
