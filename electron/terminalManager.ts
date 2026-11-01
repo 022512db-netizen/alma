@@ -1,6 +1,7 @@
 import * as pty from 'node-pty';
 import { WebSocket } from 'ws';
 import { getInteractiveShell } from './shellDetector';
+import { terminalEnv } from './terminalEnv';
 
 export interface TerminalSession {
     id: string;
@@ -72,20 +73,14 @@ class TerminalManager {
                   cols: 80,
                   rows: 24,
                   cwd: process.env.HOME || process.cwd(),
-                  env: {
-                      ...process.env,
-                      TERM: 'xterm-256color',
-                  },
+                  env: terminalEnv(process.env),
               })
             : pty.spawn(shell, [], {
                   name: 'xterm-256color',
                   cols: 80,
                   rows: 24,
                   cwd: workspacePath,
-                  env: {
-                      ...process.env,
-                      TERM: 'xterm-256color',
-                  },
+                  env: terminalEnv(process.env),
               });
 
         const session: TerminalSession = {
