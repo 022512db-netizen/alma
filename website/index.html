@@ -47,52 +47,59 @@
             :root {
                 --font-body: Inter, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
                 --font-display: Geist, Inter, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
-                --max: 1180px;
+                --max: 1200px;
                 --gutter: 40px;
+                --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
             }
             body {
-                --bg: #f6f4ee;
-                --ink: #1b1d1c;
-                --muted: #4a4f4c;
-                --faint: #6b6f6c;
-                --line: #e3dfd4;
+                --bg: #f7f6f2;
+                --ink: #131513;
+                --muted: #575c58;
+                --faint: #868b87;
+                --line: rgba(19, 21, 19, 0.09);
+                --line-strong: rgba(19, 21, 19, 0.16);
                 --card: #ffffff;
-                --accent: #2f6b5a;
-                --accent-hover: #1f4d40;
+                --card-2: #fbfaf7;
+                --accent: #2a6a56;
+                --accent-hover: #1d4c3e;
                 --accent-ink: #ffffff;
-                --accent-soft: #e4eee9;
-                --button: #1b1d1c;
-                --button-ink: #f6f4ee;
-                --shot-shadow: 0 40px 80px -40px rgba(40, 40, 30, 0.3);
-                --shot-ring: rgba(27, 29, 28, 0.1);
-                --band: #1f2a26;
+                --accent-soft: rgba(42, 106, 86, 0.09);
+                --button: #131513;
+                --button-ink: #f7f6f2;
+                --shot-shadow: 0 1px 2px rgba(30, 30, 20, 0.06), 0 30px 60px -24px rgba(30, 35, 25, 0.28);
+                --shot-ring: rgba(19, 21, 19, 0.1);
+                --stage-a: linear-gradient(180deg, #e8efe9 0%, #eee9df 100%);
+                --stage-b: linear-gradient(180deg, #efe7dc 0%, #e9ece6 100%);
+                --stage-glow: rgba(255, 255, 255, 0.85);
+                --band: #0e1311;
                 --band-ink: #eef1ec;
-                --band-muted: #c5cec8;
-                --band-faint: #b4bfb8;
-                --band-line: #34413c;
-                --band-card: #26332e;
-                --band-accent: #9ccbb9;
-                --phone: #0b100e;
+                --band-muted: #b9c2bc;
+                --band-faint: #8e9993;
+                --band-line: rgba(255, 255, 255, 0.08);
+                --band-card: rgba(255, 255, 255, 0.035);
+                --band-accent: #93d2bb;
             }
             body.dark {
-                --bg: #121513;
-                --ink: #e9ece8;
-                --muted: #a3aca7;
-                --faint: #85908b;
-                --line: #262c29;
-                --card: #181d1a;
-                --accent: #8cc7b2;
-                --accent-hover: #b2dccd;
-                --accent-ink: #0f1311;
-                --accent-soft: #1a2823;
-                --button: #e9ece8;
-                --button-ink: #121513;
-                --shot-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.8);
-                --shot-ring: rgba(255, 255, 255, 0.08);
-                --band: #18211e;
-                --band-line: #2c3833;
-                --band-card: #202b27;
-                --phone: #050807;
+                --bg: #0c0e0d;
+                --ink: #eceeea;
+                --muted: #a4ada8;
+                --faint: #7a847f;
+                --line: rgba(255, 255, 255, 0.08);
+                --line-strong: rgba(255, 255, 255, 0.15);
+                --card: #131614;
+                --card-2: #111412;
+                --accent: #8fd0b8;
+                --accent-hover: #b5e2d1;
+                --accent-ink: #0c0e0d;
+                --accent-soft: rgba(143, 208, 184, 0.1);
+                --button: #eceeea;
+                --button-ink: #0c0e0d;
+                --shot-shadow: 0 30px 70px -24px rgba(0, 0, 0, 0.85);
+                --shot-ring: rgba(255, 255, 255, 0.09);
+                --stage-a: linear-gradient(180deg, #16201c 0%, #111513 100%);
+                --stage-b: linear-gradient(180deg, #1c1a16 0%, #121514 100%);
+                --stage-glow: rgba(143, 208, 184, 0.1);
+                --band: #080b0a;
             }
 
             * {
@@ -109,11 +116,19 @@
                 font-family: var(--font-body);
                 font-size: 16px;
                 line-height: 1.6;
+                font-feature-settings: 'cv11', 'ss01';
                 -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+                text-rendering: optimizeLegibility;
                 transition: background-color 0.2s ease;
+            }
+            ::selection {
+                background: color-mix(in srgb, var(--accent) 24%, transparent);
             }
             a {
                 color: var(--accent);
+                text-decoration-thickness: 1px;
+                text-underline-offset: 3px;
             }
             a:hover {
                 color: var(--accent-hover);
@@ -132,12 +147,18 @@
                 font-family: var(--font-display);
                 font-weight: 600;
             }
+            h3 {
+                font-family: var(--font-display);
+                font-weight: 600;
+                letter-spacing: -0.01em;
+            }
             em {
                 font-style: normal;
                 color: var(--accent);
             }
             :lang(zh) h1,
-            :lang(zh) h2 {
+            :lang(zh) h2,
+            :lang(zh) h3 {
                 letter-spacing: 0 !important;
             }
             .wrap {
@@ -146,26 +167,60 @@
                 padding-left: var(--gutter);
                 padding-right: var(--gutter);
             }
-            .eyebrow {
-                margin: 0 0 16px;
-                font-size: 14px;
-                letter-spacing: 0.08em;
-                text-transform: uppercase;
-                color: var(--accent);
+
+            /* Small pill label above a heading */
+            .label {
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                margin: 0 0 20px;
+                padding: 5px 12px 5px 10px;
+                border: 1px solid var(--line);
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--card) 70%, transparent);
+                font-size: 13px;
+                font-weight: 500;
+                line-height: 1.4;
+                color: var(--muted);
             }
+            .label::before {
+                content: '';
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--accent);
+                box-shadow: 0 0 0 3px var(--accent-soft);
+            }
+            a.label {
+                text-decoration: none;
+                transition: border-color 0.2s ease, color 0.2s ease;
+            }
+            a.label:hover {
+                border-color: var(--line-strong);
+                color: var(--ink);
+            }
+            a.label .arrow {
+                transition: transform 0.2s var(--ease);
+            }
+            a.label:hover .arrow {
+                transform: translateX(2px);
+            }
+
             .btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 gap: 10px;
-                min-height: 52px;
-                padding: 0 26px;
+                min-height: 48px;
+                padding: 0 22px;
                 border-radius: 999px;
                 text-decoration: none;
+                font-size: 15px;
                 font-weight: 500;
                 transition:
                     background-color 0.15s ease,
                     border-color 0.15s ease,
+                    box-shadow 0.15s ease,
                     transform 0.15s ease;
             }
             .btn:active {
@@ -175,20 +230,51 @@
                 flex: none;
             }
             .btn-primary {
-                background: var(--accent);
-                color: var(--accent-ink);
+                background: var(--button);
+                color: var(--button-ink);
+                box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+                    0 1px 2px rgba(0, 0, 0, 0.12),
+                    0 8px 20px -8px rgba(0, 0, 0, 0.35);
             }
             .btn-primary:hover {
-                background: var(--accent-hover);
-                color: var(--accent-ink);
+                color: var(--button-ink);
+                background: color-mix(in srgb, var(--button) 88%, var(--bg));
             }
             .btn-outline {
+                background: var(--card);
                 border: 1px solid var(--line);
                 color: var(--ink);
+                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
             }
             .btn-outline:hover {
-                border-color: var(--faint);
+                border-color: var(--line-strong);
                 color: var(--ink);
+            }
+
+            /* Screenshots sit on a tinted stage and bleed off its bottom edge */
+            .stage {
+                position: relative;
+                overflow: hidden;
+                border-radius: 28px;
+                background: var(--stage-a);
+                box-shadow: inset 0 0 0 1px var(--line);
+                padding: 64px 64px 0;
+            }
+            .stage.alt {
+                background: var(--stage-b);
+            }
+            .stage::before {
+                content: '';
+                position: absolute;
+                inset: -30% 10% auto;
+                height: 70%;
+                background: radial-gradient(closest-side, var(--stage-glow), transparent);
+                pointer-events: none;
+            }
+            .stage .shot {
+                position: relative;
+                margin-bottom: -5%;
             }
             .shot {
                 display: block;
@@ -215,14 +301,31 @@
                 display: none !important;
             }
 
+            /* Icon tile */
+            .ico {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                background: var(--accent-soft);
+                color: var(--accent);
+                flex: none;
+            }
+            .ico svg {
+                width: 18px;
+                height: 18px;
+            }
+
             /* Nav */
             .nav {
                 position: sticky;
                 top: 0;
                 z-index: 20;
-                background: color-mix(in srgb, var(--bg) 86%, transparent);
-                backdrop-filter: saturate(1.4) blur(14px);
-                -webkit-backdrop-filter: saturate(1.4) blur(14px);
+                background: color-mix(in srgb, var(--bg) 78%, transparent);
+                backdrop-filter: saturate(1.6) blur(16px);
+                -webkit-backdrop-filter: saturate(1.6) blur(16px);
                 border-bottom: 1px solid transparent;
                 transition: border-color 0.2s ease;
             }
@@ -234,13 +337,12 @@
                 align-items: center;
                 justify-content: space-between;
                 gap: 24px;
-                padding-top: 14px;
-                padding-bottom: 14px;
+                height: 64px;
             }
             .logo {
                 display: flex;
                 align-items: center;
-                gap: 10px;
+                gap: 9px;
                 text-decoration: none;
                 color: var(--ink);
             }
@@ -248,54 +350,59 @@
                 color: var(--ink);
             }
             .logo img {
-                width: 32px;
-                height: 32px;
-                border-radius: 8px;
+                width: 28px;
+                height: 28px;
+                border-radius: 7px;
             }
             .logo span {
                 font-family: var(--font-display);
-                font-size: 22px;
+                font-size: 19px;
                 font-weight: 600;
                 letter-spacing: -0.02em;
             }
             .nav-links {
                 display: flex;
-                gap: 28px;
-                font-size: 15px;
+                gap: 4px;
+                font-size: 14px;
             }
             .nav-links a {
+                padding: 6px 12px;
+                border-radius: 999px;
                 color: var(--muted);
                 text-decoration: none;
+                transition: color 0.15s ease, background-color 0.15s ease;
             }
             .nav-links a:hover {
                 color: var(--ink);
+                background: var(--accent-soft);
             }
             .nav-actions {
                 display: flex;
                 align-items: center;
-                gap: 6px;
+                gap: 4px;
             }
             .icon-btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: 44px;
-                height: 44px;
+                min-width: 40px;
+                height: 40px;
                 padding: 0 10px;
                 border: 0;
                 border-radius: 999px;
                 background: transparent;
                 color: var(--muted);
-                font: 500 14px var(--font-body);
+                font: 500 13px var(--font-body);
                 cursor: pointer;
+                transition: color 0.15s ease, background-color 0.15s ease;
             }
             .icon-btn:hover {
                 background: var(--accent-soft);
                 color: var(--ink);
             }
             .icon-btn svg {
-                width: 18px;
-                height: 18px;
+                width: 17px;
+                height: 17px;
             }
             .theme-sun {
                 display: none;
@@ -309,226 +416,274 @@
             .nav-download {
                 display: inline-flex;
                 align-items: center;
-                min-height: 44px;
-                margin-left: 6px;
-                padding: 0 18px;
+                height: 36px;
+                margin-left: 8px;
+                padding: 0 16px;
                 border-radius: 999px;
                 background: var(--button);
                 color: var(--button-ink);
                 text-decoration: none;
-                font-size: 15px;
+                font-size: 14px;
                 font-weight: 500;
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
             }
             .nav-download:hover {
                 color: var(--button-ink);
-                opacity: 0.88;
+                opacity: 0.86;
             }
 
             /* Hero */
             .hero {
-                padding-top: 88px;
-                padding-bottom: 56px;
+                padding-top: 96px;
+                padding-bottom: 64px;
                 text-align: center;
             }
             .hero h1 {
-                max-width: 900px;
+                max-width: 920px;
                 margin: 0 auto;
-                font-size: 84px;
-                line-height: 1;
-                letter-spacing: -0.045em;
+                font-size: 80px;
+                line-height: 1.02;
+                letter-spacing: -0.05em;
             }
             .hero-sub {
-                max-width: 620px;
-                margin: 28px auto 0;
-                font-size: 19px;
+                max-width: 560px;
+                margin: 24px auto 0;
+                font-size: 18px;
+                line-height: 1.6;
                 color: var(--muted);
             }
             .hero-buttons {
-                margin-top: 40px;
+                margin-top: 36px;
                 display: flex;
-                gap: 12px;
+                gap: 10px;
                 justify-content: center;
                 flex-wrap: wrap;
             }
             .hero-note {
-                margin: 16px 0 0;
-                font-size: 14px;
+                margin: 18px 0 0;
+                font-size: 13px;
                 color: var(--faint);
             }
             .hero-shot {
-                padding-bottom: 112px;
+                padding-bottom: 40px;
             }
 
-            /* Section heads */
+            /* Sections */
             .section {
-                padding-top: 104px;
-                padding-bottom: 112px;
-                border-top: 1px solid var(--line);
+                padding-top: 136px;
+                padding-bottom: 40px;
             }
             .head {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 32px 64px;
-                align-items: flex-end;
-                margin-bottom: 48px;
-            }
-            .head > div {
-                flex: 1 1 520px;
-                min-width: 0;
+                display: grid;
+                grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+                gap: 32px 72px;
+                align-items: end;
+                margin-bottom: 56px;
             }
             .head > p {
-                flex: 1 1 360px;
                 margin: 0;
-                font-size: 18px;
+                font-size: 17px;
                 color: var(--muted);
             }
             .h2 {
-                font-size: 56px;
-                line-height: 1.04;
-                letter-spacing: -0.035em;
+                font-size: 54px;
+                line-height: 1.05;
+                letter-spacing: -0.04em;
             }
             .points {
-                margin-top: 64px;
+                margin-top: 56px;
                 display: grid;
                 grid-template-columns: repeat(4, minmax(0, 1fr));
-                gap: 40px 48px;
+                gap: 40px 40px;
             }
-            .points h3 {
-                font-size: 18px;
-                font-weight: 600;
+            .points h3,
+            .band-points h3 {
+                margin-top: 18px;
+                font-size: 16px;
             }
             .points p {
-                margin: 8px 0 0;
+                margin: 6px 0 0;
+                font-size: 15px;
                 color: var(--muted);
             }
 
             /* iPhone band */
             .band {
+                position: relative;
+                margin-top: 136px;
                 background: var(--band);
                 color: var(--band-ink);
+                overflow: hidden;
+            }
+            .band::before {
+                content: '';
+                position: absolute;
+                inset: -320px 0 auto;
+                height: 720px;
+                background: radial-gradient(50% 50% at 50% 50%, rgba(147, 210, 187, 0.16), transparent 70%);
+                pointer-events: none;
             }
             .band .wrap {
-                padding-top: 112px;
-                padding-bottom: 112px;
+                position: relative;
+                padding-top: 128px;
+                padding-bottom: 128px;
             }
-            .band .eyebrow {
-                color: var(--band-accent);
-            }
-            .band .head > p {
+            .band .label {
+                border-color: var(--band-line);
+                background: rgba(255, 255, 255, 0.04);
                 color: var(--band-muted);
             }
+            .band .label::before {
+                background: var(--band-accent);
+                box-shadow: 0 0 0 3px rgba(147, 210, 187, 0.16);
+            }
+            .band em {
+                color: var(--band-accent);
+            }
+            .band .ico {
+                background: rgba(147, 210, 187, 0.1);
+                color: var(--band-accent);
+            }
             .band-cta {
-                flex: 1 1 360px;
                 display: flex;
                 flex-direction: column;
-                gap: 20px;
+                gap: 24px;
                 align-items: flex-start;
             }
             .band-cta p {
                 margin: 0;
-                font-size: 18px;
+                font-size: 17px;
                 color: var(--band-muted);
             }
             .btn-light {
                 background: var(--band-ink);
-                color: var(--band);
+                color: #0e1311;
                 font-weight: 600;
+                box-shadow: 0 8px 30px -10px rgba(147, 210, 187, 0.5);
             }
             .btn-light:hover {
                 background: #ffffff;
-                color: var(--band);
+                color: #0e1311;
             }
             .phones {
-                margin-top: 72px;
+                margin-top: 80px;
                 display: grid;
                 grid-template-columns: repeat(5, minmax(0, 1fr));
-                gap: 28px;
+                gap: 24px;
+                align-items: start;
             }
             .phone {
                 margin: 0;
                 min-width: 0;
                 display: flex;
                 flex-direction: column;
-                gap: 18px;
+                gap: 20px;
+            }
+            .phone:nth-child(even) {
+                margin-top: 56px;
             }
             .phone-frame {
-                border-radius: 40px;
-                background: var(--phone);
-                padding: 8px;
-                box-shadow: 0 50px 90px -40px rgba(0, 0, 0, 0.7);
+                border-radius: 42px;
+                background: #000;
+                padding: 5px;
+                box-shadow:
+                    0 0 0 1px rgba(255, 255, 255, 0.12),
+                    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+                    0 40px 80px -30px rgba(0, 0, 0, 0.9);
+                transition: transform 0.4s var(--ease);
+            }
+            .phone-frame:hover {
+                transform: translateY(-4px);
             }
             .phone-frame img {
                 display: block;
                 width: 100%;
                 height: auto;
-                border-radius: 32px;
+                border-radius: 37px;
                 cursor: zoom-in;
             }
             .phone figcaption {
-                font-size: 15px;
-                color: var(--band-muted);
+                font-size: 14px;
+                line-height: 1.55;
+                color: var(--band-faint);
             }
             .phone figcaption b {
                 color: var(--band-ink);
                 font-weight: 600;
             }
             .remote {
-                margin-top: 96px;
+                margin-top: 104px;
                 display: grid;
-                grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+                grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
                 gap: 56px;
                 align-items: center;
+                padding: 48px;
+                border-radius: 32px;
+                background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+                box-shadow: inset 0 0 0 1px var(--band-line);
             }
             .remote-frame {
                 margin: 0;
                 border-radius: 40px;
-                background: var(--phone);
-                padding: 8px;
-                box-shadow: 0 50px 90px -40px rgba(0, 0, 0, 0.7);
+                background: #000;
+                padding: 6px;
+                box-shadow:
+                    0 0 0 1px rgba(255, 255, 255, 0.12),
+                    0 50px 90px -40px rgba(0, 0, 0, 0.9);
             }
             .remote-frame img {
                 display: block;
                 width: 100%;
                 height: auto;
-                border-radius: 32px;
+                border-radius: 34px;
                 cursor: zoom-in;
             }
+            .remote .label {
+                margin-bottom: 16px;
+            }
             .remote h3 {
-                margin: 10px 0 0;
                 font-size: 32px;
-                line-height: 1.15;
-                font-weight: 600;
-                letter-spacing: -0.02em;
+                line-height: 1.12;
+                letter-spacing: -0.03em;
             }
             .remote-copy > p {
-                margin: 16px 0 0;
-                font-size: 17px;
+                margin: 14px 0 0;
+                font-size: 16px;
                 color: var(--band-muted);
             }
             .remote ul {
-                margin: 24px 0 0;
+                margin: 28px 0 0;
                 padding: 0;
                 list-style: none;
                 display: grid;
-                gap: 10px;
-                font-size: 15px;
+                gap: 14px;
+                font-size: 14px;
                 color: var(--band-faint);
+            }
+            .remote li {
+                padding-left: 18px;
+                position: relative;
+            }
+            .remote li::before {
+                content: '';
+                position: absolute;
+                left: 0;
+                top: 0.62em;
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--band-accent);
+                opacity: 0.8;
             }
             .remote li b {
                 color: var(--band-ink);
                 font-weight: 600;
             }
             .band-points {
-                margin-top: 88px;
-                padding-top: 48px;
-                border-top: 1px solid var(--band-line);
+                margin-top: 96px;
                 display: grid;
                 grid-template-columns: repeat(4, minmax(0, 1fr));
-                gap: 32px 48px;
-            }
-            .band-points h3 {
-                font-size: 17px;
-                font-weight: 600;
+                gap: 40px;
             }
             .band-points p {
                 margin: 6px 0 0;
@@ -536,23 +691,38 @@
                 color: var(--band-faint);
             }
             .steps {
-                margin: 64px 0 0;
+                margin: 96px 0 0;
                 padding: 0;
                 list-style: none;
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-                gap: 16px;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 12px;
+                counter-reset: step;
             }
             .steps li {
-                padding: 20px 22px;
+                position: relative;
+                padding: 20px 20px 20px 62px;
+                line-height: 1.5;
                 border-radius: 16px;
                 background: var(--band-card);
+                box-shadow: inset 0 0 0 1px var(--band-line);
+                font-size: 15px;
                 color: var(--band-muted);
             }
             .steps li span {
-                display: block;
+                position: absolute;
+                left: 20px;
+                top: 19px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 28px;
+                height: 28px;
+                flex: none;
+                border-radius: 50%;
+                background: rgba(147, 210, 187, 0.12);
                 font-family: var(--font-display);
-                font-size: 22px;
+                font-size: 13px;
                 font-weight: 600;
                 color: var(--band-accent);
             }
@@ -560,73 +730,127 @@
                 color: var(--band-ink);
             }
 
-            /* Features */
+            /* Features: a grid of cards */
             .features {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-                gap: 48px 56px;
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+                gap: 16px;
             }
-            .features .num {
-                font-family: var(--font-display);
+            .card {
+                display: flex;
+                flex-direction: column;
+                padding: 28px;
+                border-radius: 22px;
+                background: var(--card);
+                box-shadow:
+                    inset 0 0 0 1px var(--line),
+                    0 1px 2px rgba(0, 0, 0, 0.03);
+                transition: box-shadow 0.25s ease, transform 0.25s var(--ease);
+            }
+            .card:hover {
+                transform: translateY(-2px);
+                box-shadow:
+                    inset 0 0 0 1px var(--line-strong),
+                    0 18px 40px -24px rgba(0, 0, 0, 0.25);
+            }
+            .card.wide {
+                grid-column: span 2;
+            }
+            .card h3 {
+                margin-top: 22px;
                 font-size: 18px;
-                font-weight: 600;
-                color: var(--accent);
             }
-            .features h3 {
-                margin-top: 8px;
-                font-size: 20px;
-                font-weight: 600;
-            }
-            .features p {
+            .card p {
                 margin: 8px 0 0;
+                font-size: 15px;
+                color: var(--muted);
+            }
+            .chips {
+                margin-top: auto;
+                padding-top: 24px;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .chips span {
+                padding: 5px 12px;
+                border-radius: 999px;
+                background: var(--bg);
+                box-shadow: inset 0 0 0 1px var(--line);
+                font-size: 13px;
+                font-weight: 500;
                 color: var(--muted);
             }
 
             /* Download */
+            .get {
+                text-align: center;
+                padding-top: 152px;
+                padding-bottom: 136px;
+            }
+            .get-icon {
+                width: 76px;
+                height: 76px;
+                border-radius: 18px;
+                box-shadow:
+                    0 0 0 1px var(--line),
+                    0 20px 40px -16px rgba(0, 0, 0, 0.3);
+            }
+            .get .h2 {
+                margin-top: 28px;
+            }
             .version {
-                margin: 12px 0 48px;
+                margin: 14px 0 0;
+                font-size: 15px;
                 color: var(--muted);
             }
+            .version #version-badge {
+                font-variant-numeric: tabular-nums;
+            }
             .downloads {
+                margin-top: 56px;
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+                grid-template-columns: repeat(4, minmax(0, 1fr));
                 gap: 16px;
+                text-align: left;
             }
             .dl-card {
-                border: 1px solid var(--line);
-                border-radius: 16px;
-                padding: 24px;
+                padding: 24px 24px 18px;
+                border-radius: 22px;
                 background: var(--card);
+                box-shadow:
+                    inset 0 0 0 1px var(--line),
+                    0 1px 2px rgba(0, 0, 0, 0.03);
                 display: flex;
                 flex-direction: column;
-                gap: 6px;
-            }
-            .dl-card.featured {
-                border-color: var(--accent);
-                background: var(--accent-soft);
+                gap: 2px;
             }
             .dl-card h3 {
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                margin-bottom: 10px;
-                font-size: 18px;
-                font-weight: 600;
+                margin-bottom: 14px;
+                font-size: 17px;
             }
             .dl-card h3 svg {
-                width: 20px;
-                height: 20px;
+                width: 19px;
+                height: 19px;
                 flex: none;
             }
             .tag {
-                font-size: 12px;
+                padding: 2px 8px;
+                border-radius: 999px;
+                background: var(--accent-soft);
+                font-family: var(--font-body);
+                font-size: 11px;
                 font-weight: 600;
                 letter-spacing: 0.04em;
                 color: var(--accent);
             }
             .dl-card .hint {
-                font-size: 14px;
-                color: var(--muted);
+                margin-top: 6px;
+                font-size: 13px;
+                color: var(--faint);
             }
             .download-btn {
                 display: flex;
@@ -634,21 +858,40 @@
                 justify-content: space-between;
                 gap: 12px;
                 min-height: 44px;
-                padding: 0 14px;
-                margin: 0 -14px;
-                border-radius: 10px;
+                padding: 0 12px;
+                margin: 0 -12px;
+                border-radius: 12px;
                 text-decoration: none;
-                color: var(--accent);
+                color: var(--ink);
+                font-size: 15px;
                 font-weight: 500;
-                transition: opacity 0.2s ease;
+                transition: background-color 0.15s ease, opacity 0.2s ease;
             }
             .download-btn:hover {
+                color: var(--ink);
                 background: var(--accent-soft);
             }
             .download-btn .meta {
-                font-size: 14px;
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 13px;
                 font-weight: 400;
                 color: var(--faint);
+            }
+            .download-btn .meta::after {
+                content: '↓';
+                color: var(--accent);
+                opacity: 0;
+                transform: translateY(-2px);
+                transition: opacity 0.15s ease, transform 0.15s ease;
+            }
+            .download-btn[target] .meta::after {
+                content: '↗';
+            }
+            .download-btn:hover .meta::after {
+                opacity: 1;
+                transform: none;
             }
             /* Dimmed while the update feed is in flight, but still clickable:
                the href already points at the releases page, so a hung feed can
@@ -660,23 +903,38 @@
             /* Footer */
             footer .wrap {
                 border-top: 1px solid var(--line);
-                padding-top: 32px;
-                padding-bottom: 48px;
+                padding-top: 28px;
+                padding-bottom: 40px;
                 display: flex;
                 flex-wrap: wrap;
                 justify-content: space-between;
                 align-items: center;
                 gap: 16px;
-                font-size: 14px;
+                font-size: 13px;
                 color: var(--faint);
             }
+            footer .logo span {
+                font-size: 16px;
+            }
+            footer .logo img {
+                width: 22px;
+                height: 22px;
+                border-radius: 6px;
+            }
             footer .links a {
+                color: var(--muted);
                 text-decoration: none;
+            }
+            footer .links a:hover {
+                color: var(--ink);
             }
             footer .links {
                 display: flex;
                 gap: 24px;
                 flex-wrap: wrap;
+            }
+            footer .made a {
+                color: var(--muted);
             }
 
             /* Lightbox */
@@ -688,7 +946,9 @@
                 align-items: center;
                 justify-content: center;
                 padding: 24px;
-                background: rgba(10, 12, 11, 0.86);
+                background: rgba(8, 10, 9, 0.88);
+                backdrop-filter: blur(6px);
+                -webkit-backdrop-filter: blur(6px);
                 cursor: zoom-out;
             }
             .lightbox.open {
@@ -697,6 +957,20 @@
             .lightbox img {
                 max-width: 100%;
                 max-height: 100%;
+                border-radius: 12px;
+            }
+
+            /* Gentle reveal on scroll; content is visible without JS */
+            .js .reveal {
+                opacity: 0;
+                transform: translateY(18px);
+                transition:
+                    opacity 0.8s var(--ease),
+                    transform 0.8s var(--ease);
+            }
+            .js .reveal.in {
+                opacity: 1;
+                transform: none;
             }
 
             :focus-visible {
@@ -704,14 +978,29 @@
                 outline-offset: 2px;
             }
 
+            @media (max-width: 1080px) {
+                .features {
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                }
+                .downloads {
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                }
+            }
             @media (max-width: 1000px) {
                 .points,
                 .band-points {
                     grid-template-columns: repeat(2, minmax(0, 1fr));
                 }
+                .head {
+                    grid-template-columns: minmax(0, 1fr);
+                }
                 .remote {
                     grid-template-columns: minmax(0, 1fr);
-                    gap: 32px;
+                    gap: 36px;
+                    padding: 32px;
+                }
+                .steps {
+                    grid-template-columns: minmax(0, 1fr);
                 }
                 /* Five phones don't fit side by side: swipe through them. */
                 .phones {
@@ -731,6 +1020,12 @@
                     flex: 0 0 240px;
                     scroll-snap-align: start;
                 }
+                .phone:nth-child(even) {
+                    margin-top: 0;
+                }
+                .stage {
+                    padding: 40px 40px 0;
+                }
             }
             @media (max-width: 900px) {
                 .nav-links {
@@ -743,40 +1038,68 @@
                 }
                 .hero {
                     padding-top: 56px;
+                    padding-bottom: 44px;
                 }
                 .hero h1 {
-                    font-size: 48px;
+                    font-size: 46px;
                 }
                 .hero-sub {
                     font-size: 17px;
                 }
-                .hero-shot {
-                    padding-bottom: 72px;
-                }
                 .h2 {
-                    font-size: 38px;
+                    font-size: 36px;
                 }
-                .section,
+                .section {
+                    padding-top: 96px;
+                }
+                .band {
+                    margin-top: 96px;
+                }
                 .band .wrap {
-                    padding-top: 72px;
-                    padding-bottom: 72px;
+                    padding-top: 88px;
+                    padding-bottom: 88px;
+                }
+                .stage {
+                    border-radius: 20px;
+                    padding: 20px 20px 0;
                 }
                 .points,
-                .band-points {
+                .band-points,
+                .features,
+                .downloads {
                     grid-template-columns: minmax(0, 1fr);
+                }
+                .card.wide {
+                    grid-column: auto;
                 }
                 .phone {
                     flex-basis: 72%;
                 }
+                .remote {
+                    margin-top: 72px;
+                    padding: 16px 16px 28px;
+                    border-radius: 24px;
+                }
+                .remote-copy {
+                    padding: 0 8px;
+                }
                 .remote-frame {
                     border-radius: 24px;
-                    padding: 5px;
+                    padding: 4px;
                 }
                 .remote-frame img {
-                    border-radius: 19px;
+                    border-radius: 20px;
                 }
                 .remote h3 {
                     font-size: 26px;
+                }
+                .band-points,
+                .steps {
+                    margin-top: 72px;
+                }
+                .get {
+                    padding-top: 112px;
+                    padding-bottom: 96px;
                 }
                 .nav-download {
                     display: none;
@@ -786,8 +1109,13 @@
                 html {
                     scroll-behavior: auto;
                 }
-                * {
+                *,
+                .js .reveal {
                     transition: none !important;
+                }
+                .js .reveal {
+                    opacity: 1;
+                    transform: none;
                 }
             }
         </style>
@@ -807,6 +1135,7 @@
                 }
                 if (!lang) lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
                 document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+                if ('IntersectionObserver' in window) document.documentElement.classList.add('js');
             })();
         </script>
 
@@ -842,14 +1171,14 @@
         <main>
             <!-- Hero -->
             <section class="wrap hero">
-                <p class="eyebrow" data-i18n="hero.eyebrow">For Mac, Windows and Linux — and now iPhone</p>
+                <a href="#iphone" class="label"><span data-i18n="hero.eyebrow">Alma for iPhone is in public beta</span><span class="arrow" aria-hidden="true">→</span></a>
                 <h1 data-i18n="hero.title">A quiet place to think <em>with</em> AI.</h1>
                 <p class="hero-sub" data-i18n="hero.sub">
                     Every model, your coding agents and a memory that's yours, in one calm app — on your desk and in your pocket.
                 </p>
                 <div class="hero-buttons">
                     <a href="#download" class="btn btn-primary">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M12 3v12" />
                             <path d="m7 10 5 5 5-5" />
                             <path d="M5 21h14" />
@@ -857,41 +1186,43 @@
                         <span id="hero-download-label">Download for macOS</span>
                     </a>
                     <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" target="_blank" rel="noopener">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="6" y="2" width="12" height="20" rx="3" />
                             <path d="M11 18h2" />
                         </svg>
                         <span data-i18n="hero.beta">Join the iPhone beta</span>
                     </a>
                 </div>
-                <p class="hero-note" data-i18n="hero.note">OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any compatible API</p>
+                <p class="hero-note" data-i18n="hero.note">Mac, Windows and Linux · OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any compatible API</p>
             </section>
 
-            <div class="wrap hero-shot">
-                <img
-                    class="shot light-img"
-                    src="assets/site/desk-chat-light.webp"
-                    width="2400"
-                    height="1500"
-                    alt="Alma on the Mac: a chat planning three days in Kyoto, with the thread list on the left"
-                    data-zoom
-                />
-                <img
-                    class="shot dark-img"
-                    src="assets/site/desk-chat-dark.webp"
-                    width="2400"
-                    height="1500"
-                    alt="Alma on the Mac in dark mode: a chat planning three days in Kyoto"
-                    loading="lazy"
-                    data-zoom
-                />
+            <div class="wrap hero-shot reveal">
+                <div class="stage">
+                    <img
+                        class="shot light-img"
+                        src="assets/site/desk-chat-light.webp"
+                        width="2400"
+                        height="1500"
+                        alt="Alma on the Mac: a chat planning three days in Kyoto, with the thread list on the left"
+                        data-zoom
+                    />
+                    <img
+                        class="shot dark-img"
+                        src="assets/site/desk-chat-dark.webp"
+                        width="2400"
+                        height="1500"
+                        alt="Alma on the Mac in dark mode: a chat planning three days in Kyoto"
+                        loading="lazy"
+                        data-zoom
+                    />
+                </div>
             </div>
 
             <!-- herdr agents -->
             <section id="agents" class="wrap section">
-                <div class="head">
+                <div class="head reveal">
                     <div>
-                        <p class="eyebrow" data-i18n="agents.eyebrow">Herdr, built in</p>
+                        <p class="label" data-i18n="agents.eyebrow">Herdr, built in</p>
                         <h2 class="h2" data-i18n="agents.title">Your coding agents, <em>read like a conversation.</em></h2>
                     </div>
                     <p data-i18n="agents.lead">
@@ -899,38 +1230,60 @@
                         each one as a clean chat, tells you who needs you, and lets you answer from the Mac or the phone.
                     </p>
                 </div>
-                <img
-                    class="shot light-img"
-                    src="assets/site/desk-herdr-light.webp"
-                    width="2400"
-                    height="1500"
-                    loading="lazy"
-                    alt="The Herdr tab in Alma: agents grouped by workspace, with a Claude Code agent asking which layout to use"
-                    data-zoom
-                />
-                <img
-                    class="shot dark-img"
-                    src="assets/site/desk-herdr-dark.webp"
-                    width="2400"
-                    height="1500"
-                    loading="lazy"
-                    alt="The Herdr tab in Alma in dark mode"
-                    data-zoom
-                />
-                <div class="points">
+                <div class="stage alt reveal">
+                    <img
+                        class="shot light-img"
+                        src="assets/site/desk-herdr-light.webp"
+                        width="2400"
+                        height="1500"
+                        loading="lazy"
+                        alt="The Herdr tab in Alma: agents grouped by workspace, with a Claude Code agent asking which layout to use"
+                        data-zoom
+                    />
+                    <img
+                        class="shot dark-img"
+                        src="assets/site/desk-herdr-dark.webp"
+                        width="2400"
+                        height="1500"
+                        loading="lazy"
+                        alt="The Herdr tab in Alma in dark mode"
+                        data-zoom
+                    />
+                </div>
+                <div class="points reveal">
                     <div>
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg
+                        ></span>
                         <h3 data-i18n="agents.p1.t">Needs you, first</h3>
                         <p data-i18n="agents.p1.d">Agents waiting on a question or a permission rise to the top, with a push to your phone when they stop.</p>
                     </div>
                     <div>
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                                <path d="M8 9h8M8 13h5" /></svg
+                        ></span>
                         <h3 data-i18n="agents.p2.t">Transcripts, not scrollback</h3>
                         <p data-i18n="agents.p2.d">Claude Code, Codex and pi sessions read as chats: steps folded, code formatted, subagents one tap away.</p>
                     </div>
                     <div>
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m9 9 5 12 1.8-5.2L21 14z" />
+                                <path d="M7.2 2.2 8 5.1M5.1 8l-2.9-.8M14 4.1 12 6M6 12l-1.9 2" /></svg
+                        ></span>
                         <h3 data-i18n="agents.p3.t">Answer in a tap</h3>
                         <p data-i18n="agents.p3.d">Pick a multiple-choice option, approve a command, queue the next message, or send files and photos.</p>
                     </div>
                     <div>
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m4 17 6-6-6-6" />
+                                <path d="M12 19h8" /></svg
+                        ></span>
                         <h3 data-i18n="agents.p4.t">The terminal is still there</h3>
                         <p data-i18n="agents.p4.d">Flip to the real terminal any time, and start new agents and workspaces from the + menu.</p>
                     </div>
@@ -940,9 +1293,9 @@
             <!-- iPhone -->
             <section id="iphone" class="band">
                 <div class="wrap">
-                    <div class="head">
+                    <div class="head reveal">
                         <div>
-                            <p class="eyebrow" data-i18n="ios.eyebrow">Alma for iPhone · Public beta</p>
+                            <p class="label" data-i18n="ios.eyebrow">Alma for iPhone · Public beta</p>
                             <h2 class="h2" data-i18n="ios.title">Your desk, in your pocket.</h2>
                         </div>
                         <div class="band-cta">
@@ -960,7 +1313,7 @@
                         </div>
                     </div>
 
-                    <div class="phones">
+                    <div class="phones reveal">
                         <figure class="phone">
                             <div class="phone-frame">
                                 <img src="assets/site/ios-agents-home.webp" width="840" height="1826" loading="lazy" alt="Agents home on iPhone: a Needs You row above agents grouped by workspace" data-zoom />
@@ -993,12 +1346,12 @@
                         </figure>
                     </div>
 
-                    <div class="remote">
+                    <div class="remote reveal">
                         <figure class="remote-frame">
                             <img src="assets/site/ios-remote-screen.webp" width="1680" height="773" loading="lazy" alt="Remote Screen on an iPhone held sideways: the Mac's desktop with Alma open, live" data-zoom />
                         </figure>
                         <div class="remote-copy">
-                            <p class="eyebrow" data-i18n="ios.rs.eyebrow">Remote Screen</p>
+                            <p class="label" data-i18n="ios.rs.eyebrow">Remote Screen</p>
                             <h3 data-i18n="ios.rs.title">Your Mac's screen, in your hand.</h3>
                             <p data-i18n="ios.rs.d">See the whole desktop live and drive it from the phone. Turn it sideways and it fills the screen.</p>
                             <ul>
@@ -1009,26 +1362,46 @@
                         </div>
                     </div>
 
-                    <div class="band-points">
+                    <div class="band-points reveal">
                         <div>
+                            <span class="ico"
+                                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg
+                            ></span>
                             <h3 data-i18n="ios.p1.t">Knows when you're needed</h3>
                             <p data-i18n="ios.p1.d">A notification when an agent asks a question or a reply lands.</p>
                         </div>
                         <div>
+                            <span class="ico"
+                                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="9" />
+                                    <path d="M3 12h18M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18" /></svg
+                            ></span>
                             <h3 data-i18n="ios.p2.t">The Mac's browser, live</h3>
                             <p data-i18n="ios.p2.d">Watch the agent's browser, pinch to zoom, keep it in picture-in-picture.</p>
                         </div>
                         <div>
+                            <span class="ico"
+                                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="m4 17 6-6-6-6" />
+                                    <path d="M12 19h8" /></svg
+                            ></span>
                             <h3 data-i18n="ios.p3.t">Real terminals</h3>
                             <p data-i18n="ios.p3.d">Your Mac's shells, with your theme and fonts, wrapped to phone width.</p>
                         </div>
                         <div>
+                            <span class="ico"
+                                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="3" y="4" width="18" height="12" rx="2" />
+                                    <path d="M2 20h20" /></svg
+                            ></span>
                             <h3 data-i18n="ios.p4.t">Several Macs</h3>
                             <p data-i18n="ios.p4.d">Pair the studio and the laptop; switch between them in one tap.</p>
                         </div>
                     </div>
 
-                    <ol class="steps">
+                    <ol class="steps reveal">
                         <li data-i18n="ios.s1"><span>1</span>Install TestFlight from the App Store</li>
                         <li data-i18n="ios.s2">
                             <span>2</span>Open <a href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">the invite</a> on your iPhone
@@ -1039,36 +1412,69 @@
             </section>
 
             <!-- Features -->
-            <section id="features" class="wrap section" style="border-top: 0">
-                <h2 class="h2" style="max-width: 680px; margin-bottom: 56px" data-i18n="features.title">Everything in one place, nothing in the way.</h2>
-                <div class="features">
+            <section id="features" class="wrap section">
+                <div class="head reveal">
                     <div>
-                        <span class="num">01</span>
+                        <p class="label" data-i18n="features.eyebrow">And everything else</p>
+                        <h2 class="h2" data-i18n="features.title">Everything in one place, nothing in the way.</h2>
+                    </div>
+                </div>
+                <div class="features reveal">
+                    <div class="card wide">
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m12 2 10 5-10 5L2 7z" />
+                                <path d="m2 17 10 5 10-5" />
+                                <path d="m2 12 10 5 10-5" /></svg
+                        ></span>
                         <h3 data-i18n="features.1.t">Every model, one window</h3>
                         <p data-i18n="features.1.d">OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter or any compatible endpoint. Switch models mid-thread.</p>
+                        <div class="chips">
+                            <span>OpenAI</span><span>Anthropic</span><span>Gemini</span><span>DeepSeek</span><span>OpenRouter</span
+                            ><span data-i18n="features.1.any">Any compatible API</span>
+                        </div>
                     </div>
-                    <div>
-                        <span class="num">02</span>
+                    <div class="card">
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z" />
+                                <path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z" /></svg
+                        ></span>
                         <h3 data-i18n="features.2.t">Memory you can read</h3>
                         <p data-i18n="features.2.d">Alma remembers what matters across conversations, and shows you every memory to edit or forget.</p>
                     </div>
-                    <div>
-                        <span class="num">03</span>
+                    <div class="card">
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" /></svg
+                        ></span>
                         <h3 data-i18n="features.3.t">Skills &amp; MCP</h3>
                         <p data-i18n="features.3.d">Teach Alma new abilities with skills, or plug in any MCP server.</p>
                     </div>
-                    <div>
-                        <span class="num">04</span>
+                    <div class="card">
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="3" width="18" height="18" rx="3" />
+                                <path d="M3 9h18M9 21V9" /></svg
+                        ></span>
                         <h3 data-i18n="features.4.t">Artifacts</h3>
                         <p data-i18n="features.4.d">Answers become live documents, charts and small apps right in the thread.</p>
                     </div>
-                    <div>
-                        <span class="num">05</span>
+                    <div class="card">
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9" />
+                                <path d="M3 12h18M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18" /></svg
+                        ></span>
                         <h3 data-i18n="features.5.t">Search &amp; a browser of its own</h3>
                         <p data-i18n="features.5.d">Alma searches the web and can browse, click and read pages in a built-in browser you can watch.</p>
                     </div>
-                    <div>
-                        <span class="num">06</span>
+                    <div class="card wide">
+                        <span class="ico"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="4" y="11" width="16" height="10" rx="2" />
+                                <path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg
+                        ></span>
                         <h3 data-i18n="features.6.t">Local-first</h3>
                         <p data-i18n="features.6.d">Threads live in a database on your machine, and your keys talk straight to your providers.</p>
                     </div>
@@ -1076,11 +1482,14 @@
             </section>
 
             <!-- Download -->
-            <section id="download" class="wrap section">
-                <h2 class="h2" data-i18n="dl.title">Get Alma.</h2>
-                <p class="version"><span data-i18n="dl.version">Version</span> <span id="version-badge">…</span></p>
-                <div class="downloads">
-                    <div class="dl-card featured">
+            <section id="download" class="wrap get">
+                <div class="reveal">
+                    <img class="get-icon" src="assets/alma.png" alt="" />
+                    <h2 class="h2" data-i18n="dl.title">Get Alma.</h2>
+                    <p class="version"><span data-i18n="dl.version">Version</span> <span id="version-badge">…</span></p>
+                </div>
+                <div class="downloads reveal">
+                    <div class="dl-card">
                         <h3>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <rect x="6" y="2" width="12" height="20" rx="3" />
@@ -1089,7 +1498,7 @@
                             iPhone <span class="tag" data-i18n="dl.beta">BETA</span>
                         </h3>
                         <a class="download-btn" href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">
-                            <span data-i18n="dl.testflight">Join on TestFlight</span><span class="meta">↗</span>
+                            <span data-i18n="dl.testflight">Join on TestFlight</span><span class="meta">TestFlight</span>
                         </a>
                         <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your Mac</span>
                     </div>
@@ -1098,7 +1507,7 @@
                             <!-- Apple mark: Simple Icons, https://github.com/simple-icons/simple-icons -->
                             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                 <path
-                                    d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
+                                    d="M12.152 6.896c-.948 0-2.415-1.078-3.960-1.040-2.040.027-3.910 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.090 1.013 1.454 2.208 3.090 3.792 3.039 1.520-.065 2.090-.987 3.935-.987 1.831 0 2.350.987 3.960.948 1.637-.026 2.676-1.480 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.220-4.857-.026-3.040 2.480-4.494 2.597-4.559-1.429-2.090-3.623-2.324-4.390-2.376-2-.156-3.675 1.090-4.610 1.090zM15.530 3.830c.843-1.012 1.400-2.427 1.245-3.830-1.207.052-2.662.805-3.532 1.818-.780.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
                                 />
                             </svg>
                             macOS
@@ -1156,7 +1565,7 @@
                     <a href="https://discord.gg/h5brCvjVDM" target="_blank" rel="noopener">Discord</a>
                     <a href="https://github.com/yetone/alma-releases/issues/new" target="_blank" rel="noopener" data-i18n="footer.feedback">Feedback</a>
                 </div>
-                <span>&copy; Alma · <span data-i18n="footer.made">Made with love by</span> <a href="https://github.com/yetone" target="_blank" rel="noopener">yetone</a></span>
+                <span class="made">&copy; Alma · <span data-i18n="footer.made">Made with love by</span> <a href="https://github.com/yetone" target="_blank" rel="noopener">yetone</a></span>
             </div>
         </footer>
 
@@ -1171,7 +1580,7 @@
                 'nav.features': '功能',
                 'nav.docs': '文档',
                 'nav.download': '下载',
-                'hero.eyebrow': '支持 Mac、Windows、Linux，现在也有 iPhone 版',
+                'hero.eyebrow': 'Alma iPhone 版公测中',
                 'hero.title': '和 AI 一起<em>安静</em>思考的地方。',
                 'hero.sub': '所有模型、你的编程 Agent，以及真正属于你的记忆，都在一个安静的应用里——在桌上，也在口袋里。',
                 'hero.beta': '加入 iPhone 公测',
@@ -1214,6 +1623,8 @@
                 'ios.s1': '<span>1</span>从 App Store 安装 TestFlight',
                 'ios.s2': '<span>2</span>在 iPhone 上打开<a href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">邀请链接</a>',
                 'ios.s3': '<span>3</span>扫描 Mac 上 Alma 显示的配对码',
+                'features.eyebrow': '还有更多',
+                'features.1.any': '任何兼容接口',
                 'features.title': '一切都在一处，什么都不挡路。',
                 'features.1.t': '所有模型，一个窗口',
                 'features.1.d': 'OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 或任何兼容接口，对话中途也能换模型。',
@@ -1429,6 +1840,20 @@
                         badge.textContent = currentLang === 'zh' ? '最新版' : 'Latest';
                     }
                 });
+            // ---- Reveal on scroll ----
+            if (document.documentElement.classList.contains('js')) {
+                const io = new IntersectionObserver(
+                    entries => {
+                        entries.forEach(e => {
+                            if (!e.isIntersecting) return;
+                            e.target.classList.add('in');
+                            io.unobserve(e.target);
+                        });
+                    },
+                    { rootMargin: '0px 0px -8% 0px' }
+                );
+                document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+            }
         </script>
     </body>
 </html>
