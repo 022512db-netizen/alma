@@ -19,18 +19,13 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     /// The heading has scrolled out of sight: the bar carries the title
     /// again, small, so the screen never goes untitled.
     var headingGone = false
-    /// Only the road glyph, no title: a narrow bar (an iPad's sidebar)
-    /// clipped the title and left the glyph off centre.
-    var glyphOnly = false
 
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    if glyphOnly {
-                        RouteGlyph(route: route)
-                    } else if inHeading {
+                    if inHeading {
                         ZStack {
                             // Holds the place, or the bar draws the title itself.
                             Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
@@ -99,23 +94,24 @@ private struct RouteTitleLabel: View {
     }
 }
 
-/// The road glyph by itself, for a bar with no room for the title.
-private struct RouteGlyph: View {
-    let route: TunnelRoute?
+/// The road as a badge on the computer's own button, for a bar with no
+/// room for a title: an iPad's sidebar, where a glyph alone between the
+/// glass groups looked stranded.
+struct RouteBadge: ViewModifier {
+    @Environment(AppModel.self) private var app
 
-    var body: some View {
-        ZStack {
-            // Holds the place, or the bar draws the title itself.
-            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-            if let route {
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottomTrailing) {
+            if let route = app.shownRoute {
                 Image(systemName: route == .direct ? "wifi" : "globe")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.secondary)
+                    .offset(x: 5, y: 4)
                     .transition(.opacity)
                     .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
             }
         }
-        .animation(Motion.snappy, value: route)
+        .animation(Motion.snappy, value: app.shownRoute)
     }
 }
 
@@ -163,7 +159,7 @@ extension View {
     /// The same, the title opening `menu` while `menuShown`.
     /// `headingGone` puts it back in the bar, small, once the heading has
     /// scrolled away.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, glyphOnly: Bool = false, mark: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone, glyphOnly: glyphOnly))
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone))
     }
 }

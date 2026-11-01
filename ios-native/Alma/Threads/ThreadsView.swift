@@ -320,10 +320,10 @@ struct ThreadsView: View {
         }
         .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-        // A sidebar's bar has no room for the title beside its buttons:
-        // the clipped title pushed its road glyph off centre. There the
-        // glyph alone is the title, a small hint between the groups.
-        .routeTitle("Alma", menuShown: false, inHeading: narrowBar, glyphOnly: split && !narrowBar) { EmptyView() }
+        // A sidebar's bar has no room for the title beside its buttons,
+        // and the road glyph alone between the groups looked stranded:
+        // there the road is a badge on the computer's button instead.
+        .routeTitle("Alma", menuShown: false, inHeading: split) { EmptyView() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if narrowBar {
@@ -360,7 +360,7 @@ struct ThreadsView: View {
                         Haptics.selection()
                         desktop = ScreenLiveModel(app: app)
                     } label: {
-                        Image(systemName: "display")
+                        Image(systemName: "display").modifier(RouteBadge())
                     }
                     .accessibilityLabel("Control Computer")
                     .disabled(!app.status.isOnline)
