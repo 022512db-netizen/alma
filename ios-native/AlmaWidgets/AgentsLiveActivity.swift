@@ -46,24 +46,31 @@ struct AgentsLiveActivity: Widget {
 }
 
 /// A small header, then the agents one per row: what each works on, and
-/// how it stands.
+/// how it stands. The lock screen gives an activity at most 160pt and
+/// crops whatever is taller from the top and the bottom alike, so three
+/// agents each take one line; one or two keep the second line for who.
+/// Each row's mark stands in the header icon's column and its title starts
+/// where "Alma" does.
 private struct LockScreenView: View {
     let state: AgentsActivityAttributes.ContentState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+        let rows = state.rows
+        let oneLine = rows.count > 2
+        VStack(alignment: .leading, spacing: oneLine ? 8 : 10) {
+            HStack(spacing: AgentRow.gap) {
                 Image("AlmaMark")
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 16, height: 16)
+                    .frame(width: AgentRow.column, height: AgentRow.column)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 Text("Alma").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Counts(state: state, compact: true)
             }
-            ForEach(Array(state.rows.enumerated()), id: \.offset) { _, row in
-                AgentRow(agent: row)
+            .padding(.bottom, 2)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                AgentRow(agent: row, oneLine: oneLine)
             }
         }
         .foregroundStyle(.white)
@@ -73,17 +80,27 @@ private struct LockScreenView: View {
 }
 
 private struct AgentRow: View {
+    static let column: CGFloat = 16
+    static let gap: CGFloat = 8
+
     let agent: AgentsActivityAttributes.ContentState.Agent
+    var oneLine = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: oneLine ? .firstTextBaseline : .top, spacing: Self.gap) {
             Image(systemName: agent.symbol)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(agent.tint)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(agent.headline).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(agent.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .frame(width: Self.column)
+            if oneLine {
+                Text(agent.headline).font(.subheadline.weight(.medium)).lineLimit(1)
+                    .layoutPriority(1)
+                Text(agent.who).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(agent.headline).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text(agent.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -174,6 +191,11 @@ extension AgentsActivityAttributes.ContentState.Agent {
         if !title.isEmpty { return title }
         let who = [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
         return who.isEmpty ? "Agents" : who
+    }
+
+    /// The line beside a one-line row: the mark already says how it stands.
+    var who: String {
+        title.isEmpty ? "" : [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var detail: String {
