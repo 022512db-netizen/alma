@@ -85,3 +85,26 @@ export function pastedText(text: string): string {
     const t = text.replace(/\r\n?|\n/g, '\r');
     return t.includes('\r') ? `\x1b[200~${t}\x1b[201~` : t;
 }
+
+/**
+ * Whether the wheel belongs to the app in the pane rather than to the view.
+ * Claude Code's full-screen renderer keeps no lines above the screen for
+ * herdr: it scrolls its own transcript on the mouse wheel, as herdr's window
+ * passes it on. Alma read nothing more on the wheel there, so the terminal
+ * tab never scrolled (Discord: ferock).
+ */
+export function wheelGoesToApp(pane: { agent: string | null; scrollback?: number | null }): boolean {
+    return pane.agent === 'claude' && pane.scrollback === 0;
+}
+
+/** Pixels of wheel that make one notch sent to the app. */
+export const WHEEL_NOTCH_PX = 40;
+
+/**
+ * Wheel notches as a terminal reports them to an app that tracks the mouse
+ * (SGR encoding, at the screen's top-left cell): up for a negative count.
+ */
+export function wheelInput(notches: number): string {
+    const one = notches < 0 ? '\x1b[<64;1;1M' : '\x1b[<65;1;1M';
+    return one.repeat(Math.min(Math.abs(Math.trunc(notches)), 10));
+}

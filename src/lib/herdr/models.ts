@@ -47,6 +47,11 @@ export interface HerdrPane {
     sessionAgent: string | null;
     sessionKind: string | null;
     sessionID: string | null;
+    /**
+     * Lines herdr keeps above the screen. A full-screen app (Claude Code's
+     * renderer) has none: it scrolls itself, on the wheel.
+     */
+    scrollback?: number | null;
 }
 
 export interface HerdrSnapshot {
@@ -90,6 +95,7 @@ function parsePane(j: Json): HerdrPane | null {
         sessionAgent: str(j.agent_session?.agent),
         sessionKind: str(j.agent_session?.kind),
         sessionID: str(j.agent_session?.value),
+        scrollback: num(j.scroll?.max_offset_from_bottom),
     };
 }
 

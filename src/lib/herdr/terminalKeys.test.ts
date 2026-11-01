@@ -1,7 +1,7 @@
 // A pane's screen as a terminal: what each key press sends.
 
 import { describe, expect, it } from 'vitest';
-import { pastedText, terminalInput } from './terminalKeys';
+import { pastedText, terminalInput, wheelGoesToApp, wheelInput } from './terminalKeys';
 
 const press = (key: string, code = '', mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
     terminalInput({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
@@ -56,5 +56,22 @@ describe('pastedText', () => {
 
     it('brackets more than one line, with Returns for line breaks', () => {
         expect(pastedText('a\nb\r\nc')).toBe('\x1b[200~a\rb\rc\x1b[201~');
+    });
+});
+
+describe('the wheel on a full-screen Claude Code (Discord: ferock)', () => {
+    it('goes to Claude Code when herdr keeps no lines above its screen', () => {
+        expect(wheelGoesToApp({ agent: 'claude', scrollback: 0 })).toBe(true);
+        expect(wheelGoesToApp({ agent: 'claude', scrollback: 120 })).toBe(false);
+        expect(wheelGoesToApp({ agent: 'claude' })).toBe(false);
+        expect(wheelGoesToApp({ agent: null, scrollback: 0 })).toBe(false);
+        expect(wheelGoesToApp({ agent: 'pi', scrollback: 0 })).toBe(false);
+    });
+
+    it('is sent as SGR mouse wheel notches, a few at most per event', () => {
+        expect(wheelInput(-2)).toBe('\x1b[<64;1;1M\x1b[<64;1;1M');
+        expect(wheelInput(1)).toBe('\x1b[<65;1;1M');
+        expect(wheelInput(0)).toBe('');
+        expect(wheelInput(50).length).toBe(10 * '\x1b[<65;1;1M'.length);
     });
 });

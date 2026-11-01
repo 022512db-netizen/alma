@@ -10,7 +10,7 @@ import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import { findPane, type HerdrPane } from '@/lib/herdr/models';
-import { pastedText, terminalInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
+import { pastedText, terminalInput, WHEEL_NOTCH_PX, wheelGoesToApp, wheelInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
 import { ansiLines, fittingRules, reflow, spanColors, stripAnsi, textWidth, trimTrailingBlankLines } from '@/lib/herdr/terminal';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -36,6 +36,7 @@ const EMPTY: ScreenState = { text: '', cols: null, rows: null, widest: 0 };
  * the socket leaves it silent, so a watchdog gives up after 6s and the feed
  * polls instead, trying the socket again every 30s.
  */
+// eslint-disable-next-line react-refresh/only-export-components
 export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState {
     const [state, setState] = useState<ScreenState>(EMPTY);
 
@@ -277,6 +278,8 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const feedLines = useRef(0);
     feedLines.current = feed.text ? feed.text.split('\n').length : 0;
     const keepFromBottom = useRef<number | null>(null);
+    /** Wheel travel not yet sent to the app as a whole notch. */
+    const wheelRest = useRef(0);
 
     useEffect(() => setHistory(null), [pane.id]);
 
@@ -436,10 +439,23 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 }}
                 onWheel={e => {
                     const el = e.currentTarget;
+                    const atTop = el.scrollTop <= 0;
+                    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+                    if (wheelGoesToApp(pane) && history === null) {
+                        // Past the view's own edge the wheel scrolls the app, as in herdr's window.
+                        if (!(e.deltaY < 0 ? atTop : e.deltaY > 0 && atBottom)) return;
+                        const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
+                        wheelRest.current += px;
+                        const notches = Math.trunc(wheelRest.current / WHEEL_NOTCH_PX);
+                        if (notches === 0) return;
+                        wheelRest.current -= notches * WHEEL_NOTCH_PX;
+                        send({ text: wheelInput(notches) });
+                        return;
+                    }
                     // A screen that fits never scrolls, so ask on the wheel too.
-                    if (e.deltaY < 0 && el.scrollTop <= 0) loadHistory();
+                    if (e.deltaY < 0 && atTop) loadHistory();
                     // Scrolling on past the end goes back to the live screen.
-                    else if (e.deltaY > 0 && history !== null && el.scrollHeight - el.scrollTop - el.clientHeight < 2) setHistory(null);
+                    else if (e.deltaY > 0 && history !== null && atBottom) setHistory(null);
                 }}
                 className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4', mode === 'original' ? 'overflow-x-auto' : 'overflow-x-hidden')}
             >
