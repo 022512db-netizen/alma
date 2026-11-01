@@ -142,12 +142,64 @@ struct ThreadsView: View {
     @AppStorage("threadListWidth") private var draggedListWidth: Double = 0
     @State private var dragListWidth: CGFloat?
     private var listWidth: CGFloat {
+        if let hold = unfoldPageWidth { return min(max(width - hold, 200), maxListWidth) }
+        if let glide = glideListWidth { return glide }
+        return settledListWidth
+    }
+    private var settledListWidth: CGFloat {
         let chosen = dragListWidth ?? (draggedListWidth > 0 ? draggedListWidth : defaultListWidth)
         return min(max(chosen, 260), maxListWidth)
     }
     /// Whether the list is showing. Held here: left to itself, the split
     /// view hid the sidebar on every pick and then slid it straight back.
     @State private var columns: NavigationSplitViewVisibility = .all
+
+    /// An iPhone Duo opening. The page keeps the width it had folded, the
+    /// list fades up out of a blur in the room the screen gained, and
+    /// only then does the list glide to its own width.
+    @State private var foldedWidth: CGFloat = 0
+    @State private var unfoldPageWidth: CGFloat?
+    @State private var glideListWidth: CGFloat?
+    @State private var listVeiled = false
+    @State private var unfoldTask: Task<Void, Never>?
+
+    private func unfold() {
+        unfoldTask?.cancel()
+        glideListWidth = nil
+        let folded = foldedWidth
+        steady {
+            listVeiled = true
+            unfoldPageWidth = (folded > 0 && !path.isEmpty && columns != .detailOnly) ? folded : nil
+        }
+        unfoldTask = Task { @MainActor in
+            // A frame for the window to take its open width.
+            try? await Task.sleep(for: .milliseconds(60))
+            if Task.isCancelled { return }
+            withAnimation(.easeOut(duration: 0.5)) { listVeiled = false }
+            try? await Task.sleep(for: .milliseconds(420))
+            if Task.isCancelled || unfoldPageWidth == nil {
+                unfoldPageWidth = nil
+                return
+            }
+            let from = listWidth
+            let to = settledListWidth
+            glideListWidth = from
+            unfoldPageWidth = nil
+            // Stepped by hand: the split view follows a column width set
+            // frame by frame (as under a drag) but jumps on an animated one.
+            let clock = ContinuousClock()
+            let start = clock.now
+            let duration = 0.42
+            while !Task.isCancelled {
+                let t = min(1, (clock.now - start) / .seconds(duration))
+                let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+                glideListWidth = (from + (to - from) * eased).rounded()
+                if t >= 1 { break }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+            glideListWidth = nil
+        }
+    }
 
     /// The list's highlighted row on an iPad: the page beside it. Picking
     /// a row opens that page alone, like the phone's list does.
@@ -212,6 +264,8 @@ struct ThreadsView: View {
                     Group {
                         if inAgents { agentsList } else { threadList }
                     }
+                    .blur(radius: listVeiled ? 16 : 0)
+                    .opacity(listVeiled ? 0 : 1)
                     .overlay(alignment: .trailing) {
                         // The system's divider doesn't drag by touch: this does.
                         ColumnResizeHandle(width: listWidth, dragging: $dragListWidth) { draggedListWidth = $0 }
@@ -265,7 +319,13 @@ struct ThreadsView: View {
             }
         }
         .tint(Theme.accent)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            width = $0
+            if !split { foldedWidth = $0 }
+        }
+        .onChange(of: split) { was, now in
+            if !was && now { unfold() } else { unfoldTask?.cancel(); unfoldPageWidth = nil; glideListWidth = nil; listVeiled = false }
+        }
         // A notification or a menu opens its page while the list is showing.
         .onChange(of: app.requestedThreadId) { _, _ in if split && inAgents { openRequestedThread() } }
     }
