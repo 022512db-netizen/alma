@@ -19,6 +19,7 @@ import {
     type HerdrAppLayout,
 } from './core-snapshot';
 import { piSessionIn } from './pi-session';
+import { claudeProcessConfigDirsAsync } from './transcript';
 
 /** The doc Herdr.app keeps its window in. */
 const LAYOUT_DOC = 'herdr-app';
@@ -124,6 +125,8 @@ export interface CoreSourceOptions {
     appSocket?: string;
     /** Finds the thread each Codex is in; tests give their own. */
     codex?: Pick<CodexSessionFinder, 'find'>;
+    /** Claude config folders besides CLAUDE_CONFIG_DIR and ~/.claude; by default those of the Claude processes running. */
+    claudeConfigDirs?: () => string[];
 }
 
 /**
@@ -140,15 +143,22 @@ export class HerdrCoreSource {
     private pi = new Map<string, number>();
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
-    private claudeFiles = new Map<number, { mtime: number; id: string | null }>();
-    /** Claude sessions found by folder for terminals whose pid has no session file, by address. */
-    private claudeByFolder = new Map<string, string>();
+    /** Claude session files read, by path. */
+    private claudeFiles = new Map<string, { mtime: number; session: { id: string; cwd: string | null } | null }>();
+    /** Claude sessions found for terminals whose pid has no session file, by address. */
+    private claudeFound = new Map<string, string>();
+    /** Each process's parent, from the last `ps`. */
+    private parents = new Map<number, number>();
+    private processesAsked = 0;
+    /** The config folders of the Claude processes running, from the last look. */
+    private processClaudeDirs: string[] = [];
+    private processDirsAsked = 0;
     /** When text was last typed into each terminal, by address. */
     private typedAt = new Map<string, number>();
 
     constructor(
         readonly client: HerdrCoreClient,
-        options: CoreSourceOptions = {}
+        private readonly options: CoreSourceOptions = {}
     ) {
         this.home = options.home ?? os.homedir();
         this.appSocket = options.appSocket ?? path.join(process.env.HERDR_APP_HOME || path.join(this.home, '.config', 'herdr-app'), 'herdr-app.sock');
@@ -200,7 +210,7 @@ export class HerdrCoreSource {
     /** The agent session in a terminal: Claude Code says so by pid; others were found and labelled. */
     sessionOf(t: CoreTerminal, agent: string | null): AgentSession | null {
         if (agent === 'claude') {
-            const id = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0) ?? this.claudeByFolder.get(t.address);
+            const id = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0)?.id ?? this.claudeFound.get(t.address);
             return id ? { agent: 'claude', kind: 'id', value: id } : null;
         }
         const label = t.labels?.[SESSION_LABEL];
@@ -209,61 +219,136 @@ export class HerdrCoreSource {
         return { agent: m[1], kind: m[2], value: m[3] };
     }
 
-    /** Claude Code writes `~/.claude/sessions/<pid>.json` with the session it is in now. */
-    private claudeSession(pid: number): string | null {
+    /**
+     * The folders Claude Code keeps its state in: CLAUDE_CONFIG_DIR, ~/.claude,
+     * and those of the Claude processes running now, for a Claude started with
+     * its own CLAUDE_CONFIG_DIR or HOME (Discord: Margma).
+     */
+    private claudeDirs(): string[] {
+        const extra = this.options.claudeConfigDirs ? this.options.claudeConfigDirs() : this.processClaudeDirs;
+        return [...new Set([process.env.CLAUDE_CONFIG_DIR, path.join(this.home, '.claude'), ...extra].filter((d): d is string => !!d))];
+    }
+
+    /** Claude Code writes `<config>/sessions/<pid>.json` with the session it is in now. */
+    private claudeSession(pid: number): { id: string; cwd: string | null } | null {
         if (!pid) return null;
-        const file = path.join(this.home, '.claude', 'sessions', `${pid}.json`);
-        try {
-            const mtime = fs.statSync(file).mtimeMs;
-            const cached = this.claudeFiles.get(pid);
-            if (cached?.mtime === mtime) return cached.id;
-            const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessionId?: unknown; pid?: unknown };
-            const id = typeof j.sessionId === 'string' && /^[\w-]{8,}$/.test(j.sessionId) ? j.sessionId : null;
-            this.claudeFiles.set(pid, { mtime, id });
-            return id;
-        } catch {
-            return null;
+        for (const dir of this.claudeDirs()) {
+            const file = path.join(dir, 'sessions', `${pid}.json`);
+            try {
+                const mtime = fs.statSync(file).mtimeMs;
+                const cached = this.claudeFiles.get(file);
+                if (cached?.mtime === mtime) {
+                    if (cached.session) return cached.session;
+                    continue;
+                }
+                const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessionId?: unknown; cwd?: unknown };
+                const id = typeof j.sessionId === 'string' && /^[\w-]{8,}$/.test(j.sessionId) ? j.sessionId : null;
+                const session = id ? { id, cwd: typeof j.cwd === 'string' ? j.cwd : null } : null;
+                this.claudeFiles.set(file, { mtime, session });
+                if (session) return session;
+            } catch {
+                /* none here, or being rewritten */
+            }
         }
+        return null;
+    }
+
+    /** The live Claude processes that wrote a session file, by pid. */
+    private liveClaudes(): Map<number, { id: string; cwd: string | null }> {
+        const out = new Map<number, { id: string; cwd: string | null }>();
+        for (const dir of this.claudeDirs()) {
+            let names: string[];
+            try {
+                names = fs.readdirSync(path.join(dir, 'sessions')).filter(n => /^\d+\.json$/.test(n));
+            } catch {
+                continue;
+            }
+            for (const name of names) {
+                const pid = Number(name.slice(0, -5));
+                if (out.has(pid) || !pidAlive(pid)) continue;
+                const s = this.claudeSession(pid);
+                if (s) out.set(pid, s);
+            }
+        }
+        return out;
     }
 
     /**
-     * Claude terminals whose foreground pid has no session file: on Windows
-     * hc reports the shell, not the claude.exe running in it (Discord: Laute).
-     * Their session is the live Claude's in the same folder that no other
-     * terminal has, when exactly one fits.
+     * Claude terminals whose foreground pid has no session file. hc can name
+     * a process other than claude: a wrapper or launcher that runs it as a
+     * child (npx, a shell script, ccr…), or on Windows the shell around
+     * claude.exe (Discord: Laute); or Claude keeps its files somewhere else.
+     * Their session is the live Claude's that runs under the terminal's
+     * processes, the one nearest the top; else the one in the same folder
+     * that no other terminal has, when exactly one fits.
      */
-    private findClaudeByFolder(terminals: CoreTerminal[]): void {
-        this.claudeByFolder.clear();
+    private findClaudeSessions(terminals: CoreTerminal[]): void {
+        this.claudeFound.clear();
         const claudes = terminals.filter(t => (t.state === 'live' || t.state === undefined) && coreAgentOf(t) === 'claude');
-        const direct = new Set(claudes.map(t => this.claudeSession(t.foreground?.pid ?? t.pid ?? 0)).filter(Boolean));
         const missing = claudes.filter(t => !this.claudeSession(t.foreground?.pid ?? t.pid ?? 0));
         if (missing.length === 0) return;
-        const dir = path.join(this.home, '.claude', 'sessions');
-        let names: string[];
-        try {
-            names = fs.readdirSync(dir).filter(n => /^\d+\.json$/.test(n));
-        } catch {
-            return;
-        }
-        const live: { id: string; cwd: string }[] = [];
-        for (const name of names) {
-            const pid = Number(name.slice(0, -5));
-            if (!pidAlive(pid)) continue;
-            const id = this.claudeSession(pid);
-            if (!id || direct.has(id)) continue;
-            try {
-                const cwd = (JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as { cwd?: unknown }).cwd;
-                if (typeof cwd === 'string') live.push({ id, cwd: samePath(cwd) });
-            } catch {
-                /* being rewritten */
+        this.refreshProcesses();
+        const direct = new Set(claudes.map(t => this.claudeSession(t.foreground?.pid ?? t.pid ?? 0)?.id).filter(Boolean));
+        const live = [...this.liveClaudes()].filter(([, s]) => !direct.has(s.id));
+        const taken = new Set<string>();
+
+        // Under the terminal's processes: certain, where ps can say.
+        for (const t of missing) {
+            const roots = [t.foreground?.pid, t.pid].filter((p): p is number => !!p);
+            let best: { id: string; depth: number } | null = null;
+            for (const [pid, s] of live) {
+                const depth = this.depthUnder(pid, roots);
+                if (depth !== null && (!best || depth < best.depth)) best = { id: s.id, depth };
+            }
+            if (best && !taken.has(best.id)) {
+                this.claudeFound.set(t.address, best.id);
+                taken.add(best.id);
             }
         }
-        const fits = new Map(missing.map(t => [t.address, live.filter(s => s.cwd === samePath(t.foreground?.cwd || t.cwd || ''))] as const));
+
+        // By folder: a guess, so only where it can't be anyone else's.
+        const rest = missing.filter(t => !this.claudeFound.has(t.address));
+        const free = live.filter(([, s]) => !taken.has(s.id) && s.cwd).map(([, s]) => ({ id: s.id, cwd: samePath(s.cwd!) }));
+        const fits = new Map(rest.map(t => [t.address, free.filter(s => s.cwd === samePath(t.foreground?.cwd || t.cwd || ''))] as const));
         for (const [address, list] of fits) {
             if (list.length !== 1) continue;
             const id = list[0].id;
             if ([...fits].some(([other, l]) => other !== address && l.some(s => s.id === id))) continue;
-            this.claudeByFolder.set(address, id);
+            this.claudeFound.set(address, id);
+        }
+    }
+
+    /** How many generations below one of `roots` process `pid` is (0: it is one); null when it isn't below any. */
+    private depthUnder(pid: number, roots: number[]): number | null {
+        let at: number | undefined = pid;
+        for (let depth = 0; at && depth < 32; depth++) {
+            if (roots.includes(at)) return depth;
+            at = this.parents.get(at);
+        }
+        return null;
+    }
+
+    /**
+     * Who started whom (`ps`), and the Claude config folders in use, asked
+     * for in the background and used from the next snapshot on: only while
+     * some Claude terminal's session is unknown, at most every few seconds.
+     */
+    private refreshProcesses(): void {
+        const now = Date.now();
+        if (process.platform === 'win32' || this.processesAsked > now - 3_000) return;
+        this.processesAsked = now;
+        execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: 2_000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
+            if (err) return;
+            const parents = new Map<number, number>();
+            for (const line of String(out).split('\n')) {
+                const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+                if (pid && ppid) parents.set(pid, ppid);
+            }
+            this.parents = parents;
+        });
+        if (!this.options.claudeConfigDirs && this.processDirsAsked < now - 30_000) {
+            this.processDirsAsked = now;
+            claudeProcessConfigDirsAsync().then(dirs => (this.processClaudeDirs = dirs));
         }
     }
 
@@ -273,7 +358,7 @@ export class HerdrCoreSource {
      * terminal out; the answer is put on the terminal as a label.
      */
     private findSessions(terminals: CoreTerminal[]): void {
-        this.findClaudeByFolder(terminals);
+        this.findClaudeSessions(terminals);
         const live = terminals.filter(t => t.state === 'live' || t.state === undefined);
         const panes = live.map(t => {
             const agent = coreAgentOf(t);

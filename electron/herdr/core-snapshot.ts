@@ -56,12 +56,22 @@ export const TAB_LABEL = 'herdr.tab';
 
 const AGENTS = new Set(['claude', 'codex', 'pi', 'opencode', 'gemini', 'amp', 'droid', 'cursor-agent', 'qwen', 'kimi', 'goose', 'crush']);
 const RUNTIMES = new Set(['node', 'bun', 'deno', 'python', 'python3']);
+/** What runs a package by name, and their subcommands that do. */
+const LAUNCHERS = new Set(['npx', 'bunx', 'pnpx', 'pnpm', 'yarn', 'dlx', 'exec', 'x']);
+const PACKAGES: Record<string, string> = {
+    '@anthropic-ai/claude-code': 'claude',
+    '@openai/codex': 'codex',
+    '@mariozechner/pi-coding-agent': 'pi',
+    '@google/gemini-cli': 'gemini',
+    'opencode-ai': 'opencode',
+};
 
 /**
  * The coding agent a terminal is running, from what it reports (hc's
  * status record names its app) or else from its foreground command. The
  * process name alone won't do: Claude Code's binary is named after its
- * version.
+ * version. A runtime or a package runner may come first (`node codex.js`,
+ * `npx -y @anthropic-ai/claude-code`).
  */
 export function coreAgentOf(t: CoreTerminal): string | null {
     const app = t.status?.app?.toLowerCase();
@@ -71,10 +81,15 @@ export function coreAgentOf(t: CoreTerminal): string | null {
         if (AGENTS.has(word)) return word;
     }
     const argv = t.foreground?.argv?.length ? t.foreground.argv : (t.argv ?? []);
-    for (const arg of argv.slice(0, 2)) {
+    for (const arg of argv.slice(0, 6)) {
+        if (arg.startsWith('-')) continue;
+        // Claude Code's native install: ~/.local/share/claude/versions/<version>.
+        if (/[\\/]claude[\\/]versions[\\/][^\\/]+$/.test(arg)) return 'claude';
+        const pkg = arg.replace(/(?<=.)@[^/@]*$/, '');
+        if (PACKAGES[pkg]) return PACKAGES[pkg];
         const base = path.basename(arg).replace(/\.(js|mjs|cjs|exe)$/, '');
         if (AGENTS.has(base)) return base;
-        if (!RUNTIMES.has(base)) break;
+        if (!RUNTIMES.has(base) && !LAUNCHERS.has(base)) break;
     }
     return null;
 }

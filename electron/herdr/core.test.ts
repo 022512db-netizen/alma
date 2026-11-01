@@ -2,7 +2,8 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { spawn } from 'child_process';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
 import { HerdrCoreSource, isCoreCall, parseEtime, rawKeys, seenTerminals } from './core-source';
@@ -94,6 +95,16 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(claude('t1'))).toBe('claude');
         expect(coreAgentOf(term('t1', { foreground: { argv: ['node', '/usr/lib/codex/bin/codex.js'] } }))).toBe('codex');
         expect(coreAgentOf(term('t1'))).toBeNull();
+    });
+
+    it('knows an agent a package runner or a native install started', () => {
+        const fg = (argv: string[]) => term('t1', { foreground: { pid: 1, name: path.basename(argv[0]), argv } });
+        expect(coreAgentOf(fg(['npx', '-y', '@anthropic-ai/claude-code@latest']))).toBe('claude');
+        expect(coreAgentOf(fg(['pnpm', 'dlx', '@openai/codex']))).toBe('codex');
+        expect(coreAgentOf(fg(['bunx', '@mariozechner/pi-coding-agent']))).toBe('pi');
+        expect(coreAgentOf(fg(['/Users/me/.local/share/claude/versions/2.1.312', '--resume']))).toBe('claude');
+        expect(coreAgentOf(fg(['npx', 'prettier', 'claude']))).toBeNull();
+        expect(coreAgentOf(fg(['vim', 'claude.md']))).toBeNull();
     });
 
     it("draws Herdr.app's window as herdr's workspaces, tabs and panes", () => {
@@ -238,7 +249,11 @@ describe('HerdrCoreSource', () => {
         core = new FakeCore(path.join(dir, 'core.sock'));
         await core.listen();
         // No Herdr.app socket: the source keeps the window doc itself.
-        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), { home: dir, appSocket: path.join(dir, 'app.sock') });
+        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+        });
     });
 
     afterEach(async () => {
@@ -273,6 +288,50 @@ describe('HerdrCoreSource', () => {
                 expect.objectContaining({ pane_id: 'hc:t2', agent_session: null }),
             ])
         );
+    });
+
+    it('reads the session of a Claude that keeps its files in another config folder', async () => {
+        const other = path.join(dir, 'claude-work');
+        fs.mkdirSync(path.join(other, 'sessions'), { recursive: true });
+        fs.writeFileSync(path.join(other, 'sessions', '42.json'), JSON.stringify({ pid: 42, sessionId: 'conf1234-0000' }));
+        source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [other],
+        });
+        core.terminals.set('t1', claude('t1', { labels: { 'herdr.space': 'sp1' } }));
+        const snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'conf1234-0000' } })]);
+    });
+
+    it('finds the session of a Claude a wrapper started, by who started whom, even beside another Claude in the folder', async () => {
+        const sessions = path.join(dir, '.claude', 'sessions');
+        fs.mkdirSync(sessions, { recursive: true });
+        // This test is the wrapper hc reports; the Claude it started is a child of it.
+        const child = spawn('sleep', ['30'], { stdio: 'ignore' });
+        try {
+            fs.writeFileSync(path.join(sessions, `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: 'kid12345-0000', cwd: '/work/app' }));
+            // A Claude in the same folder under no terminal's processes.
+            fs.writeFileSync(path.join(sessions, `${process.ppid}.json`), JSON.stringify({ pid: process.ppid, sessionId: 'far12345-0000', cwd: '/work/app' }));
+            const labels = { 'herdr.space': 'sp1' };
+            const fg = (pid: number) => ({ pid, name: 'claude-wrapper', argv: ['claude'], cwd: '/work/app' });
+            core.terminals.set('t1', claude('t1', { labels, foreground: fg(process.pid) }));
+            core.terminals.set('t2', claude('t2', { labels, foreground: fg(8) }));
+            await vi.waitFor(
+                async () => {
+                    const snap = await source.snapshot();
+                    expect(snap.panes).toEqual(
+                        expect.arrayContaining([
+                            expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'kid12345-0000' } }),
+                            expect.objectContaining({ pane_id: 'hc:t2', agent_session: { agent: 'claude', kind: 'id', value: 'far12345-0000' } }),
+                        ])
+                    );
+                },
+                { timeout: 4_000, interval: 300 }
+            );
+        } finally {
+            child.kill();
+        }
     });
 
     it('checks a Codex session label an older Alma wrote once more, and replaces it when wrong (Discord: mars_chat)', async () => {

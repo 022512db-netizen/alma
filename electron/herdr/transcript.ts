@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -1126,6 +1126,31 @@ export function claudeProcessConfigDirs(): string[] {
         for (const pid of pids) {
             try {
                 envs.push(fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').join(' '));
+            } catch {
+                /* gone, or not ours */
+            }
+        }
+    }
+    return [...new Set(envs.map(claudeConfigDirOf).filter((d): d is string => !!d))];
+}
+
+/** claudeProcessConfigDirs without blocking: for callers on a poll. */
+export async function claudeProcessConfigDirsAsync(): Promise<string[]> {
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return [];
+    const run = (cmd: string, args: string[]) =>
+        new Promise<string>(resolve =>
+            execFile(cmd, args, { encoding: 'utf8', timeout: 2_000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => resolve(String(out ?? '')))
+        );
+    const pids = (await run('pgrep', ['-f', 'claude'])).split('\n').filter(Boolean);
+    if (pids.length === 0) return [];
+    const envs: string[] = [];
+    if (process.platform === 'darwin') {
+        // ps fails when one of the PIDs is gone, yet prints the rest.
+        envs.push(...(await run('ps', ['-ww', '-E', '-o', 'command=', '-p', pids.join(',')])).split('\n'));
+    } else {
+        for (const pid of pids) {
+            try {
+                envs.push((await fs.promises.readFile(`/proc/${pid}/environ`, 'utf8')).split('\0').join(' '));
             } catch {
                 /* gone, or not ours */
             }
