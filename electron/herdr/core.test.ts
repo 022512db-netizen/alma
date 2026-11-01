@@ -5,7 +5,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
-import { HerdrCoreSource, isCoreCall, parseEtime } from './core-source';
+import { HerdrCoreSource, isCoreCall, parseEtime, rawKeys, seenTerminals } from './core-source';
 
 const home = os.homedir();
 
@@ -204,8 +204,11 @@ class FakeCore {
                 return t ? ok(t) : fail('not_found');
             case 'terminal.read':
                 return ok({ text: 'hello\n', complete: true });
-            case 'terminal.keys':
             case 'terminal.send':
+                // hc turns a prompt away from a program waiting on its own question.
+                if (t?.status?.state === 'blocked') return fail('blocked');
+                return t ? ok({}) : fail('not_found');
+            case 'terminal.keys':
             case 'terminal.kill':
             case 'terminal.label':
                 return t ? ok({}) : fail('not_found');
@@ -318,7 +321,7 @@ describe('HerdrCoreSource', () => {
     });
 
     it("answers herdr's pane calls with hc's", async () => {
-        core.terminals.set('t1', claude('t1'));
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
         expect(await source.call('pane.read', { pane_id: 'hc:t1' }, 1_000)).toEqual({ read: { pane_id: 'hc:t1', text: 'hello\n' } });
         await source.call('pane.read', { pane_id: 'hc:t1', lines: 500 }, 1_000);
         expect(core.calls.filter(c => c.method === 'terminal.read').map(c => c.params)).toEqual([
@@ -342,6 +345,43 @@ describe('HerdrCoreSource', () => {
         await source.call('pane.send_text', { pane_id: 'hc:t1', text: '~/项目' }, 1_000);
         expect(core.typed).toEqual(['~/项目']);
         expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ terminal: 't1', cols: 100, rows: 30, observe: false });
+    });
+
+    it('presses Enter right after typing as a byte, not after hc waits out the typing', async () => {
+        core.terminals.set('t1', claude('t1'));
+        await source.call('pane.send_text', { pane_id: 'hc:t1', text: 'hello' }, 1_000);
+        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['enter'] }, 1_000);
+        // Arrows follow the program's cursor-key mode, so hc encodes them.
+        await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['up', 'enter'] }, 1_000);
+        expect(core.typed).toEqual(['hello', '\r']);
+        expect(core.calls.filter(c => c.method === 'terminal.keys').map(c => c.params.keys)).toEqual([['up', 'enter']]);
+    });
+
+    it("says a blocked agent's prompt was turned away the way the old herdr does", async () => {
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'blocked' } }));
+        await expect(source.call('agent.prompt', { target: 'hc:t1', text: 'blue' }, 1_000)).rejects.toMatchObject({ code: 'agent_blocked' });
+    });
+
+    it('shows a finished agent as idle once Herdr.app has shown it, as focusing does in the old herdr', async () => {
+        const labels = { 'herdr.space': 'sp1' };
+        const done = { app: 'pi', state: 'done' };
+        const view = path.join(dir, 'view.json');
+        fs.writeFileSync(
+            view,
+            JSON.stringify({ attention: { t1: { word: 'done', seen: true }, t2: { word: 'done', seen: true }, t3: { word: 'done', seen: false } } })
+        );
+        const written = fs.statSync(view).mtimeMs;
+        core.terminals.set('t1', claude('t1', { labels, status: done, status_ms: written - 1_000 }));
+        // Finished again after the app last wrote: the note is about the turn before.
+        core.terminals.set('t2', claude('t2', { labels, status: done, status_ms: written + 60_000 }));
+        core.terminals.set('t3', claude('t3', { labels, status: done, status_ms: written - 1_000 }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        expect((snap.panes as { pane_id: string; agent_status: string }[]).map(p => [p.pane_id, p.agent_status])).toEqual([
+            ['hc:t1', 'idle'],
+            ['hc:t2', 'done'],
+            ['hc:t3', 'done'],
+        ]);
     });
 
     it("won't start an agent over another program", async () => {
@@ -376,6 +416,23 @@ describe('HerdrCoreSource', () => {
         expect(core.doc.value?.spaces?.[0].tabs?.map(t => t.id)).toEqual([tabIds[0].slice(3)]);
         await source.call('workspace.close', { workspace_id: ws.workspace.workspace_id }, 1_000);
         expect(core.doc.value?.spaces).toEqual([]);
+    });
+});
+
+describe('rawKeys', () => {
+    it('gives bytes only for keys that read the same in every keyboard mode', () => {
+        expect(rawKeys(['enter'])).toBe('\r');
+        expect(rawKeys(['backspace', 'backspace', 'tab', 'shift+tab', 'esc', 'ctrl+c'])).toBe('\x7f\x7f\t\x1b[Z\x1b\x03');
+        expect(rawKeys(['down', 'enter'])).toBeNull();
+        expect(rawKeys([])).toBeNull();
+        expect(rawKeys('enter')).toBeNull();
+    });
+});
+
+describe('seenTerminals', () => {
+    it("reads Herdr.app's attention notes", () => {
+        expect([...seenTerminals({ attention: { t1: { seen: true }, t2: { seen: false }, t3: null } })]).toEqual(['t1']);
+        expect(seenTerminals(null).size).toBe(0);
     });
 });
 

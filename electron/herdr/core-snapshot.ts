@@ -30,6 +30,8 @@ export interface CoreTerminal {
     title?: string | null;
     foreground?: { pid?: number; name?: string; argv?: string[]; cwd?: string } | null;
     status?: { app?: string; state?: string; kind?: string; msg?: string } | null;
+    /** When the status last changed. */
+    status_ms?: number | null;
 }
 
 interface LayoutNode {
@@ -78,7 +80,7 @@ export function coreAgentOf(t: CoreTerminal): string | null {
 }
 
 /** hc's status words, in the old herdr's: blocked, working, done, idle; unknown for a plain program. */
-export function coreStatusOf(t: CoreTerminal, agent: string | null): string {
+export function coreStatusOf(t: CoreTerminal, agent: string | null, seen = false): string {
     switch (t.status?.state) {
         case 'blocked':
             return 'blocked';
@@ -86,7 +88,8 @@ export function coreStatusOf(t: CoreTerminal, agent: string | null): string {
             return 'working';
         case 'done':
         case 'error':
-            return 'done';
+            // Looked at in Herdr.app: what focusing it does in the old herdr.
+            return seen ? 'idle' : 'done';
         case 'idle':
             return 'idle';
     }
@@ -117,7 +120,8 @@ export function coreSnapshot(
     terminals: CoreTerminal[],
     layout: HerdrAppLayout | null,
     sessionOf: (t: CoreTerminal, agent: string | null) => AgentSession | null,
-    home: string
+    home: string,
+    seen: ReadonlySet<string> = new Set()
 ): { workspaces: unknown[]; tabs: unknown[]; panes: unknown[]; layouts: unknown[] } {
     const live = new Map(terminals.filter(t => t.state === undefined || t.state === 'live').map(t => [t.address, t]));
     const placed = new Set<string>();
@@ -158,7 +162,7 @@ export function coreSnapshot(
                 if (!t || placed.has(address)) continue;
                 placed.add(address);
                 const agent = coreAgentOf(t);
-                const status = coreStatusOf(t, agent);
+                const status = coreStatusOf(t, agent, seen.has(address));
                 const cwd = t.foreground?.cwd || t.cwd || null;
                 firstCwd ??= cwd;
                 const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();

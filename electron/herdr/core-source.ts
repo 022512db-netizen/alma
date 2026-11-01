@@ -39,6 +39,51 @@ type Layout = Required<HerdrAppLayout>['spaces'];
 type Space = Layout[number];
 type Tab = Required<Space>['tabs'][number];
 
+/**
+ * hc's `terminal.keys` presses keys only once nobody has typed for ~3 s, and
+ * the text the phone just typed counts. So Enter after a message, or after
+ * an answer typed into a question, would hang for 3 s. Keys that read the
+ * same in every keyboard mode go straight in as bytes instead while the
+ * typing is recent; anything else (arrows, which follow the cursor-key mode)
+ * still goes through hc.
+ */
+const RAW_KEYS: Record<string, string> = {
+    enter: '\r',
+    tab: '\t',
+    backspace: '\x7f',
+    esc: '\x1b',
+    escape: '\x1b',
+    space: ' ',
+    'shift+tab': '\x1b[Z',
+};
+const TYPED_RECENTLY_MS = 4_000;
+
+/** The bytes for `keys`, or null when one of them has no fixed bytes. */
+export function rawKeys(keys: unknown): string | null {
+    if (!Array.isArray(keys) || !keys.length) return null;
+    let out = '';
+    for (const k of keys) {
+        const name = String(k).toLowerCase();
+        const ctrl = /^ctrl\+([a-z])$/.exec(name);
+        if (ctrl) out += String.fromCharCode(ctrl[1].charCodeAt(0) - 96);
+        else if (name in RAW_KEYS) out += RAW_KEYS[name];
+        else return null;
+    }
+    return out;
+}
+
+/**
+ * Herdr.app's view of who has seen what (`view.json`, beside its socket):
+ * an agent that finished and was looked at in the app is idle there, as
+ * focusing a pane makes it idle in the old herdr.
+ */
+export function seenTerminals(view: unknown): Set<string> {
+    const attention = (view as { attention?: Record<string, { seen?: boolean } | null> } | null)?.attention;
+    const out = new Set<string>();
+    for (const [address, a] of Object.entries(attention ?? {})) if (a?.seen === true) out.add(address);
+    return out;
+}
+
 const hex = () => crypto.randomBytes(16).toString('hex');
 const shellQuote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -98,6 +143,8 @@ export class HerdrCoreSource {
     private claudeFiles = new Map<number, { mtime: number; id: string | null }>();
     /** Claude sessions found by folder for terminals whose pid has no session file, by address. */
     private claudeByFolder = new Map<string, string>();
+    /** When text was last typed into each terminal, by address. */
+    private typedAt = new Map<string, number>();
 
     constructor(
         readonly client: HerdrCoreClient,
@@ -114,13 +161,38 @@ export class HerdrCoreSource {
     }
 
     async snapshot(): Promise<ReturnType<typeof coreSnapshot> & { version: string }> {
-        const [list, doc] = await Promise.all([
+        const [list, doc, seen] = await Promise.all([
             this.client.call('terminal.list', {}, 5_000) as Promise<{ terminals?: CoreTerminal[] }>,
             this.layout().catch(() => null),
+            this.seen(),
         ]);
         const terminals = list?.terminals ?? [];
         this.findSessions(terminals);
-        return { version: 'herdr-core', ...coreSnapshot(terminals, doc?.value ?? null, (t, agent) => this.sessionOf(t, agent), this.home) };
+        return {
+            version: 'herdr-core',
+            ...coreSnapshot(
+                terminals,
+                doc?.value ?? null,
+                (t, agent) => this.sessionOf(t, agent),
+                this.home,
+                new Set(terminals.filter(t => seen.terminals.has(t.address) && (t.status_ms ?? 0) <= seen.at).map(t => t.address))
+            ),
+        };
+    }
+
+    /**
+     * The terminals Herdr.app's window has shown since their status last
+     * changed. A note older than the change is the app's from before it (say
+     * the app was closed meanwhile) and doesn't count.
+     */
+    private async seen(): Promise<{ at: number; terminals: Set<string> }> {
+        try {
+            const file = path.join(path.dirname(this.appSocket), 'view.json');
+            const [stat, text] = await Promise.all([fs.promises.stat(file), fs.promises.readFile(file, 'utf8')]);
+            return { at: stat.mtimeMs, terminals: seenTerminals(JSON.parse(text)) };
+        } catch {
+            return { at: 0, terminals: new Set() };
+        }
     }
 
     // MARK: Sessions
@@ -362,12 +434,20 @@ export class HerdrCoreSource {
                 return { layout: { panes: [{ pane_id: params.pane_id, rect: { x: 0, y: 0, width: t.cols ?? 80, height: t.rows ?? 24 } }] } };
             }
 
-            case 'pane.send_keys':
-                return this.client.call('terminal.keys', { terminal: pane, keys: params.keys ?? [] }, timeoutMs);
+            case 'pane.send_keys': {
+                const raw = Date.now() - (this.typedAt.get(pane) ?? 0) < TYPED_RECENTLY_MS ? rawKeys(params.keys) : null;
+                if (raw === null) return this.client.call('terminal.keys', { terminal: pane, keys: params.keys ?? [] }, timeoutMs);
+                const t = await this.terminal(pane);
+                await this.client.type(pane, raw, { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+                // hc counts these bytes as typing too.
+                this.typedAt.set(pane, Date.now());
+                return { ok: true };
+            }
 
             case 'pane.send_text': {
                 const t = await this.terminal(pane);
                 await this.client.type(pane, String(params.text ?? ''), { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+                this.typedAt.set(pane, Date.now());
                 return { ok: true };
             }
 
@@ -398,7 +478,13 @@ export class HerdrCoreSource {
             case 'agent.prompt': {
                 const target = String(params.target ?? '');
                 const address = this.started.get(target) ?? fromCoreId(target);
-                return this.client.call('terminal.send', { terminal: address, text: String(params.text ?? '') }, timeoutMs);
+                try {
+                    return await this.client.call('terminal.send', { terminal: address, text: String(params.text ?? '') }, timeoutMs);
+                } catch (err) {
+                    // The old herdr's code for an agent waiting on its own question.
+                    if (err instanceof HerdrRpcError && err.code === 'blocked') throw new HerdrRpcError('agent_blocked', err.message);
+                    throw err;
+                }
             }
 
             case 'tab.create': {
