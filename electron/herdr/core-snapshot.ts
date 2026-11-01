@@ -155,7 +155,9 @@ export function coreAgentOf(t: CoreTerminal): string | null {
         if (/claude_(local|remote)_launcher\.cjs$/.test(arg)) return 'claude';
         // A package by name, or ccr's script run by node.
         const pkg = arg.replace(/(?<=.)@[^/@]*$/, '');
-        const base = PACKAGES[pkg] ?? (/[\\/]claude-code-router[\\/]/.test(arg) ? 'ccr' : path.basename(arg).replace(/\.(js|mjs|cjs|exe)$/, ''));
+        const base =
+            PACKAGES[pkg] ??
+            (/[\\/]claude-code-router[\\/]/.test(arg) ? 'ccr' : (arg.split(/[\\/]/).pop() ?? '').replace(/\.(js|mjs|cjs|exe)$/i, '').toLowerCase());
         const named = agentNamed(base);
         if (named) return named;
         const wrapped = wrappedAgent(

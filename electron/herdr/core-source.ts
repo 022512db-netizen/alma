@@ -97,10 +97,16 @@ function terminalsIn(node: { content?: { terminal?: string } | null; children?: 
     return out;
 }
 
+/** A program's name as SHELLS has it: no folder, login dash or Windows `.exe`. */
+const programName = (p: string) =>
+    (p.split(/[\\/]/).pop() ?? '')
+        .replace(/^-/, '')
+        .replace(/\.exe$/i, '')
+        .toLowerCase();
+
 function isShell(t: CoreTerminal | undefined): boolean {
     const argv = t?.foreground?.argv ?? [];
-    const name = path.basename(t?.foreground?.name || argv[0] || '').replace(/^-/, '');
-    return SHELLS.has(name);
+    return SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
 }
 
 /** `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; null when it isn't that. */
@@ -128,8 +134,10 @@ export interface CoreSourceOptions {
     codex?: Pick<CodexSessionFinder, 'find'>;
     /** Claude config folders besides CLAUDE_CONFIG_DIR and ~/.claude; by default those of the Claude processes running. */
     claudeConfigDirs?: () => string[];
-    /** The processes running; by default from `ps`. */
+    /** The processes running; by default from `ps`, or from Windows' process list there. */
     processes?: () => Promise<Map<number, ProcessInfo>>;
+    /** The OS hc runs on; tests give their own. */
+    platform?: NodeJS.Platform;
 }
 
 export interface ProcessInfo {
@@ -137,6 +145,8 @@ export interface ProcessInfo {
     /** When it started, in ms. */
     start: number;
     command: string;
+    /** Its words, where the command line quotes them (Windows). */
+    argv?: string[];
 }
 
 /**
@@ -144,13 +154,16 @@ export interface ProcessInfo {
  * or native install, or happy's launchers, run directly or by a runtime.
  * Only the program and its script count, not what they are given.
  */
-export function isClaudeCommand(command: string): boolean {
-    const [first = '', second = ''] = command.trim().split(/\s+/);
+export function isClaudeCommand(command: string, argv?: string[]): boolean {
+    const [first = '', second = ''] = argv?.length ? argv : command.trim().split(/\s+/);
     const looks = (word: string) =>
-        /^claude(?:\.exe)?$/.test(path.basename(word)) ||
+        /^claude(?:\.exe)?$/i.test(baseName(word)) ||
         /@anthropic-ai[\\/]claude-code[\\/]|[\\/]claude[\\/]versions[\\/][^\\/]+$|claude_(?:local|remote)_launcher\.cjs$/.test(word);
-    return looks(first) || (/^(node|bun|deno)(?:\.exe)?$/.test(path.basename(first)) && looks(second));
+    return looks(first) || (/^(node|bun|deno)(?:\.exe)?$/i.test(baseName(first)) && looks(second));
 }
+
+/** The last part of a path, Windows' or not, wherever this runs. */
+const baseName = (p: string) => p.split(/[\\/]/).pop() ?? '';
 
 /** The value after `flag` in a Claude command line, when it is a session id. */
 export function claudeArg(command: string, flag: string): string | null {
@@ -170,7 +183,72 @@ export function parsePs(out: string, now = Date.now()): Map<number, ProcessInfo>
     return procs;
 }
 
+/**
+ * A Windows command line as its words, the way programs read theirs:
+ * quotes group, a backslash escapes a quote only before one.
+ */
+export function windowsArgv(line: string): string[] {
+    const out: string[] = [];
+    let cur = '';
+    let has = false;
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '\\') {
+            let n = 0;
+            while (line[i + n] === '\\') n++;
+            if (line[i + n] === '"') {
+                cur += '\\'.repeat(Math.floor(n / 2));
+                if (n % 2) cur += '"';
+                else quoted = !quoted;
+                i += n;
+            } else {
+                cur += '\\'.repeat(n);
+                i += n - 1;
+            }
+            has = true;
+        } else if (ch === '"') {
+            quoted = !quoted;
+            has = true;
+        } else if ((ch === ' ' || ch === '\t') && !quoted) {
+            if (has) out.push(cur);
+            cur = '';
+            has = false;
+        } else {
+            cur += ch;
+            has = true;
+        }
+    }
+    if (has) out.push(cur);
+    return out;
+}
+
+/** What WINDOWS_PS prints: pid, parent, start (ms) and command line, tab-separated. */
+export function parseWindowsProcesses(out: string): Map<number, ProcessInfo> {
+    const procs = new Map<number, ProcessInfo>();
+    for (const line of out.split(/\r?\n/)) {
+        const [pid, ppid, start, ...rest] = line.split('\t');
+        if (!/^\d+$/.test(pid ?? '') || !/^\d+$/.test(ppid ?? '')) continue;
+        const command = rest.join('\t').trim();
+        procs.set(Number(pid), { ppid: Number(ppid), start: Number(start) || 0, command, argv: windowsArgv(command) });
+    }
+    return procs;
+}
+
+// The format string is in double quotes: PowerShell reads `t as a tab only there.
+const WINDOWS_PS =
+    '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { "{0}`t{1}`t{2}`t{3}" -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }), $_.CommandLine }';
+
 function listProcesses(): Promise<Map<number, ProcessInfo>> {
+    if (process.platform === 'win32')
+        return new Promise((resolve, reject) =>
+            execFile(
+                'powershell.exe',
+                ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_PS],
+                { timeout: 10_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+                (err, out) => (err && !out ? reject(err) : resolve(parseWindowsProcesses(String(out))))
+            )
+        );
     return new Promise((resolve, reject) =>
         execFile('ps', ['-A', '-ww', '-o', 'pid=,ppid=,etime=,command='], { timeout: 3_000, maxBuffer: 32 * 1024 * 1024 }, (err, out) =>
             err && !out ? reject(err) : resolve(parsePs(String(out)))
@@ -202,6 +280,7 @@ export class HerdrCoreSource {
     /** The Claude session last found for a terminal, and the foreground process it was found under. */
     private lastFound = new Map<string, { fg: number; id: string }>();
     private processesAsked = 0;
+    private processesLoading: Promise<void> | null = null;
     /** The config folders of the Claude processes running, from the last look. */
     private processClaudeDirs: string[] = [];
     private processDirsAsked = 0;
@@ -332,8 +411,38 @@ export class HerdrCoreSource {
      */
     agentOf(t: CoreTerminal): string | null {
         const known = coreAgentOf(t);
-        if (known || isShell(t) || !t.foreground?.pid) return known;
+        if (known || !t.foreground?.pid) return known;
+        if (isShell(t)) return this.shellHidesChildren ? (this.agentUnderShell(t)?.agent ?? null) : null;
         return this.claudesUnder(t).length ? 'claude' : null;
+    }
+
+    /**
+     * hc on Windows names the shell as a terminal's foreground program
+     * whatever runs in it (no process groups there), so an agent is a
+     * process under the shell. Elsewhere a shell in the foreground is idle.
+     */
+    private get shellHidesChildren(): boolean {
+        return (this.options.platform ?? process.platform) === 'win32';
+    }
+
+    /** The agent nearest below a terminal's shell, from the last process list. */
+    private agentUnderShell(t: CoreTerminal): { agent: string; pid: number; command: string; argv: string[] } | null {
+        const root = t.foreground?.pid ?? t.pid;
+        if (!root) return null;
+        let level = this.children.get(root) ?? [];
+        for (let depth = 0; level.length && depth < 32; depth++) {
+            const next: number[] = [];
+            for (const pid of level) {
+                const proc = this.processes.get(pid);
+                if (!proc) continue;
+                const argv = proc.argv ?? proc.command.trim().split(/\s+/);
+                const agent = isClaudeCommand(proc.command, proc.argv) ? 'claude' : coreAgentOf({ address: '', foreground: { pid, argv } } as CoreTerminal);
+                if (agent) return { agent, pid, command: proc.command, argv };
+                next.push(...(this.children.get(pid) ?? []));
+            }
+            level = next;
+        }
+        return null;
     }
 
     /** The Claude processes under a terminal's foreground program, nearest first, from the last `ps`. */
@@ -346,7 +455,7 @@ export class HerdrCoreSource {
             const next: number[] = [];
             for (const pid of level) {
                 const proc = this.processes.get(pid);
-                if (proc && isClaudeCommand(proc.command)) out.push({ pid, depth, start: proc.start, command: proc.command });
+                if (proc && isClaudeCommand(proc.command, proc.argv)) out.push({ pid, depth, start: proc.start, command: proc.command });
                 next.push(...(this.children.get(pid) ?? []));
             }
             level = next;
@@ -375,7 +484,7 @@ export class HerdrCoreSource {
     private findClaudeSessions(terminals: CoreTerminal[]): void {
         this.claudeFound.clear();
         const liveTerminals = terminals.filter(t => t.state === 'live' || t.state === undefined);
-        const unknown = liveTerminals.some(t => !coreAgentOf(t) && !isShell(t) && t.foreground?.pid);
+        const unknown = liveTerminals.some(t => !coreAgentOf(t) && t.foreground?.pid && (!isShell(t) || this.shellHidesChildren));
         const claudes = liveTerminals.filter(t => this.agentOf(t) === 'claude');
         const missing = claudes.filter(t => !this.claudeSession(t.foreground?.pid ?? t.pid ?? 0));
         for (const address of this.lastFound.keys()) if (!missing.some(t => t.address === address)) this.lastFound.delete(address);
@@ -487,12 +596,13 @@ export class HerdrCoreSource {
      * snapshot on: only while some terminal's agent or Claude session is
      * unknown, at most every few seconds.
      */
-    private refreshProcesses(): void {
+    private refreshProcesses(): Promise<void> {
         const now = Date.now();
-        if (process.platform === 'win32' || this.processesAsked > now - 3_000) return;
+        // Windows' process list takes a PowerShell, so it is asked for less often.
+        if (this.processesAsked > now - (this.shellHidesChildren ? 5_000 : 3_000)) return this.processesLoading ?? Promise.resolve();
         this.processesAsked = now;
         const list = this.options.processes ?? listProcesses;
-        list().then(
+        this.processesLoading = list().then(
             procs => {
                 this.processes = procs;
                 const children = new Map<number, number[]>();
@@ -505,6 +615,7 @@ export class HerdrCoreSource {
             this.processDirsAsked = now;
             claudeProcessConfigDirsAsync().then(dirs => (this.processClaudeDirs = dirs));
         }
+        return this.processesLoading;
     }
 
     /**
@@ -710,18 +821,24 @@ export class HerdrCoreSource {
             case 'pane.get': {
                 const t = await this.terminal(pane);
                 if (t.state && t.state !== 'live') throw new HerdrRpcError('pane_not_found', `pane ${params.pane_id} has ended`);
-                const agent = isShell(t) ? null : this.agentOf(t);
+                const agent = this.agentOf(t);
                 const cwd = t.foreground?.cwd || t.cwd || null;
                 return { pane: { pane_id: params.pane_id, cwd, foreground_cwd: cwd, agent, agent_session: this.sessionOf(t, agent) } };
             }
 
             case 'pane.process_info': {
                 const t = await this.terminal(pane);
-                const fg = t.foreground;
+                let fg = t.foreground;
+                if (this.shellHidesChildren && isShell(t)) {
+                    // The agent under the shell is what runs in front of it.
+                    await this.refreshProcesses();
+                    const under = this.agentUnderShell(t);
+                    if (under) fg = { pid: under.pid, argv: under.argv, cwd: fg?.cwd, name: path.win32.basename(under.argv[0] ?? '') };
+                }
                 return {
                     process_info: {
                         // The shell the terminal was started with, when it was.
-                        shell_pid: !t.argv?.length || SHELLS.has(path.basename(t.argv[0])) ? (t.pid ?? undefined) : isShell(t) ? fg?.pid : undefined,
+                        shell_pid: !t.argv?.length || SHELLS.has(programName(t.argv[0])) ? (t.pid ?? undefined) : isShell(t) ? fg?.pid : undefined,
                         foreground_process_group_id: fg?.pid,
                         foreground_processes: fg ? [{ pid: fg.pid, argv: fg.argv ?? [], cwd: fg.cwd }] : [],
                     },
@@ -823,7 +940,7 @@ export class HerdrCoreSource {
         if (!/^[\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');
         const t = await this.terminal(pane);
         // The words herdr uses, which the phone and the restart wait out.
-        if (!isShell(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);
+        if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
@@ -832,8 +949,9 @@ export class HerdrCoreSource {
         let seenAt = 0;
         while (Date.now() < deadline) {
             await sleep(250);
+            if (this.shellHidesChildren) await this.refreshProcesses();
             const now = await this.terminal(pane).catch(() => null);
-            if (!now || isShell(now) || !this.agentOf(now)) continue;
+            if (!now || !this.agentOf(now)) continue;
             // Up once it reports a status, or after a moment if it never does.
             seenAt ||= Date.now();
             if (now.status?.state || Date.now() - seenAt > 2_500) return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };

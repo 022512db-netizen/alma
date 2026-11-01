@@ -20,9 +20,34 @@ import { HerdrRpcError, ipcPath, socketPresent } from './client';
  * with its own `HC_SESSION`) is found by looking in those folders, after the
  * named ones.
  */
-export function herdrCoreSocketCandidates(envs: NodeJS.ProcessEnv[]): string[] {
+export function herdrCoreSocketCandidates(
+    envs: NodeJS.ProcessEnv[],
+    platform: NodeJS.Platform = process.platform,
+    listPipes: () => string[] = windowsPipes
+): string[] {
     const out: string[] = [];
     const roots: string[] = [];
+    if (platform === 'win32') {
+        // hc on Windows listens on \\.\pipe\herdr-core-<user>-<session>.sock
+        // and keeps its state in %LOCALAPPDATA%\herdr-core\<session>.
+        const pipes = listPipes().filter(name => /^herdr-core-.+\.sock$/i.test(name) && !/\.holder\./i.test(name));
+        const sessions: string[] = [];
+        for (const env of envs) {
+            if (env.HC_SOCKET) out.push(env.HC_SOCKET);
+            const configured = configuredSocket(env);
+            if (configured) out.push(configured);
+            const user = env.USERNAME || safeUsername();
+            const session = env.HC_SESSION && /^[\w.-]+$/.test(env.HC_SESSION) ? env.HC_SESSION : 'default';
+            sessions.push(session);
+            if (user) out.push(`\\\\.\\pipe\\herdr-core-${user}-${session}.sock`);
+        }
+        const rank = (name: string) => {
+            const i = sessions.findIndex(session => name.toLowerCase().endsWith(`-${session.toLowerCase()}.sock`));
+            return i >= 0 ? i : name.toLowerCase().endsWith('-default.sock') ? sessions.length : sessions.length + 1;
+        };
+        out.push(...[...pipes].sort((a, b) => rank(a) - rank(b)).map(name => `\\\\.\\pipe\\${name}`));
+        return [...new Set(out)];
+    }
     for (const env of envs) {
         if (env.HC_SOCKET) out.push(env.HC_SOCKET);
         const configured = configuredSocket(env);
@@ -39,6 +64,23 @@ export function herdrCoreSocketCandidates(envs: NodeJS.ProcessEnv[]): string[] {
     out.push(path.join(stateRoot, 'default', 'default.sock'));
     for (const root of roots) out.push(...sessionSockets(root));
     return [...new Set(out)];
+}
+
+/** The named pipes open on this Windows machine. */
+function windowsPipes(): string[] {
+    try {
+        return fs.readdirSync('\\\\.\\pipe\\');
+    } catch {
+        return [];
+    }
+}
+
+function safeUsername(): string {
+    try {
+        return os.userInfo().username;
+    } catch {
+        return '';
+    }
 }
 
 /** `socket = "…"` from herdr-core's config.toml, if it sets one. */

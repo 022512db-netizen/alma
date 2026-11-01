@@ -7,14 +7,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ipcPath } from './client';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
-import { HerdrCoreSource, claudeArg, isClaudeCommand, isCoreCall, parseEtime, parsePs, rawKeys, seenTerminals, type ProcessInfo } from './core-source';
+import {
+    HerdrCoreSource,
+    claudeArg,
+    isClaudeCommand,
+    isCoreCall,
+    parseEtime,
+    parsePs,
+    parseWindowsProcesses,
+    rawKeys,
+    seenTerminals,
+    windowsArgv,
+    type ProcessInfo,
+} from './core-source';
 
 const home = os.homedir();
 
 describe('herdr-core sockets', () => {
     it('looks where hc does, then in the default session', () => {
-        expect(herdrCoreSocketCandidates([{} as NodeJS.ProcessEnv])).toEqual([path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock')]);
-        expect(herdrCoreSocketCandidates([{ HC_SOCKET: '/s.sock' }, { XDG_STATE_HOME: '/st', HC_SESSION: 'work' }] as unknown as NodeJS.ProcessEnv[])).toEqual([
+        expect(herdrCoreSocketCandidates([{} as NodeJS.ProcessEnv], 'linux')).toEqual([
+            path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock'),
+        ]);
+        expect(
+            herdrCoreSocketCandidates([{ HC_SOCKET: '/s.sock' }, { XDG_STATE_HOME: '/st', HC_SESSION: 'work' }] as unknown as NodeJS.ProcessEnv[], 'linux')
+        ).toEqual([
             '/s.sock',
             path.join('/st', 'herdr-core', 'work', 'work.sock'),
             path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock'),
@@ -29,12 +45,23 @@ describe('herdr-core sockets', () => {
             fs.mkdirSync(path.join(dir, 'config', 'herdr-core'), { recursive: true });
             fs.writeFileSync(path.join(dir, 'config', 'herdr-core', 'config.toml'), 'history_mb = 64\nsocket = "/tmp/hc.sock"\n');
             const env = { XDG_STATE_HOME: path.join(dir, 'state'), XDG_CONFIG_HOME: path.join(dir, 'config') } as unknown as NodeJS.ProcessEnv;
-            const found = herdrCoreSocketCandidates([env]);
+            const found = herdrCoreSocketCandidates([env], 'linux');
             expect(found[0]).toBe('/tmp/hc.sock');
             expect(found).toContain(path.join(dir, 'state', 'herdr-core', 'herdr-app', 'herdr-app.sock'));
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
+    });
+
+    it('looks for named pipes on Windows, the holder pipes aside', () => {
+        const pipes = ['herdr-core-yeton-default.sock', 'herdr-core-yeton-herdr-app.sock', 'herdr-core-yeton-herdr-app.holder.14470ba1.sock', 'other.sock'];
+        const env = { USERNAME: 'yeton', HC_SESSION: 'almatest' } as unknown as NodeJS.ProcessEnv;
+        expect(herdrCoreSocketCandidates([env], 'win32', () => pipes)).toEqual([
+            '\\\\.\\pipe\\herdr-core-yeton-almatest.sock',
+            '\\\\.\\pipe\\herdr-core-yeton-default.sock',
+            '\\\\.\\pipe\\herdr-core-yeton-herdr-app.sock',
+        ]);
+        expect(herdrCoreSocketCandidates([{ HC_SOCKET: '\\\\.\\pipe\\mine' } as unknown as NodeJS.ProcessEnv], 'win32', () => [])[0]).toBe('\\\\.\\pipe\\mine');
     });
 
     it('splits frames, keeping a partial one for later', () => {
@@ -476,6 +503,101 @@ describe('HerdrCoreSource', () => {
                 child.kill();
             }
         });
+    });
+
+    describe('on Windows, where hc names the shell whatever runs in it', () => {
+        let procs: Map<number, ProcessInfo>;
+        const now = Date.now();
+        const PS = 'C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+        const proc = (pid: number, ppid: number, command: string) => procs.set(pid, { ppid, start: now - 10_000, command, argv: windowsArgv(command) });
+        const shell = (address: string, pid: number) =>
+            term(address, {
+                labels: { 'herdr.space': 'sp1' },
+                argv: ['powershell.exe', '-NoExit'],
+                pid,
+                foreground: { pid, name: 'powershell.exe', argv: [PS, '-NoExit'], cwd: 'C:\\work\\app' },
+            });
+        const make = (platform: NodeJS.Platform) =>
+            new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                home: dir,
+                appSocket: path.join(dir, 'app.sock'),
+                claudeConfigDirs: () => [],
+                processes: async () => new Map(procs),
+                platform,
+            });
+
+        beforeEach(() => {
+            procs = new Map();
+            // A live pid, so its session file counts.
+            const claude = process.pid;
+            fs.mkdirSync(path.join(dir, '.claude', 'sessions'), { recursive: true });
+            fs.writeFileSync(
+                path.join(dir, '.claude', 'sessions', `${claude}.json`),
+                JSON.stringify({ pid: claude, sessionId: 'win12345-0000', cwd: 'C:\\work\\app' })
+            );
+            proc(500, 1, PS);
+            proc(501, 500, 'C:\\windows\\system32\\conhost.exe 0x4');
+            proc(claude, 500, '"C:\\Users\\me\\.local\\bin\\claude.exe" --model opus');
+            proc(600, 1, PS);
+            proc(601, 600, '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js"');
+            proc(700, 1, PS);
+            proc(701, 700, 'C:\\windows\\system32\\conhost.exe 0x4');
+            core.terminals.set('t1', shell('t1', 500));
+            core.terminals.set('t2', shell('t2', 600));
+            core.terminals.set('t3', shell('t3', 700));
+        });
+
+        it('finds the agent under the shell, and its Claude session', async () => {
+            source = make('win32');
+            await vi.waitFor(
+                async () =>
+                    expect((await source.snapshot()).panes).toEqual(
+                        expect.arrayContaining([
+                            expect.objectContaining({
+                                pane_id: 'hc:t1',
+                                agent: 'claude',
+                                agent_session: { agent: 'claude', kind: 'id', value: 'win12345-0000' },
+                            }),
+                            expect.objectContaining({ pane_id: 'hc:t2', agent: 'codex' }),
+                            expect.objectContaining({ pane_id: 'hc:t3', agent: null, agent_session: null }),
+                        ])
+                    ),
+                { timeout: 2_000, interval: 50 }
+            );
+            const info = (await source.call('pane.process_info', { pane_id: 'hc:t1' }, 2_000)) as {
+                process_info: { shell_pid: number; foreground_process_group_id: number };
+            };
+            expect(info.process_info).toMatchObject({ shell_pid: 500, foreground_process_group_id: process.pid });
+            const idle = (await source.call('pane.process_info', { pane_id: 'hc:t3' }, 2_000)) as {
+                process_info: { shell_pid: number; foreground_process_group_id: number };
+            };
+            expect(idle.process_info).toMatchObject({ shell_pid: 700, foreground_process_group_id: 700 });
+            const got = (await source.call('pane.get', { pane_id: 'hc:t1' }, 2_000)) as { pane: { agent: string } };
+            expect(got.pane.agent).toBe('claude');
+            await expect(source.call('agent.start', { pane_id: 'hc:t1', kind: 'claude' }, 2_000)).rejects.toThrow(/not an available shell/);
+        });
+
+        it('leaves a shell in front alone elsewhere, where hc follows the foreground', async () => {
+            source = make('darwin');
+            await source.snapshot();
+            await new Promise(r => setTimeout(r, 100));
+            for (const p of (await source.snapshot()).panes as { agent: string | null }[]) expect(p.agent).toBeNull();
+        });
+    });
+
+    it('reads Windows command lines and process lists', () => {
+        expect(windowsArgv('"C:\\Program Files\\nodejs\\node.exe" "C:\\a b\\cli.js" -p x')).toEqual([
+            'C:\\Program Files\\nodejs\\node.exe',
+            'C:\\a b\\cli.js',
+            '-p',
+            'x',
+        ]);
+        expect(windowsArgv('a\\\\"b c" d\\e "q\\"t"')).toEqual(['a\\b c', 'd\\e', 'q"t']);
+        const procs = parseWindowsProcesses('4\t0\t0\t\r\n812\t4\t1793565094285\t"C:\\x\\claude.exe" --resume\r\nnoise\n');
+        expect(procs.get(812)).toEqual({ ppid: 4, start: 1793565094285, command: '"C:\\x\\claude.exe" --resume', argv: ['C:\\x\\claude.exe', '--resume'] });
+        expect(procs.get(4)?.command).toBe('');
+        expect(isClaudeCommand('', ['C:\\Users\\me\\.local\\bin\\claude.exe'])).toBe(true);
+        expect(isClaudeCommand('', ['C:\\Program Files\\nodejs\\node.exe', 'C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js'])).toBe(true);
     });
 
     it('checks a Codex session label an older Alma wrote once more, and replaces it when wrong (Discord: mars_chat)', async () => {
