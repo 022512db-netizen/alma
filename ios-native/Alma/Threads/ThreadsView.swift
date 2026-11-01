@@ -506,7 +506,11 @@ struct ThreadsView: View {
                     // glass of its own, like the search field over it.
                     .padding(split ? 3 : 0)
                     .floatingChrome(Capsule(), when: split)
-                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.leading, Theme.Spacing.gutter)
+                    // Beside the Duo's rail the search field and the rows
+                    // run right up to the rail's safe area: the switch
+                    // does too, or it ends short of them.
+                    .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
                     .padding(.top, 2)
                     .padding(.bottom, 6)
                 }

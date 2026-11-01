@@ -82,6 +82,11 @@ struct AgentsHomeView: View {
     @State private var editMode = EditMode.inactive
     /// The sidebar's heading has scrolled up out of sight.
     @State private var headingGone = false
+    /// iPhone Duo's outer display stands the bar up along the right edge.
+    /// The buttons go down the side and leave the top strip empty, so the
+    /// title goes back up there instead of heading the list.
+    @State private var rail = false
+    private var heading: Bool { sidebarSelection != nil && !rail }
 
     var body: some View {
         let agents = app.agents
@@ -93,6 +98,13 @@ struct AgentsHomeView: View {
             if sidebarSelection != nil {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent) }
                     .listStyle(.sidebar)
+                    // The sidebar's own margins are for a narrow column with
+                    // a window edge beside it; a whole phone screen with the
+                    // rail clearing the right edge needs only the page's.
+                    .contentMargins(.leading, rail ? 0 : nil, for: .scrollContent)
+                    // One space's chats have no header under the bar, and
+                    // the sidebar's gap between sections stood empty there.
+                    .listSectionSpacing(rail ? .compact : .default)
                     .onScrolledPast(40) { headingGone = $0 }
             } else {
                 // Rows straight on the page, no card behind them: the
@@ -117,7 +129,7 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: sidebarSelection != nil, headingGone: headingGone, mark: "HerdrMark") {
+        .routeTitle(current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: heading, headingGone: headingGone, mark: "HerdrMark") {
             spaceMenu(snapshot)
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -154,6 +166,7 @@ struct AgentsHomeView: View {
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
+        .background(RailProbe(rail: $rail))
         #if DEBUG
         .task {
             guard !DevFlags.simulator.isEmpty else { return }
@@ -215,11 +228,11 @@ struct AgentsHomeView: View {
         // crashed the app.
         Section {
         } header: {
-            if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty || sidebarSelection != nil {
+            if (workspaceID == nil && snapshot.workspaces.count > 1) || !urgent.isEmpty || heading {
                 VStack(alignment: .leading, spacing: 14) {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
-                    if sidebarSelection != nil {
+                    if heading {
                         RouteHeading(title: current(snapshot)?.label ?? "Agents", menuShown: workspaceID == nil && snapshot.workspaces.count > 1, mark: "HerdrMark") {
                             spaceMenu(snapshot)
                         }
@@ -259,7 +272,7 @@ struct AgentsHomeView: View {
                 // keeps the list's own header margin, the one "Chats" and the
                 // rows below start at.
                 .listRowInsets(sidebarSelection != nil ? EdgeInsets() : nil)
-                .padding(.leading, sidebarSelection != nil ? rowInset - 16 : 0)
+                .padding(.leading, heading ? rowInset - 16 : 0)
                 .padding(.bottom, 4)
             }
         }
