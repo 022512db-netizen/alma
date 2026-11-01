@@ -61,6 +61,7 @@ struct AgentPaneView: View {
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
+            .modifier(RailTitleStrip(on: rail))
             .onGeometryChange(for: Bool.self) { g in
                 g.safeAreaInsets.trailing > 40 && g.safeAreaInsets.leading < 1
             } action: { rail = $0 }
@@ -263,6 +264,31 @@ extension AgentPaneView {
     }
 }
 
+/// With the bar along the side (iPhone Duo), what stays on top is a strip
+/// 82pt tall holding only the title, and no inset or title shrinks it. So
+/// the strip's backdrop goes, a soft edge stands in for it, and the chat
+/// starts up under the strip's empty lower part, just below the title.
+private struct RailTitleStrip: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        // One tree either way: the chat keeps its state as the bar moves.
+        if #available(iOS 26.0, *) {
+            content
+                .environment(\.agentTitleLift, on ? 24 : 0)
+                .toolbarBackgroundVisibility(on ? .hidden : .automatic, for: .navigationBar)
+                .scrollEdgeEffectStyle(on ? .soft : nil, for: .top)
+        } else {
+            content
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// How far the chat may start up under the title strip.
+    @Entry var agentTitleLift: CGFloat = 0
+}
+
 /// "Restart" and "Restart & Continue": quit the agent and open the same
 /// session again, the second sending 继续 once it's back.
 private struct RestartMenuItems: View {
@@ -333,6 +359,7 @@ extension AgentStatus {
 private struct AgentChatView: View {
     @Environment(AppModel.self) private var app
     @Environment(Lightbox.self) private var lightbox
+    @Environment(\.agentTitleLift) private var titleLift
     let agents: AgentsModel
     let pane: HerdrPane
     @State private var model: AgentChatModel
@@ -669,6 +696,7 @@ private struct AgentChatView: View {
                 }
             }
             .coordinateSpace(.named("agentChat"))
+            .contentMargins(.top, -titleLift, for: .scrollContent)
             // The scroll view's own size is the reading area; the composer's
             // inset is outside it.
             // A short conversation sits at the top and doesn't move as the
