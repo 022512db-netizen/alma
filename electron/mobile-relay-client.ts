@@ -112,6 +112,60 @@ const E2E_BACKPRESSURE_LIMIT = 256 * 1024;
 /** Close code for a phone socket this connection does not know (in the 3000–4999 range the relay forwards). */
 const UNKNOWN_TUNNEL_CLOSE = 4404;
 
+/**
+ * Relay protocol 2 (alma-relay ≥ 1.2.0): payloads travel in binary frames
+ * instead of base64 inside JSON, and request bodies stream in after `hreq`
+ * instead of arriving whole inside it. Offered in `register`; the relay's
+ * `registered` says what this socket speaks. An older relay never mentions
+ * `proto`, and that means protocol 1.
+ */
+const RELAY_PROTOCOL = 2;
+/** Binary frame kinds: `[kind: u8][idLen: u8][id][payload]`. */
+const BIN = { HCHUNK: 1, HBODY: 2, WBIN: 3, WTEXT: 4 } as const;
+/** Acknowledge streamed request body bytes in batches of about this much. */
+const BODY_ACK_BYTES = 256 * 1024;
+
+export function encodeRelayBinaryFrame(kind: number, id: string, payload: string | Uint8Array): Buffer {
+    const idBytes = Buffer.from(id, 'utf8');
+    if (idBytes.length > 255) throw new Error('Relay frame id too long');
+    const body = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
+    const frame = Buffer.allocUnsafe(2 + idBytes.length + body.byteLength);
+    frame[0] = kind;
+    frame[1] = idBytes.length;
+    idBytes.copy(frame, 2);
+    frame.set(body, 2 + idBytes.length);
+    return frame;
+}
+
+export function decodeRelayBinaryFrame(bytes: Buffer): { kind: number; id: string; data: Buffer } | null {
+    if (bytes.length < 2 || bytes.length < 2 + bytes[1]) return null;
+    const idEnd = 2 + bytes[1];
+    return { kind: bytes[0], id: bytes.toString('utf8', 2, idEnd), data: bytes.subarray(idEnd) };
+}
+
+/**
+ * A request body the relay is still streaming in (protocol 2). The local
+ * fetch pulls from it; what it pulls is acknowledged so the relay sends more.
+ */
+interface StreamedBody {
+    queue: Buffer[];
+    ended: boolean;
+    failed: Error | null;
+    wake: (() => void) | null;
+    unacked: number;
+}
+
+interface TunneledRequest {
+    id: string;
+    method: string;
+    path: string;
+    headers: Record<string, string>;
+    /** Protocol 1: the whole body, base64. */
+    b?: string;
+    /** Protocol 2: the body follows as HBODY frames, then `hreqend`. */
+    stream?: boolean;
+}
+
 export class MobileRelayClient {
     private config: MobileRelayConfig;
     private ws: WebSocket | null = null;
@@ -130,6 +184,9 @@ export class MobileRelayClient {
     private httpAborts = new Map<string, AbortController>();
     private localSockets = new Map<string, WebSocket>();
     private e2eResponders = new Map<string, RelayE2EResponder>();
+    private streamedBodies = new Map<string, StreamedBody>();
+    /** Protocol of the current relay socket; 1 until `registered` says otherwise. */
+    private proto = 1;
 
     constructor(config: MobileRelayConfig) {
         this.config = config;
@@ -143,6 +200,11 @@ export class MobileRelayClient {
             activeTunnels: this.e2eResponders.size + this.localSockets.size,
             lastPhoneActivityAt: this.lastPhoneActivityAt,
         };
+    }
+
+    /** Relay protocol the current socket speaks (1 until registered). */
+    getProtocol(): number {
+        return this.proto;
     }
 
     private setState(state: MobileRelayState): void {
@@ -269,6 +331,7 @@ export class MobileRelayClient {
             return;
         }
         this.ws = ws;
+        this.proto = 1;
         let timedOut = false;
         this.clearRegisterTimer();
         this.registerTimer = setTimeout(() => {
@@ -288,10 +351,16 @@ export class MobileRelayClient {
                 tokenHash,
                 name: this.config.deviceName || 'Alma Desktop',
                 key: this.config.registrationKey || undefined,
+                proto: RELAY_PROTOCOL,
             });
         });
 
-        ws.on('message', data => {
+        ws.on('message', (data, isBinary) => {
+            if (isBinary) {
+                const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
+                this.handleBinaryFrame(bytes);
+                return;
+            }
             let frame: Record<string, unknown>;
             try {
                 frame = JSON.parse(data.toString());
@@ -406,12 +475,103 @@ export class MobileRelayClient {
         this.localSockets.clear();
         for (const responder of this.e2eResponders.values()) responder.destroy();
         this.e2eResponders.clear();
+        for (const body of this.streamedBodies.values()) this.failStreamedBody(body, 'Relay connection lost');
+        this.streamedBodies.clear();
     }
 
     private send(frame: Record<string, unknown>): void {
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify(frame));
         }
+    }
+
+    /** Response body bytes for one tunneled HTTP request. */
+    private sendHttpChunk(id: string, bytes: Uint8Array): void {
+        if (this.proto >= 2) this.sendBinary(BIN.HCHUNK, id, bytes);
+        else this.send({ t: 'hchunk', id, b: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64') });
+    }
+
+    /** One WebSocket message to the phone on bridged socket `id`. */
+    private sendSocketMessage(id: string, data: string | Uint8Array): void {
+        if (this.proto >= 2) this.sendBinary(typeof data === 'string' ? BIN.WTEXT : BIN.WBIN, id, data);
+        else if (typeof data === 'string') this.send({ t: 'wmsg', id, s: data });
+        else this.send({ t: 'wmsg', id, b: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64') });
+    }
+
+    private sendBinary(kind: number, id: string, payload: string | Uint8Array): void {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(encodeRelayBinaryFrame(kind, id, payload), { binary: true });
+        }
+    }
+
+    private handleBinaryFrame(bytes: Buffer): void {
+        const frame = decodeRelayBinaryFrame(bytes);
+        if (!frame) return;
+        switch (frame.kind) {
+            case BIN.HBODY: {
+                const body = this.streamedBodies.get(frame.id);
+                if (!body || body.ended || body.failed) return;
+                this.lastPhoneActivityAt = Date.now();
+                body.queue.push(frame.data);
+                body.wake?.();
+                break;
+            }
+            case BIN.WBIN:
+                this.onPhoneSocketMessage(frame.id, new Uint8Array(frame.data));
+                break;
+            case BIN.WTEXT:
+                this.onPhoneSocketMessage(frame.id, frame.data.toString('utf8'));
+                break;
+        }
+    }
+
+    private failStreamedBody(body: StreamedBody, message: string): void {
+        if (body.ended || body.failed) return;
+        body.failed = new Error(message);
+        body.wake?.();
+    }
+
+    /**
+     * The body of a protocol-2 request as a stream the local fetch pulls
+     * from. Bytes are acknowledged as fetch takes them, so a slow local
+     * handler slows the phone's upload instead of piling up in memory.
+     */
+    private openStreamedBody(id: string): ReadableStream<Uint8Array> {
+        const body: StreamedBody = { queue: [], ended: false, failed: null, wake: null, unacked: 0 };
+        this.streamedBodies.set(id, body);
+        const ack = () => {
+            if (body.unacked > 0 && this.streamedBodies.get(id) === body) this.send({ t: 'hack', id, n: body.unacked });
+            body.unacked = 0;
+        };
+        return new ReadableStream<Uint8Array>(
+            {
+                pull: async controller => {
+                    while (!body.queue.length && !body.ended && !body.failed) {
+                        await new Promise<void>(resolve => {
+                            body.wake = resolve;
+                        });
+                        body.wake = null;
+                    }
+                    if (body.failed) {
+                        controller.error(body.failed);
+                        return;
+                    }
+                    const chunk = body.queue.shift();
+                    if (chunk) {
+                        controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+                        body.unacked += chunk.byteLength;
+                        if (body.unacked >= BODY_ACK_BYTES || !body.queue.length) ack();
+                        return;
+                    }
+                    controller.close();
+                },
+                cancel: () => {
+                    body.failed = new Error('Request body cancelled');
+                    body.queue.length = 0;
+                },
+            },
+            { highWaterMark: 0 }
+        );
     }
 
     /**
@@ -436,6 +596,7 @@ export class MobileRelayClient {
     private handleFrame(frame: { t: string } & Record<string, unknown>): void {
         switch (frame.t) {
             case 'registered':
+                this.proto = Number(frame.proto) >= 2 ? 2 : 1;
                 this.clearRegisterTimer();
                 this.dialStartedAt = null;
                 this.lastError = null;
@@ -459,18 +620,32 @@ export class MobileRelayClient {
                 // local API and defeat the encryption.
                 if (this.config.e2eEncryption) {
                     const id = String(frame.id);
+                    // (A streamed body that follows is dropped: no reader for it.)
                     this.send({ t: 'hres', id, status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } });
-                    this.send({ t: 'hchunk', id, b: Buffer.from(E2E_ONLY_MESSAGE).toString('base64') });
+                    this.sendHttpChunk(id, Buffer.from(E2E_ONLY_MESSAGE));
                     this.send({ t: 'hend', id });
                     break;
                 }
                 this.lastPhoneActivityAt = Date.now();
-                void this.handleHttpRequest(frame as unknown as { id: string; method: string; path: string; headers: Record<string, string>; b?: string });
+                void this.handleHttpRequest(frame as unknown as TunneledRequest);
                 break;
+            case 'hreqend': {
+                const body = this.streamedBodies.get(String(frame.id));
+                if (body && !body.failed) {
+                    body.ended = true;
+                    body.wake?.();
+                }
+                break;
+            }
             case 'pushed':
                 this.config.onPushResult?.(frame as unknown as MobilePushResultFrame);
                 break;
             case 'hcancel': {
+                const body = this.streamedBodies.get(String(frame.id));
+                if (body) {
+                    this.streamedBodies.delete(String(frame.id));
+                    this.failStreamedBody(body, 'Request cancelled by the phone');
+                }
                 const controller = this.httpAborts.get(String(frame.id));
                 if (controller) {
                     this.httpAborts.delete(String(frame.id));
@@ -493,29 +668,9 @@ export class MobileRelayClient {
                 break;
             }
             case 'wmsg': {
-                this.lastPhoneActivityAt = Date.now();
                 const id = String(frame.id);
-                const responder = this.e2eResponders.get(id);
-                if (responder) {
-                    // Preserve the text/binary split so the responder can tell
-                    // handshake JSON (string) from AEAD frames (bytes).
-                    if (typeof frame.s === 'string') responder.onMessage(frame.s);
-                    else if (typeof frame.b === 'string') responder.onMessage(new Uint8Array(Buffer.from(frame.b, 'base64')));
-                    return;
-                }
-                const socket = this.localSockets.get(id);
-                if (!socket) {
-                    // A phone socket bridged to an earlier connection of ours
-                    // (we reconnected; its responder is gone). Dropping its
-                    // frames left the phone waiting out a 45 s timeout on
-                    // every request while its pings to the edge kept the
-                    // tunnel "alive". Closing it makes the phone redial now.
-                    this.send({ t: 'wclose', id, code: UNKNOWN_TUNNEL_CLOSE, reason: 'Unknown tunnel; reconnect' });
-                    return;
-                }
-                if (socket.readyState !== WebSocket.OPEN) return;
-                if (typeof frame.s === 'string') socket.send(frame.s);
-                else if (typeof frame.b === 'string') socket.send(Buffer.from(frame.b, 'base64'));
+                if (typeof frame.s === 'string') this.onPhoneSocketMessage(id, frame.s);
+                else if (typeof frame.b === 'string') this.onPhoneSocketMessage(id, new Uint8Array(Buffer.from(frame.b, 'base64')));
                 break;
             }
             case 'wclose': {
@@ -539,6 +694,30 @@ export class MobileRelayClient {
         }
     }
 
+    /** A phone's WebSocket message, from a JSON `wmsg` or a binary frame. */
+    private onPhoneSocketMessage(id: string, data: string | Uint8Array): void {
+        this.lastPhoneActivityAt = Date.now();
+        const responder = this.e2eResponders.get(id);
+        if (responder) {
+            // Preserve the text/binary split so the responder can tell
+            // handshake JSON (string) from AEAD frames (bytes).
+            responder.onMessage(data);
+            return;
+        }
+        const socket = this.localSockets.get(id);
+        if (!socket) {
+            // A phone socket bridged to an earlier connection of ours
+            // (we reconnected; its responder is gone). Dropping its
+            // frames left the phone waiting out a 45 s timeout on
+            // every request while its pings to the edge kept the
+            // tunnel "alive". Closing it makes the phone redial now.
+            this.send({ t: 'wclose', id, code: UNKNOWN_TUNNEL_CLOSE, reason: 'Unknown tunnel; reconnect' });
+            return;
+        }
+        if (socket.readyState !== WebSocket.OPEN) return;
+        socket.send(data);
+    }
+
     private openE2EResponder(id: string): void {
         if (!this.config.e2eEncryption) {
             // A plain pairing must never expose a decrypting endpoint.
@@ -548,10 +727,7 @@ export class MobileRelayClient {
         const responder = new RelayE2EResponder({
             code: this.config.connectCode,
             localPort: this.config.localPort,
-            send: data => {
-                if (typeof data === 'string') this.send({ t: 'wmsg', id, s: data });
-                else this.send({ t: 'wmsg', id, b: Buffer.from(data).toString('base64') });
-            },
+            send: data => this.sendSocketMessage(id, data),
             drain: () => this.waitForDrain(E2E_BACKPRESSURE_LIMIT),
             lan: this.config.lan,
             onError: message => console.error('[MobileRelay] E2E tunnel error:', message),
@@ -562,10 +738,14 @@ export class MobileRelayClient {
         this.send({ t: 'wopened', id });
     }
 
-    private async handleHttpRequest(req: { id: string; method: string; path: string; headers: Record<string, string>; b?: string }): Promise<void> {
+    private async handleHttpRequest(req: TunneledRequest): Promise<void> {
         const { id } = req;
         const controller = new AbortController();
         this.httpAborts.set(id, controller);
+        const method = (req.method || 'GET').toUpperCase();
+        const hasBody = method !== 'GET' && method !== 'HEAD';
+        // Open the stream before anything awaits: body frames follow `hreq` at once.
+        const streamed = req.stream && hasBody ? this.openStreamedBody(id) : null;
 
         try {
             const headers: Record<string, string> = {};
@@ -577,8 +757,7 @@ export class MobileRelayClient {
             // Identity keeps the backend's content-length valid end-to-end.
             headers['accept-encoding'] = 'identity';
 
-            const method = (req.method || 'GET').toUpperCase();
-            const body = req.b && method !== 'GET' && method !== 'HEAD' ? Buffer.from(req.b, 'base64') : undefined;
+            const body = !hasBody ? undefined : (streamed ?? (req.b ? Buffer.from(req.b, 'base64') : undefined));
 
             const response = await fetch(`http://127.0.0.1:${this.config.localPort}${req.path}`, {
                 method,
@@ -586,7 +765,9 @@ export class MobileRelayClient {
                 body,
                 signal: controller.signal,
                 redirect: 'manual',
-            });
+                // A stream body needs half duplex (Node's fetch insists).
+                ...(streamed ? { duplex: 'half' } : {}),
+            } as RequestInit);
 
             const resHeaders: Record<string, string> = {};
             response.headers.forEach((value, key) => {
@@ -605,7 +786,7 @@ export class MobileRelayClient {
                     if (!this.httpAborts.has(id)) return; // cancelled mid-stream
                     for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
                         await this.waitForDrain();
-                        this.send({ t: 'hchunk', id, b: Buffer.from(value.subarray(offset, offset + CHUNK_SIZE)).toString('base64') });
+                        this.sendHttpChunk(id, value.subarray(offset, offset + CHUNK_SIZE));
                     }
                 }
             }
@@ -616,6 +797,12 @@ export class MobileRelayClient {
             }
         } finally {
             this.httpAborts.delete(id);
+            if (streamed) {
+                const body = this.streamedBodies.get(id);
+                this.streamedBodies.delete(id);
+                // Answered before reading it all: the relay discards the rest.
+                if (body) this.failStreamedBody(body, 'Request finished');
+            }
         }
     }
 
@@ -634,11 +821,8 @@ export class MobileRelayClient {
         });
 
         socket.on('message', (data, isBinary) => {
-            if (isBinary) {
-                this.send({ t: 'wmsg', id, b: Buffer.isBuffer(data) ? data.toString('base64') : Buffer.from(data as ArrayBuffer).toString('base64') });
-            } else {
-                this.send({ t: 'wmsg', id, s: data.toString() });
-            }
+            const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
+            this.sendSocketMessage(id, isBinary ? bytes : bytes.toString('utf8'));
         });
 
         socket.on('close', (code, reason) => {

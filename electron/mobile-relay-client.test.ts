@@ -11,7 +11,7 @@ const { sockets, FakeSocket } = await vi.hoisted(async () => {
         static OPEN = 1;
         readyState = 1;
         bufferedAmount = 0;
-        sent: string[] = [];
+        sent: Array<string | Buffer> = [];
         closed: Array<[number | undefined, string | undefined]> = [];
         pings = 0;
         terminated = false;
@@ -19,7 +19,7 @@ const { sockets, FakeSocket } = await vi.hoisted(async () => {
             super();
             sockets.push(this);
         }
-        send(data: string) {
+        send(data: string | Buffer) {
             this.sent.push(data);
         }
         close(code?: number, reason?: string) {
@@ -41,7 +41,15 @@ type FakeSocket = InstanceType<typeof FakeSocket>;
 vi.mock('ws', () => ({ default: FakeSocket }));
 vi.mock('./network', () => ({ getProxyNodeAgent: () => undefined }));
 
-import { E2E_ONLY_MESSAGE, MobileRelayClient, REGISTER_TIMEOUT_MESSAGE, RELAY_CLOSE_REPLACED, REPLACED_MESSAGE } from './mobile-relay-client';
+import {
+    decodeRelayBinaryFrame,
+    E2E_ONLY_MESSAGE,
+    encodeRelayBinaryFrame,
+    MobileRelayClient,
+    REGISTER_TIMEOUT_MESSAGE,
+    RELAY_CLOSE_REPLACED,
+    REPLACED_MESSAGE,
+} from './mobile-relay-client';
 
 const flush = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -269,7 +277,7 @@ describe('MobileRelayClient E2E pairing refuses plaintext traffic', () => {
         expect(c.getStatus().state).toBe('connected');
         return { c, ws };
     }
-    const frames = (ws: FakeSocket) => ws.sent.map(s => JSON.parse(s));
+    const frames = (ws: FakeSocket) => ws.sent.filter((s): s is string => typeof s === 'string').map(s => JSON.parse(s));
 
     it('answers a plaintext HTTP request with 403 without touching the local API', async () => {
         const { c, ws } = await client(true);
@@ -309,6 +317,151 @@ describe('MobileRelayClient E2E pairing refuses plaintext traffic', () => {
         ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w3', path: '/ws/threads' }));
         await flush();
         expect(sockets[sockets.length - 1].url).toBe('ws://127.0.0.1:1/ws/threads');
+        c.stop();
+    });
+});
+
+describe('MobileRelayClient relay protocol 2', () => {
+    beforeEach(() => {
+        sockets.length = 0;
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    async function client(registered: Record<string, unknown>) {
+        const c = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'c'.repeat(43), localPort: 1, e2eEncryption: false });
+        c.start();
+        await vi.waitFor(() => expect(sockets.length).toBe(1));
+        const ws = sockets[0];
+        ws.emit('open');
+        ws.emit('message', JSON.stringify({ t: 'registered', ...registered }));
+        return { c, ws };
+    }
+    const json = (ws: FakeSocket) => ws.sent.filter((s): s is string => typeof s === 'string').map(s => JSON.parse(s));
+    const binary = (ws: FakeSocket) => ws.sent.filter((s): s is Buffer => Buffer.isBuffer(s)).map(b => decodeRelayBinaryFrame(b)!);
+
+    it('offers protocol 2 when it registers', async () => {
+        const { c, ws } = await client({});
+        expect(json(ws)[0]).toMatchObject({ t: 'register', proto: 2 });
+        c.stop();
+    });
+
+    it('binary frames round-trip, including multi-byte ids and text', () => {
+        const frame = decodeRelayBinaryFrame(encodeRelayBinaryFrame(4, 'w-é1', 'héllo'));
+        expect(frame).toMatchObject({ kind: 4, id: 'w-é1' });
+        expect(frame!.data.toString('utf8')).toBe('héllo');
+        expect(decodeRelayBinaryFrame(Buffer.from([1, 9, 65]))).toBeNull();
+    });
+
+    it('stays on protocol 1 with a relay that does not answer with one', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response('ok'))
+        );
+        const { c, ws } = await client({});
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h1', method: 'GET', path: '/x', headers: {} }));
+        await vi.waitFor(() => expect(json(ws).some(f => f.t === 'hend')).toBe(true));
+        expect(binary(ws)).toEqual([]);
+        expect(Buffer.from(json(ws).find(f => f.t === 'hchunk').b, 'base64').toString()).toBe('ok');
+        c.stop();
+    });
+
+    it('streams a request body to the local API and acknowledges what it reads', async () => {
+        let received = Buffer.alloc(0);
+        const fetchSpy = vi.fn(async (_url: string, init: RequestInit & { duplex?: string }) => {
+            expect(init.duplex).toBe('half');
+            const reader = (init.body as ReadableStream<Uint8Array>).getReader();
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                received = Buffer.concat([received, value]);
+            }
+            return new Response(`got ${received.length}`);
+        });
+        vi.stubGlobal('fetch', fetchSpy);
+        const { c, ws } = await client({ proto: 2 });
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h1', method: 'POST', path: '/api/upload', headers: {}, stream: true }));
+        const a = Buffer.alloc(300 * 1024, 1);
+        const b = Buffer.alloc(1000, 2);
+        ws.emit('message', encodeRelayBinaryFrame(2, 'h1', a), true);
+        await flush();
+        ws.emit('message', encodeRelayBinaryFrame(2, 'h1', b), true);
+        ws.emit('message', JSON.stringify({ t: 'hreqend', id: 'h1' }));
+        await vi.waitFor(() => expect(json(ws).some(f => f.t === 'hend')).toBe(true));
+        expect(received.equals(Buffer.concat([a, b]))).toBe(true);
+        const acked = json(ws)
+            .filter(f => f.t === 'hack' && f.id === 'h1')
+            .reduce((n, f) => n + f.n, 0);
+        expect(acked).toBe(a.length + b.length);
+        // The response body goes back as a binary frame, not base64.
+        const chunk = binary(ws).find(f => f.id === 'h1');
+        expect(chunk?.kind).toBe(1);
+        expect(chunk?.data.toString()).toBe(`got ${a.length + b.length}`);
+        expect(json(ws).some(f => f.t === 'hchunk')).toBe(false);
+        c.stop();
+    });
+
+    it('a cancelled upload fails the local request instead of hanging it', async () => {
+        let failure: unknown = null;
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async (_url: string, init: RequestInit) => {
+                const reader = (init.body as ReadableStream<Uint8Array>).getReader();
+                try {
+                    for (;;) if ((await reader.read()).done) break;
+                } catch (error) {
+                    failure = error;
+                    throw error;
+                }
+                return new Response('unreachable');
+            })
+        );
+        const { c, ws } = await client({ proto: 2 });
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h1', method: 'PUT', path: '/api/upload', headers: {}, stream: true }));
+        ws.emit('message', encodeRelayBinaryFrame(2, 'h1', Buffer.alloc(10)), true);
+        await flush();
+        ws.emit('message', JSON.stringify({ t: 'hcancel', id: 'h1' }));
+        await vi.waitFor(() => expect(failure).toBeInstanceOf(Error));
+        expect(json(ws).some(f => f.t === 'hres' || f.t === 'herr')).toBe(false);
+        c.stop();
+    });
+
+    it('bridges phone WebSocket messages as binary frames both ways', async () => {
+        const { c, ws } = await client({ proto: 2 });
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w1', path: '/ws/threads' }));
+        await flush();
+        const local = sockets[sockets.length - 1];
+        local.emit('open');
+        ws.emit('message', encodeRelayBinaryFrame(4, 'w1', 'hi'), true);
+        ws.emit('message', encodeRelayBinaryFrame(3, 'w1', Buffer.from([7, 8])), true);
+        expect(local.sent[0]).toBe('hi');
+        expect(Buffer.from(local.sent[1] as unknown as Uint8Array)).toEqual(Buffer.from([7, 8]));
+        local.emit('message', Buffer.from('from desktop'), false);
+        local.emit('message', Buffer.from([1, 2, 3]), true);
+        const out = binary(ws).filter(f => f.id === 'w1');
+        expect(out.map(f => f.kind)).toEqual([4, 3]);
+        expect(out[0].data.toString()).toBe('from desktop');
+        expect([...out[1].data]).toEqual([1, 2, 3]);
+        c.stop();
+    });
+
+    it('a reconnect falls back to whatever the new relay speaks', async () => {
+        const { c, ws } = await client({ proto: 2 });
+        ws.emit('close', 1006, Buffer.from(''));
+        await vi.waitFor(() => expect(sockets.length).toBe(2), { timeout: 3000 });
+        const next = sockets[sockets.length - 1];
+        next.emit('open');
+        next.emit('message', JSON.stringify({ t: 'registered' }));
+        next.emit('message', JSON.stringify({ t: 'wopen', id: 'w9', path: '/ws/x' }));
+        await flush();
+        const local = sockets[sockets.length - 1];
+        local.emit('open');
+        local.emit('message', Buffer.from('plain'), false);
+        expect(binary(next)).toEqual([]);
+        expect(json(next).find(f => f.t === 'wmsg')).toEqual({ t: 'wmsg', id: 'w9', s: 'plain' });
         c.stop();
     });
 });

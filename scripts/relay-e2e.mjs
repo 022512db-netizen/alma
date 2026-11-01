@@ -72,6 +72,19 @@ const backend = createServer((req, res) => {
         });
         return;
     }
+    if (req.url === '/api/upload' && req.method === 'POST') {
+        const hash = createHash('sha256');
+        let n = 0;
+        req.on('data', c => {
+            hash.update(c);
+            n += c.length;
+        });
+        req.on('end', () => {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ n, sha: hash.digest('hex') }));
+        });
+        return;
+    }
     if (req.url === '/api/big') {
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(bigPayload.length) });
         res.end(bigPayload);
@@ -176,6 +189,24 @@ console.log('[e2e] running assertions…');
     const buf = Buffer.from(await res.arrayBuffer());
     const same = buf.length === bigPayload.length && createHash('sha256').update(buf).digest('hex') === createHash('sha256').update(bigPayload).digest('hex');
     check('5MB binary body integrity', same, `len=${buf.length}`);
+}
+
+// Uploads: whole inside hreq (protocol 1, ≤ the relay's cap) or streamed
+// after it (protocol 2, bigger than protocol 1 allows on Cloudflare).
+{
+    const relayProto = (await (await fetch(`${RELAY_ORIGIN}/healthz`)).json()).protocol ?? 1;
+    const expected = Math.min(relayProto, 2);
+    check(`agent speaks the relay's protocol (${expected})`, agent.getProtocol() === expected, `agent=${agent.getProtocol()} relay=${relayProto}`);
+    for (const mb of expected >= 2 ? [3, 40] : [3]) {
+        const payload = randomBytes(mb * 1024 * 1024);
+        const res = await fetch(`${RELAY_BASE}/api/upload`, { method: 'POST', body: payload });
+        const body = await res.json().catch(() => ({}));
+        check(
+            `${mb}MB upload integrity (protocol ${expected})`,
+            res.status === 200 && body.n === payload.length && body.sha === createHash('sha256').update(payload).digest('hex'),
+            `status=${res.status} n=${body.n}`
+        );
+    }
 }
 
 // WebSocket echo: text + binary
