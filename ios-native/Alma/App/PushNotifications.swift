@@ -21,10 +21,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
-    /// Portrait everywhere but the full-screen Mac screen (see OrientationLock);
-    /// the iPad keeps every orientation as before.
+    /// Portrait on a phone-width window but for the full-screen Mac screen;
+    /// every orientation on a regular-width one: an iPad, an open iPhone Duo
+    /// (see OrientationLock).
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        UIDevice.current.userInterfaceIdiom == .pad ? .all : OrientationLock.mask
+        OrientationLock.supported(for: window)
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

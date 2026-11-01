@@ -12,6 +12,9 @@ struct ScreenFullView: View {
     let onClose: () -> Void
 
     @Environment(\.verticalSizeClass) private var vertical
+    /// Regular width (an iPad, an open iPhone Duo): the window turns
+    /// with the device and has room either way, so no rotate button.
+    @Environment(\.horizontalSizeClass) private var horizontal
     @State private var zoom = PageZoom()
     /// nil = the default for the orientation (see `showsKeys`).
     @State private var keysShown: Bool?
@@ -146,16 +149,18 @@ struct ScreenFullView: View {
 
             Spacer(minLength: 0)
 
-            Button(action: turn) {
-                Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
-                    .font(.footnote.weight(.semibold))
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
+            if horizontal != .regular {
+                Button(action: turn) {
+                    Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
+                        .font(.footnote.weight(.semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.Text.primary)
             .floatingChrome(Circle())
             .accessibilityLabel(landscape ? "Turn upright" : "Turn sideways")
+            }
 
             ScreenMicButton(live: live, prominent: true)
                 .floatingChrome(Circle())

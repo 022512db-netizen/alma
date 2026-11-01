@@ -67,8 +67,11 @@ targets:
         # (OrientationLock). Landscape has to be listed here all the same,
         # since a view controller's own answer defaults to this list and
         # the delegate can only narrow it.
+        # Every way on an iPhone too: an open iPhone Duo is held any way
+        # round. OrientationLock keeps a phone-width window upright.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         # An iPad turns every way, the list beside the open page.

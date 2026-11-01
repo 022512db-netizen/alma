@@ -661,7 +661,7 @@ struct MessagePreview: View {
     private var tall: Bool { (height ?? 0) > Self.maxHeight }
 
     var body: some View {
-        let width = min(UIScreen.main.bounds.width - 32, 560)
+        let width = min(AppWindow.size.width - 32, 560)
         content(width: width)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }

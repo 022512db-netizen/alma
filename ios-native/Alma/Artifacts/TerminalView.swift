@@ -479,7 +479,7 @@ final class MirrorTerminalView: TerminalView {
     /// the host can size the grid before the view lays out).
     static func cell(for size: CGFloat, face: TerminalFont) -> CGSize {
         let f = face.uiFont(size: size)
-        let scale = UIScreen.main.scale
+        let scale = AppWindow.scale
         let width = "W".size(withAttributes: [.font: f]).width
         let height = ceil(f.ascender - f.descender + f.leading)
         return CGSize(width: max(1, (width * scale).rounded() / scale),

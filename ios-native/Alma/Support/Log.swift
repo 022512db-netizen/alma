@@ -18,10 +18,10 @@ enum Log {
 
     /// One line that says which phone, which OS and which build wrote the
     /// log that follows; the first thing a copied log shows.
-    static var deviceLine: String {
+    @MainActor static var deviceLine: String {
         let d = UIDevice.current
-        let screen = UIScreen.main.bounds.size
-        return "Alma \(Bundle.main.versionString) · \(d.model) \(d.systemName) \(d.systemVersion) · \(Int(screen.width))×\(Int(screen.height))@\(Int(UIScreen.main.scale))x · \(hardwareModel)"
+        let screen = AppWindow.size
+        return "Alma \(Bundle.main.versionString) · \(d.model) \(d.systemName) \(d.systemVersion) · \(Int(screen.width))×\(Int(screen.height))@\(Int(AppWindow.scale))x · \(hardwareModel)"
     }
 
     private static var hardwareModel: String {

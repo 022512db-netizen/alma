@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         @Bindable var app = app
@@ -34,6 +35,10 @@ struct RootView: View {
                 LocalRouteNote()
             }
         }
+        // An iPhone Duo folding or opening moves the window between a
+        // phone-width display and a regular-width one: what it may turn to
+        // changes with it.
+        .onChange(of: sizeClass) { _, _ in OrientationLock.sizeClassChanged() }
         .alert("Connect Alma to this computer?", isPresented: Binding(get: { app.pendingPairingLink != nil }, set: { if !$0 { app.pendingPairingLink = nil } })) {
             Button("Connect") {
                 if let l = app.pendingPairingLink { try? app.pair(with: l) }
@@ -103,6 +108,14 @@ private struct DevMessageSurfaces: View {
 private struct ReconnectingNote: View {
     @Environment(AppModel.self) private var app
     @State private var shown = false
+    /// How far below the top safe area the note sits: clear of the page's
+    /// navigation bar, measured rather than assumed, since its height
+    /// differs by display (an iPhone Duo's has no status bar above it).
+    @State private var top: CGFloat = 58
+    /// Sideways shift that centres the note under the bar's title rather
+    /// than the window's safe area (they differ beside a vertical status
+    /// bar, as on an iPhone Duo's outer display).
+    @State private var shift: CGFloat = 0
     /// When the current drop began. Blips of "up" shorter than the grace
     /// below don't end it: a socket that opens and closes again each
     /// redial would otherwise restart the wait forever.
@@ -138,7 +151,8 @@ private struct ReconnectingNote: View {
                 .padding(.vertical, 8)
                 .floatingChrome(Capsule(), interactive: false)
                 // Under the navigation bar, clear of its title and buttons.
-                .padding(.top, 58)
+                .padding(.top, top)
+                .offset(x: shift)
                 .contentShape(Capsule())
                 .onTapGesture { app.resume() }
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
@@ -148,6 +162,7 @@ private struct ReconnectingNote: View {
             }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: shown)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in measureTop() }
         // A tunnel moving between the relay and the LAN is back within a
         // second or two: only a drop that lasts gets a note.
         .task(id: down) {
@@ -156,7 +171,10 @@ private struct ReconnectingNote: View {
                 downSince = since
                 let wait = 2 - Date().timeIntervalSince(since)
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                if !Task.isCancelled { shown = true }
+                if !Task.isCancelled {
+                    measureTop()
+                    shown = true
+                }
             } else {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard !Task.isCancelled else { return }
@@ -164,6 +182,64 @@ private struct ReconnectingNote: View {
                 shown = false
             }
         }
+    }
+}
+
+extension ReconnectingNote {
+    private func measureTop() {
+        guard let bar = TopChrome.navigationBar() else { return }
+        top = bar.gap + 4
+        shift = bar.shift
+    }
+}
+
+/// The page chrome at the top of the window, read from UIKit: SwiftUI
+/// does not say where a navigation bar ends to a view outside its stack.
+@MainActor
+enum TopChrome {
+    /// The page's navigation bar (the widest; of equals, the lowest): how far it reaches
+    /// below the window's top safe area, and how far its middle sits from
+    /// the middle of the safe area; nil with none showing.
+    static func navigationBar() -> (gap: CGFloat, shift: CGFloat)? {
+        guard let window = UIApplication.shared.connectedScenes
+            .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+            let root = window.rootViewController?.view else { return nil }
+        var found: CGRect?
+        var title: CGRect?
+        func walk(_ v: UIView) {
+            if let bar = v as? UINavigationBar {
+                let f = bar.convert(bar.bounds, to: window)
+                // A bar laid along the side (an iPhone Duo's vertical bars)
+                // says nothing about the top.
+                if !bar.isHidden, bar.alpha > 0.01, f.width > f.height, f.minY < window.bounds.height / 3 {
+                    // The widest bar: the page's own, not a split view's
+                    // list column beside it.
+                    if f.width > (found?.width ?? 0) + 1 || (abs(f.width - (found?.width ?? 0)) <= 1 && f.maxY > found?.maxY ?? 0) {
+                        found = f
+                        title = titleFrame(in: bar, window: window)
+                    }
+                }
+                return
+            }
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+        guard let f = found else { return nil }
+        let inset = window.safeAreaInsets
+        let middle = inset.left + (window.bounds.width - inset.left - inset.right) / 2
+        // Centred under the title where there is one; the title is placed
+        // between the bar's items, not at the middle of the window.
+        return (max(0, f.maxY - inset.top), title.map { ($0.midX - middle).rounded() } ?? 0)
+    }
+
+    private static func titleFrame(in bar: UINavigationBar, window: UIWindow) -> CGRect? {
+        func find(_ v: UIView) -> UIView? {
+            if !v.isHidden, v.bounds.width > 0,
+               v is UILabel || String(describing: type(of: v)).contains("TitleControl") { return v }
+            for s in v.subviews { if let hit = find(s) { return hit } }
+            return nil
+        }
+        return find(bar).map { $0.convert($0.bounds, to: window) }
     }
 }
 

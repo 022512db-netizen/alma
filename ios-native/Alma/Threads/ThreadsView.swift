@@ -117,8 +117,14 @@ struct ThreadsView: View {
         }
     }
 
-    /// Two columns: a regular-width iPad, the list beside the open page.
+    /// Two columns: a regular-width window (an iPad, an open iPhone Duo),
+    /// the list beside the open page.
     private var split: Bool { sizeClass == .regular }
+    /// The window's width, for the list column: an open iPhone Duo held
+    /// upright is regular width at under 700 points, where a full-width
+    /// list would leave the page half the screen.
+    @State private var width: CGFloat = 1024
+    private var listWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded()) : 340 }
     /// Whether the list is showing. Held here: left to itself, the split
     /// view hid the sidebar on every pick and then slid it straight back.
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -186,7 +192,7 @@ struct ThreadsView: View {
                     Group {
                         if inAgents { agentsList } else { threadList }
                     }
-                    .navigationSplitViewColumnWidth(340)
+                    .navigationSplitViewColumnWidth(listWidth)
                 } detail: {
                     if inAgents {
                         NavigationStack(path: agentsDetailPath) {
@@ -234,6 +240,7 @@ struct ThreadsView: View {
             }
         }
         .tint(Theme.accent)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A notification or a menu opens its page while the list is showing.
         .onChange(of: app.requestedThreadId) { _, _ in if split && inAgents { openRequestedThread() } }
     }
