@@ -49,6 +49,20 @@ export const displayQueued = (text: string) => text.replace(/<\/?pasted_content[
 
 const str = (v: any): string | null => (typeof v === 'string' ? v : null);
 
+/**
+ * Opens an image in the lightbox with every image of its chat beside it, in
+ * the chat's order, so ← → (or the arrows) page through them.
+ */
+function openInLightbox(img: HTMLImageElement, url: string, chat: string | undefined) {
+    const shown = img.closest('[data-herdr-chat]')?.querySelectorAll<HTMLImageElement>('img[data-herdr-image]') ?? [];
+    const urls = [...new Set([...shown].map(i => i.getAttribute('src')).filter((u): u is string => !!u))];
+    if (!urls.includes(url)) urls.splice(0, urls.length, url);
+    void window.lightboxWindow?.open?.({
+        images: urls.map(u => ({ id: u, mediaType: 'image/png', url: u, herdrChat: chat })),
+        currentIndex: urls.indexOf(url),
+    });
+}
+
 function RemoteImage({ backend, src, maxHeight = 260 }: { backend: HerdrBackend; src: string; maxHeight?: number }) {
     const { t } = useI18n();
     const annotate = useContext(AnnotateContext);
@@ -62,9 +76,8 @@ function RemoteImage({ backend, src, maxHeight = 260 }: { backend: HerdrBackend;
                 alt=""
                 loading="lazy"
                 onError={() => setFailed(true)}
-                onClick={() =>
-                    void window.lightboxWindow?.open?.({ images: [{ id: url, mediaType: 'image/png', url, herdrChat: annotate?.chat }], currentIndex: 0 })
-                }
+                data-herdr-image=""
+                onClick={e => openInLightbox(e.currentTarget, url, annotate?.chat)}
                 className="max-w-full cursor-zoom-in rounded-lg border border-border/60 bg-muted/40 object-contain"
                 style={{ maxHeight }}
             />
