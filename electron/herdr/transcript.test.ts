@@ -172,6 +172,36 @@ describe('HerdrTranscript', () => {
         expect(items[1].time).toBe('2026-10-30T10:00:00.000Z');
     });
 
+    it("shows an agent-teams teammate's message as a teammate item, not raw XML", () => {
+        const idle = JSON.stringify({
+            type: 'idle_notification',
+            from: 'audit-security',
+            timestamp: '2026-11-01T05:04:29.775Z',
+            idleReason: 'available',
+            result: '审计完成，报告已回传 team-lead。\n\n- finding 1',
+        });
+        const record = (uuid: string, content: string) =>
+            JSON.stringify({ type: 'user', uuid, timestamp: '2026-11-01T05:04:30.000Z', message: { role: 'user', content } });
+        const { transcript } = writeTranscript(
+            record('u1', `Another Claude session sent a message:\n<teammate-message teammate_id="audit-security" color="blue">\n${idle}\n</teammate-message>`),
+            record(
+                'u2',
+                '<teammate-message teammate_id="researcher" color="green" summary="Found the cause">\nThe bug is in **parse()**.\n</teammate-message>\n\n' +
+                    `<teammate-message teammate_id="tester" color="yellow">\n${JSON.stringify({ type: 'idle_notification', from: 'tester', idleReason: 'available' })}\n</teammate-message>`
+            ),
+            record('u3', 'please look at <teammate-message teammate_id="x">hi</teammate-message>')
+        );
+        const items = transcript.readBefore(-1, 100).items;
+        expect(items.map(i => [i.id, i.kind, i.from, i.summary, i.text])).toEqual([
+            ['u1', 'teammate', 'audit-security', undefined, '审计完成，报告已回传 team-lead。\n\n- finding 1'],
+            ['u2', 'teammate', 'researcher', 'Found the cause', 'The bug is in **parse()**.'],
+            ['u2:1', 'teammate', 'tester', undefined, 'idle notification'],
+            // Typed by the user, so it stays theirs.
+            ['u3', 'user', undefined, undefined, 'please look at <teammate-message teammate_id="x">hi</teammate-message>'],
+        ]);
+        expect(items[0].time).toBe('2026-11-01T05:04:30.000Z');
+    });
+
     it('rejects session ids that could escape the projects folder', () => {
         expect(validSessionId('../../etc')).toBe(false);
         expect(validSessionId('2a184e99-29cd-41e0-9adf-62910c2de46b')).toBe(true);

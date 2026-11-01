@@ -4,7 +4,17 @@
 import { describe, expect, it } from 'vitest';
 import { annotationDraft } from './annotate';
 import { conversations } from './activity';
-import { agentStatusLine, claudeSuggestion, commandShowsOnScreen, moving, paneOpensAsChat, tabMoveOffset, type HerdrPane, type HerdrSnapshot } from './models';
+import {
+    agentStatusLine,
+    claudeSuggestion,
+    commandShowsOnScreen,
+    moving,
+    paneOpensAsChat,
+    parseChatItem,
+    tabMoveOffset,
+    type HerdrPane,
+    type HerdrSnapshot,
+} from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
 import { reflow } from './terminal';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
@@ -356,5 +366,13 @@ describe('agentStatusLine', () => {
 
     it('is null when output, not a spinner, sits above the box', () => {
         expect(agentStatusLine('Done.\n\n────\n❯ \n────')).toBeNull();
+    });
+});
+
+describe('parseChatItem', () => {
+    it("keeps a teammate message's sender and summary", () => {
+        const item = parseChatItem({ id: 'u1', kind: 'teammate', from: 'audit-security', summary: 'Audit done', text: 'Report sent.' });
+        expect(item).toMatchObject({ kind: 'teammate', from: 'audit-security', summary: 'Audit done', text: 'Report sent.' });
+        expect(parseChatItem({ id: 'u2', kind: 'user', text: 'hi' })).toMatchObject({ from: null, summary: null });
     });
 });

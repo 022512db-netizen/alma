@@ -63,6 +63,8 @@ const item = (kind: HerdrChatItem['kind'], text: string | null, tool?: { name: s
     id: Math.random().toString(36),
     kind,
     text,
+    from: null,
+    summary: null,
     images: [],
     tool: tool ? { id: 't', input: {}, result: null, resultImages: [], isError: false, ...tool } : null,
     queued: false,
@@ -88,6 +90,7 @@ describe('lastWords', () => {
 
     it('has nothing to say when the user spoke last, and cuts a long reply short', () => {
         expect(lastWords([item('assistant', 'old'), item('user', 'new question')])).toBeNull();
+        expect(lastWords([item('assistant', 'old'), item('teammate', 'audit done')])).toBeNull();
         const said = lastWords([item('assistant', 'word '.repeat(100))]);
         expect(said!.length).toBeLessThanOrEqual(400);
         expect(said!.endsWith('…')).toBe(true);

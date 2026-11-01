@@ -4961,6 +4961,7 @@
             "queued_other": "{{count}} 条排队中",
             "sentWhileWorking": "在工作中发送",
             "recap": "回顾",
+            "teammateMessage": "来自 @{{name}} 的消息",
             "thinking": "思考",
             "toBottom": "滚动到底部"
         },

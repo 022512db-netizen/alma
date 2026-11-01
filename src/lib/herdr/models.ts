@@ -320,12 +320,17 @@ export interface HerdrToolCall {
 }
 
 /** `recap`: Claude Code's summary of where an idle session stands, written when the user comes back. */
-export type ChatItemKind = 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'recap';
+/** `teammate`: a message an agent-teams teammate sent to this (lead) session. */
+export type ChatItemKind = 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'recap' | 'teammate';
 
 export interface HerdrChatItem {
     id: string;
     kind: ChatItemKind;
     text: string | null;
+    /** `teammate`: who sent it. */
+    from: string | null;
+    /** `teammate`: the sender's one-line summary, if any. */
+    summary: string | null;
     images: HerdrImage[];
     tool: HerdrToolCall | null;
     /** Sent while the agent worked, taken in mid-turn. */
@@ -344,7 +349,7 @@ export interface HerdrChatPage {
     end: number;
 }
 
-const KINDS = new Set<ChatItemKind>(['user', 'assistant', 'thinking', 'tool', 'notice', 'recap']);
+const KINDS = new Set<ChatItemKind>(['user', 'assistant', 'thinking', 'tool', 'notice', 'recap', 'teammate']);
 
 function parseImage(j: Json): HerdrImage | null {
     const url = str(j?.url);
@@ -377,6 +382,8 @@ export function parseChatItem(j: Json): HerdrChatItem | null {
         id,
         kind: kind as ChatItemKind,
         text: str(j.text),
+        from: str(j.from),
+        summary: str(j.summary),
         images: compact(j.images, parseImage),
         tool: j.tool ? parseTool(j.tool) : null,
         queued: j.queued === true,

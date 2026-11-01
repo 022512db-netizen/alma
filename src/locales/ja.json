@@ -4843,6 +4843,7 @@
             "queued_other": "{{count}} 件待機中",
             "sentWhileWorking": "作業中に送信",
             "recap": "振り返り",
+            "teammateMessage": "@{{name}} からのメッセージ",
             "thinking": "思考",
             "toBottom": "一番下へ"
         },

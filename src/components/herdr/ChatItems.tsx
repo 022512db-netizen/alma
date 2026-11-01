@@ -18,6 +18,7 @@ import {
     Globe,
     ListChecks,
     Loader2,
+    MessageSquare,
     PenLine,
     Pencil,
     Puzzle,
@@ -43,6 +44,7 @@ import { firstString, imagePathsIn, mediaPath, parseChatPage, type HerdrChatItem
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** Text sent with `<pasted_content>` around it, shown without the tags. */
+// eslint-disable-next-line react-refresh/only-export-components
 export const displayQueued = (text: string) => text.replace(/<\/?pasted_content[^>]*>/g, '').trim();
 
 const str = (v: any): string | null => (typeof v === 'string' ? v : null);
@@ -188,6 +190,37 @@ function RecapView({ text }: { text: string }) {
     );
 }
 
+/** A message an agent-teams teammate sent to this session: one line until opened, as Claude Code's own view shows it. */
+function TeammateView({ item }: { item: HerdrChatItem }) {
+    const { t } = useI18n();
+    const [open, setOpen] = useState(false);
+    const text = item.text?.trim() ?? '';
+    const preview = item.summary?.trim() || text.split('\n', 1)[0];
+    return (
+        <div className="overflow-hidden rounded-[10px] border border-border/70 bg-muted/35">
+            <button
+                type="button"
+                onClick={() => setOpen(o => !o)}
+                aria-expanded={open}
+                className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/50"
+            >
+                <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={2} />
+                <span className="shrink-0 text-[12.5px] font-semibold text-foreground">{t('herdr.chat.teammateMessage', { name: item.from ?? '?' })}</span>
+                <span className="min-w-0 flex-1 truncate text-left text-[12.5px] text-muted-foreground">{open ? '' : preview}</span>
+                <ChevronRight
+                    className={cn('size-3 shrink-0 text-muted-foreground transition-transform duration-200 ease-out', open && 'rotate-90')}
+                    strokeWidth={2.5}
+                />
+            </button>
+            <Reveal open={open}>
+                <div className="select-text border-t border-border/70 px-3 py-2.5 text-left text-[13px] leading-relaxed text-foreground/90">
+                    <Response>{text}</Response>
+                </div>
+            </Reveal>
+        </div>
+    );
+}
+
 const TOOL_ICONS: Record<string, LucideIcon> = {
     Bash: SquareTerminal,
     BashOutput: SquareTerminal,
@@ -326,6 +359,8 @@ export const ChatItemView = memo(function ChatItemView({ backend, paneID, item }
             return <NoticeView text={item.text ?? ''} />;
         case 'recap':
             return <RecapView text={item.text ?? ''} />;
+        case 'teammate':
+            return <TeammateView item={item} />;
     }
 });
 

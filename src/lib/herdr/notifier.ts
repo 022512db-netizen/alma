@@ -47,7 +47,8 @@ export function alertWords(s: HerdrSnapshot, p: HerdrPane, hostLabel: string): A
 export function lastWords(items: HerdrChatItem[]): string | null {
     for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
-        if (it.kind === 'user') return null;
+        // A teammate's message starts a lead turn just as the user's does.
+        if (it.kind === 'user' || it.kind === 'teammate') return null;
         if (it.kind === 'tool' && it.tool && !it.tool.done) {
             const what = it.tool.summary?.trim();
             return what ? `${it.tool.name}: ${what}` : it.tool.name;

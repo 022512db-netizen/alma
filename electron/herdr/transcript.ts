@@ -7,9 +7,13 @@ import path from 'path';
 /** One row of the chat the phone draws for an agent pane. */
 export interface HerdrChatItem {
     id: string;
-    kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'recap';
+    kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'recap' | 'teammate';
     time?: string;
     text?: string;
+    /** `teammate`: the agent-teams teammate that sent the message. */
+    from?: string;
+    /** `teammate`: the sender's one-line summary of the message, if it gave one. */
+    summary?: string;
     images?: HerdrChatImage[];
     tool?: HerdrChatTool;
     /** A user message Claude Code took in while it was working (a queued message absorbed mid-turn). */
@@ -272,10 +276,7 @@ export class HerdrTranscript {
                     if (img) userImages.push(img);
                 }
             });
-            if (userText.length || userImages.length) {
-                const item = userItem(uuid, time, userText.join('\n'), userImages);
-                if (item) out.push(item);
-            }
+            if (userText.length || userImages.length) out.push(...userItems(uuid, time, userText.join('\n'), userImages));
         }
         if (tools) for (const [k, v] of local) tools.set(k, v);
         // Copies, so later results don't change items already sent.
@@ -709,9 +710,57 @@ const RE_TASK_SUMMARY = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summar
 const RE_ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const RE_ANY_TAG = /^\s*<([a-z][a-z0-9-]*)>/;
 
+// Agent teams: a teammate's message to the lead, injected as a user record.
+const RE_TEAMMATE_START = /^(?:Another Claude session sent a message:\s*)?<teammate-message[\s>]/;
+const RE_TEAMMATE = /<teammate-message\b([^>]*)>([\s\S]*?)<\/teammate-message>/g;
+const RE_ATTR = /([a-zA-Z_][\w-]*)="([^"]*)"/g;
+
+/**
+ * The messages in an agent-teams record (`<teammate-message teammate_id="…">`),
+ * one item each. A body is plain text or a JSON message such as an
+ * `idle_notification`, whose `result` carries what the teammate reports.
+ */
+function teammateItems(id: string, time: string | undefined, text: string): HerdrChatItem[] {
+    if (!RE_TEAMMATE_START.test(text)) return [];
+    const out: HerdrChatItem[] = [];
+    for (const m of text.matchAll(RE_TEAMMATE)) {
+        const attrs: Record<string, string> = {};
+        for (const a of m[1].matchAll(RE_ATTR)) attrs[a[1]] = a[2];
+        let body = m[2].trim();
+        let summary = attrs.summary?.trim() || undefined;
+        let from = attrs.teammate_id?.trim() || undefined;
+        if (body.startsWith('{')) {
+            try {
+                const j = JSON.parse(body) as Record<string, unknown>;
+                const s = (k: string) => (typeof j[k] === 'string' ? (j[k] as string).trim() : '');
+                body = s('result') || s('message') || s('content') || s('text') || s('summary') || s('reason') || s('type').replace(/_/g, ' ');
+                summary ||= s('summary') || undefined;
+                from ||= s('from') || undefined;
+            } catch {
+                // Not JSON after all: show it as written.
+            }
+        }
+        if (summary === body) summary = undefined;
+        out.push({ id: out.length ? `${id}:${out.length}` : id, kind: 'teammate', time, from, summary, text: truncate(body, 8000) });
+    }
+    return out;
+}
+
 /** What the user typed; Claude Code's wrapped slash-command and notification records become short notices. */
 export function userItem(id: string, time: string | undefined, raw: string, images: HerdrChatImage[]): HerdrChatItem | null {
+    return userItems(id, time, raw, images)[0] ?? null;
+}
+
+/** The items a user record shows as: one, or one per message in a record of teammate messages. */
+export function userItems(id: string, time: string | undefined, raw: string, images: HerdrChatImage[]): HerdrChatItem[] {
     const text = raw.replace(RE_SYSTEM_REMINDER, '').trim();
+    const teammates = teammateItems(id, time, text);
+    if (teammates.length) return teammates;
+    const item = singleUserItem(id, time, text, images);
+    return item ? [item] : [];
+}
+
+function singleUserItem(id: string, time: string | undefined, text: string, images: HerdrChatImage[]): HerdrChatItem | null {
     let m = RE_COMMAND_NAME.exec(text);
     if (m) {
         let cmd = m[1].trim();
