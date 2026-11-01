@@ -11,6 +11,9 @@ struct AgentPaneView: View {
     /// Regular width (an iPad, an open iPhone Duo, whose bar stands down the
     /// side): room for the menu's actions as buttons of their own.
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The navigation bar stands along the window's right edge (iPhone Duo):
+    /// the window gives up its trailing side, and only that one, to it.
+    @State private var rail = false
     let paneID: String
     @State private var mode: Mode?
     /// Images in the chat open here, full screen, to zoom and pan.
@@ -58,6 +61,9 @@ struct AgentPaneView: View {
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
+            .onGeometryChange(for: Bool.self) { g in
+                g.safeAreaInsets.trailing > 40 && g.safeAreaInsets.leading < 1
+            } action: { rail = $0 }
             .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -75,64 +81,29 @@ struct AgentPaneView: View {
                         title(agents, pane, menu: false)
                     }
                 }
-                if pane.opensInChat || agents.restarts[pane.id]?.running == true {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            Haptics.selection()
-                            withAnimation(Motion.snappy) { mode = current == .chat ? .screen : .chat }
-                        } label: {
-                            Image(systemName: current == .chat ? "terminal" : "bubble.left.and.text.bubble.right")
-                                .contentTransition(.symbolEffect(.replace))
+                let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
+                if rail {
+                    // iPhone Duo stands the bar up along the window's right
+                    // edge, with room to spare: as in Mail, the tools gather
+                    // at its foot, near the thumb and the composer, and the
+                    // view switch stands apart below them, like Mail's
+                    // compose button.
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        tools(agents, pane, roomy: true)
+                    }
+                    if toggles {
+                        if #available(iOS 26.0, *) {
+                            ToolbarSpacer(.fixed, placement: .bottomBar)
                         }
-                        .accessibilityLabel(current == .chat ? "Show screen" : "Show chat")
-                        .tint(Theme.Text.primary)
+                        ToolbarItem(placement: .bottomBar) { viewSwitch(current) }
                     }
-                }
-                // In a wide window the actions stand in the bar themselves;
-                // in a phone's they wait in the menu. Every button in the bar
-                // wears the text color, as More does: a few in the accent
-                // read as a second, unrelated set.
-                if sizeClass == .regular {
-                    if pane.cwd != nil {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Browse Files", systemImage: "folder") { browseFiles() }
-                                .tint(Theme.Text.primary)
-                        }
+                } else {
+                    if toggles {
+                        ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Control Computer", systemImage: "display") { controlComputer() }
-                            .tint(Theme.Text.primary)
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        tools(agents, pane, roomy: sizeClass == .regular)
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
-                            .tint(Theme.Text.primary)
-                    }
-                }
-                // The folder lives here rather than under the title, where it
-                // ran under the buttons.
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("More", systemImage: "ellipsis") {
-                        // The whole title, which the bar may have cut short.
-                        Section(agents.snapshot.name(of: pane)) {
-                            if let cwd = pane.cwd {
-                                if sizeClass != .regular {
-                                    Button { browseFiles() } label: {
-                                        Label("Browse Files", systemImage: "folder")
-                                        Text(pane.shortCwd ?? cwd)
-                                    }
-                                }
-                                Button("Copy Path", systemImage: "doc.on.doc") {
-                                    UIPasteboard.general.string = cwd
-                                    Haptics.selection()
-                                }
-                            }
-                        }
-                        if sizeClass != .regular {
-                            Button("Control Computer", systemImage: "display") { controlComputer() }
-                            Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
-                        }
-                    }
-                    .tint(Theme.Text.primary)
                 }
             }
             .environment(lightbox)
@@ -197,6 +168,59 @@ struct AgentPaneView: View {
 }
 
 extension AgentPaneView {
+    private func viewSwitch(_ current: Mode) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { mode = current == .chat ? .screen : .chat }
+        } label: {
+            Image(systemName: current == .chat ? "terminal" : "bubble.left.and.text.bubble.right")
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .accessibilityLabel(current == .chat ? "Show screen" : "Show chat")
+        .tint(Theme.Text.primary)
+    }
+
+    /// The pane's actions. With room they stand in the bar themselves; in a
+    /// phone's bar they wait in More. Every one wears the text color, as More
+    /// does: a few in the accent read as a second, unrelated set.
+    @ViewBuilder
+    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, roomy: Bool) -> some View {
+        if roomy {
+            if pane.cwd != nil {
+                Button("Browse Files", systemImage: "folder") { browseFiles() }
+                    .tint(Theme.Text.primary)
+            }
+            Button("Control Computer", systemImage: "display") { controlComputer() }
+                .tint(Theme.Text.primary)
+            Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
+                .tint(Theme.Text.primary)
+        }
+        // The folder lives here rather than under the title, where it ran
+        // under the buttons.
+        Menu("More", systemImage: "ellipsis") {
+            // The whole title, which the bar may have cut short.
+            Section(agents.snapshot.name(of: pane)) {
+                if let cwd = pane.cwd {
+                    if !roomy {
+                        Button { browseFiles() } label: {
+                            Label("Browse Files", systemImage: "folder")
+                            Text(pane.shortCwd ?? cwd)
+                        }
+                    }
+                    Button("Copy Path", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = cwd
+                        Haptics.selection()
+                    }
+                }
+            }
+            if !roomy {
+                Button("Control Computer", systemImage: "display") { controlComputer() }
+                Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
+            }
+        }
+        .tint(Theme.Text.primary)
+    }
+
     private func browseFiles() {
         Haptics.selection()
         if let backend = app.backend { files = AgentFilesModel(paneID: paneID, backend: backend) }
