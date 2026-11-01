@@ -14,8 +14,11 @@ struct AlmaWidgets: WidgetBundle {
 struct AgentsLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentsActivityAttributes.self) { context in
-            // No tint of its own: the system's glass, as the cards beside it.
+            // A clear tint lets the lock screen's glass through, as Comma's
+            // and Now Playing's cards show it. No tint at all is not that:
+            // the system then paints its default, an opaque black panel.
             LockScreenView(state: context.state)
+                .activityBackgroundTint(.clear)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
