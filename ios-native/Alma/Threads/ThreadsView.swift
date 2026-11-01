@@ -126,8 +126,11 @@ struct ThreadsView: View {
     @State private var width: CGFloat = 1024
     /// A sidebar with no room for all five buttons (an open iPhone Duo's,
     /// an iPad mini's): past that the bar folds
-    /// them all, the Agents button with them, into one "…" menu.
-    private var narrowBar: Bool { split && listWidth < 330 }
+    /// them all, the Agents button with them, into one "…" menu. Read off
+    /// the column as laid out: the split view can set it narrower than
+    /// asked (an open Duo held sideways got 260 for 340).
+    private var narrowBar: Bool { split && (shownListWidth > 0 ? shownListWidth : listWidth) < 330 }
+    @State private var shownListWidth: CGFloat = 0
     private var defaultListWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded(.down)) : 340 }
     /// As wide as the list may be dragged: 40% of the window. Give the
     /// page less than the other 60% and the split view stops setting it
@@ -214,6 +217,7 @@ struct ThreadsView: View {
                         ColumnResizeHandle(width: listWidth, dragging: $dragListWidth) { draggedListWidth = $0 }
                     }
                     .navigationSplitViewColumnWidth(listWidth)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
                 } detail: {
                     if inAgents {
                         NavigationStack(path: agentsDetailPath) {
@@ -323,8 +327,10 @@ struct ThreadsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if narrowBar {
-                // Settings and the computer share one menu, so the Agents
-                // and new-chat buttons keep their place in the bar.
+                // Settings, the computer and hiding the list share one
+                // menu, the sidebar button steps out (below), so the Agents
+                // and new-chat buttons keep their place in the bar: at 260
+                // points there is room for three things, not four.
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
@@ -335,6 +341,11 @@ struct ThreadsView: View {
                             Label("Control Computer", systemImage: "display")
                         }
                         .disabled(!app.status.isOnline)
+                        Button {
+                            withAnimation { columns = .detailOnly }
+                        } label: {
+                            Label("Hide Sidebar", systemImage: "sidebar.left")
+                        }
                     } label: {
                         Image(systemName: "gearshape")
                     }
@@ -383,6 +394,7 @@ struct ThreadsView: View {
                 .disabled(!app.status.isOnline)
             }
         }
+        .toolbar(removing: narrowBar ? .sidebarToggle : nil)
         .topBand {
             // Chrome above the list: the layout switch, and while
             // refreshing, the spinner in the room it opens up. Pulling
