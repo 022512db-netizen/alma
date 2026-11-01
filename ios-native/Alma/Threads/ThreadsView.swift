@@ -128,7 +128,20 @@ struct ThreadsView: View {
     /// an iPad mini's): past that the bar folds
     /// them all, the Agents button with them, into one "…" menu.
     private var narrowBar: Bool { split && listWidth < 330 }
-    private var listWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded()) : 340 }
+    private var defaultListWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded(.down)) : 340 }
+    /// As wide as the list may be dragged: 40% of the window. Give the
+    /// page less than the other 60% and the split view stops setting it
+    /// beside the list, lays it full-window beneath the list instead, and
+    /// doesn't come back when the list narrows again.
+    private var maxListWidth: CGFloat { max(260, min(520, (width * 0.4).rounded(.down))) }
+    /// The width the reader dragged the list to (0: never dragged), kept
+    /// across launches; and the width while a drag is under way.
+    @AppStorage("threadListWidth") private var draggedListWidth: Double = 0
+    @State private var dragListWidth: CGFloat?
+    private var listWidth: CGFloat {
+        let chosen = dragListWidth ?? (draggedListWidth > 0 ? draggedListWidth : defaultListWidth)
+        return min(max(chosen, 260), maxListWidth)
+    }
     /// Whether the list is showing. Held here: left to itself, the split
     /// view hid the sidebar on every pick and then slid it straight back.
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -195,6 +208,10 @@ struct ThreadsView: View {
                 NavigationSplitView(columnVisibility: columnsShown) {
                     Group {
                         if inAgents { agentsList } else { threadList }
+                    }
+                    .overlay(alignment: .trailing) {
+                        // The system's divider doesn't drag by touch: this does.
+                        ColumnResizeHandle(width: listWidth, dragging: $dragListWidth) { draggedListWidth = $0 }
                     }
                     .navigationSplitViewColumnWidth(listWidth)
                 } detail: {
@@ -683,5 +700,50 @@ extension ThreadsView {
         let label = ComposerReferences.sanitizeLabel(t.title.isEmpty ? "Untitled" : t.title)
         UIPasteboard.general.string = "@[\(label)](alma://thread/\(t.id))"
         Haptics.selection()
+    }
+}
+
+/// A grip on the list column's trailing edge: drag it to make the list
+/// wider or narrower, double-tap it for the standard width again. The
+/// width lands in `commit` when the finger lifts (0 for the standard one).
+private struct ColumnResizeHandle: View {
+    let width: CGFloat
+    @Binding var dragging: CGFloat?
+    let commit: (Double) -> Void
+    @State private var start: CGFloat?
+
+    var body: some View {
+        Color.clear
+            .frame(width: 14)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .overlay(alignment: .trailing) {
+                Capsule()
+                    .fill(Theme.Text.secondary.opacity(dragging == nil ? 0.25 : 0.7))
+                    .frame(width: dragging == nil ? 3 : 4, height: dragging == nil ? 32 : 44)
+                    .padding(.trailing, 3)
+                    .animation(Motion.snappy, value: dragging == nil)
+            }
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { g in
+                        if start == nil {
+                            start = width
+                            Haptics.selection()
+                        }
+                        dragging = (start ?? width) + g.translation.width
+                    }
+                    .onEnded { _ in
+                        commit(Double(width))
+                        dragging = nil
+                        start = nil
+                    }
+            )
+            .onTapGesture(count: 2) {
+                Haptics.selection()
+                withAnimation(Motion.snappy) { commit(0) }
+            }
+            .accessibilityLabel("Resize list")
+            .accessibilityHint("Drag sideways to resize; double-tap for the standard width.")
     }
 }

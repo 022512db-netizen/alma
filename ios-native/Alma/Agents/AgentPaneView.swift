@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 struct AgentPaneView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    /// Regular width (an iPad, an open iPhone Duo, whose bar stands down the
+    /// side): room for the menu's actions as buttons of their own.
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let paneID: String
     @State private var mode: Mode?
     /// Images in the chat open here, full screen, to zoom and pan.
@@ -84,6 +87,21 @@ struct AgentPaneView: View {
                         .accessibilityLabel(current == .chat ? "Show screen" : "Show chat")
                     }
                 }
+                // In a wide window the actions stand in the bar themselves;
+                // in a phone's they wait in the menu.
+                if sizeClass == .regular {
+                    if pane.cwd != nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Browse Files", systemImage: "folder") { browseFiles() }
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Control Computer", systemImage: "display") { controlComputer() }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
+                    }
+                }
                 // The folder lives here rather than under the title, where it
                 // ran under the buttons.
                 ToolbarItem(placement: .topBarTrailing) {
@@ -91,12 +109,11 @@ struct AgentPaneView: View {
                         // The whole title, which the bar may have cut short.
                         Section(agents.snapshot.name(of: pane)) {
                             if let cwd = pane.cwd {
-                                Button {
-                                    Haptics.selection()
-                                    if let backend = app.backend { files = AgentFilesModel(paneID: paneID, backend: backend) }
-                                } label: {
-                                    Label("Browse Files", systemImage: "folder")
-                                    Text(pane.shortCwd ?? cwd)
+                                if sizeClass != .regular {
+                                    Button { browseFiles() } label: {
+                                        Label("Browse Files", systemImage: "folder")
+                                        Text(pane.shortCwd ?? cwd)
+                                    }
                                 }
                                 Button("Copy Path", systemImage: "doc.on.doc") {
                                     UIPasteboard.general.string = cwd
@@ -104,13 +121,9 @@ struct AgentPaneView: View {
                                 }
                             }
                         }
-                        Button("Control Computer", systemImage: "display") {
-                            Haptics.selection()
-                            desktop = ScreenLiveModel(app: app)
-                        }
-                        Button("iOS Simulators", systemImage: "iphone") {
-                            Haptics.selection()
-                            simulatorsShown = true
+                        if sizeClass != .regular {
+                            Button("Control Computer", systemImage: "display") { controlComputer() }
+                            Button("iOS Simulators", systemImage: "iphone") { showSimulators() }
                         }
                     }
                     .tint(Theme.Text.primary)
@@ -178,6 +191,21 @@ struct AgentPaneView: View {
 }
 
 extension AgentPaneView {
+    private func browseFiles() {
+        Haptics.selection()
+        if let backend = app.backend { files = AgentFilesModel(paneID: paneID, backend: backend) }
+    }
+
+    private func controlComputer() {
+        Haptics.selection()
+        desktop = ScreenLiveModel(app: app)
+    }
+
+    private func showSimulators() {
+        Haptics.selection()
+        simulatorsShown = true
+    }
+
     /// Centred between the back button and the two on the right, and no
     /// wider than the room between them.
     private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool) -> some View {
