@@ -677,6 +677,7 @@ private struct AgentChatView: View {
                     }
                 }
                 .animation(Motion.snappy, value: model.sending)
+                .environment(\.commandRuns, CommandRuns(model.items))
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .readableColumn()
                 .padding(.top, 12)

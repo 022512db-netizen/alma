@@ -12,7 +12,7 @@ struct AgentChatItemView: View {
         case .assistant: AssistantText(text: item.text ?? "")
         case .thinking: ThinkingView(text: item.text ?? "")
         case .tool: if let tool = item.tool { AgentToolCard(tool: tool) }
-        case .notice: NoticeView(text: item.text ?? "")
+        case .notice: NoticeView(item: item)
         case .recap: RecapView(text: item.text ?? "")
         case .teammate: TeammateView(item: item)
         }
@@ -295,19 +295,164 @@ private struct ThinkingView: View {
 }
 
 private struct NoticeView: View {
-    let text: String
+    let item: HerdrChatItem
+    @Environment(\.commandRuns) private var runs
 
     var body: some View {
-        // A capsule only suits one line: a wrapped slash command in one
-        // turns into a lozenge with a huge radius.
-        Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
-            .font(.caption)
-            .foregroundStyle(Theme.Text.secondary)
-            .lineLimit(4)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .frame(maxWidth: .infinity)
+        let text = (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let command = SlashCommand(text) {
+            let run = runs.run[item.id] ?? 1
+            if run > 1 {
+                CommandRerunLine(command: command, run: run, time: item.time)
+            } else {
+                CommandCard(command: command, time: item.time)
+            }
+        } else {
+            // A capsule only suits one line: a wrapped notice in one
+            // turns into a lozenge with a huge radius.
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(4)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// A slash command the user ran: `/loop every 10m check Slack`.
+struct SlashCommand: Equatable {
+    let text: String
+    /// `/loop`.
+    let name: String
+    /// What follows the name, if anything.
+    let args: String
+
+    init?(_ text: String) {
+        guard let m = text.firstMatch(of: /^(\/[A-Za-z][\w:.\-]*)(?:\s+([\s\S]*))?$/) else { return nil }
+        self.text = text
+        name = String(m.1)
+        args = m.2.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    }
+
+    var symbol: String { name == "/loop" ? "repeat" : "command" }
+    var kind: String? { name == "/loop" ? "Recurring" : nil }
+}
+
+/// How many times each slash command had run, by item id. A command that
+/// comes back word for word (a /loop firing every ten minutes) is shown
+/// whole the first time and as one line after that.
+struct CommandRuns {
+    var run: [String: Int] = [:]
+
+    init() {}
+
+    init(_ items: some Sequence<HerdrChatItem>) {
+        var seen: [String: Int] = [:]
+        for item in items where item.kind == .notice {
+            guard let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines), SlashCommand(text) != nil else { continue }
+            let n = (seen[text] ?? 0) + 1
+            seen[text] = n
+            run[item.id] = n
+        }
+    }
+}
+
+private struct CommandRunsKey: EnvironmentKey {
+    static let defaultValue = CommandRuns()
+}
+
+extension EnvironmentValues {
+    var commandRuns: CommandRuns {
+        get { self[CommandRunsKey.self] }
+        set { self[CommandRunsKey.self] = newValue }
+    }
+}
+
+/// The first run of a command: its name and time over the first two lines
+/// of what it asked; tap for the rest.
+private struct CommandCard: View {
+    let command: SlashCommand
+    let time: Date?
+    @State private var open = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        Button {
+            withAnimation(Motion.snappy) { open.toggle() }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 9) {
+                    Image(systemName: command.symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(.systemBlue))
+                        .frame(width: 24, height: 24)
+                        .background(Color(.systemBlue).opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Text(command.name)
+                        .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Theme.Text.primary)
+                    if let kind = command.kind {
+                        Text(kind).font(.caption).foregroundStyle(Theme.Text.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    if let time {
+                        Text(time.formatted(date: .omitted, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.secondary)
+                    }
+                    if !command.args.isEmpty {
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                }
+                if !command.args.isEmpty {
+                    Text(command.args)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(open ? nil : 2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Surface.card, in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .disabled(command.args.isEmpty)
+        .contextMenu {
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command.text }
+        }
+    }
+}
+
+/// A later run of the same command: one quiet line.
+private struct CommandRerunLine: View {
+    let command: SlashCommand
+    let run: Int
+    let time: Date?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: command.symbol).font(.caption2.weight(.semibold))
+            Text(command.name)
+                .font(.system(.caption, design: .monospaced).weight(.semibold))
+                .foregroundStyle(Theme.Text.primary.opacity(0.75))
+            Text(time.map { "run \(run) · \($0.formatted(date: .omitted, time: .shortened))" } ?? "run \(run)")
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.Text.secondary)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 
