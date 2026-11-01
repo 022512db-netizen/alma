@@ -11,8 +11,7 @@ struct AgentPaneView: View {
     /// Regular width (an iPad, an open iPhone Duo, whose bar stands down the
     /// side): room for the menu's actions as buttons of their own.
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// The navigation bar stands along the window's right edge (iPhone Duo):
-    /// the window gives up its trailing side, and only that one, to it.
+    /// The navigation bar stands along the window's right edge (iPhone Duo).
     @State private var rail = false
     let paneID: String
     @State private var mode: Mode?
@@ -62,9 +61,7 @@ struct AgentPaneView: View {
             }
             .background(Theme.Surface.background.ignoresSafeArea())
             .modifier(RailTitleStrip(on: rail))
-            .onGeometryChange(for: Bool.self) { g in
-                g.safeAreaInsets.trailing > 40 && g.safeAreaInsets.leading < 1
-            } action: { rail = $0 }
+            .background(RailProbe(rail: $rail))
             .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1729,6 +1726,39 @@ private struct AgentComposer: View {
                 Haptics.notify(.error)
                 self.error = error.localizedDescription
             }
+        }
+    }
+}
+
+/// Whether the window's navigation bar stands along its right edge, as on
+/// iPhone Duo: the window then gives up its right side, and not its left,
+/// to the bar. Read from the window, not from the pane: beside
+/// the list the pane's own safe area need not show the bar.
+private struct RailProbe: UIViewRepresentable {
+    @Binding var rail: Bool
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.report = { value in if rail != value { rail = value } }
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.report = { value in if rail != value { rail = value } }
+    }
+
+    final class Probe: UIView {
+        var report: (Bool) -> Void = { _ in }
+
+        override func didMoveToWindow() { super.didMoveToWindow(); check() }
+        override func layoutSubviews() { super.layoutSubviews(); check() }
+        override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); check() }
+
+        private func check() {
+            guard let insets = window?.safeAreaInsets else { return }
+            let value = insets.right > 40 && insets.left < 1
+            DispatchQueue.main.async { [report] in report(value) }
         }
     }
 }
