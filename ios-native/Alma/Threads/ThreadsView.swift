@@ -296,9 +296,9 @@ struct ThreadsView: View {
         .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
         // A sidebar's bar has no room for the title beside its buttons:
-        // it was squeezed down to a lone road glyph floating between the
-        // glass groups. There the glyph joins the leading group instead.
-        .routeTitle("Alma", menuShown: false, inHeading: split) { EmptyView() }
+        // the clipped title pushed its road glyph off centre. There the
+        // glyph alone is the title, a small hint between the groups.
+        .routeTitle("Alma", menuShown: false, glyphOnly: split) { EmptyView() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -313,13 +313,6 @@ struct ThreadsView: View {
                 }
                 .accessibilityLabel("Control Computer")
                 .disabled(!app.status.isOnline)
-            }
-            if split, let route = app.shownRoute {
-                ToolbarItem(placement: .topBarLeading) {
-                    Image(systemName: route == .direct ? "wifi" : "globe")
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
-                }
             }
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
