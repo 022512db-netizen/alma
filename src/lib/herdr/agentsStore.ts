@@ -69,6 +69,11 @@ export function lacksMethod(e: unknown): boolean {
     return m.includes('unknown variant') || m.includes('not available from the phone');
 }
 
+/** herdr's answer to a prompt for an agent it started but never saw become ready. */
+export function promptNotReady(e: unknown): boolean {
+    return e instanceof Error && e.message.includes('is not an active named agent');
+}
+
 /** herdr's answer to `agent.start` in a pane whose shell isn't at its prompt yet. */
 export function shellNotReady(e: unknown): boolean {
     return e instanceof Error && e.message.includes('not an available shell');
@@ -240,8 +245,19 @@ export class AgentsStore {
         return r.json?.result ?? null;
     }
 
-    prompt(pane: HerdrPane, text: string) {
-        return this.rpc('agent.prompt', { target: pane.id, text });
+    async prompt(pane: HerdrPane, text: string) {
+        try {
+            return await this.rpc('agent.prompt', { target: pane.id, text });
+        } catch (e) {
+            if (!promptNotReady(e)) throw e;
+            // herdr never calls a pi it started with agent.start ready (its
+            // hook owns the state, so the screen isn't checked) and turns every
+            // prompt away (Discord: oioio). Paste it in and press Enter, as the
+            // phone does.
+            await this.rpc('pane.send_text', { pane_id: pane.id, text: `\x1b[200~${text}\x1b[201~` });
+            await sleep(150);
+            return this.rpc('pane.send_keys', { pane_id: pane.id, keys: ['enter'] });
+        }
     }
 
     sendKeys(pane: HerdrPane, keys: string[]) {

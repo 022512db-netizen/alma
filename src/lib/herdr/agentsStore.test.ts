@@ -65,3 +65,22 @@ describe('newAgentTab', () => {
         expect(calls.find(c => c.method === 'pane.send_text')?.params.text).toBe('claude');
     });
 });
+
+// Discord (oioio): the first message to a pi started from a new desktop chat
+// failed with "agent … is not an active named agent" — herdr never calls a pi
+// it started ready. The phone pasted it in instead; now the desktop does too.
+describe('prompt', () => {
+    it('pastes the message and presses Enter when herdr turns the prompt away', async () => {
+        const { store, calls } = storeAnswering(method => (method === 'agent.prompt' ? new Error('agent wF:pA is not an active named agent') : null));
+        await store.prompt({ id: 'p1' } as Parameters<AgentsStore['prompt']>[0], '你好');
+        expect(methods(calls)).toEqual(['agent.prompt', 'pane.send_text', 'pane.send_keys']);
+        expect(calls[1].params).toEqual({ pane_id: 'p1', text: '\x1b[200~你好\x1b[201~' });
+        expect(calls[2].params).toEqual({ pane_id: 'p1', keys: ['enter'] });
+    });
+
+    it('still reports other errors', async () => {
+        const { store, calls } = storeAnswering(method => (method === 'agent.prompt' ? new Error('pane p1 not found') : null));
+        await expect(store.prompt({ id: 'p1' } as Parameters<AgentsStore['prompt']>[0], 'hi')).rejects.toThrow('pane p1 not found');
+        expect(methods(calls)).toEqual(['agent.prompt']);
+    });
+});
