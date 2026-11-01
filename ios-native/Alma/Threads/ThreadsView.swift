@@ -20,6 +20,8 @@ struct ThreadsView: View {
     @State private var showSettings = false
     /// The computer's desktop, a tap away rather than inside an agent pane.
     @State private var desktop: ScreenLiveModel?
+    /// The bar stands along the right edge (iPhone Duo's outer display).
+    @State private var rail = false
     @State private var reordering = false
     @State private var rename = RenameDraft()
 
@@ -352,6 +354,17 @@ struct ThreadsView: View {
         }
     }
 
+    private var desktopButton: some View {
+        Button {
+            Haptics.selection()
+            desktop = ScreenLiveModel(app: app)
+        } label: {
+            Image(systemName: "display").modifier(RouteBadge())
+        }
+        .accessibilityLabel("Control Computer")
+        .disabled(!app.status.isOnline)
+    }
+
     private var threadList: some View {
         Group {
             if usesSplit {
@@ -423,20 +436,28 @@ struct ThreadsView: View {
                     }
                     .accessibilityLabel("Settings")
                 }
-            } else {
-                ToolbarItem(placement: .topBarLeading) {
+            } else if rail {
+                // With the bar stood up along the right edge, a leading
+                // button stays alone up top while the rest go down the
+                // side: all of them go to the side. The computer goes
+                // without its road badge here (the title shows the road):
+                // an overlaid label keeps a button out of the rail, up top.
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                }
-                ToolbarItem(placement: .topBarLeading) {
                     Button {
                         Haptics.selection()
                         desktop = ScreenLiveModel(app: app)
                     } label: {
-                        Image(systemName: "display").modifier(RouteBadge())
+                        Image(systemName: "display")
                     }
                     .accessibilityLabel("Control Computer")
                     .disabled(!app.status.isOnline)
                 }
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                }
+                ToolbarItem(placement: .topBarLeading) { desktopButton }
             }
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -470,6 +491,7 @@ struct ThreadsView: View {
         // taken by the gear menu's Hide Sidebar. Hidden, the list's menu
         // is gone with it, and the toggle is the only way back.
         .toolbar(removing: narrowBar && columns != .detailOnly ? .sidebarToggle : nil)
+        .background(RailProbe(rail: $rail))
         .topBand {
             // Chrome above the list: the layout switch, and while
             // refreshing, the spinner in the room it opens up. Pulling

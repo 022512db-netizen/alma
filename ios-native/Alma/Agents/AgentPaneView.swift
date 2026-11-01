@@ -1739,7 +1739,9 @@ private struct AgentComposer: View {
 /// iPhone Duo: the window then gives up its right side, and not its left,
 /// to the bar. Read from the window, not from the pane: beside
 /// the list the pane's own safe area need not show the bar.
-private struct RailProbe: UIViewRepresentable {
+/// Whether the system stands the navigation bar up along the window's
+/// right edge (iPhone Duo's outer display, held sideways).
+struct RailProbe: UIViewRepresentable {
     @Binding var rail: Bool
 
     func makeUIView(context: Context) -> Probe {
