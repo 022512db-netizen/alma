@@ -121,11 +121,25 @@ export function captureCornerRadius(isMac: boolean): number {
     return isMac ? macWindowRadius() : 12;
 }
 
-/** The macOS window corner radius the page is drawn with (--window-radius). */
+let cachedMacWindowRadius: number | null = null;
+
+/**
+ * The macOS window corner radius the page is drawn with (--window-radius).
+ *
+ * Read once and cached: it only depends on the class the preload stamps
+ * before the page paints. Components call this during render, and
+ * getComputedStyle().getPropertyValue() on a dirty document forces a full
+ * synchronous style recalc — while a reply streamed, WindowCaptureHost's
+ * re-renders made this the most expensive component in the CPU profile
+ * (~17 ms of forced recalc per call, ~1/s).
+ */
 export function macWindowRadius(): number {
+    if (cachedMacWindowRadius !== null) return cachedMacWindowRadius;
     if (typeof document === 'undefined') return 26;
     const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--window-radius'));
-    return v > 0 ? v : 26;
+    if (!(v > 0)) return 26;
+    cachedMacWindowRadius = v;
+    return v;
 }
 
 const CAPTURING_CLASS = 'alma-capturing';
