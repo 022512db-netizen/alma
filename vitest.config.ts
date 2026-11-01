@@ -12,7 +12,7 @@ export default defineConfig({
         },
     },
     test: {
-        include: ['src/**/*.test.{ts,tsx}', 'electron/**/*.test.ts'],
+        include: ['src/**/*.test.{ts,tsx}', 'electron/**/*.test.ts', 'bin/tui/**/*.test.ts'],
         // scripts/ contains standalone manual harnesses (they drive a live app
         // and call process.exit), not vitest suites.
         exclude: ['**/node_modules/**', 'scripts/**', 'community-api/**', 'community-web/**', 'relay-server/**', 'website/**', 'ios/**'],

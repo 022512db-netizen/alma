@@ -20,6 +20,7 @@ import path from 'node:path';
 import { App } from './App.js';
 import { api } from './api/client.js';
 import { supportsKittyGraphics } from './utils/kitty-graphics.js';
+import { withSynchronizedOutput } from './utils/synchronized-output.js';
 import chalk from 'chalk';
 
 // Injected at build time by esbuild (scripts/build-tui.ts)
@@ -152,8 +153,11 @@ async function main() {
     // Clear screen
     process.stdout.write('\x1b[2J\x1b[H');
 
+    // Ink repaints the whole screen once the UI is taller than the terminal;
+    // synchronized output keeps that clear + redraw from flashing (worst over SSH).
     const { waitUntilExit } = render(React.createElement(App, { version: appVersion, iconData }), {
         exitOnCtrlC: false,
+        stdout: process.stdout.isTTY ? withSynchronizedOutput(process.stdout) : process.stdout,
     });
 
     await waitUntilExit();
