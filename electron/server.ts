@@ -309,6 +309,7 @@ import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
 import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
+import { steeredPrompt } from './steerFold';
 import { IMAGE_INPUT_REJECTED, isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
@@ -23266,7 +23267,7 @@ Never:
                                     appendToActivePath: true,
                                 };
 
-                                currentModelMessages = [...currentModelMessages, ...responseMessages.messages, ...steerModelMessages];
+                                currentModelMessages = steeredPrompt(currentModelMessages, responseMessages.messages, steerModelMessages, isAcpProvider);
                                 capturedStreamError = null;
                                 console.log(`[Steering] folded ${steers.length} steering message(s) into thread ${threadId}; continuing turn`);
                                 continue;
