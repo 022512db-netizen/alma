@@ -394,7 +394,10 @@ struct ThreadsView: View {
                 .disabled(!app.status.isOnline)
             }
         }
-        .toolbar(removing: narrowBar ? .sidebarToggle : nil)
+        // The toggle steps out only while the list is on show, its place
+        // taken by the gear menu's Hide Sidebar. Hidden, the list's menu
+        // is gone with it, and the toggle is the only way back.
+        .toolbar(removing: narrowBar && columns != .detailOnly ? .sidebarToggle : nil)
         .topBand {
             // Chrome above the list: the layout switch, and while
             // refreshing, the spinner in the room it opens up. Pulling
