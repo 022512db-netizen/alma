@@ -121,7 +121,7 @@ final class SimulatorLiveModel {
                 }
                 attempt += 1
                 let delay = min(8.0, pow(1.6, Double(attempt - 1)))
-                let wait = Task { try? await Task.sleep(for: .seconds(delay)) }
+                let wait = Task { _ = try? await Task.sleep(for: .seconds(delay)) }
                 backoff = wait
                 await wait.value
                 backoff = nil
