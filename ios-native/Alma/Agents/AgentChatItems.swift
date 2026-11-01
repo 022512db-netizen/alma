@@ -337,7 +337,7 @@ struct SlashCommand: Equatable {
         args = m.2.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
     }
 
-    var symbol: String { name == "/loop" ? "repeat" : "command" }
+    var symbol: String { name == "/loop" ? "arrow.trianglehead.2.clockwise" : "command" }
     var kind: String? { name == "/loop" ? "Recurring" : nil }
 }
 
@@ -390,12 +390,12 @@ private struct CommandCard: View {
             withAnimation(Motion.snappy) { open.toggle() }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
+                    // A bare glyph in the card's own grey: a coloured tile
+                    // here read as a badge that belonged to something else.
                     Image(systemName: command.symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color(.systemBlue))
-                        .frame(width: 24, height: 24)
-                        .background(Color(.systemBlue).opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.Text.secondary)
                     Text(command.name)
                         .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                         .foregroundStyle(Theme.Text.primary)
