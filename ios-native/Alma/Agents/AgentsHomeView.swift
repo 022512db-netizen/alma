@@ -727,7 +727,7 @@ private struct NeedsYouCard: View {
                 .lineLimit(1)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            Text(snapshot.workspace(pane.workspaceID)?.label ?? "")
+            Text(detail)
                 .font(.caption2)
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
@@ -739,6 +739,12 @@ private struct NeedsYouCard: View {
         // feedback is the button style's.
         .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
         .contentShape(.rect(cornerRadius: 18, style: .continuous))
+    }
+
+    /// What the agent was doing (its latest turn, named by the Mac), else where it is.
+    private var detail: String {
+        if let turn = pane.turnTitle, !turn.isEmpty, turn != snapshot.name(of: pane) { return turn }
+        return snapshot.workspace(pane.workspaceID)?.label ?? ""
     }
 }
 
