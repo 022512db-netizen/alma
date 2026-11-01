@@ -257,7 +257,11 @@ extension AgentPaneView {
             }
             .animation(Motion.snappy, value: pane.agentStatus)
         }
-        .frame(maxWidth: 150)
+        // A phone's bar holds buttons either side, so the title keeps to
+        // the gap between them. With the bar along the side (iPhone Duo)
+        // the top strip holds the title alone, and an iPad's bar has room
+        // to spare: there a long name shows whole rather than cut short.
+        .frame(maxWidth: rail ? 560 : sizeClass == .regular ? 320 : 150)
     }
 }
 
