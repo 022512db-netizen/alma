@@ -295,9 +295,9 @@ struct ThreadsView: View {
         }
         .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
-        // A sidebar's bar has no room for the title beside its buttons: it
-        // was squeezed down to the road glyph, alone between them. The
-        // title goes in the band under the search field instead.
+        // A sidebar's bar has no room for the title beside its buttons:
+        // it was squeezed down to a lone road glyph floating between the
+        // glass groups. There the glyph joins the leading group instead.
         .routeTitle("Alma", menuShown: false, inHeading: split) { EmptyView() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -313,6 +313,13 @@ struct ThreadsView: View {
                 }
                 .accessibilityLabel("Control Computer")
                 .disabled(!app.status.isOnline)
+            }
+            if split, let route = app.shownRoute {
+                ToolbarItem(placement: .topBarLeading) {
+                    Image(systemName: route == .direct ? "wifi" : "globe")
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
+                }
             }
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -347,12 +354,6 @@ struct ThreadsView: View {
             // refreshing, the spinner in the room it opens up. Pulling
             // moves the list underneath, not this.
             VStack(spacing: 0) {
-                if split {
-                    RouteHeading(title: "Alma", menuShown: false) { EmptyView() }
-                        .padding(.horizontal, Theme.Spacing.gutter + 4)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
-                }
                 if app.threadsLoaded && !app.threads.isEmpty {
                     Picker("Layout", selection: $layout) {
                         ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
