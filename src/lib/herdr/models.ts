@@ -43,6 +43,11 @@ export interface HerdrPane {
     cwd: string | null;
     agent: string | null;
     title: string | null;
+    /**
+     * What the session's latest turn was about, named by the host's tool
+     * model. The terminal title is set once, from the session's first message.
+     */
+    turnTitle?: string | null;
     agentStatus: AgentStatus;
     sessionAgent: string | null;
     sessionKind: string | null;
@@ -91,6 +96,7 @@ function parsePane(j: Json): HerdrPane | null {
         cwd: str(j.cwd),
         agent: str(j.agent),
         title: str(j.terminal_title_stripped),
+        turnTitle: str(j.turn_title),
         agentStatus: agentStatus(j.agent_status),
         sessionAgent: str(j.agent_session?.agent),
         sessionKind: str(j.agent_session?.kind),
@@ -213,6 +219,12 @@ export function conversationTitle(s: HerdrSnapshot, p: HerdrPane): string {
     const title = p.title?.replace(/^[^\p{L}\p{N}]+/u, '').trim() ?? '';
     if (title && !GENERIC_TITLE.test(title)) return title;
     return tab ? tabDisplayName(tab) : paneDisplayName(p);
+}
+
+/** What the latest turn was about, when it says more than the row's title already does. */
+export function latestTask(p: HerdrPane, title: string): string | null {
+    const turn = p.turnTitle?.trim();
+    return turn && turn !== title ? turn : null;
 }
 
 /** Agents waiting on the user, most urgent first. */

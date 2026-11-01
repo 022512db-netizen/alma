@@ -19,6 +19,7 @@ import {
     AGENT_KINDS,
     findPane,
     findWorkspace,
+    latestTask,
     shortCwd,
     snapshotPanes,
     snapshotTabs,
@@ -1030,6 +1031,8 @@ function ConversationRow({
     const status = c.pane.agent ? c.pane.agentStatus : null;
     // What sits at the row's end, so a change of state crossfades rather than snaps.
     const accessory = status === 'blocked' || status === 'working' || status === 'done' ? status : 'time';
+    // The title is what the session began with; this line is what it is doing now.
+    const task = latestTask(c.pane, c.title);
     return (
         <ContextMenu>
             <ContextMenuTrigger asChild>
@@ -1039,7 +1042,9 @@ function ConversationRow({
                     onClick={onOpen}
                     title={[project, shortCwd(c.pane.cwd)].filter(Boolean).join(' · ') || undefined}
                     className={cn(
-                        'relative isolate flex h-[32px] shrink-0 items-center gap-[8px] rounded-[7px] px-[8px] text-left text-[13.5px] leading-[20px] transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.985]',
+                        'relative isolate flex shrink-0 items-center gap-[8px] rounded-[7px] px-[8px] text-left text-[13.5px] leading-[20px] transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.985]',
+                        // Two lines: the mark and the state stay on the title's line.
+                        task ? 'min-h-[32px] items-start py-[5px]' : 'h-[32px]',
                         active ? 'text-foreground' : 'text-foreground/[0.78] hover:bg-foreground/[0.035]'
                     )}
                 >
@@ -1048,8 +1053,16 @@ function ConversationRow({
                         <motion.span layoutId="herdr-active-row" transition={SPRING} className="absolute inset-0 -z-10 rounded-[7px] bg-foreground/[0.07]" />
                     )}
                     {/* Small and grey, in its colours only on the open tab: the title is what the row is about. */}
-                    <AgentMark agent={c.pane.sessionAgent ?? c.pane.agent} small muted={!active} className="transition-colors duration-200" />
-                    <span className={cn('min-w-0 flex-1 truncate text-left', c.unread && 'font-semibold text-foreground')}>{c.title}</span>
+                    <AgentMark
+                        agent={c.pane.sessionAgent ?? c.pane.agent}
+                        small
+                        muted={!active}
+                        className={cn('transition-colors duration-200', task && 'mt-[4.5px]')}
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col text-left">
+                        <span className={cn('truncate text-left', c.unread && 'font-semibold text-foreground')}>{c.title}</span>
+                        {task && <span className="truncate text-left text-[11.5px] leading-[15px] text-foreground/45">{task}</span>}
+                    </span>
                     {muted && <BellOff className="size-[12px] shrink-0 text-foreground/30" />}
                     <AnimatePresence initial={false} mode="popLayout">
                         <motion.span
@@ -1057,7 +1070,7 @@ function ConversationRow({
                             initial={{ opacity: 0, scale: 0.8 }}
                             animate={{ opacity: 1, scale: 1, transition: ENTER }}
                             exit={{ opacity: 0, scale: 0.8, transition: LEAVE }}
-                            className="flex shrink-0 items-center"
+                            className={cn('flex shrink-0 items-center', task && 'h-[20px]')}
                         >
                             {status === 'blocked' ? (
                                 <span className="flex items-center gap-[5px] text-[11.5px] text-foreground/55">
