@@ -308,6 +308,12 @@ private struct AgentChatView: View {
     @State private var model: AgentChatModel
     @State private var atBottom = true
     @State private var composerFocus = 0
+    /// The question just answered from the banner, which goes at once: the
+    /// agent moves on. It comes back if the agent still asks, with the next
+    /// question in line or this one when the answer didn't land.
+    @State private var answered: PendingPrompt?
+    /// Why the last answer didn't reach the Mac, for the banner coming back.
+    @State private var notSent: String?
     @State private var viewport: CGFloat = 0
     /// Bumped by the composer on each send.
     @State private var sentCount = 0
@@ -382,8 +388,17 @@ private struct AgentChatView: View {
                         agents.restartAgent(pane, thenPrompt: restart.thenPrompt)
                     }
                     .transition(.floatUp)
-                } else if pane.agentStatus == .blocked {
-                    AgentPromptBanner(agents: agents, pane: pane) { composerFocus += 1 }.transition(.floatUp)
+                } else if pane.agentStatus == .blocked && answered == nil {
+                    AgentPromptBanner(agents: agents, pane: pane, notSent: notSent) { prompt in
+                        notSent = nil
+                        withAnimation(Motion.snappy) { answered = prompt }
+                    } onNotSent: { reason in
+                        notSent = reason
+                        withAnimation(Motion.snappy) { answered = nil }
+                    } onChat: {
+                        composerFocus += 1
+                    }
+                    .transition(.floatUp)
                 } else if showsWorking || !subagents.isEmpty {
                     if subagentsShown && !subagents.isEmpty {
                         SubagentList(subagents: subagents) { openSubagent = $0 }
@@ -434,6 +449,8 @@ private struct AgentChatView: View {
             await model.run(backend)
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
+        .onChange(of: pane.agentStatus) { answered = nil }
+        .task(id: answered) { await watchAnswered() }
         .task(id: pane.agentStatus) { await readStatusLine() }
         .onChange(of: pane.agentStatus) { model.nudge() }
         .onChange(of: pane.sessionID) { model.nudge() }
@@ -476,6 +493,22 @@ private struct AgentChatView: View {
             .padding(.vertical, 2)
             .transition(.opacity)
         }
+    }
+
+    /// Brings the banner back while the agent still asks after an answer:
+    /// another question in line (a second subagent's, say), or the same one
+    /// still there a few seconds on. A change of status ends the wait.
+    private func watchAnswered() async {
+        guard let seen = answered else { return }
+        for _ in 0..<8 {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            guard let text = try? await agents.screen(pane, ansi: true) else { continue }
+            guard let now = PendingPrompt.parse(ANSIText.strip(text)) else { continue }
+            if !(now.isSameQuestion(as: seen) && now.context == seen.context) { break }
+        }
+        guard !Task.isCancelled else { return }
+        withAnimation(Motion.snappy) { answered = nil }
     }
 
     /// Claude Code thinks up its suggestion a moment after a turn ends, so
@@ -962,6 +995,12 @@ private struct AgentPromptBanner: View {
     @State private var editing: String?
     @State private var draft = ""
     @FocusState private var draftFocused: Bool
+    /// Why the answer before didn't reach the Mac.
+    var notSent: String?
+    /// A choice was made: the banner goes at once.
+    var onAnswer: (PendingPrompt) -> Void = { _ in }
+    /// The choice didn't go: the banner comes back, saying why if known.
+    var onNotSent: (String?) -> Void = { _ in }
     /// "Chat about this" was chosen: the composer takes over.
     var onChat: () -> Void = {}
 
@@ -1059,6 +1098,7 @@ private struct AgentPromptBanner: View {
         }
         .task(id: pane.agentStatus) {
             chosen = nil
+            if let notSent, failure == nil { failure = notSent }
             // The prompt may still be drawing when the status flips; read twice.
             for _ in 0..<2 {
                 await reread()
@@ -1093,20 +1133,18 @@ private struct AgentPromptBanner: View {
                 await reread()
             }
         } else {
-            // Shown as chosen at once; a press that doesn't reach the Mac
-            // takes the choice back and says so.
+            // Gone at once, as the agent moves on; a press that doesn't
+            // reach the Mac brings the question back and says so.
             withAnimation(Motion.bouncy) { chosen = option.number }
+            onAnswer(seen)
             Task {
-                guard let now = await confirm(seen) else { return }
+                guard let now = await confirm(seen) else { return onNotSent(nil) }
                 do {
                     try await press(option.number, row: now.row(ofOption: index), in: now)
                     if option.label.hasPrefix("Chat about this") { onChat() }
                 } catch {
-                    withAnimation(Motion.snappy) {
-                        chosen = nil
-                        failure = error.localizedDescription
-                    }
                     Haptics.notify(.error)
+                    onNotSent(error.localizedDescription)
                 }
             }
         }
