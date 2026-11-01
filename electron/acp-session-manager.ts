@@ -67,6 +67,7 @@ export interface ACPAvailableCommand {
  * Type for session update notifications from ACP protocol
  */
 interface ACPSessionUpdateNotification {
+    sessionId?: string;
     update: {
         sessionUpdate: string;
         availableCommands?: ACPAvailableCommand[];
@@ -236,6 +237,10 @@ class ACPSessionManager {
     // notifications (forwarded by acp-extension-claude; Zed's claude-code-acp drops it).
     // The stream layer reads this to nest subagent tool calls under their Task.
     private acpToolParents: Map<string, string> = new Map();
+    // Parent Task tool call id → the ACP session it ran in (= the Claude session id),
+    // so the stream layer can read that subagent's transcript for its text and
+    // thinking, which acp-extension-claude does not forward (Discord: ferock).
+    private acpTaskSessions: Map<string, string> = new Map();
     // Task tool call ids whose result was an ASYNC agent launch
     // (`_meta.claudeCode.toolResponse.isAsync === true`). The Task tool completes
     // immediately ("Async agent launched"), but the agent keeps working in the
@@ -319,6 +324,12 @@ class ACPSessionManager {
                                 this.acpToolParents.clear();
                             }
                             this.acpToolParents.set(toolCallId, parentToolUseId);
+                            if (typeof params?.sessionId === 'string' && params.sessionId) {
+                                if (this.acpTaskSessions.size > 5000) {
+                                    this.acpTaskSessions.clear();
+                                }
+                                this.acpTaskSessions.set(parentToolUseId, params.sessionId);
+                            }
                         }
                         // Async agent launch marker: the Task's tool result reports
                         // isAsync=true when the agent was detached to the background.
@@ -985,6 +996,11 @@ class ACPSessionManager {
      */
     getAcpToolParent(toolCallId: string): string | undefined {
         return this.acpToolParents.get(toolCallId);
+    }
+
+    /** The ACP (= Claude) session a subagent's Task tool call ran in, once one of its calls arrived. */
+    getAcpTaskSession(taskToolCallId: string): string | undefined {
+        return this.acpTaskSessions.get(taskToolCallId);
     }
 
     /**

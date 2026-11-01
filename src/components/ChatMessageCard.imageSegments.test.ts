@@ -77,3 +77,24 @@ describe('groupPartsForRendering — image tool results', () => {
         expect(activityToolIds(parts)).toEqual([['a', 'b']]);
     });
 });
+
+// Discord (ferock): an ACP subagent's thinking and text (read from its Claude
+// Code transcript, tagged with the Task) belong inside the Task card, not in
+// the main reply.
+describe('groupPartsForRendering — ACP subagent words', () => {
+    it('nests text and reasoning tagged with a Task under that Task', () => {
+        const parts = [
+            tool('Task', 'task-1'),
+            { type: 'reasoning', text: 'Check the backend first.', parentToolCallId: 'task-1' },
+            { ...tool('Bash', 'bash-1', 'ok'), parentToolCallId: 'task-1' },
+            { type: 'text', text: 'Deployed.', parentToolCallId: 'task-1' },
+            { type: 'text', text: 'All done.' },
+        ] as unknown as Parts;
+        const { groups, acpChildrenByTask } = groupPartsForRendering(parts);
+        expect(acpChildrenByTask.get('task-1')?.map(c => c.part.type)).toEqual(['reasoning', 'tool-Bash', 'text']);
+        const flat = JSON.stringify(groups);
+        expect(flat).not.toContain('Check the backend first.');
+        expect(flat).not.toContain('Deployed.');
+        expect(flat).toContain('All done.');
+    });
+});

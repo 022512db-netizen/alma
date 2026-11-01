@@ -356,6 +356,7 @@ function getPartToolCallId(part: unknown): string | undefined {
 function buildAcpChildMap(parts: NonNullable<ChatMessage['message']['parts']>): {
     acpChildrenByTask: AcpChildrenByTask;
     childToolCallIds: Set<string>;
+    childPartIndexes: Set<number>;
 } {
     const taskToolCallIds = new Set<string>();
     for (const part of parts) {
@@ -368,19 +369,24 @@ function buildAcpChildMap(parts: NonNullable<ChatMessage['message']['parts']>): 
     }
     const acpChildrenByTask: AcpChildrenByTask = new Map();
     const childToolCallIds = new Set<string>();
+    const childPartIndexes = new Set<number>();
     parts.forEach((part, index) => {
-        if (!(isToolUIPart(part) || isDynamicToolPart(part))) return;
+        // The subagent's own text and thinking, read from its transcript on the
+        // server (acp-extension-claude forwards only its tool calls).
+        const subagentWords = isRecord(part) && (part.type === 'text' || part.type === 'reasoning');
+        if (!(isToolUIPart(part) || isDynamicToolPart(part) || subagentWords)) return;
         const parentId = (part as { parentToolCallId?: unknown }).parentToolCallId;
         // Only nest when the parent Task is actually present in this message.
         if (typeof parentId === 'string' && parentId && taskToolCallIds.has(parentId)) {
-            const id = getPartToolCallId(part);
+            const id = subagentWords ? undefined : getPartToolCallId(part);
             if (id) childToolCallIds.add(id);
+            childPartIndexes.add(index);
             const arr = acpChildrenByTask.get(parentId) ?? [];
             arr.push({ part: part as UIPart, index });
             acpChildrenByTask.set(parentId, arr);
         }
     });
-    return { acpChildrenByTask, childToolCallIds };
+    return { acpChildrenByTask, childToolCallIds, childPartIndexes };
 }
 
 /** Wrap ACP subagent child tool parts as a synthetic subagent message for TaskToolBlock. */
@@ -441,7 +447,7 @@ export function groupPartsForRendering(originalParts: NonNullable<ChatMessage['m
     acpChildrenByTask: AcpChildrenByTask;
 } {
     const parts = parseThinkTags(originalParts);
-    const { acpChildrenByTask, childToolCallIds } = buildAcpChildMap(parts);
+    const { acpChildrenByTask, childToolCallIds, childPartIndexes } = buildAcpChildMap(parts);
     const groups: GroupedPart[] = [];
     // The open activity segment: consecutive reasoning + plain tool calls fold
     // into one segment; any other part type closes it.
@@ -464,7 +470,7 @@ export function groupPartsForRendering(originalParts: NonNullable<ChatMessage['m
         // ACP subagent child tool parts render nested inside their Task card, so skip
         // them here — they must not form their own top-level group / single tool.
         const partToolCallId = isToolUIPart(part) || isDynamicToolPart(part) ? getPartToolCallId(part) : undefined;
-        if (partToolCallId && childToolCallIds.has(partToolCallId)) {
+        if ((partToolCallId && childToolCallIds.has(partToolCallId)) || childPartIndexes.has(i)) {
             i++;
             continue;
         }

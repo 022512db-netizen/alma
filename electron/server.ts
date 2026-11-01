@@ -382,6 +382,7 @@ import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
 import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
+import { SubagentTranscriptReader } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
     shouldCompact,
@@ -1927,6 +1928,31 @@ async function* processACPFullStream(
         }
     };
 
+    // ACP subagent text and thinking: acp-extension-claude forwards only a subagent's
+    // tool calls, so the Task card showed tools and nothing else (Discord: ferock).
+    // Read them from the subagent's Claude Code transcript and add them as parts
+    // tagged with the Task, which the UI nests like the child tool calls.
+    const subagentReaders = new Map<string, SubagentTranscriptReader>();
+    const syncSubagentText = (taskToolCallId: string | undefined): boolean => {
+        if (!taskToolCallId) return false;
+        let reader = subagentReaders.get(taskToolCallId);
+        if (!reader) {
+            const sessionId = acpSessionManager.getAcpTaskSession(taskToolCallId);
+            if (!sessionId) return false;
+            reader = new SubagentTranscriptReader(sessionId, taskToolCallId);
+            subagentReaders.set(taskToolCallId, reader);
+        }
+        const blocks = reader.read();
+        if (blocks.length === 0) return false;
+        // Parts land before the live text/reasoning, so close those first.
+        flushCurrentText();
+        flushCurrentReasoning();
+        for (const block of blocks) {
+            parts.push({ type: block.type, text: block.text, state: 'done', parentToolCallId: taskToolCallId } as unknown as UIPart);
+        }
+        return true;
+    };
+
     try {
         for await (const part of resilientAsyncIterable(fullStream, options?.onError)) {
             switch (part.type) {
@@ -2031,6 +2057,8 @@ async function* processACPFullStream(
                     // nest it. May not be known yet for background agents — applyAcpParent()
                     // backfills it on later events.
                     const acpParentToolCallId = acpSessionManager.getAcpToolParent(part.id);
+                    // What the subagent said before this call goes above it.
+                    syncSubagentText(acpParentToolCallId);
 
                     const toolPartIndex = parts.length;
                     parts.push({
@@ -2145,6 +2173,10 @@ async function* processACPFullStream(
                     }
                     if (tool) {
                         applyAcpParent(tool);
+                        // A Task's result closes its subagent: take its last words first.
+                        if (tool.originalPartId) syncSubagentText(tool.originalPartId);
+                        // A child call's result: keep a long subagent's card current.
+                        else if (tool.parentToolCallId) syncSubagentText(tool.parentToolCallId);
                         // AI SDK uses 'output' for tool results
                         const toolOutput = (part as any).output ?? (part as any).result;
                         tool.output = toolOutput;
@@ -2229,6 +2261,8 @@ async function* processACPFullStream(
         // Final flush
         flushCurrentText();
         flushCurrentReasoning();
+        // Background subagents finish after their Task's result.
+        for (const taskToolCallId of subagentReaders.keys()) syncSubagentText(taskToolCallId);
 
         // Fix any tool parts stuck in input-streaming or input-available state.
         // For ACP provider-executed tools (e.g. codex-acp on Windows), the ACP SDK
