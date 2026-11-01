@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { subscribeAnimationClock } from '@/lib/animationClock';
 import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -8,28 +9,33 @@ import { cn } from '@/lib/utils';
 // spinner from bobbing vertically and makes any two instances line up perfectly,
 // unlike the sparse ⠋⠙⠹… variant whose few lit dots drift up and down per frame.
 const FRAMES = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
-const FRAME_MS = 80;
 
-// One shared ticker drives every visible indicator so they stay in phase and we
-// never spin up a timer per thread row.
+// Every indicator reads the frame from the time on Alma's shared animation
+// clock, so they stay in phase with each other and with the orbs and shimmer
+// labels: a sidebar full of working threads plus a "Thinking…" turn draws one
+// frame per clock tick, not one per independent timer (lib/animationClock).
+// The glyph advances on every other tick: ~80-100 ms a frame, at an even
+// cadence whatever the display's refresh rate.
 let frame = 0;
+let ticks = 0;
 const listeners = new Set<() => void>();
-let timer: ReturnType<typeof setInterval> | null = null;
+let unsubscribeClock: (() => void) | null = null;
 
 function subscribe(onChange: () => void) {
     listeners.add(onChange);
-    if (!timer) {
-        timer = setInterval(() => {
-            frame = (frame + 1) % FRAMES.length;
-            listeners.forEach(l => l());
-        }, FRAME_MS);
-    }
+    unsubscribeClock ??= subscribeAnimationClock(() => {
+        ticks += 1;
+        if (ticks % 2 !== 0) return;
+        frame = (frame + 1) % FRAMES.length;
+        listeners.forEach(l => l());
+    });
     return () => {
         listeners.delete(onChange);
-        if (listeners.size === 0 && timer) {
-            clearInterval(timer);
-            timer = null;
+        if (listeners.size === 0 && unsubscribeClock) {
+            unsubscribeClock();
+            unsubscribeClock = null;
             frame = 0;
+            ticks = 0;
         }
     };
 }

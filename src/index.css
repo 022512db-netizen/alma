@@ -1075,6 +1075,15 @@
     animation: shimmerTextSweep 2s steps(48, end) infinite;
 }
 
+/* While Alma's shared animation clock runs (an orb or working spinner is on
+   screen), the clock writes --shimmer-x on every active label on its own ticks
+   instead, so shimmer, orbs and spinner all land on the same frames rather
+   than each forcing frames of its own (src/lib/animationClock.ts). */
+.alma-animation-clock .shimmer-text.shimmer-text-active {
+    animation: none;
+    background-position: var(--shimmer-x, -100%) 0;
+}
+
 /* Subtle loading indicator for ThreadTitle when shimmer is disabled.
  * Preserves original text color (no gray flash) and only pulses opacity. */
 @keyframes threadTitleThinking {

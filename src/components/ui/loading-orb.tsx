@@ -1,4 +1,7 @@
-import { ThinkingOrb, type OrbState } from 'thinking-orbs';
+import { useContext, useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { MODE_DRAWS, resolvePreset, type OrbState } from 'thinking-orbs';
+import { ThemeContext } from '@/contexts/theme-context';
+import { subscribeAnimationClock } from '@/lib/animationClock';
 import { cn } from '@/lib/utils';
 
 /**
@@ -63,17 +66,92 @@ export interface LoadingOrbProps {
     className?: string;
 }
 
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+const subscribeReducedMotion = (onChange: () => void) => {
+    if (typeof matchMedia === 'undefined') return () => {};
+    const query = matchMedia(REDUCED_MOTION_QUERY);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+};
+const getReducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia(REDUCED_MOTION_QUERY).matches;
+
 /**
- * The orb reads its ink from the `dark`/`light` root class ThemeContext
- * already sets, so it needs no colour wiring; the opacity here is what settles
- * it to the muted weight of the label it sits next to.
+ * thinking-orbs' artwork, drawn on Alma's shared animation clock.
+ *
+ * The library's own <ThinkingOrb> redraws its canvas on every animation
+ * frame, which kept the whole window drawing at the display's full rate for
+ * as long as an orb was on screen — the whole "Thinking…" wait, measured at
+ * 60 frames/s and ~11% GPU-process CPU, and on macOS every one of those
+ * frames is a WindowServer re-composite. The painters and tuned presets are
+ * the library's (MODE_DRAWS / resolvePreset); only the scheduling is ours:
+ * ≤25 fps, in phase with the shimmer labels and the sidebar spinner, so all
+ * of them together cost one frame per tick (see lib/animationClock).
+ *
+ * Like the library it pauses while scrolled out of view, and holds a single
+ * still frame under reduced motion.
+ */
+function ClockedOrb({ state, size, className, style, label }: { state: OrbState; size: 20 | 64; className?: string; style?: CSSProperties; label?: string }) {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    // ThemeContext already stamps the root class the library would have
+    // watched for with a document-wide MutationObserver per orb.
+    const effectiveTheme = useContext(ThemeContext)?.effectiveTheme;
+    const dark = effectiveTheme ? effectiveTheme === 'dark' : typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+    const reducedMotion = useSyncExternalStore(subscribeReducedMotion, getReducedMotion, () => false);
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const dpr = Math.min(2, (typeof devicePixelRatio !== 'undefined' && devicePixelRatio) || 1);
+        canvas.width = Math.round(size * dpr);
+        canvas.height = Math.round(size * dpr);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const { mode, speed, opts } = resolvePreset(state, size);
+        const paint = MODE_DRAWS[mode];
+        const draw = (t: number) => {
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, size, size);
+            paint(ctx, size, t, dark, opts);
+        };
+        if (reducedMotion) {
+            draw(0.6);
+            return;
+        }
+        draw((performance.now() / 1000) * speed);
+
+        let unsubscribe: (() => void) | null = null;
+        const run = () => {
+            unsubscribe ??= subscribeAnimationClock(now => draw((now / 1000) * speed));
+        };
+        const pause = () => {
+            unsubscribe?.();
+            unsubscribe = null;
+        };
+        if (typeof IntersectionObserver === 'undefined') {
+            run();
+            return pause;
+        }
+        const observer = new IntersectionObserver(([entry]) => (entry?.isIntersecting ? run() : pause()));
+        observer.observe(canvas);
+        return () => {
+            pause();
+            observer.disconnect();
+        };
+    }, [state, size, dark, reducedMotion]);
+
+    return <canvas ref={canvasRef} role="img" aria-label={label} className={className} style={{ width: size, height: size, display: 'block', ...style }} />;
+}
+
+/**
+ * The orb reads its ink from ThemeContext's effective theme; the opacity here
+ * is what settles it to the muted weight of the label it sits next to.
  */
 export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: LoadingOrbProps) => (
-    <ThinkingOrb
+    <ClockedOrb
         state={ORB_BY_KIND[kind]}
         size={size}
         className={cn('shrink-0 opacity-80', className)}
-        aria-label={label}
+        label={label}
         style={cssSize ? { width: cssSize, height: cssSize } : undefined}
     />
 );
