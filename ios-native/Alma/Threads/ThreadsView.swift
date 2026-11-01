@@ -124,6 +124,10 @@ struct ThreadsView: View {
     /// upright is regular width at under 700 points, where a full-width
     /// list would leave the page half the screen.
     @State private var width: CGFloat = 1024
+    /// A sidebar with no room for all five buttons (an open iPhone Duo's,
+    /// an iPad mini's): past that the bar folds
+    /// them all, the Agents button with them, into one "…" menu.
+    private var narrowBar: Bool { split && listWidth < 330 }
     private var listWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded()) : 340 }
     /// Whether the list is showing. Held here: left to itself, the split
     /// view hid the sidebar on every pick and then slid it straight back.
@@ -298,21 +302,41 @@ struct ThreadsView: View {
         // A sidebar's bar has no room for the title beside its buttons:
         // the clipped title pushed its road glyph off centre. There the
         // glyph alone is the title, a small hint between the groups.
-        .routeTitle("Alma", menuShown: false, glyphOnly: split) { EmptyView() }
+        .routeTitle("Alma", menuShown: false, inHeading: narrowBar, glyphOnly: split && !narrowBar) { EmptyView() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { showSettings = true } label: { Image(systemName: "gearshape") }
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    Haptics.selection()
-                    desktop = ScreenLiveModel(app: app)
-                } label: {
-                    Image(systemName: "display")
+            if narrowBar {
+                // Settings and the computer share one menu, so the Agents
+                // and new-chat buttons keep their place in the bar.
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                        Button {
+                            Haptics.selection()
+                            desktop = ScreenLiveModel(app: app)
+                        } label: {
+                            Label("Control Computer", systemImage: "display")
+                        }
+                        .disabled(!app.status.isOnline)
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
                 }
-                .accessibilityLabel("Control Computer")
-                .disabled(!app.status.isOnline)
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        Haptics.selection()
+                        desktop = ScreenLiveModel(app: app)
+                    } label: {
+                        Image(systemName: "display")
+                    }
+                    .accessibilityLabel("Control Computer")
+                    .disabled(!app.status.isOnline)
+                }
             }
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
