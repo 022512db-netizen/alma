@@ -101,12 +101,12 @@ struct RouteBadge: ViewModifier {
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .bottomTrailing) {
+        content.overlay(alignment: .topTrailing) {
             if let route = app.shownRoute {
                 Image(systemName: route == .direct ? "wifi" : "globe")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.secondary)
-                    .offset(x: 5, y: 4)
+                    .offset(x: 5, y: -4)
                     .transition(.opacity)
                     .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
             }
