@@ -22,7 +22,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RELAY_PORT = 18796;
 const BACKEND_PORT = 23199;
 const SECRET = randomBytes(32).toString('hex');
-const WRANGLER = path.join(process.env.HOME, '.npm/_npx/32026684e21afda6/node_modules/wrangler/bin/wrangler.js');
+const WRANGLER = path.join(ROOT, 'relay-server', 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 
 let failures = 0;
 const check = (name, ok, detail = '') => {

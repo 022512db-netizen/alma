@@ -1,12 +1,12 @@
 // Mobile Relay client — the desktop side of the Alma mobile relay tunnel.
 //
-// Dials OUT to a self-hosted relay server (relay-server/ in this repo) over
+// Dials OUT to a relay server (alma-relay, github.com/yetone/alma-relay) over
 // WebSocket and registers with sha256(connectCode). The relay then forwards
 // HTTP requests, SSE streams, and WebSocket connections from the mobile app
 // to the local Express API server (127.0.0.1:<port>) through this socket, so
 // the desktop needs no open inbound ports.
 //
-// Wire protocol: see relay-server/index.mjs — this file is its mirror image.
+// Wire protocol: see docs/PROTOCOL.md in alma-relay — this file is its mirror image.
 
 import { createHash, randomBytes } from 'crypto';
 import WebSocket from 'ws';

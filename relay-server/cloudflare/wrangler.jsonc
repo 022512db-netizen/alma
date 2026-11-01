@@ -1,22 +1,25 @@
 {
-    "$schema": "https://unpkg.com/wrangler/config-schema.json",
+    "$schema": "../node_modules/wrangler/config-schema.json",
     "name": "alma-relay",
-    "main": "src/index.mjs",
+    // The worker is alma-relay's, pinned in ../package.json. This file only
+    // holds what is particular to relay.alma.now.
+    "main": "../node_modules/alma-relay/cloudflare/worker.mjs",
     "compatibility_date": "2026-06-01",
+    // Lets a phone hanging up cancel the request on the desktop.
+    "compatibility_flags": ["enable_request_signal", "request_signal_passthrough"],
     "durable_objects": {
         "bindings": [{ "name": "TUNNEL", "class_name": "TunnelDO" }]
     },
     "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TunnelDO"] }],
     "routes": [{ "pattern": "relay.alma.now", "custom_domain": true }],
-    // APNs (phone notifications): the bundle id the push is addressed to.
-    // The signing key, its id and the team id are secrets:
-    //   wrangler secret put APNS_KEY < AuthKey_XXXX.p8
-    //   wrangler secret put APNS_KEY_ID   (e.g. XXXXXXXXXX)
-    //   wrangler secret put APNS_TEAM_ID  (e.g. YYYYYYYYYY)
-    // TURN for the phone<->desktop WebRTC browser stream: coturn on the user's
-    // VPS; the shared static-auth-secret is a secret:
-    //   wrangler secret put TURN_SECRET
+    // Secrets (wrangler secret put):
+    //   RELAY_TOKEN_SECRET  shared with community-api; desktops need an Alma account token
+    //   APNS_KEY < AuthKey_XXXX.p8, APNS_KEY_ID, APNS_TEAM_ID   phone notifications
+    //   TURN_SECRET         coturn static-auth-secret on the VPS
     "vars": {
+        // Phones are mostly in Asia; tunnels are `apac:<hash>` Durable Objects.
+        "LOCATION_HINT": "apac",
+        "RELAY_TOKEN_MESSAGE": "Sign in with your Alma account to use this relay",
         "APNS_TOPIC": "me.yetone.alma",
         "TURN_URLS": "stun:104.194.93.45:3478,turn:104.194.93.45:3478?transport=udp,turn:104.194.93.45:3478?transport=tcp"
     },

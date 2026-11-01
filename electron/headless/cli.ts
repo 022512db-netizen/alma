@@ -217,7 +217,7 @@ export async function runPair(options: CliOptions, print: Print = console.log): 
             print('  2. Generate a token and copy it.');
             print('  3. Run:  alma-server pair --token <token>');
             print();
-            print(`Running your own relay instead? Use --relay <url> (see relay-server/ in the Alma repo).`);
+            print(`Running your own relay instead? Use --relay <url> (see https://github.com/yetone/alma-relay).`);
             return 2;
         }
 
