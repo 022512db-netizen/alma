@@ -53,6 +53,18 @@ targets:
       - package: SwiftTerm
       - package: SherpaOnnx
         product: SherpaOnnxC
+    # A Release build from an SDK older than iOS 27 runs letterboxed in a
+    # phone-sized window on iPhone Duo's inner display: refuse to make one,
+    # whoever archives and however. ~/.local/share/alma-tf/tf.sh archives
+    # with Xcode 27 on mac1.
+    preBuildScripts:
+      - name: Require the iOS 27 SDK for Release
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = Release ] && [ "$PLATFORM_NAME" = iphoneos ] && [ "${SDK_VERSION%%.*}" -lt 27 ]; then
+            echo "error: Release builds need the iOS 27 SDK; this is iOS $SDK_VERSION, which letterboxes the app on iPhone Duo. Archive with Xcode 27 (~/.local/share/alma-tf/tf.sh does)."
+            exit 1
+          fi
     info:
       path: Alma/Info.plist
       properties:
