@@ -6,7 +6,7 @@ import { spawn } from 'child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
-import { HerdrCoreSource, isCoreCall, parseEtime, rawKeys, seenTerminals } from './core-source';
+import { HerdrCoreSource, claudeArg, isClaudeCommand, isCoreCall, parseEtime, parsePs, rawKeys, seenTerminals, type ProcessInfo } from './core-source';
 
 const home = os.homedir();
 
@@ -105,6 +105,21 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(fg(['/Users/me/.local/share/claude/versions/2.1.312', '--resume']))).toBe('claude');
         expect(coreAgentOf(fg(['npx', 'prettier', 'claude']))).toBeNull();
         expect(coreAgentOf(fg(['vim', 'claude.md']))).toBeNull();
+    });
+
+    it('knows the agent happy or Claude Code Router runs, and not their other commands', () => {
+        const fg = (argv: string[]) => term('t1', { foreground: { pid: 1, name: path.basename(argv[0]), argv } });
+        expect(coreAgentOf(fg(['happy']))).toBe('claude');
+        expect(coreAgentOf(fg(['happy', '--yolo']))).toBe('claude');
+        expect(coreAgentOf(fg(['happy', 'codex']))).toBe('codex');
+        expect(coreAgentOf(fg(['happy', 'daemon', 'start']))).toBeNull();
+        expect(coreAgentOf(fg(['node', '/opt/lib/node_modules/happy-coder/bin/happy.mjs']))).toBe('claude');
+        expect(coreAgentOf(fg(['npx', 'happy-coder']))).toBe('claude');
+        expect(coreAgentOf(fg(['node', '/opt/happy-coder/scripts/claude_local_launcher.cjs', '--session-id', 'abc']))).toBe('claude');
+        expect(coreAgentOf(fg(['ccr', 'code']))).toBe('claude');
+        expect(coreAgentOf(fg(['ccr', 'status']))).toBeNull();
+        expect(coreAgentOf(fg(['node', '/opt/lib/node_modules/@musistudio/claude-code-router/dist/main/cli.js', 'code']))).toBe('claude');
+        expect(coreAgentOf(fg(['node', '/opt/lib/node_modules/@musistudio/claude-code-router/dist/main/cli.js', 'ui']))).toBeNull();
     });
 
     it("draws Herdr.app's window as herdr's workspaces, tabs and panes", () => {
@@ -334,6 +349,94 @@ describe('HerdrCoreSource', () => {
         }
     });
 
+    describe('a Claude under a wrapper', () => {
+        let procs: Map<number, ProcessInfo>;
+        const now = Date.now();
+        const proc = (pid: number, ppid: number, command: string, age = 10_000) => procs.set(pid, { ppid, start: now - age, command });
+        const wrapper = (address: string, pid: number, argv: string[]) =>
+            term(address, { labels: { 'herdr.space': 'sp1' }, foreground: { pid, name: path.basename(argv[0]), argv, cwd: '/work/app' } });
+        const snapshotSoon = async (check: (snap: Awaited<ReturnType<HerdrCoreSource['snapshot']>>) => void) =>
+            vi.waitFor(async () => check(await source.snapshot()), { timeout: 2_000, interval: 50 });
+
+        beforeEach(() => {
+            procs = new Map();
+            source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                home: dir,
+                appSocket: path.join(dir, 'app.sock'),
+                claudeConfigDirs: () => [],
+                processes: async () => new Map(procs),
+            });
+        });
+
+        it("is Claude, in the session it was started in, under a wrapper hc doesn't know", async () => {
+            proc(100, 1, 'my-claude-wrapper');
+            proc(101, 100, '/usr/local/bin/claude --session-id 1234abcd-0000-4000-8000-000000000001');
+            core.terminals.set('t1', wrapper('t1', 100, ['my-claude-wrapper']));
+            core.terminals.set('t2', wrapper('t2', 200, ['my-other-tool']));
+            proc(200, 1, 'my-other-tool');
+            proc(201, 200, 'grep claude');
+            await snapshotSoon(snap =>
+                expect(snap.panes).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            pane_id: 'hc:t1',
+                            agent: 'claude',
+                            agent_session: { agent: 'claude', kind: 'id', value: '1234abcd-0000-4000-8000-000000000001' },
+                        }),
+                        expect.objectContaining({ pane_id: 'hc:t2', agent: null, agent_session: null }),
+                    ])
+                )
+            );
+        });
+
+        it("follows happy's phone-driven Claude, which writes no session file, by its newest transcript, and keeps it between turns", async () => {
+            const project = path.join(dir, '.claude', 'projects', '-work-app');
+            fs.mkdirSync(project, { recursive: true });
+            const old = path.join(project, 'old12345-0000.jsonl');
+            fs.writeFileSync(old, '{}\n');
+            fs.utimesSync(old, new Date(now - 3_600_000), new Date(now - 3_600_000));
+            fs.writeFileSync(path.join(project, 'new12345-0000.jsonl'), '{}\n');
+            proc(300, 1, 'node /opt/lib/node_modules/happy-coder/bin/happy.mjs');
+            proc(301, 300, 'node /opt/lib/node_modules/@anthropic-ai/claude-code/cli.js -p --output-format stream-json --verbose');
+            core.terminals.set('t1', wrapper('t1', 300, ['node', '/opt/lib/node_modules/happy-coder/bin/happy.mjs']));
+            const expected = expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'new12345-0000' } });
+            await snapshotSoon(snap => expect(snap.panes).toEqual([expected]));
+            // Between turns happy runs no Claude.
+            procs.delete(301);
+            (source as unknown as { processesAsked: number }).processesAsked = 0;
+            await source.snapshot();
+            await snapshotSoon(snap => expect(snap.panes).toEqual([expected]));
+        });
+
+        it('reads ccr code’s Claude from the config folder ccr gives it', async () => {
+            const ccrDir = path.join(dir, 'ccr-profile', '.claude');
+            fs.mkdirSync(path.join(ccrDir, 'sessions'), { recursive: true });
+            const child = spawn('sleep', ['30'], { stdio: 'ignore' });
+            try {
+                fs.writeFileSync(
+                    path.join(ccrDir, 'sessions', `${child.pid}.json`),
+                    JSON.stringify({ pid: child.pid, sessionId: 'ccr12345-0000', cwd: '/work/app' })
+                );
+                source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                    home: dir,
+                    appSocket: path.join(dir, 'app.sock'),
+                    claudeConfigDirs: () => [ccrDir],
+                    processes: async () => new Map(procs),
+                });
+                proc(400, 1, 'ccr code');
+                proc(child.pid!, 400, 'claude');
+                core.terminals.set('t1', wrapper('t1', 400, ['ccr', 'code']));
+                await snapshotSoon(snap =>
+                    expect(snap.panes).toEqual([
+                        expect.objectContaining({ pane_id: 'hc:t1', agent: 'claude', agent_session: { agent: 'claude', kind: 'id', value: 'ccr12345-0000' } }),
+                    ])
+                );
+            } finally {
+                child.kill();
+            }
+        });
+    });
+
     it('checks a Codex session label an older Alma wrote once more, and replaces it when wrong (Discord: mars_chat)', async () => {
         const asked: (string | null | undefined)[][] = [];
         const codex = {
@@ -492,6 +595,31 @@ describe('seenTerminals', () => {
     it("reads Herdr.app's attention notes", () => {
         expect([...seenTerminals({ attention: { t1: { seen: true }, t2: { seen: false }, t3: null } })]).toEqual(['t1']);
         expect(seenTerminals(null).size).toBe(0);
+    });
+});
+
+describe('Claude processes', () => {
+    it('knows Claude Code by its program, not by what a program is given', () => {
+        expect(isClaudeCommand('/usr/local/bin/claude --resume')).toBe(true);
+        expect(isClaudeCommand('claude')).toBe(true);
+        expect(isClaudeCommand('/Users/me/.local/share/claude/versions/2.1.312')).toBe(true);
+        expect(isClaudeCommand('node /opt/@anthropic-ai/claude-code/cli.js -p')).toBe(true);
+        expect(isClaudeCommand('node /opt/happy-coder/scripts/claude_remote_launcher.cjs')).toBe(true);
+        expect(isClaudeCommand('grep claude')).toBe(false);
+        expect(isClaudeCommand('vim /Users/me/.claude/settings.json')).toBe(false);
+        expect(isClaudeCommand('node /opt/claude-code-router/dist/main/cli.js code')).toBe(false);
+    });
+
+    it('reads the session a Claude was started in', () => {
+        expect(claudeArg('claude --session-id 1234abcd-0000 --verbose', '--session-id')).toBe('1234abcd-0000');
+        expect(claudeArg('claude --resume=1234abcd-0000', '--resume')).toBe('1234abcd-0000');
+        expect(claudeArg('claude --resume', '--resume')).toBeNull();
+    });
+
+    it("reads ps's process table", () => {
+        const procs = parsePs('    1     0 10-01:00:00 /sbin/launchd\n  420     1    00:05 /usr/local/bin/claude --resume x\nbad line\n', 1_000_000);
+        expect(procs.get(420)).toEqual({ ppid: 1, start: 995_000, command: '/usr/local/bin/claude --resume x' });
+        expect(procs.size).toBe(2);
     });
 });
 

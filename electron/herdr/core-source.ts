@@ -127,6 +127,54 @@ export interface CoreSourceOptions {
     codex?: Pick<CodexSessionFinder, 'find'>;
     /** Claude config folders besides CLAUDE_CONFIG_DIR and ~/.claude; by default those of the Claude processes running. */
     claudeConfigDirs?: () => string[];
+    /** The processes running; by default from `ps`. */
+    processes?: () => Promise<Map<number, ProcessInfo>>;
+}
+
+export interface ProcessInfo {
+    ppid: number;
+    /** When it started, in ms. */
+    start: number;
+    command: string;
+}
+
+/**
+ * Whether a command line is Claude Code's: claude itself, its npm package
+ * or native install, or happy's launchers, run directly or by a runtime.
+ * Only the program and its script count, not what they are given.
+ */
+export function isClaudeCommand(command: string): boolean {
+    const [first = '', second = ''] = command.trim().split(/\s+/);
+    const looks = (word: string) =>
+        /^claude(?:\.exe)?$/.test(path.basename(word)) ||
+        /@anthropic-ai[\\/]claude-code[\\/]|[\\/]claude[\\/]versions[\\/][^\\/]+$|claude_(?:local|remote)_launcher\.cjs$/.test(word);
+    return looks(first) || (/^(node|bun|deno)(?:\.exe)?$/.test(path.basename(first)) && looks(second));
+}
+
+/** The value after `flag` in a Claude command line, when it is a session id. */
+export function claudeArg(command: string, flag: string): string | null {
+    const m = new RegExp(`(?:^|\\s)${flag}(?:=|\\s+)([0-9a-fA-F-]{8,80})(?:\\s|$)`).exec(command);
+    return m ? m[1] : null;
+}
+
+/** `ps -A`: every process's parent, start and command line. */
+export function parsePs(out: string, now = Date.now()): Map<number, ProcessInfo> {
+    const procs = new Map<number, ProcessInfo>();
+    for (const line of out.split('\n')) {
+        const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+        if (!m) continue;
+        const age = parseEtime(m[3]);
+        procs.set(Number(m[1]), { ppid: Number(m[2]), start: age === null ? 0 : now - age, command: m[4] });
+    }
+    return procs;
+}
+
+function listProcesses(): Promise<Map<number, ProcessInfo>> {
+    return new Promise((resolve, reject) =>
+        execFile('ps', ['-A', '-ww', '-o', 'pid=,ppid=,etime=,command='], { timeout: 3_000, maxBuffer: 32 * 1024 * 1024 }, (err, out) =>
+            err && !out ? reject(err) : resolve(parsePs(String(out)))
+        )
+    );
 }
 
 /**
@@ -147,8 +195,11 @@ export class HerdrCoreSource {
     private claudeFiles = new Map<string, { mtime: number; session: { id: string; cwd: string | null } | null }>();
     /** Claude sessions found for terminals whose pid has no session file, by address. */
     private claudeFound = new Map<string, string>();
-    /** Each process's parent, from the last `ps`. */
-    private parents = new Map<number, number>();
+    /** The processes running, from the last `ps`, and each one's children. */
+    private processes = new Map<number, ProcessInfo>();
+    private children = new Map<number, number[]>();
+    /** The Claude session last found for a terminal, and the foreground process it was found under. */
+    private lastFound = new Map<string, { fg: number; id: string }>();
     private processesAsked = 0;
     /** The config folders of the Claude processes running, from the last look. */
     private processClaudeDirs: string[] = [];
@@ -185,7 +236,8 @@ export class HerdrCoreSource {
                 doc?.value ?? null,
                 (t, agent) => this.sessionOf(t, agent),
                 this.home,
-                new Set(terminals.filter(t => seen.terminals.has(t.address) && (t.status_ms ?? 0) <= seen.at).map(t => t.address))
+                new Set(terminals.filter(t => seen.terminals.has(t.address) && (t.status_ms ?? 0) <= seen.at).map(t => t.address)),
+                t => this.agentOf(t)
             ),
         };
     }
@@ -274,23 +326,68 @@ export class HerdrCoreSource {
     }
 
     /**
+     * The agent in a terminal: what it reports or runs, else Claude when a
+     * Claude runs under a program hc doesn't know (a wrapper of one's own).
+     */
+    agentOf(t: CoreTerminal): string | null {
+        const known = coreAgentOf(t);
+        if (known || isShell(t) || !t.foreground?.pid) return known;
+        return this.claudesUnder(t).length ? 'claude' : null;
+    }
+
+    /** The Claude processes under a terminal's foreground program, nearest first, from the last `ps`. */
+    private claudesUnder(t: CoreTerminal): { pid: number; depth: number; start: number; command: string }[] {
+        const root = t.foreground?.pid ?? t.pid;
+        if (!root) return [];
+        const out: { pid: number; depth: number; start: number; command: string }[] = [];
+        let level = [root];
+        for (let depth = 0; level.length && depth < 32; depth++) {
+            const next: number[] = [];
+            for (const pid of level) {
+                const proc = this.processes.get(pid);
+                if (proc && isClaudeCommand(proc.command)) out.push({ pid, depth, start: proc.start, command: proc.command });
+                next.push(...(this.children.get(pid) ?? []));
+            }
+            level = next;
+        }
+        return out;
+    }
+
+    /**
      * Claude terminals whose foreground pid has no session file. hc can name
      * a process other than claude: a wrapper or launcher that runs it as a
-     * child (npx, a shell script, ccr…), or on Windows the shell around
+     * child (happy, ccr, npx, a script…), or on Windows the shell around
      * claude.exe (Discord: Laute); or Claude keeps its files somewhere else.
-     * Their session is the live Claude's that runs under the terminal's
-     * processes, the one nearest the top; else the one in the same folder
-     * that no other terminal has, when exactly one fits.
+     * In order, their session is:
+     *  - the live Claude's with a session file that runs under the
+     *    terminal's processes, the one nearest the top;
+     *  - the one a Claude under them was started in (`--session-id`, or
+     *    `--resume` while that transcript is still being written);
+     *  - for a Claude under them that writes no session file (happy runs
+     *    Claude with `-p` when driven from the phone), the newest transcript
+     *    in its folder written since it started that no one else has;
+     *  - the live Claude's in the same folder that no other terminal has,
+     *    when exactly one fits (where ps can't say who started whom);
+     *  - the last one found, while the same wrapper still runs (happy may
+     *    have no Claude running between turns).
      */
     private findClaudeSessions(terminals: CoreTerminal[]): void {
         this.claudeFound.clear();
-        const claudes = terminals.filter(t => (t.state === 'live' || t.state === undefined) && coreAgentOf(t) === 'claude');
+        const liveTerminals = terminals.filter(t => t.state === 'live' || t.state === undefined);
+        const unknown = liveTerminals.some(t => !coreAgentOf(t) && !isShell(t) && t.foreground?.pid);
+        const claudes = liveTerminals.filter(t => this.agentOf(t) === 'claude');
         const missing = claudes.filter(t => !this.claudeSession(t.foreground?.pid ?? t.pid ?? 0));
+        for (const address of this.lastFound.keys()) if (!missing.some(t => t.address === address)) this.lastFound.delete(address);
+        if (missing.length || unknown) this.refreshProcesses();
         if (missing.length === 0) return;
-        this.refreshProcesses();
         const direct = new Set(claudes.map(t => this.claudeSession(t.foreground?.pid ?? t.pid ?? 0)?.id).filter(Boolean));
-        const live = [...this.liveClaudes()].filter(([, s]) => !direct.has(s.id));
+        const liveFiles = this.liveClaudes();
+        const live = [...liveFiles].filter(([, s]) => !direct.has(s.id));
         const taken = new Set<string>();
+        const found = (t: CoreTerminal, id: string) => {
+            this.claudeFound.set(t.address, id);
+            taken.add(id);
+        };
 
         // Under the terminal's processes: certain, where ps can say.
         for (const t of missing) {
@@ -300,9 +397,28 @@ export class HerdrCoreSource {
                 const depth = this.depthUnder(pid, roots);
                 if (depth !== null && (!best || depth < best.depth)) best = { id: s.id, depth };
             }
-            if (best && !taken.has(best.id)) {
-                this.claudeFound.set(t.address, best.id);
-                taken.add(best.id);
+            if (best && !taken.has(best.id)) found(t, best.id);
+        }
+
+        // A Claude under the terminal that wrote no session file.
+        const owned = new Set([...direct, ...[...liveFiles.values()].map(s => s.id)]);
+        for (const t of missing) {
+            if (this.claudeFound.has(t.address)) continue;
+            const cwd = t.foreground?.cwd || t.cwd;
+            for (const c of this.claudesUnder(t)) {
+                const named = claudeArg(c.command, '--session-id');
+                if (named && !taken.has(named)) {
+                    found(t, named);
+                    break;
+                }
+                if (!cwd || !c.start) continue;
+                const recent = this.claudeTranscriptsSince(cwd, c.start - 2_000).filter(f => !taken.has(f.id) && !owned.has(f.id));
+                const resumed = claudeArg(c.command, '--resume');
+                const pick = recent.find(f => f.id === resumed) ?? recent[0];
+                if (pick) {
+                    found(t, pick.id);
+                    break;
+                }
             }
         }
 
@@ -315,7 +431,43 @@ export class HerdrCoreSource {
             const id = list[0].id;
             if ([...fits].some(([other, l]) => other !== address && l.some(s => s.id === id))) continue;
             this.claudeFound.set(address, id);
+            taken.add(id);
         }
+
+        for (const t of missing) {
+            const fg = t.foreground?.pid ?? 0;
+            const id = this.claudeFound.get(t.address);
+            if (id) this.lastFound.set(t.address, { fg, id });
+            else {
+                const last = this.lastFound.get(t.address);
+                if (last && last.fg === fg && !taken.has(last.id)) found(t, last.id);
+            }
+        }
+    }
+
+    /** Claude transcripts of a folder written to since `since`, newest first. */
+    private claudeTranscriptsSince(cwd: string, since: number): { id: string; mtime: number }[] {
+        const out: { id: string; mtime: number }[] = [];
+        for (const dir of this.claudeDirs()) {
+            const folder = path.join(dir, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+            let names: string[];
+            try {
+                names = fs.readdirSync(folder).filter(n => n.endsWith('.jsonl'));
+            } catch {
+                continue;
+            }
+            for (const name of names) {
+                const id = name.slice(0, -6);
+                if (!/^[\w-]{8,}$/.test(id)) continue;
+                try {
+                    const mtime = fs.statSync(path.join(folder, name)).mtimeMs;
+                    if (mtime >= since) out.push({ id, mtime });
+                } catch {
+                    /* gone */
+                }
+            }
+        }
+        return out.sort((a, b) => b.mtime - a.mtime);
     }
 
     /** How many generations below one of `roots` process `pid` is (0: it is one); null when it isn't below any. */
@@ -323,29 +475,31 @@ export class HerdrCoreSource {
         let at: number | undefined = pid;
         for (let depth = 0; at && depth < 32; depth++) {
             if (roots.includes(at)) return depth;
-            at = this.parents.get(at);
+            at = this.processes.get(at)?.ppid;
         }
         return null;
     }
 
     /**
-     * Who started whom (`ps`), and the Claude config folders in use, asked
-     * for in the background and used from the next snapshot on: only while
-     * some Claude terminal's session is unknown, at most every few seconds.
+     * Who started whom, when, and with what (`ps`), and the Claude config
+     * folders in use, asked for in the background and used from the next
+     * snapshot on: only while some terminal's agent or Claude session is
+     * unknown, at most every few seconds.
      */
     private refreshProcesses(): void {
         const now = Date.now();
         if (process.platform === 'win32' || this.processesAsked > now - 3_000) return;
         this.processesAsked = now;
-        execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: 2_000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
-            if (err) return;
-            const parents = new Map<number, number>();
-            for (const line of String(out).split('\n')) {
-                const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-                if (pid && ppid) parents.set(pid, ppid);
-            }
-            this.parents = parents;
-        });
+        const list = this.options.processes ?? listProcesses;
+        list().then(
+            procs => {
+                this.processes = procs;
+                const children = new Map<number, number[]>();
+                for (const [pid, p] of procs) children.set(p.ppid, [...(children.get(p.ppid) ?? []), pid]);
+                this.children = children;
+            },
+            () => {}
+        );
         if (!this.options.claudeConfigDirs && this.processDirsAsked < now - 30_000) {
             this.processDirsAsked = now;
             claudeProcessConfigDirsAsync().then(dirs => (this.processClaudeDirs = dirs));
@@ -361,7 +515,7 @@ export class HerdrCoreSource {
         this.findClaudeSessions(terminals);
         const live = terminals.filter(t => t.state === 'live' || t.state === undefined);
         const panes = live.map(t => {
-            const agent = coreAgentOf(t);
+            const agent = this.agentOf(t);
             const pid = t.foreground?.pid ?? null;
             const unchecked = agent === 'codex' && t.labels?.[FOUND_BY_LABEL] !== FOUND_BY;
             return { pane_id: t.address, pid, cwd: t.foreground?.cwd || t.cwd || null, agent, agent_session: unchecked ? null : this.sessionOf(t, agent) };
@@ -539,7 +693,7 @@ export class HerdrCoreSource {
             case 'pane.get': {
                 const t = await this.terminal(pane);
                 if (t.state && t.state !== 'live') throw new HerdrRpcError('pane_not_found', `pane ${params.pane_id} has ended`);
-                const agent = isShell(t) ? null : coreAgentOf(t);
+                const agent = isShell(t) ? null : this.agentOf(t);
                 const cwd = t.foreground?.cwd || t.cwd || null;
                 return { pane: { pane_id: params.pane_id, cwd, foreground_cwd: cwd, agent, agent_session: this.sessionOf(t, agent) } };
             }
@@ -662,7 +816,7 @@ export class HerdrCoreSource {
         while (Date.now() < deadline) {
             await sleep(250);
             const now = await this.terminal(pane).catch(() => null);
-            if (!now || isShell(now) || !coreAgentOf(now)) continue;
+            if (!now || isShell(now) || !this.agentOf(now)) continue;
             // Up once it reports a status, or after a moment if it never does.
             seenAt ||= Date.now();
             if (now.status?.state || Date.now() - seenAt > 2_500) return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };

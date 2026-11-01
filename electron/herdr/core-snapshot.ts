@@ -64,7 +64,21 @@ const PACKAGES: Record<string, string> = {
     '@mariozechner/pi-coding-agent': 'pi',
     '@google/gemini-cli': 'gemini',
     'opencode-ai': 'opencode',
+    'happy-coder': 'happy',
+    '@musistudio/claude-code-router': 'ccr',
 };
+/**
+ * Programs that run an agent as a child, by what their first word asks
+ * for: happy (Claude, or `happy codex`…; `happy daemon` and the like run
+ * none) and Claude Code Router (`ccr code`).
+ */
+function wrappedAgent(wrapper: string, next: string | undefined): string | null | undefined {
+    if (wrapper === 'ccr') return next === 'code' ? 'claude' : null;
+    if (wrapper !== 'happy') return undefined;
+    if (!next) return 'claude';
+    if (AGENTS.has(next)) return next;
+    return /^(daemon|auth|doctor|notify|logout|connect|install|uninstall|help|version)$/.test(next) ? null : 'claude';
+}
 
 /**
  * The coding agent a terminal is running, from what it reports (hc's
@@ -85,10 +99,17 @@ export function coreAgentOf(t: CoreTerminal): string | null {
         if (arg.startsWith('-')) continue;
         // Claude Code's native install: ~/.local/share/claude/versions/<version>.
         if (/[\\/]claude[\\/]versions[\\/][^\\/]+$/.test(arg)) return 'claude';
+        // happy's own launchers for Claude.
+        if (/claude_(local|remote)_launcher\.cjs$/.test(arg)) return 'claude';
+        // A package by name, or ccr's script run by node.
         const pkg = arg.replace(/(?<=.)@[^/@]*$/, '');
-        if (PACKAGES[pkg]) return PACKAGES[pkg];
-        const base = path.basename(arg).replace(/\.(js|mjs|cjs|exe)$/, '');
+        const base = PACKAGES[pkg] ?? (/[\\/]claude-code-router[\\/]/.test(arg) ? 'ccr' : path.basename(arg).replace(/\.(js|mjs|cjs|exe)$/, ''));
         if (AGENTS.has(base)) return base;
+        const wrapped = wrappedAgent(
+            base,
+            argv.slice(argv.indexOf(arg) + 1).find(a => !a.startsWith('-'))
+        );
+        if (wrapped !== undefined) return wrapped;
         if (!RUNTIMES.has(base) && !LAUNCHERS.has(base)) break;
     }
     return null;
@@ -136,7 +157,8 @@ export function coreSnapshot(
     layout: HerdrAppLayout | null,
     sessionOf: (t: CoreTerminal, agent: string | null) => AgentSession | null,
     home: string,
-    seen: ReadonlySet<string> = new Set()
+    seen: ReadonlySet<string> = new Set(),
+    agentOf: (t: CoreTerminal) => string | null = coreAgentOf
 ): { workspaces: unknown[]; tabs: unknown[]; panes: unknown[]; layouts: unknown[] } {
     const live = new Map(terminals.filter(t => t.state === undefined || t.state === 'live').map(t => [t.address, t]));
     const placed = new Set<string>();
@@ -176,7 +198,7 @@ export function coreSnapshot(
                 const t = live.get(address);
                 if (!t || placed.has(address)) continue;
                 placed.add(address);
-                const agent = coreAgentOf(t);
+                const agent = agentOf(t);
                 const status = coreStatusOf(t, agent, seen.has(address));
                 const cwd = t.foreground?.cwd || t.cwd || null;
                 firstCwd ??= cwd;
