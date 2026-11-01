@@ -14,9 +14,8 @@ struct AlmaWidgets: WidgetBundle {
 struct AgentsLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentsActivityAttributes.self) { context in
+            // No tint of its own: the system's glass, as the cards beside it.
             LockScreenView(state: context.state)
-                .activityBackgroundTint(Color(white: 0.2, opacity: 0.35))
-                .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
@@ -50,7 +49,8 @@ struct AgentsLiveActivity: Widget {
 /// crops whatever is taller from the top and the bottom alike, so three
 /// agents each take one line; one or two keep the second line for who.
 /// Each row's mark stands in the header icon's column and its title starts
-/// where "Alma" does.
+/// where "Alma" does. The header wears Alma's face in one ink, as the other
+/// apps' cards wear theirs, not the white tile of the app icon.
 private struct LockScreenView: View {
     let state: AgentsActivityAttributes.ContentState
 
@@ -59,11 +59,11 @@ private struct LockScreenView: View {
         let oneLine = rows.count > 2
         VStack(alignment: .leading, spacing: oneLine ? 8 : 10) {
             HStack(spacing: AgentRow.gap) {
-                Image("AlmaMark")
+                Image("AlmaGlyph")
                     .resizable()
                     .interpolation(.high)
                     .frame(width: AgentRow.column, height: AgentRow.column)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .foregroundStyle(.secondary)
                 Text("Alma").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Counts(state: state, compact: true)
@@ -73,7 +73,6 @@ private struct LockScreenView: View {
                 AgentRow(agent: row, oneLine: oneLine)
             }
         }
-        .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
     }
@@ -89,7 +88,7 @@ private struct AgentRow: View {
     var body: some View {
         HStack(alignment: oneLine ? .firstTextBaseline : .top, spacing: Self.gap) {
             Image(systemName: agent.symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(agent.tint)
                 .frame(width: Self.column)
             if oneLine {
@@ -182,7 +181,7 @@ extension AgentsActivityAttributes.ContentState.Agent {
     var tint: Color {
         switch status {
         case "blocked": .orange
-        case "working": .white
+        case "working": .primary
         default: .green
         }
     }

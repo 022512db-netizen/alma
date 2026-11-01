@@ -73,6 +73,12 @@ final class AgentsActivity {
                 self.activity = nil
             }
         } else if state.active, UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled {
+            // An earlier one that ended still lingers on the lock screen
+            // with "Finished"; the new one takes its place, not a slot under it.
+            for old in Activity<AgentsActivityAttributes>.activities {
+                let id = old.id
+                Task { await Self.end(id, nil, .immediate) }
+            }
             do {
                 let a = try Activity.request(
                     attributes: AgentsActivityAttributes(pairing: pairing),
