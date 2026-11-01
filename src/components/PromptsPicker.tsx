@@ -65,7 +65,11 @@ export interface PromptsPickerProps {
     builtInCommands?: BuiltInCommand[];
     /** Enabled skills */
     skills?: Skill[];
+    /** Alma's saved prompts; off where they mean nothing, as in a herdr pane's composer. */
+    includePrompts?: boolean;
 }
+
+const NO_PROMPTS: Prompt[] = [];
 
 export function PromptsPicker({
     open,
@@ -76,9 +80,11 @@ export function PromptsPicker({
     pluginCommands = [],
     builtInCommands = [],
     skills = [],
+    includePrompts = true,
 }: PromptsPickerProps) {
     const { t } = useI18n();
-    const { prompts } = usePrompts();
+    const { prompts: savedPrompts } = usePrompts();
+    const prompts = includePrompts ? savedPrompts : NO_PROMPTS;
     const [selectedIndex, setSelectedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 

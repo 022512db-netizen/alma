@@ -22,6 +22,7 @@ import { claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { PiSessionFinder } from './pi-session';
 import { paneFilePath } from './files';
+import { listAgentCommands } from './commands';
 import { HerdrHub, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes } from './mutes';
@@ -83,6 +84,7 @@ export function uploadName(value: unknown): string | undefined {
     if (typeof value !== 'string') return undefined;
     const name = path
         .basename(value.replace(/\\/g, '/'))
+        // eslint-disable-next-line no-control-regex -- control characters are what it strips
         .replace(/[\u0000-\u001f<>:"|?*]/g, '_')
         .replace(/^\.+/, '')
         .trim()
@@ -100,7 +102,7 @@ export function appendUploadPart(
     dataDir: string,
     id: unknown,
     offset: number,
-    body: Buffer,
+    body: Buffer
 ): { file: string; size: number } | { error: string; status: number } {
     if (typeof id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(id)) return { error: 'bad upload id', status: 400 };
     if (!Number.isSafeInteger(offset) || offset < 0) return { error: 'bad offset', status: 400 };
@@ -653,6 +655,20 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.setHeader('Content-Type', type);
         res.setHeader('Cache-Control', 'private, max-age=60');
         fs.createReadStream(p).pipe(res);
+    });
+
+    // The agent's own slash commands and skills on this computer, for the
+    // composer's "/" list. Names and descriptions only.
+    app.get('/api/herdr/commands', (req: Request, res: Response) => {
+        const agent = String(req.query.agent ?? '');
+        if (!['claude', 'codex', 'pi'].includes(agent)) return res.json({ commands: [] });
+        const commands = listAgentCommands(agent, {
+            home: os.homedir(),
+            cwd: svc.cwdOf(String(req.query.pane ?? '')),
+            claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
+            codexHome: process.env.CODEX_HOME,
+        });
+        res.json({ commands });
     });
 
     // The pane's folder for the phone to browse, read-only. Paths are

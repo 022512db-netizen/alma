@@ -2,14 +2,24 @@
 // and the message carries their paths there. A port of the iOS client's
 // AgentComposer.
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArrowUp, FileText, Loader2, Paperclip, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import useSWR from 'swr';
+import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
 import { Button } from '@/components/ui/button';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
+import {
+    builtinSlashCommands,
+    matchSlashCommands,
+    mergeSlashCommands,
+    parseSlashCommands,
+    slashQuery,
+    type HerdrSlashCommand,
+} from '@/lib/herdr/agentCommands';
 import type { HerdrPane } from '@/lib/herdr/models';
 import { AnnotateDialog, type Annotated } from './AnnotateDialog';
 import { KeyStrip, KeysToggle } from './ScreenView';
@@ -28,6 +38,27 @@ const MAX_ATTACHMENTS = 6;
 const MAX_FILE = 30_000_000;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const NO_COMMANDS: HerdrSlashCommand[] = [];
+
+/**
+ * The agent's commands for the "/" list: its built-ins at once, and the
+ * custom commands and skills its computer finds, asked for once "/" is typed.
+ */
+function useSlashCommands(store: AgentsStore, pane: HerdrPane, asked: boolean): HerdrSlashCommand[] {
+    const agent = pane.sessionAgent ?? pane.agent;
+    const builtins = builtinSlashCommands(agent);
+    const { data } = useSWR<HerdrSlashCommand[]>(
+        asked && agent && builtins.length ? ['herdr-commands', store.backend.hostId, pane.id, agent] : null,
+        async () => {
+            const r = await store.backend.get(`/api/herdr/commands?${new URLSearchParams({ pane: pane.id, agent: agent ?? '' })}`);
+            // An older Alma on that computer has no list to give.
+            return r.ok ? parseSlashCommands(r.json) : NO_COMMANDS;
+        },
+        { revalidateOnFocus: false, dedupingInterval: 60_000, shouldRetryOnError: false }
+    );
+    return useMemo(() => mergeSlashCommands(builtins, data ?? NO_COMMANDS), [builtins, data]);
+}
 
 // What's typed and attached but not sent, per pane, so leaving the page (or
 // the pane) and coming back finds it still there. Attachments live only as
@@ -104,6 +135,28 @@ export const Composer = forwardRef<
     const [dragging, setDragging] = useState(false);
     const field = useRef<HTMLTextAreaElement>(null);
     const picker = useRef<HTMLInputElement>(null);
+    // "/" lists the agent's commands while the message is just a command name;
+    // Esc closes the list until the text changes.
+    const query = attachments.length ? null : slashQuery(text);
+    const commands = useSlashCommands(store, pane, query !== null);
+    const matches = useMemo(() => (query === null ? NO_COMMANDS : matchSlashCommands(commands, query)), [commands, query]);
+    // The picker writes the hint in <>.
+    const pickerCommands = useMemo(
+        () => matches.map(c => ({ name: c.name, description: c.description, input: c.hint ? { hint: c.hint.replace(/^<(.*)>$/, '$1') } : null })),
+        [matches]
+    );
+    const [closedAt, setClosedAt] = useState<string | null>(null);
+    const commandsOpen = matches.length > 0 && closedAt !== text;
+    const pickedCommand = (result: PickerSelectResult) => {
+        if (result.type !== 'acp-command') return;
+        setText(`/${result.command.name} `);
+        requestAnimationFrame(() => {
+            fit();
+            const el = field.current;
+            el?.focus();
+            el?.setSelectionRange(el.value.length, el.value.length);
+        });
+    };
     // The image being marked up, and the attachment it will replace.
     const [annotating, setAnnotating] = useState<{ src: string; replace: string | null } | null>(null);
 
@@ -265,10 +318,18 @@ export const Composer = forwardRef<
             {error && <div className="px-1 text-left text-[12px] text-destructive">{error}</div>}
             <div
                 className={cn(
-                    'flex flex-col rounded-[14px] bg-background shadow-[0_0_0_0.5px_var(--border),0_1px_3px_rgba(0,0,0,0.04)] transition-shadow focus-within:shadow-[0_0_0_1px_var(--border),0_1px_3px_rgba(0,0,0,0.06)] dark:bg-foreground/[0.04]',
+                    'relative flex flex-col rounded-[14px] bg-background shadow-[0_0_0_0.5px_var(--border),0_1px_3px_rgba(0,0,0,0.04)] transition-shadow focus-within:shadow-[0_0_0_1px_var(--border),0_1px_3px_rgba(0,0,0,0.06)] dark:bg-foreground/[0.04]',
                     dragging && 'outline-1 outline-dashed outline-foreground/40'
                 )}
             >
+                <PromptsPicker
+                    open={commandsOpen}
+                    onOpenChange={open => !open && setClosedAt(text)}
+                    onSelect={pickedCommand}
+                    searchValue=""
+                    includePrompts={false}
+                    acpCommands={pickerCommands}
+                />
                 <Reveal open={attachments.length > 0} className="relative flex gap-2 overflow-x-auto px-3 pt-3">
                     <AnimatePresence initial={false} mode="popLayout">
                         {attachments.map(a => (
