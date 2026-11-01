@@ -542,6 +542,9 @@ final class AgentChatModel {
     private(set) var olderCount = 0
     /// The pane moved to another session: the next load starts over.
     private var mustReplace = true
+    /// Bumped when the history starts over, so an older page asked for
+    /// before it is dropped.
+    private var generation = 0
 
     private var start: Int64 = 0
     private var end: Int64 = 0
@@ -618,6 +621,10 @@ final class AgentChatModel {
                 replace(with: page.items)
                 olderCount = 0
                 start = page.start
+                // Another session is another file: following it from the old
+                // file's offset replayed its history at the bottom of the chat.
+                end = page.end
+                generation += 1
                 mustReplace = false
             } else {
                 // A link that dropped and came back: what is on screen stays,
@@ -625,9 +632,9 @@ final class AgentChatModel {
                 let before = items.count
                 for item in page.items { upsert(item) }
                 if items.count != before { appendCount += 1 }
+                end = max(end, page.end)
             }
             setQueued(HerdrQueuedMessage.list(json?["queued"]))
-            end = max(end, page.end)
             phase = .ready
             cache?.save(chat: raw, pane: paneID)
         } catch {
@@ -667,7 +674,10 @@ final class AgentChatModel {
         guard hasOlder, !loadingOlder else { return }
         loadingOlder = true
         defer { loadingOlder = false }
+        let asked = generation
         guard let r = try? await backend.get(chatPath(before: start)), let page = HerdrChatPage(r.json?["page"]) else { return }
+        // The pane moved to another session meanwhile: this page is the old one's.
+        guard asked == generation else { return }
         let fresh = page.items.filter { index[$0.id] == nil }
         replace(with: fresh + items)
         olderCount += fresh.count

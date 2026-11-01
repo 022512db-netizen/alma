@@ -37,6 +37,8 @@ export class ChatStore {
     private end = 0;
     /** The pane moved to another session: the next load starts over. */
     private mustReplace = true;
+    /** Bumped when the history starts over, so an older page asked for before it is dropped. */
+    private generation = 0;
     private nudges = 0;
     private abort: AbortController | null = null;
 
@@ -124,6 +126,10 @@ export class ChatStore {
             if (this.mustReplace || items.length === 0) {
                 items = this.indexed(page.items);
                 this.startIndex = page.start;
+                // Another session is another file: following it from the old
+                // file's offset replayed its history at the bottom of the chat.
+                this.end = page.end;
+                this.generation++;
                 this.mustReplace = false;
             } else {
                 // A link that dropped and came back: what is on screen stays,
@@ -131,8 +137,8 @@ export class ChatStore {
                 const before = items.length;
                 items = this.upserted(items, page.items);
                 if (items.length !== before) appendCount++;
+                this.end = Math.max(this.end, page.end);
             }
-            this.end = Math.max(this.end, page.end);
             this.set({ items, appendCount, queued: parseQueued(r.json?.queued), phase: { kind: 'ready' } });
         } catch (e) {
             if (signal.aborted) return;
@@ -188,10 +194,12 @@ export class ChatStore {
     async loadOlder(): Promise<void> {
         if (this.startIndex <= 0 || this.state.loadingOlder) return;
         this.set({ loadingOlder: true });
+        const generation = this.generation;
         try {
             const r = await this.backend.get(this.chatPath(this.startIndex));
             const page = parseChatPage(r.json?.page);
-            if (!page) return;
+            // The pane moved to another session meanwhile: this page is the old one's.
+            if (!page || generation !== this.generation) return;
             const fresh = page.items.filter(i => !this.index.has(i.id));
             this.startIndex = page.start;
             this.set({ items: this.indexed([...fresh, ...this.state.items]) });

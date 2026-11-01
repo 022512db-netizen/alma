@@ -797,6 +797,19 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     }
     const { transcript, sessionId } = found;
     let offset = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);
+    // An offset past the end is another file's (a client still holding the
+    // session it was in before). Reading this one from the top would push its
+    // whole history as new, below the latest messages; the client has just
+    // loaded the latest page, so follow from the end.
+    const fileSize = () => {
+        try {
+            return fs.statSync(transcript.path).size;
+        } catch {
+            return null;
+        }
+    };
+    const size = fileSize();
+    if (size !== null && offset > size) offset = size;
     const tools = new Map<string, HerdrChatItem>();
     // Background subagents still running, watched until their meta file says they finished.
     const agents = new Map<string, HerdrChatItem>();
@@ -843,6 +856,14 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
         if (current && current !== sessionId) {
             send({ type: 'session_changed', session_id: current });
             ws.close(1000, 'session changed');
+            return;
+        }
+        // The file was replaced under us: the client starts over rather than
+        // taking the new file's history as new items.
+        const now = fileSize();
+        if (now !== null && now < offset) {
+            send({ type: 'session_changed', session_id: sessionId });
+            ws.close(1000, 'transcript replaced');
             return;
         }
         try {
