@@ -192,13 +192,19 @@
     animation: blink 0.8s infinite;
 }
 
-/* Custom smooth caret animation for prompt input */
+/* Custom caret blink for prompt input. Hold each level and fade only briefly
+   between them: a frame in which the opacity does not change produces no
+   damage, so the compositor draws (and the transparent macOS window is
+   recomposited) only during the two short fades instead of on every vsync
+   for the whole cycle. */
 @keyframes prompt-caret-blink {
     0%,
+    40%,
     100% {
         opacity: 1;
     }
-    50% {
+    50%,
+    90% {
         opacity: 0.3;
     }
 }
