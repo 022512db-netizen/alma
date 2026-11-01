@@ -593,7 +593,20 @@ extension ThreadsView {
     /// sidebar shrinks and grows back.
     @ViewBuilder
     private func rowLink<Label: View>(_ id: String, @ViewBuilder label: () -> Label) -> some View {
-        if usesSplit {
+        if Self.folds {
+            // A Duo's list moves between the split view's sidebar and the
+            // half-open arrangement, and the system draws a picked row
+            // differently in each. Like herdr's list, the row is a button
+            // and the highlight is drawn here, the same in both.
+            Button {
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { selection.wrappedValue = id }
+            } label: {
+                label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableRow)
+        } else if usesSplit {
             label()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -614,7 +627,7 @@ extension ThreadsView {
         .listRowInsets(inCard ? Self.cardChatInsets : Self.chatInsets)
         // The page's first row meets the chrome above it with whitespace,
         // not a hairline.
-        .listRowSeparator(probe ? .hidden : .automatic, edges: .top)
+        .listRowSeparator(probe || duoSidebar(inCard) ? .hidden : .automatic, edges: duoSidebar(inCard) ? .all : .top)
         .contextMenu {
             Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
                 .disabled(!app.status.isOnline)
@@ -638,7 +651,20 @@ extension ThreadsView {
             .tint(.orange)
         }
         // In an iPad's sidebar the system draws the picked row's highlight.
-        .listRowBackground(inCard ? AnyView(Theme.Surface.card) : split ? nil : AnyView(Color.clear))
+        .listRowBackground(inCard ? AnyView(Theme.Surface.card) : duoSidebar(inCard) ? AnyView(duoRowBackground(t.id)) : split ? nil : AnyView(Color.clear))
+    }
+
+    /// A Duo opened out (flat or half open): the list beside the page.
+    private func duoSidebar(_ inCard: Bool) -> Bool { Self.folds && split && !inCard }
+
+    /// herdr's sidebar highlight, so both lists pick a row the same way.
+    @ViewBuilder
+    private func duoRowBackground(_ id: String) -> some View {
+        if path.first == id {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer)
+        } else {
+            Color.clear
+        }
     }
 }
 
