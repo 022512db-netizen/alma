@@ -1000,7 +1000,8 @@ actor RelayTunnel {
         let sent = ContinuousClock.now
         let head: RelayResponseHead = try await withCheckedThrowingContinuation { c in
             httpCalls[id] = HTTPCall(head: c, body: continuation)
-            Task { [weak self] in
+            // `streamed` is a var: the tasks take its value, not the variable.
+            Task { [weak self, streamed] in
                 do {
                     try await self?.sendEncoded(encoded)
                     if let streamed { try await self?.upload(id, streamed) }
@@ -1012,7 +1013,7 @@ actor RelayTunnel {
                 try? await Task.sleep(for: Self.stallProbeAfter)
                 await self?.probeIfStalled(id, since: sent)
             }
-            Task { [weak self] in
+            Task { [weak self, streamed] in
                 try? await Task.sleep(for: Self.headTimeout(bodyBytes: encoded.count + (streamed?.count ?? 0)))
                 await self?.timeOutHead(id)
             }
