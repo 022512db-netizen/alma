@@ -1,94 +1,737 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-    <url><loc>https://alma.now/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
-    <url><loc>https://alma.now/docs/features/artifacts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/chrome-relay</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/mcp</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/memory</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/prompt-apps</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/prompts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/reasoning</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/skills</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/tools</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/features/workspaces</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/guide/chat</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/guide/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/guide/installation</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/guide/quick-start</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/guide/shortcuts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/guide/threads</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/plugins/api-reference</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/plugins/examples</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/plugins/getting-started</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/plugins/hooks-events</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/plugins/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/plugins/ui-api</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/anthropic</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/azure</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/custom</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/deepseek</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/google</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/openai</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/providers/openrouter</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/about</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/chat</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/general</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/keybindings</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/mcp</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/memory</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/network</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/prompts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/providers</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/skills</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/themes</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/ui</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/websearch</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/whisper</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/settings/workspace</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/artifacts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/chrome-relay</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/mcp</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/memory</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/prompt-apps</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/prompts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/reasoning</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/skills</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/tools</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/features/workspaces</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/guide/chat</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/guide/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/guide/installation</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/guide/quick-start</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/guide/shortcuts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/guide/threads</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/anthropic</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/azure</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/custom</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/deepseek</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/google</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/openai</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/providers/openrouter</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/about</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/chat</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/general</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/keybindings</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/mcp</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/memory</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/network</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/prompts</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/providers</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/skills</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/themes</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/ui</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/websearch</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/whisper</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
-    <url><loc>https://alma.now/docs/zh/settings/workspace</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+    <url>
+        <loc>https://alma.now/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/zh/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/" />
+        <changefreq>weekly</changefreq>
+        <priority>1.0</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/zh/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/zh/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.9</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/artifacts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/artifacts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/artifacts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/artifacts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/chrome-relay</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/chrome-relay" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/chrome-relay" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/chrome-relay" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/herdr</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/herdr" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/herdr" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/herdr" />
+        <changefreq>weekly</changefreq>
+        <priority>0.8</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/mcp</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/mcp" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/mcp" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/mcp" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/memory</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/memory" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/memory" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/memory" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/prompt-apps</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/prompt-apps" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/prompt-apps" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/prompt-apps" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/prompts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/prompts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/prompts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/prompts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/reasoning</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/reasoning" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/reasoning" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/reasoning" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/skills</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/skills" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/skills" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/skills" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/tools</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/tools" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/tools" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/tools" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/features/workspaces</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/workspaces" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/workspaces" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/workspaces" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/guide/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/guide/chat</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/chat" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/chat" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/chat" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/guide/installation</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/installation" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/installation" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/installation" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/guide/quick-start</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/quick-start" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/quick-start" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/quick-start" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/guide/shortcuts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/shortcuts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/shortcuts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/shortcuts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/guide/threads</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/threads" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/threads" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/threads" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/plugins/</loc>
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/plugins/api-reference</loc>
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/plugins/examples</loc>
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/plugins/getting-started</loc>
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/plugins/hooks-events</loc>
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/plugins/ui-api</loc>
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/anthropic</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/anthropic" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/anthropic" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/anthropic" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/azure</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/azure" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/azure" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/azure" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/custom</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/custom" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/custom" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/custom" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/deepseek</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/deepseek" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/deepseek" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/deepseek" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/google</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/google" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/google" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/google" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/openai</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/openai" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/openai" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/openai" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/providers/openrouter</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/openrouter" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/openrouter" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/openrouter" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/about</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/about" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/about" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/about" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/chat</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/chat" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/chat" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/chat" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/general</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/general" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/general" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/general" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/keybindings</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/keybindings" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/keybindings" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/keybindings" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/mcp</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/mcp" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/mcp" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/mcp" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/memory</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/memory" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/memory" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/memory" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/network</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/network" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/network" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/network" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/prompts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/prompts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/prompts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/prompts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/providers</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/providers" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/providers" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/providers" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/skills</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/skills" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/skills" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/skills" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/themes</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/themes" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/themes" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/themes" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/ui</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/ui" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/ui" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/ui" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/websearch</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/websearch" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/websearch" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/websearch" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/whisper</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/whisper" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/whisper" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/whisper" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/settings/workspace</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/workspace" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/workspace" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/workspace" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/artifacts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/artifacts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/artifacts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/artifacts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/chrome-relay</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/chrome-relay" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/chrome-relay" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/chrome-relay" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/herdr</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/herdr" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/herdr" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/herdr" />
+        <changefreq>weekly</changefreq>
+        <priority>0.8</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/mcp</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/mcp" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/mcp" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/mcp" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/memory</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/memory" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/memory" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/memory" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/prompt-apps</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/prompt-apps" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/prompt-apps" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/prompt-apps" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/prompts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/prompts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/prompts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/prompts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/reasoning</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/reasoning" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/reasoning" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/reasoning" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/skills</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/skills" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/skills" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/skills" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/tools</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/tools" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/tools" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/tools" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/features/workspaces</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/features/workspaces" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/features/workspaces" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/features/workspaces" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/guide/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/guide/chat</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/chat" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/chat" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/chat" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/guide/installation</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/installation" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/installation" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/installation" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/guide/quick-start</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/quick-start" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/quick-start" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/quick-start" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/guide/shortcuts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/shortcuts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/shortcuts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/shortcuts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/guide/threads</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/guide/threads" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/guide/threads" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/guide/threads" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/anthropic</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/anthropic" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/anthropic" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/anthropic" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/azure</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/azure" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/azure" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/azure" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/custom</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/custom" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/custom" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/custom" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/deepseek</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/deepseek" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/deepseek" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/deepseek" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/google</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/google" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/google" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/google" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/openai</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/openai" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/openai" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/openai" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/providers/openrouter</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/providers/openrouter" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/providers/openrouter" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/providers/openrouter" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/about</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/about" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/about" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/about" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/chat</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/chat" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/chat" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/chat" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/general</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/general" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/general" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/general" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/keybindings</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/keybindings" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/keybindings" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/keybindings" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/mcp</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/mcp" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/mcp" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/mcp" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/memory</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/memory" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/memory" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/memory" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/network</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/network" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/network" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/network" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/prompts</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/prompts" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/prompts" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/prompts" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/providers</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/providers" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/providers" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/providers" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/skills</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/skills" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/skills" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/skills" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/themes</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/themes" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/themes" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/themes" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/ui</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/ui" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/ui" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/ui" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/websearch</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/websearch" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/websearch" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/websearch" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/whisper</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/whisper" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/whisper" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/whisper" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
+    <url>
+        <loc>https://alma.now/docs/zh/settings/workspace</loc>
+        <xhtml:link rel="alternate" hreflang="en" href="https://alma.now/docs/settings/workspace" />
+        <xhtml:link rel="alternate" hreflang="zh-CN" href="https://alma.now/docs/zh/settings/workspace" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://alma.now/docs/settings/workspace" />
+        <changefreq>weekly</changefreq>
+        <priority>0.5</priority>
+    </url>
 </urlset>

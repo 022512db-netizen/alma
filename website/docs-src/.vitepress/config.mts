@@ -2,12 +2,16 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   title: 'Alma Docs',
-  description: 'Documentation for Alma - Elegant AI Provider Orchestration',
+  description: 'Documentation for Alma, the herdr GUI client for macOS, Windows, Linux and iPhone, and a desktop AI chat app for every major model.',
   base: '/docs/',
   outDir: '../docs',
 
   head: [
     ['link', { rel: 'icon', href: '/docs/logo.png' }],
+    ['meta', { property: 'og:site_name', content: 'Alma' }],
+    ['meta', { property: 'og:image', content: 'https://alma.now/assets/og-herdr.png' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: 'https://alma.now/assets/og-herdr.png' }],
   ],
 
   locales: {
@@ -47,6 +51,7 @@ export default defineConfig({
               text: 'Core Features',
               items: [
                 { text: 'Overview', link: '/features/' },
+                { text: 'herdr GUI Client', link: '/features/herdr' },
                 { text: 'Memory System', link: '/features/memory' },
                 { text: 'Tool Use', link: '/features/tools' },
                 { text: 'Workspaces', link: '/features/workspaces' },
@@ -156,6 +161,7 @@ export default defineConfig({
               text: '核心功能',
               items: [
                 { text: '概览', link: '/zh/features/' },
+                { text: 'herdr 图形客户端', link: '/zh/features/herdr' },
                 { text: '记忆系统', link: '/zh/features/memory' },
                 { text: '工具使用', link: '/zh/features/tools' },
                 { text: '工作区', link: '/zh/features/workspaces' },

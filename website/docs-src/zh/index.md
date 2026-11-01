@@ -21,6 +21,7 @@ title: 文档
 
 ## 功能
 
+- [herdr 图形客户端](/zh/features/herdr) - 每个 Claude Code、Codex 和 pi Agent 都是一段干净的对话，电脑和 iPhone 都能用
 - [记忆系统](/zh/features/memory) - 跨对话的智能上下文
 - [工具使用](/zh/features/tools) - 文件操作、网页搜索等内置工具
 - [工作区](/zh/features/workspaces) - 项目目录集成

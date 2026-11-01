@@ -4,6 +4,9 @@ Alma 提供丰富的功能，超越基础聊天能力。
 
 ## 核心功能
 
+### [herdr 图形客户端](/zh/features/herdr)
+把 [herdr](https://herdr.dev) 里运行的每个编程 Agent 显示为干净的对话，谁在等你一目了然，在 macOS、Windows、Linux 或 iPhone 上直接回复。
+
 ### [记忆系统](/zh/features/memory)
 Alma 可以记住跨对话的重要信息。记忆以语义嵌入方式存储，在相关时自动检索。
 

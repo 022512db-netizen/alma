@@ -8,6 +8,7 @@ on:
             - 'website/**'
             - 'wrangler.toml'
             - 'wrangler-docs.toml'
+            - 'scripts/build-website-zh.mjs'
             - '.github/workflows/deploy-website.yml'
     workflow_dispatch:
 
@@ -45,6 +46,12 @@ jobs:
             # worker. Prune the source so the apex manifest is small and
             # deterministic. (.assetsignore is silently ignored for [assets]
             # in this wrangler setup, so we prune explicitly.)
+            # The Chinese landing page (alma.now/zh/) is generated from
+            # website/index.html and its ZH dictionary, so search engines see
+            # the Chinese text in the HTML under its own URL.
+            - name: Build Chinese landing page (website/zh/)
+              run: node scripts/build-website-zh.mjs
+
             - name: Prune build inputs from apex assets directory
               run: rm -rf website/docs-src
 
@@ -81,6 +88,7 @@ jobs:
                   # minutes after deploy.
                   urls=(
                     "https://alma.now/"
+                    "https://alma.now/zh/"
                     "https://alma.now/docs/"
                     "https://alma.now/docs/guide/installation.html"
                     "https://alma.now/docs/settings/network.html"

@@ -4,6 +4,9 @@ Alma provides a rich set of features beyond basic chat functionality.
 
 ## Core Features
 
+### [herdr GUI Client](/features/herdr)
+See every coding agent running in [herdr](https://herdr.dev) as a clean chat, know which ones need you, and answer from macOS, Windows, Linux or iPhone.
+
 ### [Memory System](/features/memory)
 Alma remembers important information across conversations. Memories are stored with semantic embeddings and retrieved automatically when relevant.
 

@@ -21,6 +21,7 @@ Welcome to the Alma documentation. Choose a section to get started:
 
 ## Features
 
+- [herdr GUI Client](/features/herdr) - Every Claude Code, Codex and pi agent as a clean chat, on desktop and iPhone
 - [Memory System](/features/memory) - Intelligent context across conversations
 - [Tool Use](/features/tools) - Built-in tools for file operations, web search, and more
 - [Workspaces](/features/workspaces) - Project directory integration
