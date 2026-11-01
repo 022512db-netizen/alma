@@ -215,6 +215,10 @@ export interface ChatMessageMetadata {
     // leaves the optimistic bubble next to the real row: two identical
     // adjacent user messages (0.0.891 field report).
     optimisticId?: string;
+    // True on a user message inserted into a running turn (steer). The reply
+    // above it is still streaming until the server folds it in, so the list
+    // must not treat this row as the live tail (src/lib/liveTail.ts).
+    steering?: boolean;
     // Memory associations
     createdMemories?: ChatMessageMemoryInfo[];
     usedMemories?: ChatMessageMemoryInfo[];

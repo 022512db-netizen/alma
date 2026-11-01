@@ -2579,6 +2579,8 @@ export function Chat({
                         slotId: optimisticMessageId,
                         versionIndex: 0,
                         versionCount: 1,
+                        // Never inherit a previous steer row's flag (liveTail.ts).
+                        steering: undefined,
                     },
                 };
                 return { ...thread, messages: [...thread.messages, optimisticMessage] };
@@ -2686,6 +2688,9 @@ export function Chat({
                             slotId: optimisticMessageId,
                             versionIndex: 0,
                             versionCount: 1,
+                            // The reply above keeps streaming; the list must not
+                            // treat this row as the live tail (liveTail.ts).
+                            steering: true,
                         },
                     };
                     return { ...thread, messages: [...thread.messages, optimisticMessage] };
@@ -2694,6 +2699,11 @@ export function Chat({
 
             try {
                 updateFollowBottom(true);
+                // Show the inserted message: re-engage the bottom pin after the
+                // row has rendered, the same as /compact does. The pin may have
+                // disengaged while the reply streamed, and followOutput alone
+                // only follows a list that is already at the bottom.
+                requestAnimationFrame(() => requestAnimationFrame(() => scrollToBottom()));
                 const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
                 const mcpServerIdsForApi = selectedTools === AUTO_TOOL_SELECTION ? allEnabledMCPServerIds : selectedMCPServers;
 
@@ -2732,6 +2742,7 @@ export function Chat({
             allEnabledMCPServerIds,
             updateThread,
             updateFollowBottom,
+            scrollToBottom,
             t,
         ]
     );
@@ -2989,6 +3000,8 @@ export function Chat({
                             slotId: optimisticMessageId,
                             versionIndex: 0,
                             versionCount: 1,
+                            // Never inherit a previous steer row's flag (liveTail.ts).
+                            steering: undefined,
                             ...(skillsSnapshot ? { slashSelectedSkills: skillsSnapshot } : {}),
                         },
                     };

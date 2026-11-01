@@ -26,6 +26,7 @@ import { updateScrollMetrics } from '@/lib/scrollDebugLog';
 import { useStreamPhase } from '@/lib/streamDebugStore';
 import { referenceInitialLocation } from '@/lib/references/messageNavigation';
 import { estimateMessageHeights } from '@/lib/messageHeightEstimate';
+import { findLiveTailIndex, findLiveTurnStartIndex } from '@/lib/liveTail';
 import { collectTaskToolAnchors, sliceSubagentMessagesByOwner, type TaskToolAnchors } from '@/lib/subagentMessageUtils';
 
 export interface VirtualizedMessageListProps {
@@ -851,20 +852,13 @@ export const VirtualizedMessageList = memo(
             // the reply that is still generating; judging "last" by raw position
             // made that reply stop streaming (and show its end-of-turn file
             // cards) while the turn went on.
-            const liveTailIndex = useMemo(() => {
-                for (let i = messages.length - 1; i >= 0; i--) {
-                    if (messages[i].metadata?.isCompactionIndicator !== true) return i;
-                }
-                return messages.length - 1;
-            }, [messages]);
-            // The running turn starts at the last user message; deleting anything
-            // before it must not stop the reply that is still generating.
-            const liveTurnStartIndex = useMemo(() => {
-                for (let i = messages.length - 1; i >= 0; i--) {
-                    if (messages[i].message.role === 'user') return i;
-                }
-                return 0;
-            }, [messages]);
+            // A message inserted into the running turn (steer) is passed over too,
+            // so the reply that is still streaming stays live (see liveTail.ts).
+            const liveTailIndex = useMemo(() => findLiveTailIndex(messages, isLoading), [messages, isLoading]);
+            // The running turn starts at the last user message that opened it;
+            // deleting anything before it must not stop the reply that is still
+            // generating.
+            const liveTurnStartIndex = useMemo(() => findLiveTurnStartIndex(messages, isLoading), [messages, isLoading]);
             // Per-row height estimates for this Virtuoso mount (keyed by scrollKey).
             // Virtuoso only reads them while its size tree is still empty, so they
             // are computed once per mount and the same array is kept across

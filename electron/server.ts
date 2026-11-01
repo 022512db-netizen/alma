@@ -16228,7 +16228,9 @@ export class APIServer {
             slotId: null,
             depth: activePath.length,
             appendToActivePath: true,
-            metadata: messageOriginMetadata(userMessageMetadata),
+            // `steering` tells the renderer the reply above is still streaming,
+            // so this row must not become the list's live tail (liveTail.ts).
+            metadata: { ...messageOriginMetadata(userMessageMetadata), steering: true },
         });
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
 

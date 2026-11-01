@@ -354,6 +354,24 @@ describe('optimisticId exact reconciliation (duplicate user bubble P0)', () => {
         expect(merged.messages[2].metadata?.slotId).toBe('optimistic-7');
     });
 
+    it('the persisted steer row keeps its steering flag when it claims the optimistic bubble', () => {
+        // liveTail.ts reads metadata.steering to keep the streaming reply live
+        // while an inserted message trails it; the claim must not drop it.
+        const base = thread([
+            msg('user1', 'user', { metadata: { depth: 0, slotId: 'user1' } }),
+            msg('assistant1', 'assistant', { metadata: { depth: 1, slotId: 'assistant1' } }),
+            msg('optimistic-7', 'user', { metadata: { depth: 2, slotId: 'optimistic-7', steering: true } }),
+        ]);
+        const real = msg('user-steer-9', 'user', {
+            metadata: { depth: 2, slotId: 'user-steer-9', optimisticId: 'optimistic-7', steering: true },
+        });
+
+        const merged = mergeMessageIntoThread(base, real);
+
+        expect(merged.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'user-steer-9']);
+        expect(merged.messages[2].metadata?.steering).toBe(true);
+    });
+
     it('an optimisticId claiming an already-gone bubble appends normally (no false replace of real rows)', () => {
         const base = thread([msg('user1', 'user', { metadata: { depth: 0, slotId: 'user1' } })]);
         const real = msg('user-steer-9', 'user', { metadata: { depth: 1, slotId: 'user-steer-9', optimisticId: 'optimistic-gone' } });
