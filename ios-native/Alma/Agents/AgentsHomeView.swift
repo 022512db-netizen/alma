@@ -794,24 +794,79 @@ struct ListLinkTile: View {
 }
 
 /// The trailing edge of a row: a quiet word for an agent waiting on you, a
-/// spinner while it works, a dot when it finished.
+/// small galaxy while it works, a dot when it finished.
 struct StatusAccessory: View {
     let status: AgentStatus
 
     var body: some View {
-        switch status {
-        case .blocked:
-            HStack(spacing: 5) {
+        Group {
+            switch status {
+            case .blocked:
+                HStack(spacing: 5) {
+                    AgentStatusDot(status: status)
+                    Text("Needs input").font(.subheadline).foregroundStyle(Theme.Text.secondary)
+                }
+            case .working:
+                AgentWorkingIndicator()
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+            case .done:
                 AgentStatusDot(status: status)
-                Text("Needs input").font(.subheadline).foregroundStyle(Theme.Text.secondary)
+                    .transition(.scale(scale: 0, anchor: .center).animation(Motion.bouncy))
+            case .idle, .unknown:
+                EmptyView()
             }
-        case .working:
-            ProgressView().controlSize(.small)
-        case .done:
-            AgentStatusDot(status: status)
-        case .idle, .unknown:
-            EmptyView()
         }
+        .animation(Motion.snappy, value: status)
+    }
+}
+
+/// Stars circling a core, the inner ones faster, each trailing an arc.
+struct AgentWorkingIndicator: View {
+    var size: CGFloat = 18
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // radius, angular speed (rad/s) and star radius, in an 18-point box
+    private static let stars: [(r: Double, w: Double, s: Double)] = [
+        (2.2, 3.4, 0.9), (3.6, 2.5, 0.8), (5.0, 1.9, 0.75), (6.4, 1.45, 0.7), (7.6, 1.15, 0.6),
+    ]
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * (reduceMotion ? 0.3 : 1)
+            Canvas { ctx, box in Self.draw(&ctx, box, t) }
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel("Working")
+    }
+
+    private static func draw(_ ctx: inout GraphicsContext, _ box: CGSize, _ t: Double) {
+        let u = box.width / 18
+        let c = CGPoint(x: box.width / 2, y: box.height / 2)
+        let trail = GraphicsContext.Shading.color(Theme.Text.secondary)
+        let star = GraphicsContext.Shading.color(Theme.Text.primary)
+        func disc(_ p: CGPoint, _ r: Double) -> Path {
+            Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        }
+        for (i, s) in stars.enumerated() {
+            let a = t * s.w + Double(i) * 2.1
+            let tail = 0.9 + 0.25 * Double(i)
+            let n = 14
+            for k in stride(from: n, to: 0, by: -1) {
+                let f = 1 - Double(k) / Double(n)
+                let from = a - tail * Double(k) / Double(n)
+                let to = a - tail * Double(k - 1) / Double(n)
+                var arc = Path()
+                arc.addArc(center: c, radius: s.r * u, startAngle: .radians(from), endAngle: .radians(to), clockwise: false)
+                var g = ctx
+                g.opacity = f * f * 0.9
+                g.stroke(arc, with: trail, style: StrokeStyle(lineWidth: u * s.s * (0.3 + f) * 1.2, lineCap: .butt))
+            }
+            let p = CGPoint(x: c.x + cos(a) * s.r * u, y: c.y + sin(a) * s.r * u)
+            ctx.fill(disc(p, s.s * u), with: star)
+        }
+        var core = ctx
+        core.opacity = 0.7
+        core.fill(disc(c, 0.9 * u), with: star)
     }
 }
 
