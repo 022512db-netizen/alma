@@ -1,0 +1,638 @@
+// Root observable state: pairing → backend → socket → threads. One instance
+// lives for the app's lifetime (AlmaApplication.app). Port of App/AppModel.swift;
+// Compose snapshot state stands in for @Observable, Dispatchers.Main for @MainActor.
+
+package me.yetone.alma.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import me.yetone.alma.agents.AgentsModel
+import me.yetone.alma.artifacts.TerminalScheme
+import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.ModelInfo
+import me.yetone.alma.chat.ThreadModel
+import me.yetone.alma.chat.Workspace
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.AppSettings
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.DirectBackend
+import me.yetone.alma.networking.PendingQuestion
+import me.yetone.alma.networking.QuestionAnswer
+import me.yetone.alma.networking.QuestionEvent
+import me.yetone.alma.networking.QuestionSocket
+import me.yetone.alma.networking.RelayBackend
+import me.yetone.alma.networking.ThreadEvent
+import me.yetone.alma.networking.ThreadSocket
+import me.yetone.alma.pairing.DeviceIdentity
+import me.yetone.alma.pairing.Pairing
+import me.yetone.alma.pairing.PairingLink
+import me.yetone.alma.pairing.PairingStore
+import me.yetone.alma.relay.RelayError
+import me.yetone.alma.relay.RelayTunnel
+import me.yetone.alma.relay.TunnelRoute
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Log
+import java.time.Instant
+import java.util.UUID
+
+sealed class ConnectionStatus {
+    data object Unpaired : ConnectionStatus()
+    data object Connecting : ConnectionStatus()
+    data object Online : ConnectionStatus()
+    data class Offline(val reason: String) : ConnectionStatus()
+
+    val isOnline: Boolean get() = this == Online
+}
+
+class AppModel {
+    /** Main-thread scope: every state write happens here, like @MainActor. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    var pairing by mutableStateOf<Pairing?>(null); private set
+    var pairings by mutableStateOf<List<Pairing>>(emptyList()); private set
+    var backend by mutableStateOf<Backend?>(null); private set
+    var api by mutableStateOf<AlmaApi?>(null); private set
+    var socket by mutableStateOf<ThreadSocket?>(null); private set
+    private var questionSocket: QuestionSocket? = null
+    var agents by mutableStateOf<AgentsModel?>(null); private set
+    var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
+    var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Unpaired); private set
+
+    private var lastRoute: TunnelRoute? = null
+    var route by mutableStateOf<TunnelRoute?>(null); private set
+    private fun applyRoute(r: TunnelRoute?) {
+        route = r
+        if (r == null) return
+        if (r == TunnelRoute.Direct && lastRoute == TunnelRoute.Relay) movedToLocal = Instant.now()
+        lastRoute = r
+    }
+
+    /** When the tunnel last moved from the relay onto the local network. */
+    var movedToLocal by mutableStateOf<Instant?>(null)
+    var connectionGeneration by mutableIntStateOf(0); private set
+
+    var settings by mutableStateOf(AppSettings.from(null)); private set
+    var models by mutableStateOf<List<ModelInfo>>(emptyList()); private set
+    var threads by mutableStateOf<List<ChatThread>>(emptyList()); private set
+    var generatingIds by mutableStateOf<Set<String>>(emptySet()); private set
+    var threadsLoaded by mutableStateOf(false); private set
+    var workspaces by mutableStateOf<List<Workspace>>(emptyList()); private set
+
+    var pendingPairingLink by mutableStateOf<PairingLink?>(null)
+
+    /** The conversation on screen; its notifications stay silent. */
+    var visibleThread: ThreadModel? = null
+    var requestedThreadId by mutableStateOf<String?>(null)
+    var landOnAnswerThreadId by mutableStateOf<String?>(null)
+
+    var selectedModel by mutableStateOf<String?>(Defaults.string("composer.model"))
+    fun updateSelectedModel(v: String?) { selectedModel = v; Defaults.set("composer.model", v) }
+    var reasoningEffort by mutableStateOf<String?>(Defaults.string("composer.effort"))
+    fun updateReasoningEffort(v: String?) { reasoningEffort = v; Defaults.set("composer.effort", v) }
+
+    // Notifications (see PushNotifications.kt)
+
+    /** The system's notification permission, as PushCenter last read it. */
+    val notificationStatus: NotificationStatus get() = PushCenter.status
+    /**
+     * Whether the Mac can deliver a push, learned from registering the FCM
+     * token (null until a Mac answered). Without it, notifications are still
+     * raised locally from the live sockets while the process lives.
+     */
+    var pushCapable by mutableStateOf<Boolean?>(null); private set
+
+    /** The FCM registration token, kept across launches like iOS keeps its APNs token. */
+    var pushToken by mutableStateOf<String?>(Defaults.string("push.fcmToken")); private set
+    private var pushRegistrationJob: Job? = null
+
+    fun didReceivePushToken(token: String) {
+        if (pushToken == token) return
+        pushToken = token
+        Defaults.set("push.fcmToken", token)
+        registerPushDevice()
+    }
+
+    /**
+     * Hand the Mac our token. Idempotent on the Mac's side, so it runs on
+     * every connection and every token change; the answer says whether a
+     * push can travel at all (relay tunnel, not LAN).
+     */
+    private fun registerPushDevice() {
+        val api = api ?: return
+        val token = pushToken ?: return
+        val link = pairing?.link ?: return
+        val deviceId = DeviceIdentity.id(link)
+        pushRegistrationJob?.cancel()
+        pushRegistrationJob = scope.launch {
+            val environment = if (me.yetone.alma.BuildConfig.DEBUG) "development" else "production"
+            val body = JsonValue.of(
+                "token" to token,
+                "platform" to "android",
+                "environment" to environment,
+                "deviceName" to me.yetone.alma.support.Platform.deviceName,
+                "appVersion" to me.yetone.alma.support.Platform.versionString,
+                "deviceId" to deviceId,
+            )
+            try {
+                val r = api.backend.post("/api/mobile/push-devices", body)
+                if (r.isOK) {
+                    pushCapable = r.json?.get("pushCapable")?.bool ?: false
+                    Log.app.info("push device registered ($environment, capable=${pushCapable == true})")
+                } else {
+                    // A Mac that predates Android push answers 400 "Unsupported
+                    // platform"; local notifications keep working.
+                    Log.app.error("push device registration rejected: HTTP ${r.status}")
+                }
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.app.error("push device registration failed: ${e.message}")
+            }
+        }
+    }
+
+    suspend fun refreshNotificationStatus() { PushCenter.refresh() }
+
+    /** The system prompt, from the Settings button. */
+    suspend fun requestNotifications() {
+        PushCenter.request()
+        Defaults.set("notifications.asked", true)
+    }
+
+    /**
+     * First successful connection on this phone: one system prompt, a beat
+     * after the list has drawn. A decline is final until the reader visits
+     * Settings; the app never nags on later launches.
+     */
+    private fun askForNotificationsOnce() {
+        PushCenter.refresh()
+        if (notificationStatus != NotificationStatus.NotDetermined || Defaults.bool("notifications.asked")) return
+        Defaults.set("notifications.asked", true)
+        scope.launch {
+            delay(1200)
+            if (!status.isOnline) return@launch
+            PushCenter.request()
+        }
+    }
+
+    /** The live model of a conversation open on this phone, if any. */
+    fun openThreadModel(id: String): ThreadModel? = threadModels[id]
+
+    private val threadModels = HashMap<String, ThreadModel>()
+    private var eventJob: Job? = null
+    private var questionJob: Job? = null
+
+    init {
+        Log.app.info("launch ${Log.deviceLine}")
+        pairings = PairingStore.loadAll()
+        pairing = pairings.firstOrNull { it.id == PairingStore.activeId } ?: pairings.firstOrNull()
+        // Headless screenshot runs reach the Mac directly, like the iOS
+        // simulator's ALMA_DEV_BASE_URL (iOS uses it only when unpaired; an
+        // emulator keeps its real pairing across runs, so here it wins).
+        // Never persisted. DEBUG only, via DevFlags.
+        me.yetone.alma.support.DevFlags.env("ALMA_DEV_BASE_URL")?.let { dev ->
+            PairingLink.parse("alma://connect?u=$dev")?.let {
+                // Like an unpaired simulator: only the dev Mac is listed.
+                pairings = emptyList()
+                pairing = Pairing("dev", it, java.time.Instant.now())
+            }
+        }
+        // Headless runs: switch to another paired computer 3s in.
+        me.yetone.alma.support.DevFlags.env("ALMA_DEV_SWITCH")?.let { id ->
+            scope.launch { kotlinx.coroutines.delay(3000); switchTo(id) }
+        }
+        if (pairing != null) connect()
+    }
+
+    // Pairing
+
+    fun pair(link: PairingLink) {
+        val p = PairingStore.save(link)
+        pairings = PairingStore.loadAll()
+        switchTo(p.id, force = true)
+    }
+
+    fun switchTo(id: String, force: Boolean = false) {
+        val p = pairings.firstOrNull { it.id == id } ?: return
+        if (!force && p.id == pairing?.id) return
+        Log.app.info("switch to Mac ${p.id}")
+        PairingStore.activeId = p.id
+        disconnect()
+        resetMacState()
+        pairing = p
+        connect()
+    }
+
+    fun unpair() { pairing?.id?.let { forget(it) } }
+
+    fun forget(id: String) {
+        val isActive = pairing?.id == id
+        // Say goodbye first: that Mac must stop pushing to a phone that no
+        // longer shows its conversations.
+        val api = api
+        val token = pushToken
+        if (isActive && api != null && token != null) {
+            scope.launch { runCatching { api.backend.delete("/api/mobile/push-devices/" + java.net.URLEncoder.encode(token, "UTF-8")) } }
+        }
+        PairingStore.remove(id)
+        pairings = PairingStore.loadAll()
+        if (!isActive) return
+        val next = pairings.firstOrNull()
+        if (next != null) {
+            switchTo(next.id, force = true)
+        } else {
+            disconnect()
+            resetMacState()
+            pairing = null
+        }
+    }
+
+    private fun resetMacState() {
+        threads = emptyList()
+        workspaces = emptyList()
+        threadsLoaded = false
+        models = emptyList()
+        generatingIds = emptySet()
+        requestedThreadId = null
+        landOnAnswerThreadId = null
+        status = ConnectionStatus.Unpaired
+    }
+
+    // Connection
+
+    fun connect() {
+        val pairing = pairing ?: return
+        if (backend != null) return
+        val b: Backend = if (pairing.link.e2e) RelayBackend(pairing.link.target, pairing.link.code) else DirectBackend(pairing.link.target)
+        backend = b
+        route = null
+        lastRoute = null
+        if (b is RelayBackend) {
+            scope.launch {
+                b.tunnel.observeRoute { r -> scope.launch { if (backend === b) applyRoute(r) } }
+            }
+        }
+        val api = AlmaApi(b)
+        this.api = api
+        val socket = ThreadSocket(b)
+        this.socket = socket
+        status = ConnectionStatus.Connecting
+        connectionGeneration += 1
+        eventJob = scope.launch {
+            val events = socket.events()
+            launch { socket.start() }
+            events.collect { if (isActive) handle(it) }
+        }
+        val qs = QuestionSocket(b)
+        questionSocket = qs
+        questionJob = scope.launch {
+            val events = qs.events()
+            launch { qs.start() }
+            events.collect { if (isActive) handleQuestion(it) }
+        }
+        val agents = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(pairing.id))
+        this.agents = agents
+        agents.start()
+        scope.launch { bootstrap() }
+    }
+
+    fun disconnect() {
+        eventJob?.cancel(); eventJob = null
+        questionJob?.cancel(); questionJob = null
+        val s = socket
+        val q = questionSocket
+        val b = backend
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { s?.stop() }
+            runCatching { q?.stop() }
+            runCatching { b?.shutdown() }
+        }
+        agents?.stop()
+        agents = null
+        socket = null
+        questionSocket = null
+        pendingQuestions = emptyList()
+        backend = null
+        route = null
+        api = null
+        threadModels.clear()
+    }
+
+    /** Foreground / network change: the tunnel is usually dead by now. */
+    fun resume() {
+        if (pairing == null) return
+        Log.app.info("resume (backend ${if (backend == null) "absent" else "present"})")
+        if (backend == null) { connect(); return }
+        agents?.kick()
+        val b = backend
+        val s = socket
+        val q = questionSocket
+        scope.launch {
+            if (b is RelayBackend) b.tunnel.checkAlive() else { s?.kick(); q?.kick() }
+            bootstrap()
+            for (m in openThreadModels()) if (m.needsLoad) m.load()
+        }
+    }
+
+    private fun openThreadModels(): List<ThreadModel> = threadModels.values.distinct()
+
+    private suspend fun bootstrap() {
+        val api = api ?: return
+        try {
+            val s = scope.async { api.settings() }
+            val m = scope.async { api.models() }
+            val t = scope.async { api.threads() }
+            val w = scope.async { runCatching { api.workspaces() }.getOrNull() }
+            val settings = s.await()
+            val models = m.await()
+            val threads = t.await()
+            this.settings = settings
+            loadPhoneProjectOrder()
+            TerminalScheme.noteMacThemes(settings.darkTheme, settings.lightTheme)
+            this.models = models
+            this.threads = threads.sortedByDescending { it.updatedAt }
+            this.workspaces = w.await() ?: this.workspaces
+            threadsLoaded = true
+            if (selectedModel == null || models.none { it.id == selectedModel }) {
+                updateSelectedModel(settings.defaultModel ?: models.firstOrNull()?.id)
+            }
+            status = ConnectionStatus.Online
+            learnMacName(api)
+            // This Mac is reachable: tell it where to push.
+            registerPushDevice()
+            AlmaMessagingService.fetchToken { t -> scope.launch { didReceivePushToken(t) } }
+            askForNotificationsOnce()
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.app.error("bootstrap failed: ${e.message}")
+            status = ConnectionStatus.Offline(me.yetone.alma.support.ErrorText.of(e, "Couldn't connect"))
+        }
+    }
+
+    private fun learnMacName(api: AlmaApi) {
+        val id = pairing?.id ?: return
+        scope.launch {
+            val name = runCatching { api.macName() }.getOrNull() ?: return@launch
+            val i = pairings.indexOfFirst { it.id == id }
+            if (i < 0 || pairings[i].name == name) return@launch
+            PairingStore.setName(name, id)
+            pairings = pairings.toMutableList().also { it[i] = it[i].copy(name = name) }
+            if (pairing?.id == id) pairing = pairing?.copy(name = name)
+        }
+    }
+
+    suspend fun refreshThreads() {
+        val api = api ?: return
+        val w = scope.async { runCatching { api.workspaces() }.getOrNull() }
+        val s = scope.async { runCatching { api.settings() }.getOrNull() }
+        runCatching { api.threads() }.getOrNull()?.let { threads = it.sortedByDescending { t -> t.updatedAt } }
+        w.await()?.let { workspaces = it }
+        s.await()?.let { settings = it }
+    }
+
+    suspend fun refreshSettings() {
+        val api = api ?: return
+        runCatching { api.settings() }.getOrNull()?.let { settings = it }
+    }
+
+    suspend fun refreshWorkspaces() {
+        val api = api ?: return
+        runCatching { api.workspaces() }.getOrNull()?.let { workspaces = it }
+    }
+
+    // Project order
+
+    var phoneProjectOrder by mutableStateOf<List<String>?>(null); private set
+    private val projectOrderKey: String? get() = pairing?.let { "threads.projectOrder.${it.id}" }
+
+    private fun loadPhoneProjectOrder() {
+        phoneProjectOrder = projectOrderKey?.let { Defaults.stringList(it) }
+    }
+
+    val projectWorkspaces: List<Workspace>
+        get() = workspaces.filter { !it.isSession && !it.isTemporary && !it.isWorktree && it.parentWorkspaceId == null }
+    val projectOrder: List<String> get() = phoneProjectOrder ?: settings.projectOrder
+
+    fun updatePhoneProjectOrder(ids: List<String>?) {
+        phoneProjectOrder = ids
+        val key = projectOrderKey ?: return
+        Defaults.setStringList(key, ids)
+    }
+
+    fun workspace(thread: ChatThread): Workspace? = me.yetone.alma.threads.ThreadGrouping.project(thread, workspaces)
+
+    // Threads
+
+    fun threadModel(id: String): ThreadModel = threadModels.getOrPut(id) { ThreadModel(id, this) }
+
+    fun newDraftThread(workspaceId: String? = null): String {
+        val id = "draft-${UUID.randomUUID().toString().uppercase()}"
+        threadModels[id] = ThreadModel.draft(id, workspaceId, this)
+        return id
+    }
+
+    fun adoptDraft(m: ThreadModel, id: String) { threadModels[id] = m }
+
+    fun attach(m: ThreadModel) {
+        threadModels[m.threadId] = m
+        m.draftId?.let { threadModels[it] = m }
+    }
+
+    fun releaseThreadModel(m: ThreadModel) {
+        if (threadModels[m.threadId] !== m || m.hasPendingWork) return
+        threadModels.remove(m.threadId)
+        val d = m.draftId
+        if (d != null && threadModels[d] === m) threadModels.remove(d)
+    }
+
+    suspend fun createThread(title: String, workspaceId: String? = null): ChatThread {
+        val api = api ?: throw RelayError.NotConnected()
+        val t = api.createThread(title, selectedModel, reasoningEffort, workspaceId)
+        upsert(t)
+        return t
+    }
+
+    suspend fun deleteThread(id: String) {
+        val api = api ?: return
+        threads = threads.filter { it.id != id }
+        threadModels.remove(id)
+        runCatching { api.deleteThread(id) }
+    }
+
+    suspend fun renameThread(id: String, title: String) {
+        val name = title.trim()
+        val api = api ?: return
+        if (name.isEmpty()) return
+        patchThread(id) { it.copy(title = name) }
+        threadModels[id]?.applyTitle(name)
+        runCatching { api.updateThread(id, JsonValue.of("title" to name, "skipUpdatedAt" to true)) }
+    }
+
+    suspend fun setThreadModel(id: String, model: String) {
+        val api = api ?: return
+        patchThread(id) { it.copy(model = model) }
+        threadModels[id]?.applyModel(model)
+        runCatching { api.updateThread(id, JsonValue.of("model" to model, "skipUpdatedAt" to true)) }
+            .onFailure { Log.app.error("setThreadModel failed: ${it.message}") }
+    }
+
+    suspend fun setThreadEffort(id: String, effort: String) {
+        val api = api ?: return
+        patchThread(id) { it.copy(reasoningEffort = effort) }
+        threadModels[id]?.applyEffort(effort)
+        runCatching { api.updateThread(id, JsonValue.of("reasoningEffort" to effort, "skipUpdatedAt" to true)) }
+            .onFailure { Log.app.error("setThreadEffort failed: ${it.message}") }
+    }
+
+    /** Favorite changes still on their way to the Mac, by thread id. The
+     *  list shows an outlined star while one is pending. */
+    var pendingFavorites by mutableStateOf<Map<String, Boolean>>(emptyMap()); private set
+
+    /** Whether a thread is favorited, counting a change still on its way to the Mac. */
+    fun isFavorited(t: ChatThread): Boolean = pendingFavorites[t.id] ?: t.isFavorited
+
+    suspend fun toggleFavorite(t: ChatThread) {
+        val api = api ?: return
+        val target = !isFavorited(t)
+        pendingFavorites = pendingFavorites + (t.id to target)
+        runCatching { api.updateThread(t.id, JsonValue.of("isFavorited" to target)) }
+            .onSuccess { patchThread(t.id) { it.copy(isFavorited = target) } }
+            .onFailure { Log.app.error("toggleFavorite failed: ${it.message}") }
+        // A later tap owns the pending state now.
+        if (pendingFavorites[t.id] == target) pendingFavorites = pendingFavorites - t.id
+    }
+
+    /** Make a folder on the computer a project, named after the folder. */
+    suspend fun createProject(path: String): Workspace {
+        val api = api ?: throw RelayError.NotConnected()
+        val name = path.split('/', '\\').lastOrNull { it.isNotEmpty() } ?: path
+        val ws = api.createProject(path, name.ifEmpty { path })
+        val i = workspaces.indexOfFirst { it.id == ws.id }
+        workspaces = if (i >= 0) workspaces.toMutableList().also { it[i] = ws } else workspaces + ws
+        refreshWorkspaces()
+        return ws
+    }
+
+    private inline fun patchThread(id: String, f: (ChatThread) -> ChatThread) {
+        val i = threads.indexOfFirst { it.id == id }
+        if (i >= 0) threads = threads.toMutableList().also { it[i] = f(it[i]) }
+    }
+
+    private fun upsert(t: ChatThread) {
+        val list = threads.toMutableList()
+        val i = list.indexOfFirst { it.id == t.id }
+        if (i >= 0) list[i] = t else list.add(0, t)
+        threads = list.sortedByDescending { it.updatedAt }
+    }
+
+    /** A tapped notification: show this conversation next. */
+    fun open(threadId: String, mac: String? = null) {
+        if (mac != null && pairing?.pushKey != mac) pairings.firstOrNull { it.pushKey == mac }?.let { switchTo(it.id) }
+        requestedThreadId = threadId
+        landOnAnswerThreadId = threadId
+    }
+
+    // Questions
+
+    fun pendingQuestions(threadId: String) = pendingQuestions.filter { it.threadId == threadId }
+
+    private fun handleQuestion(e: QuestionEvent) {
+        when (e) {
+            is QuestionEvent.Connected -> scope.launch { refreshPendingQuestions() }
+            is QuestionEvent.Show -> {
+                val list = pendingQuestions.toMutableList()
+                val i = list.indexOfFirst { it.requestId == e.question.requestId }
+                if (i >= 0) list[i] = e.question else { list.add(e.question); PushCenter.noteQuestion(this, e.question) }
+                pendingQuestions = list
+            }
+            is QuestionEvent.Resolved -> pendingQuestions = pendingQuestions.filter { it.requestId != e.requestId }
+        }
+    }
+
+    private suspend fun refreshPendingQuestions() {
+        val api = api ?: return
+        runCatching { api.pendingQuestions() }.getOrNull()?.let { pendingQuestions = it }
+    }
+
+    suspend fun answerQuestion(q: PendingQuestion, answers: List<QuestionAnswer>?) {
+        val api = api ?: return
+        val action = if (answers == null) "decline" else "accept"
+        pendingQuestions = pendingQuestions.filter { it.requestId != q.requestId }
+        if (runCatching { api.respond(q.requestId, action, answers) }.getOrNull() != true) refreshPendingQuestions()
+    }
+
+    private fun holdBannerThroughRouteSwitch(relay: RelayBackend) {
+        Log.app.info("sync_disconnected during a route switch; holding the banner")
+        scope.launch {
+            delay(RelayTunnel.ROUTE_SWITCH_WINDOW)
+            val socket = socket ?: return@launch
+            if (backend !== relay || status != ConnectionStatus.Online) return@launch
+            if (socket.isConnected) return@launch
+            status = ConnectionStatus.Offline("Reconnecting…")
+        }
+    }
+
+    // Events
+
+    private fun handle(e: ThreadEvent) {
+        when (e.type) {
+            "sync_connected" -> {
+                Log.app.info("sync_connected; resyncing ${threadModels.size} open threads")
+                status = ConnectionStatus.Online
+                scope.launch { if (threadsLoaded) refreshThreads() else bootstrap() }
+            }
+            "sync_disconnected" -> {
+                Log.app.info("sync_disconnected")
+                if (status == ConnectionStatus.Online) {
+                    val b = backend
+                    if (b is RelayBackend && b.tunnel.isSwitchingRoute) holdBannerThroughRouteSwitch(b)
+                    else status = ConnectionStatus.Offline("Reconnecting…")
+                }
+            }
+            "generating_snapshot" -> {
+                generatingIds = e.data["ids"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
+                threads = threads.map { it.copy(isGenerating = it.id in generatingIds) }
+            }
+            "thread_generating" -> {
+                val id = e.data["id"]?.string
+                if (id != null) {
+                    val on = e.data["isGenerating"]?.bool ?: false
+                    PushCenter.noteGenerating(this, id, id in generatingIds, on, e.data["reason"]?.string)
+                    generatingIds = if (on) generatingIds + id else generatingIds - id
+                    patchThread(id) { it.copy(isGenerating = on) }
+                }
+            }
+            "thread_created", "thread_updated" -> {
+                val t = ChatThread.from(e.data)
+                if (t != null && !(e.type == "thread_created" && e.data["metadata"]?.get("teamChannel") != null)) upsert(t)
+            }
+            "thread_workspace_set" -> {
+                val id = e.data["id"]?.string
+                val ws = e.data["workspaceId"]?.string
+                if (id != null && !ws.isNullOrEmpty()) patchThread(id) { it.copy(workspaceId = ws) }
+            }
+            "thread_deleted" -> e.data["id"]?.string?.let { id -> threads = threads.filter { it.id != id }; threadModels.remove(id) }
+            "title_generated" -> {
+                val id = e.data["id"]?.string
+                val title = e.data["title"]?.string
+                if (id != null && title != null) patchThread(id) { it.copy(title = title) }
+            }
+            "workspace_created", "workspace_updated", "workspace_deleted" -> scope.launch { refreshWorkspaces() }
+        }
+        e.threadId?.let { threadModels[it]?.handle(e) }
+        if (e.type == "sync_connected") for (m in openThreadModels()) m.resync()
+    }
+}
+
+/** SwiftUI `@Environment(AppModel.self)` stand-in; provided at the root, read by message rendering. */
+val LocalApp = androidx.compose.runtime.staticCompositionLocalOf<AppModel?> { null }

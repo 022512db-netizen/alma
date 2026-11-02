@@ -1,0 +1,118 @@
+package me.yetone.alma.app
+
+import android.content.Intent
+import android.graphics.Color as AColor
+import android.os.Bundle
+import kotlinx.coroutines.launch
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import me.yetone.alma.design.Inter
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.ProvideGlass
+import me.yetone.alma.design.Theme
+import me.yetone.alma.pairing.PairingLink
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.OrientationLock
+
+/** The theme setting (`appearance`): "system", "light" or "dark". */
+object Appearance {
+    var raw by mutableStateOf(Defaults.string("appearance") ?: "system")
+        private set
+
+    fun set(v: String) { raw = v; Defaults.set("appearance", v) }
+
+    /** Screenshot runs: this launch only, never saved, so a later run
+     *  without the flag doesn't inherit it (iOS's simulator follows its
+     *  own system appearance the same way). */
+    fun pin(v: String) { raw = v }
+}
+
+class MainActivity : ComponentActivity() {
+    private val app get() = AlmaApplication.app
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        DevFlags.load(intent)
+        PushCenter.attach(this)
+        ReplyKeepAlive.watch(app, this)
+        OrientationLock.attach(this)
+        handle(intent)
+        (DevFlags.env("ALMA_DEV_THREAD") ?: DevFlags.env("ALMA_DEV_OPEN_THREAD") ?: DevFlags.env("ALMA_DEV_NOTIFY_THREAD"))?.let { id ->
+            // Headless runs: open a chat 2s in, like a notification tap (iOS parity).
+            app.scope.launch { kotlinx.coroutines.delay(2000); app.requestedThreadId = id }
+        }
+        // `ALMA_DEV_APPEARANCE=light|dark` pins the theme for screenshot runs.
+        // A dev launch without it follows the system, not whatever an
+        // earlier run pinned.
+        if (DevFlags.isDevLaunch) Appearance.pin(DevFlags.env("ALMA_DEV_APPEARANCE") ?: "system")
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) { app.resume() }
+        })
+        val reduce = runCatching {
+            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+        setContent {
+            val system = isSystemInDarkTheme()
+            val dark = when (Appearance.raw) { "light" -> false; "dark" -> true; else -> system }
+            DisposableEffect(dark) {
+                val bar = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT)
+                else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT)
+                enableEdgeToEdge(bar, bar)
+                window.decorView.setBackgroundColor(Theme.P.background.resolve(dark).toArgb())
+                onDispose {}
+            }
+            val base = if (dark) darkColorScheme() else lightColorScheme()
+            val scheme = base.copy(
+                primary = Theme.P.primary.resolve(dark),
+                background = Theme.P.background.resolve(dark),
+                surface = Theme.P.background.resolve(dark),
+                onBackground = Theme.P.foreground.resolve(dark),
+                onSurface = Theme.P.foreground.resolve(dark),
+            )
+            val typography = remember {
+                androidx.compose.material3.Typography().let { t ->
+                    t.copy(
+                        bodyLarge = t.bodyLarge.copy(fontFamily = Inter),
+                        bodyMedium = t.bodyMedium.copy(fontFamily = Inter),
+                        labelLarge = t.labelLarge.copy(fontFamily = Inter),
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalDark provides dark, LocalReduceMotion provides reduce) {
+                MaterialTheme(colorScheme = scheme, typography = typography) {
+                    ProvideGlass { RootView(app) }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (PushCenter.handleTap(app, intent)) return
+        val data = intent?.dataString ?: return
+        PairingLink.parse(data)?.let { app.pendingPairingLink = it }
+    }
+}

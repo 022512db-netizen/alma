@@ -1,0 +1,460 @@
+// Phone settings are deliberately small: everything else belongs to the Mac.
+// Port of Settings/SettingsView.swift: a large sheet holding its own
+// navigation stack (Terminal Font, Color Scheme, Connection log pages).
+
+package me.yetone.alma.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.Appearance
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.ConnectionStatus
+import me.yetone.alma.app.NotificationStatus
+import me.yetone.alma.app.PushCenter
+import me.yetone.alma.artifacts.TerminalFont
+import me.yetone.alma.artifacts.TerminalScheme
+import me.yetone.alma.design.*
+import me.yetone.alma.pairing.Pairing
+import me.yetone.alma.pairing.PairingView
+import me.yetone.alma.relay.TunnelRoute
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.Platform
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+private object SettingsPage {
+    const val FONT = "terminal.font"
+    const val SCHEME = "terminal.scheme"
+    const val LOG = "connection.log"
+    const val VOICE = "voice.input"
+}
+
+
+@Composable
+fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    /** `dismiss()`: the sheet slides away, then leaves the composition. */
+    fun dismiss() {
+        scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
+    }
+    // The Mac a Forget is waiting to be confirmed for.
+    var forgetting by remember { mutableStateOf<Pairing?>(null) }
+    var adding by remember { mutableStateOf(DevFlags.env("ALMA_DEV_SCREEN") == "addmac") }
+    val path = rememberNavPath()
+
+    LaunchedEffect(Unit) { app.refreshNotificationStatus() }
+    // Dev: open straight onto Settings → Voice Input.
+    LaunchedEffect(Unit) { if (DevFlags.env("ALMA_DEV_SCREEN") == "voiceinput") path.push(SettingsPage.VOICE) }
+    // Coming back from the system's notification settings.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { PushCenter.refresh() }
+
+    IosSheet(onDismiss = onDismiss, state = sheet, background = Theme.Surface.grouped, grabber = false) {
+        androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.design.LocalSectionFill provides Sys.tertiarySystemBackground) {
+        Box(Modifier.fillMaxSize()) {
+            NavStack(
+                path,
+                background = Theme.Surface.grouped,
+                root = {
+                    SettingsRoot(
+                        app,
+                        dismiss = ::dismiss,
+                        forget = { forgetting = it },
+                        add = { adding = true },
+                        push = { path.push(it) },
+                    )
+                },
+                page = { id ->
+                    when (id) {
+                        SettingsPage.FONT -> TerminalFontPicker()
+                        SettingsPage.SCHEME -> TerminalSchemePicker()
+                        SettingsPage.LOG -> ConnectionLogView(app)
+                        SettingsPage.VOICE -> VoiceInputSettings()
+                    }
+                },
+            )
+        }
+        }
+    }
+
+    forgetting?.let { p ->
+        IosConfirmationDialog(
+            title = "Forget ${p.title}?",
+            message = "You'll need to scan the QR code again to reconnect.",
+            buttons = listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Forget", AlertButton.Role.Destructive) {
+                    // Leaving the Mac on screen rebuilds the list behind this sheet.
+                    if (p.id == app.pairing?.id) dismiss()
+                    app.forget(p.id)
+                },
+            ),
+            onDismiss = { forgetting = null },
+        )
+    }
+
+    if (adding) {
+        IosSheet(onDismiss = { adding = false }, grabber = false) {
+            Box(Modifier.fillMaxSize()) {
+                PairingView(app, onDone = { adding = false; dismiss() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRoot(
+    app: AppModel,
+    dismiss: () -> Unit,
+    forget: (Pairing) -> Unit,
+    add: () -> Unit,
+    push: (String) -> Unit,
+) {
+    val pairings = app.pairings
+    val current = app.pairing
+    val status = app.notificationStatus
+    // `@AppStorage`: the pickers bump these counters on every change.
+    @Suppress("UNUSED_VARIABLE") val fontTick = TerminalFont.changed
+    @Suppress("UNUSED_VARIABLE") val schemeTick = TerminalScheme.changed
+    val fontTitle = TerminalFont.current.title
+    val schemeTitle = TerminalScheme.title(TerminalScheme.choice)
+
+    Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
+        Column(
+            Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
+                .padding(top = 11.dp + 54.dp + 8.dp).iosBottomSafeArea(),
+        ) {
+            IosSection(
+                header = if (pairings.size > 1) "Your Devices" else "Your Device",
+                footer = if (pairings.size > 1) "Alma shows one device at a time. Notifications arrive from all of them; tapping one opens its device." else null,
+            ) {
+                pairings.forEach { p ->
+                    val active = p.id == current?.id
+                    SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red) { forget(p) })) {
+                        IosRow(
+                            Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
+                                onClick = {
+                                if (!active) {
+                                    Haptics.selection()
+                                    dismiss()
+                                    app.switchTo(p.id)
+                                }
+                            },
+                            separatorInset = 56.dp,
+                        ) {
+                            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                                Sym("desktopcomputer", 17.dp, Sys.secondaryLabel)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                T(p.title, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                if (active) StatusText(app)
+                                else T("Paired ${dateOnly(p.pairedAt)}", IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            if (active) Sym("checkmark", 15.dp, Theme.accent)
+                        }
+                    }
+                }
+                IosRow(onClick = add, separator = false) {
+                    IosLabel("Add a Device", "plus", IosFont.body, Theme.Text.primary)
+                }
+            }
+
+            if (current != null) {
+                IosSection(header = if (pairings.size > 1) current.title else "Connection") {
+                    Labeled("Host", current.link.host)
+                    Labeled("Encryption", if (current.link.e2e) "End-to-end" else "Transport only")
+                    Labeled("Paired", dateTime(current.pairedAt))
+                    IosRow(onClick = { forget(current) }, separator = false) {
+                        T("Forget This Device", IosFont.body, Sys.red)
+                    }
+                }
+            }
+
+            IosSection(header = "Notifications", footer = notificationsFooter(app)) {
+                when {
+                    status.isOn -> {
+                        Labeled("Notifications", "On", separator = app.pushCapable == false)
+                        if (app.pushCapable == false) Labeled("Delivery", "Needs Remote Access", valueColor = Sys.orange, separator = false)
+                    }
+                    status == NotificationStatus.Denied -> {
+                        Labeled("Notifications", "Off")
+                        IosRow(onClick = { PushCenter.openSystemSettings() }, separator = false) {
+                            T("Turn on in Android Settings", IosFont.body, Theme.accent)
+                        }
+                    }
+                    else -> {
+                        val scope = rememberCoroutineScope()
+                        IosRow(onClick = { scope.launch { app.requestNotifications() } }, separator = false) {
+                            T("Enable notifications", IosFont.body, Theme.accent)
+                        }
+                    }
+                }
+            }
+
+            IosSection(header = "Appearance") {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    SegmentedPicker(
+                        listOf("system", "light", "dark"), Appearance.raw,
+                        { when (it) { "light" -> "Light"; "dark" -> "Dark"; else -> "System" } },
+                        { Appearance.set(it) },
+                    )
+                }
+            }
+
+            IosSection(
+                header = "Terminal",
+                footer = "Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim.",
+            ) {
+                Labeled("Font", fontTitle, disclosure = true) { push(SettingsPage.FONT) }
+                Labeled("Color scheme", schemeTitle, disclosure = true) { push(SettingsPage.SCHEME) }
+                // Same switch as the one at the end of the terminal strip (51189ba8).
+                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                    T("Line input", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.artifacts.TerminalInput.lineMode, { me.yetone.alma.artifacts.TerminalInput.setLineMode(it) })
+                }
+            }
+
+            IosSection(header = "Voice Input") {
+                Labeled("Engine", DictationEngine.current.title, disclosure = true, separator = false) { push(SettingsPage.VOICE) }
+            }
+
+            IosSection(header = "About") {
+                Labeled("Version", Platform.versionString)
+                Labeled("Models available", "${app.models.size}")
+                IosRow(onClick = { push(SettingsPage.LOG) }, separator = false) {
+                    T("Connection log", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    Disclosure()
+                }
+            }
+        }
+        NavBar(
+            title = { NavTitle("Settings") },
+            modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            trailing = { NavTextButton("Done") { dismiss() } },
+        )
+    }
+}
+
+@Composable
+private fun StatusText(app: AppModel) {
+    val (text, color) = when (val s = app.status) {
+        ConnectionStatus.Online -> when (app.route) {
+            TunnelRoute.Direct -> "Connected · Same network" to Theme.accent
+            TunnelRoute.Relay -> "Connected · Via relay" to Theme.accent
+            null -> "Connected" to Theme.accent
+        }
+        ConnectionStatus.Connecting -> "Connecting…" to Sys.secondaryLabel
+        is ConnectionStatus.Offline -> s.reason to Sys.orange
+        ConnectionStatus.Unpaired -> "Not paired" to Sys.secondaryLabel
+    }
+    T(text, IosFont.footnote, color, maxLines = 1)
+}
+
+/**
+ * One sentence that says when the phone will hear from the Mac, and the
+ * one thing standing in the way when something does.
+ */
+private fun notificationsFooter(app: AppModel): String = when {
+    app.notificationStatus == NotificationStatus.Denied ->
+        "Alma can't tell you when a reply finishes or it has a question while you're away from your computer."
+    app.notificationStatus.isOn && app.pushCapable == false ->
+        "Notifications travel through Remote Access. Turn it on in Alma on your computer (Settings → Remote Access) and pair again."
+    else -> "Alma tells you when a reply finishes or it has a question, while you're away from your computer."
+}
+
+/** `LabeledContent(title, value:)`: the title leading, the value trailing in secondary. */
+@Composable
+private fun Labeled(
+    title: String,
+    value: String,
+    valueColor: Color = Color.Unspecified,
+    separator: Boolean = true,
+    disclosure: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    IosRow(onClick = onClick, separator = separator) {
+        T(title, IosFont.body, Theme.Text.primary, maxLines = 1)
+        Spacer(Modifier.width(16.dp).weight(1f))
+        T(value, IosFont.body, if (valueColor == Color.Unspecified) Theme.Text.primary else valueColor, maxLines = 1)
+        if (disclosure) {
+            Spacer(Modifier.width(8.dp))
+            Disclosure()
+        }
+    }
+}
+
+private fun dateOnly(i: Instant): String =
+    DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()).format(i)
+
+/**
+ * `pairedAt.formatted(date: .abbreviated, time: .shortened)`: Apple joins a
+ * medium date and a short time with CLDR's "at" glue ("Nov 2, 2026 at
+ * 12:14 AM"); java.time's medium style uses a comma. ICU's long date-time
+ * pattern carries that glue, so the medium date is swapped into it.
+ */
+private fun dateTime(i: Instant): String {
+    val loc = java.util.Locale.getDefault()
+    val pattern = runCatching {
+        val long = (android.icu.text.DateFormat.getDateTimeInstance(android.icu.text.DateFormat.LONG, android.icu.text.DateFormat.SHORT, loc) as android.icu.text.SimpleDateFormat).toPattern()
+        val longDate = (android.icu.text.DateFormat.getDateInstance(android.icu.text.DateFormat.LONG, loc) as android.icu.text.SimpleDateFormat).toPattern()
+        val mediumDate = (android.icu.text.DateFormat.getDateInstance(android.icu.text.DateFormat.MEDIUM, loc) as android.icu.text.SimpleDateFormat).toPattern()
+        if (long.contains(longDate)) long.replace(longDate, mediumDate) else null
+    }.getOrNull()
+    if (pattern == null) {
+        return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(i)
+    }
+    return android.icu.text.SimpleDateFormat(pattern, loc).format(java.util.Date.from(i))
+}
+
+
+/** A pushed page in the settings stack: the grouped list under an inline bar with a back button. */
+@Composable
+private fun SettingsPageScaffold(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val nav = LocalNav.current
+    Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
+        Column(
+            Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
+                .padding(top = 11.dp + 54.dp + 8.dp).iosBottomSafeArea(),
+            content = content,
+        )
+        NavBar(
+            title = { NavTitle(title) },
+            modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            leading = { NavCircleButton("chevron.left", "Back") { nav?.pop() } },
+        )
+    }
+}
+
+/**
+ * The faces the Terminal tab can use, each previewed as a prompt line so
+ * the Nerd Font glyphs are the thing being chosen.
+ */
+@Composable
+private fun TerminalFontPicker() {
+    @Suppress("UNUSED_VARIABLE") val tick = TerminalFont.changed
+    val selected = TerminalFont.current
+
+    SettingsPageScaffold("Terminal Font") {
+        IosSection(footer = "Every face has the Nerd Font symbols, so a prompt that draws icons on your computer draws them here too.") {
+            val faces = TerminalFont.entries
+            faces.forEachIndexed { i, face ->
+                IosRow(
+                    onClick = {
+                        Haptics.selection()
+                        TerminalFont.current = face
+                    },
+                    separator = i < faces.lastIndex,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        T(face.title, IosFont.body, Theme.Text.primary, maxLines = 1)
+                        T(
+                            TerminalFont.sample,
+                            TextStyle(fontFamily = face.fontFamily, fontSize = 13.sp, letterSpacing = 0.em),
+                            Theme.Text.secondary, maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (face == selected) 1f else 0f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The palettes the Terminal tab can paint with: the Mac's own theme, Alma's
+ * stock look, or any of the desktop's base46 themes.
+ */
+@Composable
+private fun TerminalSchemePicker() {
+    @Suppress("UNUSED_VARIABLE") val tick = TerminalScheme.changed
+    val choice = TerminalScheme.choice
+    val dark = LocalDark.current
+
+    @Composable
+    fun row(value: TerminalScheme.Choice, title: String, subtitle: String?, preview: TerminalScheme, separator: Boolean) {
+        IosRow(
+            onClick = {
+                Haptics.selection()
+                TerminalScheme.choice = value
+            },
+            separator = separator,
+            separatorInset = 98.dp,
+        ) {
+            SchemeSwatch(preview)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                T(title, IosFont.body, Theme.Text.primary, maxLines = 1)
+                if (subtitle != null) T(subtitle, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+            }
+            Spacer(Modifier.width(8.dp))
+            Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (choice == value) 1f else 0f))
+        }
+    }
+
+    val macName = if (dark) TerminalScheme.macDarkTheme else TerminalScheme.macLightTheme
+    val macSubtitle = when {
+        macName == null -> "The computer uses Alma's stock look"
+        else -> TerminalScheme.base46(macName)?.title ?: "The computer's theme is not here yet"
+    }
+
+    SettingsPageScaffold("Color Scheme") {
+        IosSection(footer = "Same as Computer paints the theme the computer has chosen for this appearance, so both terminals look alike.") {
+            row(
+                TerminalScheme.Choice.Mac, "Same as Computer", macSubtitle,
+                TerminalScheme.base46(macName) ?: TerminalScheme.alma(dark), separator = true,
+            )
+            row(TerminalScheme.Choice.Alma, "Alma", "Follows this device's appearance", TerminalScheme.alma(dark), separator = false)
+        }
+        IosSection(header = "Dark") {
+            val list = TerminalScheme.darkSchemes
+            list.forEachIndexed { i, s -> row(TerminalScheme.Choice.Scheme(s.id), s.title, null, s, i < list.lastIndex) }
+        }
+        IosSection(header = "Light") {
+            val list = TerminalScheme.lightSchemes
+            list.forEachIndexed { i, s -> row(TerminalScheme.Choice.Scheme(s.id), s.title, null, s, i < list.lastIndex) }
+        }
+    }
+}
+
+/** A scheme at a glance: its page with a prompt line and the six accents. */
+@Composable
+private fun SchemeSwatch(scheme: TerminalScheme) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        Modifier.size(66.dp, 38.dp).clip(shape).background(scheme.backgroundColor)
+            .border(0.5.dp, Theme.Surface.separator, shape)
+            .padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        T("❯ ls", sysFont(9, FontWeight.Medium, mono = true), scheme.foregroundColor, maxLines = 1)
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            scheme.accents.forEach { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(c)) }
+        }
+    }
+}

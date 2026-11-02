@@ -1,0 +1,1682 @@
+// One pane: its chat when the agent keeps a transcript Alma can read, its
+// screen otherwise. One button flips between the two.
+// Port of Agents/AgentPaneView.swift.
+
+package me.yetone.alma.agents
+
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.artifacts.Dictation
+import me.yetone.alma.artifacts.DictationPill
+import me.yetone.alma.artifacts.ScreenLiveModel
+import me.yetone.alma.artifacts.rememberDictationStarter
+import me.yetone.alma.artifacts.ScreenLiveView
+import me.yetone.alma.chat.ImageLightboxView
+import me.yetone.alma.chat.Lightbox
+import me.yetone.alma.chat.shimmer
+import me.yetone.alma.chat.LocalLightbox
+import me.yetone.alma.design.*
+import me.yetone.alma.support.Haptics
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import kotlin.math.abs
+
+@Composable
+fun AgentPaneView(paneID: String) {
+    val app = LocalApp.current ?: return
+    val nav = LocalNav.current
+    var mode by remember { mutableStateOf<AgentPaneMode?>(null) }
+    /** Images in the chat open here, full screen, to zoom and pan. */
+    val lightbox = remember { Lightbox() }
+    /** The Mac's whole desktop, driven from the phone, as in Alma's own
+     *  workspace sheet. Set while the sheet is up; it holds a socket only
+     *  while shown. */
+    var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
+    /** The computer's simulators: the picker, then the picked one full screen. */
+    val simulators = rememberSimulatorLaunch()
+    /** The pane's working folder, browsed read-only. */
+    var files by remember { mutableStateOf<AgentFilesModel?>(null) }
+    var titleMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    // The desktop sheet for a headless run, as on iOS: ALMA_DEV_SCREEN=desktop.
+    LaunchedEffect(Unit) {
+        if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_SCREEN") == "desktop" && desktop == null) desktop = ScreenLiveModel(app)
+        // An annotated image handed to the field: ALMA_DEV_DRAFT=1.
+        if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_DRAFT") == "1" && lightbox.draft == null) {
+            val bmp = android.graphics.Bitmap.createBitmap(320, 200, android.graphics.Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(android.graphics.Color.rgb(48, 176, 199))
+            val png = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            lightbox.draft = Lightbox.Draft(me.yetone.alma.chat.ImageAnnotation.Result(
+                png, "image/png",
+                listOf(
+                    me.yetone.alma.chat.ImageAnnotation.Result.Mark(1, "#FF3B30", "Make this button bigger"),
+                    me.yetone.alma.chat.ImageAnnotation.Result.Mark(2, "#007AFF", ""),
+                ),
+                "Keep the colors",
+            ))
+        }
+    }
+    /** The pane as last seen. While the link is down, or herdr on the Mac
+     *  restarts, the page keeps showing it instead of going blank. */
+    var lastPane by remember { mutableStateOf<HerdrPane?>(null) }
+    val feed = remember(paneID) { AgentScreenFeed() }
+
+    val agents = app.agents
+    val live = agents?.snapshot?.pane(paneID)
+    LaunchedEffect(live) { if (live != null) lastPane = live }
+
+    fun held(agents: AgentsModel): HerdrPane? = if (agents.connected && agents.herdrOnline) null else lastPane
+
+    val pane = if (agents != null) live ?: held(agents) else null
+    val back: @Composable RowScope.() -> Unit = {
+        if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
+    }
+
+    Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+        if (agents != null && pane != null) {
+            // herdr forgets the session for a moment while a restart has the
+            // agent quit; stay on the chat through it.
+            val restarting = agents.restarts[pane.id]?.running == true
+            val current = mode ?: if (pane.opensInChat || restarting) AgentPaneMode.Chat else AgentPaneMode.Screen
+            CompositionLocalProvider(LocalLightbox provides lightbox) {
+                // `.transition(.blurReplace)`
+                AnimatedContent(
+                    current,
+                    transitionSpec = {
+                        (fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.98f)) togetherWith fadeOut(Motion.snappy())
+                    },
+                    label = "pane-mode",
+                ) { m ->
+                    key(pane.id) {
+                        when (m) {
+                            AgentPaneMode.Chat -> AgentChatView(app, agents, pane, lightbox) { mode = AgentPaneMode.Screen }
+                            AgentPaneMode.Screen -> AgentScreenView(
+                                agents, pane, focusInput = mode == AgentPaneMode.Screen, feed = feed,
+                                modifier = Modifier.padding(top = navBarHeight()),
+                            )
+                        }
+                    }
+                }
+            }
+            NavBar(
+                title = {
+                    // Centred between the back button and the two on the
+                    // right, and no wider than the room between them (150).
+                    Box {
+                        Column(
+                            Modifier.widthIn(max = 150.dp)
+                                .then(if (pane.canRestart) Modifier.pressable { titleMenu = true } else Modifier),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                T(agents.snapshot.name(pane), IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
+                                // Restarting is here too, for an agent that is
+                                // idle but stuck (an MCP server gone, a stale config).
+                                if (pane.canRestart) Sym("chevron.down", IosFont.caption2.bold, Theme.Text.tertiary)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                AgentStatusDot(pane.agentStatus)
+                                T(
+                                    listOfNotNull(
+                                        if (pane.agent == null) null else pane.agentStatus.label,
+                                        agents.snapshot.workspace(pane.workspaceID)?.label,
+                                    ).joinToString(" · "),
+                                    IosFont.caption2,
+                                    Theme.Text.secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        IosMenu(
+                            titleMenu, { titleMenu = false }, restartMenuItems(agents, pane),
+                            offset = DpOffset(0.dp, 48.dp), alignment = Alignment.TopCenter, width = 280.dp,
+                        )
+                    }
+                },
+                leading = back,
+                scrollEdge = Theme.Surface.background,
+                trailing = {
+                    if (current == AgentPaneMode.Screen) AgentScreenWidthMenu(feed)
+                    NavButtonGroup {
+                        if (pane.opensInChat || restarting) {
+                            NavGroupIcon(
+                                if (current == AgentPaneMode.Chat) "terminal" else "bubble.left.and.text.bubble.right",
+                                contentDescription = if (current == AgentPaneMode.Chat) "Show screen" else "Show chat",
+                            ) {
+                                Haptics.selection()
+                                mode = if (current == AgentPaneMode.Chat) AgentPaneMode.Screen else AgentPaneMode.Chat
+                            }
+                        }
+                        // The pane's actions wait in More; the folder lives here
+                        // rather than under the title, where it ran under the buttons.
+                        Box {
+                            NavGroupIcon("ellipsis", contentDescription = "More") { moreMenu = true }
+                            IosMenu(
+                                moreMenu, { moreMenu = false },
+                                buildList {
+                                    // The whole title, which the bar may have cut short.
+                                    add(MenuItem.Header(agents.snapshot.name(pane)))
+                                    val cwd = pane.cwd
+                                    if (cwd != null) {
+                                        add(MenuItem("Browse Files", "folder", subtitle = pane.shortCwd ?: cwd) {
+                                            Haptics.selection()
+                                            app.backend?.let { files = AgentFilesModel(paneID, it) }
+                                        })
+                                        add(MenuItem("Copy Path", "doc.on.doc") {
+                                            me.yetone.alma.artifacts.Pasteboard.string = cwd
+                                            Haptics.selection()
+                                        })
+                                    }
+                                    add(MenuItem.Divider)
+                                    add(MenuItem("Control Computer", "display") {
+                                        Haptics.selection()
+                                        desktop = ScreenLiveModel(app)
+                                    })
+                                    add(MenuItem("Simulators", "iphone") {
+                                        Haptics.selection()
+                                        simulators.pickerShown = true
+                                    })
+                                },
+                                alignment = Alignment.TopEnd,
+                                offset = DpOffset(0.dp, 48.dp),
+                            )
+                        }
+                    }
+                },
+            )
+            val item = lightbox.item
+            FullScreenCover(item != null, onDismiss = { lightbox.item = null }) {
+                if (item != null) ImageLightboxView(
+                    item, dismiss = { lightbox.item = null }, drafts = true,
+                    // Annotate & Edit: the marked-up image and its notes go to the composer.
+                    onEdit = {
+                        lightbox.draft = Lightbox.Draft(it)
+                        lightbox.item = null
+                    },
+                )
+            }
+            desktop?.let { d -> me.yetone.alma.artifacts.ComputerSheet(d) { desktop = null } }
+            SimulatorLauncher(simulators)
+            files?.let { f ->
+                IosSheet({ files = null }) {
+                    AgentFilesSheet(f, pane.cwd?.let { lastPathComponent(it) } ?: "Files") { files = null }
+                }
+            }
+        } else {
+            if (app.agents?.connected == false || app.agents == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ContentUnavailable("Pane closed", "rectangle.slash", "This pane is no longer open on your computer.")
+                }
+            }
+            NavBar(title = null, leading = back)
+        }
+    }
+}
+
+enum class AgentPaneMode { Chat, Screen }
+
+/** "Restart" and "Restart & Continue": quit the agent and open the same
+ *  session again, the second sending 继续 once it's back. */
+private fun restartMenuItems(agents: AgentsModel, pane: HerdrPane): List<MenuItem> {
+    val busy = agents.restarts[pane.id]?.running == true
+    return listOf(
+        MenuItem("Restart ${pane.agentName}", "arrow.clockwise", enabled = !busy, subtitle = "Quit and open the same session") {
+            Haptics.impact(Haptics.Impact.Medium)
+            agents.restartAgent(pane)
+        },
+        MenuItem("Restart & Continue", "arrow.clockwise.circle", enabled = !busy, subtitle = "Then send “继续”") {
+            Haptics.impact(Haptics.Impact.Medium)
+            agents.restartAgent(pane, thenPrompt = "继续")
+        },
+    )
+}
+
+/** The status bar plus the inline bar's 54dp: where a page's content starts. */
+@Composable
+internal fun navBarHeight() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp
+
+/** An agent's state as a dot. One waiting on you breathes out a soft ring,
+ *  so it reads from across the screen without shouting. */
+@Composable
+fun AgentStatusDot(status: AgentStatus, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val color by animateColorAsState(status.color, Motion.snappy(), label = "dot")
+    Box(modifier.size(7.dp), contentAlignment = Alignment.Center) {
+        if (status == AgentStatus.Blocked && !reduceMotion) {
+            val t = rememberInfiniteTransition(label = "breathe")
+            val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "out")
+            Box(
+                Modifier.size(7.dp)
+                    .graphicsLayer { scaleX = 1f + 1.6f * p; scaleY = 1f + 1.6f * p; alpha = 0.45f * (1f - p) }
+                    .clip(CircleShape).background(color),
+            )
+        }
+        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+    }
+}
+
+@Composable
+private fun animateColorAsState(target: Color, spec: AnimationSpec<Color>, label: String) =
+    androidx.compose.animation.animateColorAsState(target, spec, label = label)
+
+val AgentStatus.color: Color
+    @Composable get() = when (this) {
+        AgentStatus.Blocked -> Sys.orange
+        AgentStatus.Working -> Theme.Text.secondary
+        AgentStatus.Done -> Theme.accent
+        AgentStatus.Idle, AgentStatus.Unknown -> Color.Transparent
+    }
+
+// MARK: - Chat
+
+/** Only the reader changes `following`: a drag stops it, and coming to rest
+ *  at the end, sending, or the arrow resumes it. */
+private const val bottomSlackDp = 60
+
+@Composable
+private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, lightbox: Lightbox, showScreen: () -> Unit) {
+    val model = remember(pane.id) { agents.chatModel(pane.id) }
+    val pageScope = rememberCoroutineScope()
+    var composerFocus by remember { mutableIntStateOf(0) }
+    /** Bumped by the composer on each send. */
+    var sentCount by remember { mutableIntStateOf(0) }
+    /** What Claude Code offers to send next, read off its prompt line. */
+    var suggestion by remember { mutableStateOf<String?>(null) }
+    var insetHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    /** The question just answered from the banner, which goes at once: the
+     *  agent moves on. It comes back if the agent still asks, with the next
+     *  question in line or this one when the answer didn't land. */
+    var answered by remember { mutableStateOf<PendingPrompt?>(null) }
+    /** Why the last answer didn't reach the computer, for the banner coming back. */
+    var notSent by remember { mutableStateOf<String?>(null) }
+    /** The list of subagents at work, unfolded from their pill. */
+    var subagentsShown by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_SUBAGENTS_OPEN") == "1") }
+    /** The subagent whose transcript is open. */
+    var openSubagent by remember { mutableStateOf<HerdrToolCall?>(null) }
+    /** The line the agent shows above its input box while it works. */
+    var statusLine by remember { mutableStateOf<AgentStatusLine?>(null) }
+    /** When the agent's own counter says this step started. */
+    var elapsedFrom by remember { mutableStateOf<java.time.Instant?>(null) }
+    val restart = agents.restarts[pane.id]
+    // Subagents at work for a headless run: ALMA_DEV_SUBAGENTS=3.
+    val devSubs = remember { me.yetone.alma.support.DevFlags.env("ALMA_DEV_SUBAGENTS")?.toIntOrNull()?.let { devSubagents(it) } }
+
+    LaunchedEffect(app.connectionGeneration, model) {
+        val backend = app.backend ?: return@LaunchedEffect
+        model.run(backend)
+    }
+    // Claude Code thinks up its suggestion a moment after a turn ends, so
+    // the prompt line is read a few times then, and not while it works.
+    LaunchedEffect(pane.agentStatus) {
+        if (pane.agent != "claude") return@LaunchedEffect
+        if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) {
+            suggestion = null
+            return@LaunchedEffect
+        }
+        for (d in listOf(300L, 1500L, 3500L, 8000L)) {
+            delay(d)
+            val screen = try { agents.screen(pane, ansi = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            if (screen != null) {
+                val next = ClaudeSuggestion.parse(screen)
+                if (next != suggestion) suggestion = next
+                if (next != null) return@LaunchedEffect
+            }
+        }
+    }
+    // A new status ends the wait on an answer, and has the chat read promptly.
+    var seenStatus by remember { mutableStateOf(pane.agentStatus) }
+    LaunchedEffect(pane.agentStatus) {
+        if (pane.agentStatus != seenStatus) {
+            seenStatus = pane.agentStatus
+            answered = null
+            model.nudge()
+        }
+    }
+    /** Brings the banner back while the agent still asks after an answer:
+     *  another question in line (a second subagent's, say), or the same one
+     *  still there a few seconds on. A change of status ends the wait. */
+    LaunchedEffect(answered) {
+        val seen = answered ?: return@LaunchedEffect
+        for (i in 0 until 8) {
+            delay(500)
+            val text = try { agents.screen(pane, ansi = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { continue }
+            val now = PendingPrompt.parse(ANSIText.strip(text)) ?: continue
+            if (!(now.isSameQuestion(seen) && now.context == seen.context)) break
+        }
+        answered = null
+    }
+    /** What the terminal says the agent is doing, read while it works. Read
+     *  for a moment after it stops too: herdr calls a pane done while
+     *  PreCompact hooks run, a second or so before compaction streams. */
+    LaunchedEffect(pane.agentStatus) {
+        val working = pane.agentStatus == AgentStatus.Working
+        if (!working) statusLine = null
+        if (!(working || (pane.agent == "claude" && pane.agentStatus != AgentStatus.Blocked))) return@LaunchedEffect
+        val since = System.currentTimeMillis()
+        while (true) {
+            var next: AgentStatusLine? = null
+            val screen = try { agents.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            if (screen != null) next = AgentStatusLine.parse(screen)
+            if (!working && next?.live != true) next = null
+            if (next != statusLine) statusLine = next
+            next?.elapsed?.let { elapsed ->
+                val from = java.time.Instant.now().minusMillis((elapsed * 1000).toLong())
+                // Whole seconds on a 2s poll: move only when it really jumps.
+                val prev = elapsedFrom
+                if (prev == null || abs(java.time.Duration.between(prev, from).seconds) >= 3) elapsedFrom = from
+            }
+            // Not working: a few looks, then only while a spinner keeps running (capped).
+            val waited = (System.currentTimeMillis() - since) / 1000.0
+            if (!working && ((next == null && waited > 2.5) || waited > 60)) return@LaunchedEffect
+            delay(if (working) 2000 else if (next != null) 1000 else 600)
+        }
+    }
+    LaunchedEffect(pane.sessionID) { model.nudge() }
+    LaunchedEffect(sentCount) { if (sentCount > 0) model.nudge() }
+    // The new process writes to the same session; read it promptly.
+    LaunchedEffect(restart?.phase) { if (restart != null) model.nudge() }
+    LaunchedEffect(restart?.started) {
+        if (restart != null) agents.anchorRestart(pane.id, model.items.lastOrNull()?.id)
+    }
+    DisposableEffect(model) {
+        lightbox.gallery = { model.items.flatMap { it.imageURLs } }
+        onDispose { }
+    }
+
+    /** Subagents still at work in this turn, oldest first. */
+    val subagents = devSubs ?: model.items.filter { it.isRunningSubagent }
+    LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) subagentsShown = false }
+    /** The bar shows while herdr says working, or while the screen shows a
+     *  running spinner it hasn't caught up with. */
+    val showsWorking = pane.agentStatus == AgentStatus.Working || statusLine?.live == true
+    /** The agent's own counter when its spinner shows one: a message that is
+     *  still being compacted isn't in the transcript yet, and the last one
+     *  there started an earlier turn. */
+    val turnStart: java.time.Instant? =
+        if (statusLine?.elapsed != null && elapsedFrom != null) elapsedFrom
+        else model.items.lastOrNull { it.kind == HerdrChatItem.Kind.User && !it.queued }?.time
+
+    /** What the agent is doing right now: its last tool call while that
+     *  call runs. The pane's terminal title is the session's name, which
+     *  says nothing about the work. */
+    val activity: String? = model.items.lastOrNull { it.kind == HerdrChatItem.Kind.Tool }?.tool
+        ?.takeIf { !it.done }
+        ?.let { listOfNotNull(it.name, it.summary).filter { s -> s.isNotEmpty() }.joinToString(" ") }
+
+    Box(Modifier.fillMaxSize()) {
+        val phase = model.phase
+        val top = navBarHeight()
+        val insetDp = with(density) { insetHeight.toDp() }
+        when {
+            phase is AgentChatModel.Phase.Loading && model.items.isEmpty() ->
+                Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) { Spinner() }
+            phase is AgentChatModel.Phase.Unavailable ->
+                Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
+                    ContentUnavailable(
+                        "No conversation yet",
+                        "bubble.left.and.text.bubble.right",
+                        when {
+                            phase.code == "transcript_not_found" -> "The agent hasn't written anything in this session yet."
+                            phase.code == "no_agent_session" && pane.opensInChat -> "Send ${pane.agentName} a message to start."
+                            // An Alma on the computer older than this agent's support.
+                            phase.code == "unsupported_agent" && (pane.agent == "pi" || pane.agent == "codex") ->
+                                "Update Alma on your computer to read ${if (pane.agent == "pi") "pi" else "Codex"}'s chats here. Use the screen view until then."
+                            else -> "This pane's agent doesn't share a transcript. Use the screen view instead."
+                        },
+                    )
+                }
+            phase is AgentChatModel.Phase.Failed && model.items.isEmpty() ->
+                Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
+                    ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
+                }
+            else -> AgentTranscript(app, model, restart, sentCount, top, insetDp)
+        }
+
+        // Glass that floats over the transcript, as in Alma's own chats.
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                // Measured outside the safe-area padding: the transcript's
+                // end must clear the home indicator too, not just the glass.
+                .onSizeChanged { insetHeight = it.height }
+                .iosBottomSafeArea().imePadding()
+                .animateContentSize(Motion.settleSize),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AnimatedVisibility(model.queued.isNotEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
+                AgentQueuedStack(model.queued)
+            }
+            val showsRestart = restart != null && restart.phase != AgentRestart.Phase.Done
+            val showsBanner = !showsRestart && pane.agentStatus == AgentStatus.Blocked && answered == null
+            val showsTray = !showsRestart && !showsBanner && (showsWorking || subagents.isNotEmpty())
+            // The last restart shown, so its bar can leave as it was.
+            var lastRestart by remember { mutableStateOf(restart) }
+            if (showsRestart) lastRestart = restart
+            AnimatedVisibility(showsRestart, enter = floatUpEnter(), exit = floatUpExit()) {
+                lastRestart?.let { r ->
+                    RestartBar(
+                        r, showScreen = showScreen, dismiss = { agents.dismissRestart(pane.id) },
+                        retry = {
+                            agents.dismissRestart(pane.id)
+                            agents.restartAgent(pane, thenPrompt = r.thenPrompt)
+                        },
+                    )
+                }
+            }
+            AnimatedVisibility(showsBanner, enter = floatUpEnter(), exit = floatUpExit()) {
+                AgentPromptBanner(
+                    agents, pane, notSent,
+                    onAnswer = { p ->
+                        notSent = null
+                        answered = p
+                    },
+                    onNotSent = { reason ->
+                        notSent = reason
+                        answered = null
+                    },
+                    onChat = { composerFocus += 1 },
+                    pageScope = pageScope,
+                )
+            }
+            AnimatedVisibility(showsTray, enter = floatUpEnter(), exit = floatUpExit()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnimatedVisibility(
+                        subagentsShown && subagents.isNotEmpty(),
+                        enter = scaleIn(Motion.settle(), initialScale = 0.2f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(Motion.snappy()),
+                        exit = scaleOut(Motion.snappy(), targetScale = 0.2f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(Motion.snappy()),
+                    ) {
+                        Box(Modifier.padding(horizontal = Theme.Spacing.gutter)) {
+                            SubagentList(subagents) { openSubagent = it }
+                        }
+                    }
+                    // Background subagents outlive the turn that started them,
+                    // so their pill stands alone once the bar goes.
+                    Row(
+                        Modifier.fillMaxWidth().height(44.dp).padding(horizontal = Theme.Spacing.gutter),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AnimatedVisibility(
+                            subagents.isNotEmpty(),
+                            enter = scaleIn(Motion.snappy(), initialScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeIn(Motion.snappy()),
+                            exit = scaleOut(Motion.snappy(), targetScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeOut(Motion.snappy()),
+                        ) {
+                            SubagentPill(subagents.size, subagentsShown) { subagentsShown = !subagentsShown }
+                        }
+                        if (showsWorking) {
+                            Box(Modifier.weight(1f)) {
+                                WorkingBar(agents, pane, statusLine?.text ?: activity, turnStart)
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            AgentComposer(
+                agents, pane, model, lightbox,
+                placeholder = "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
+                suggestion = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) null else suggestion,
+                focusRequest = composerFocus,
+            ) { message ->
+                if (pane.commandShowsOnScreen(message)) showScreen()
+                suggestion = null
+                sentCount += 1
+            }
+        }
+    }
+    openSubagent?.let { tool ->
+        AgentSubagentSheet(pane.id, tool) { openSubagent = null }
+    }
+}
+
+@Composable
+private fun AgentTranscript(app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    val slackPx = with(density) { bottomSlackDp.dp.toPx() }
+    /** Whether new items keep the end in view. */
+    var following by remember { mutableStateOf(true) }
+
+    /** How far the end sits below the reading area. */
+    fun endGap(): Float {
+        val info = list.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
+        if (last.index < info.totalItemsCount - 1) return Float.MAX_VALUE
+        return (last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)).toFloat()
+    }
+    val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
+
+    val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
+    val lastIndex = maxOf(0, groups.size + model.sending.size - 1 + (if (model.hasOlder) 1 else 0))
+
+    /** Pins the end, then again without animation while rows that just
+     *  appeared measured taller than first laid out. */
+    fun scrollToEnd() {
+        scope.launch {
+            list.animateScrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1), Int.MAX_VALUE / 2)
+            delay(350)
+            repeat(3) {
+                if (!following || endGap() <= with(density) { 2.dp.toPx() }) return@launch
+                list.scrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1), Int.MAX_VALUE / 2)
+                delay(120)
+            }
+        }
+    }
+
+    // A drag stops following; coming to rest resumes it only at the very end.
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) {
+                following = false
+                focusManager.clearFocus()
+            }
+        }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling && !following) following = endGap() <= with(density) { 2.dp.toPx() }
+        }
+    }
+    // The end stays in view while following, as rows arrive and grow.
+    LaunchedEffect(model.items, model.sending, inset, following) {
+        if (!following || model.items.isEmpty()) return@LaunchedEffect
+        list.scrollToItem(lastIndex, Int.MAX_VALUE / 2)
+    }
+    // Rows grow after they first lay out (markdown, images fetched from the
+    // Mac): while following, any gap that opens at the end is closed, as
+    // iOS's bottom-anchored scroll view does.
+    LaunchedEffect(list) {
+        snapshotFlow { endGap() }.collect { gap ->
+            if (following && !list.isScrollInProgress && gap > with(density) { 1.dp.toPx() } && list.layoutInfo.totalItemsCount > 0) {
+                list.scrollToItem(list.layoutInfo.totalItemsCount - 1, Int.MAX_VALUE / 2)
+            }
+        }
+    }
+    // A message sent is a message the reader wants to see land, wherever
+    // they were reading.
+    LaunchedEffect(sentCount) {
+        if (sentCount == 0) return@LaunchedEffect
+        following = true
+        scrollToEnd()
+    }
+
+    CompositionLocalProvider(LocalHerdrPaneID provides model.paneID) {
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxSize().glassSource().interactiveKeyboardDismiss().pointerInput(Unit) {
+                // A tap on the conversation puts the keyboard away, as in Alma's own chats.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    if (waitForUpOrCancellation() != null) focusManager.clearFocus()
+                }
+            },
+            contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = top + 12.dp, bottom = inset + 11.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (model.hasOlder) {
+                item("older") {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp).pressable {
+                            val backend = app.backend ?: return@pressable
+                            scope.launch { model.loadOlder(backend) }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (model.loadingOlder) Spinner() else T("Load earlier messages", IosFont.footnote, Theme.accent)
+                    }
+                }
+            }
+            // Tool calls and thinking between two messages fold into one line.
+            items(groups, key = { it.id }) { group ->
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    AgentChatGroupView(group)
+                    RestartLine(restart, group)
+                }
+            }
+            // Sent from here and not in the transcript yet.
+            items(model.sending, key = { it.id }) { item ->
+                Box(Modifier.animateItem(fadeInSpec = Motion.snappy(), placementSpec = Motion.snappyOffset, fadeOutSpec = Motion.snappy())) {
+                    AgentChatItemView(item)
+                }
+            }
+        }
+    }
+
+    // Only the arrow animates.
+    Box(Modifier.fillMaxSize().padding(bottom = inset), contentAlignment = Alignment.BottomEnd) {
+        AnimatedVisibility(
+            !atBottom && model.items.isNotEmpty(),
+            enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
+            exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
+        ) {
+            Box(
+                Modifier.padding(16.dp).size(38.dp)
+                    .floatingChrome(CircleShape)
+                    .pressable {
+                        Haptics.selection()
+                        following = true
+                        scrollToEnd()
+                    }
+                    .semantics { contentDescription = "Scroll to bottom" },
+                contentAlignment = Alignment.Center,
+            ) { Sym("arrow.down", IosFont.body.semibold, Theme.Text.primary) }
+        }
+    }
+}
+
+/** Where the new process starts: "Restarted · 18:32". */
+@Composable
+private fun RestartLine(restart: AgentRestart?, group: AgentChatGroup) {
+    val at = restart?.finished
+    if (restart == null || !restart.anchored || at == null || group.items.none { it.id == restart.afterItemID }) return
+    val time = remember(at) {
+        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+            .format(at.atZone(java.time.ZoneId.systemDefault()))
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Hairline(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Sym("arrow.clockwise", IosFont.caption.medium, Theme.Text.tertiary)
+            T("Restarted · $time", IosFont.caption.medium, Theme.Text.tertiary, maxLines = 1)
+        }
+        Hairline(Modifier.weight(1f))
+    }
+}
+
+/** Shown while the agent works: Alma at her laptop, what the agent is
+ *  doing, how long the turn has run, and a way to stop it. */
+@Composable
+private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, turnStart: java.time.Instant?) {
+    val scope = rememberCoroutineScope()
+    val appeared = remember { java.time.Instant.now() }
+    var menu by remember { mutableStateOf(false) }
+    /** The turn's start, unless the transcript's is missing or implausible
+     *  (a clock off between computer and phone, or a turn started by
+     *  something other than a message), and then when this bar showed up. */
+    val start = turnStart?.takeIf {
+        it < appeared.plusSeconds(60) && java.time.Duration.between(it, appeared).seconds < 6 * 3600
+    } ?: appeared
+    fun stop() {
+        Haptics.impact(Haptics.Impact.Light)
+        scope.launch { runCatching { agents.sendKeys(pane, listOf("esc")) } }
+    }
+    Row(
+        Modifier.fillMaxWidth().height(44.dp)
+            .floatingChrome(CircleShape)
+            .padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AlmaBusy()
+        // Swapped at once: a crossfade under the shimmer showed both commands.
+        T(
+            activity ?: "Working…", IosFont.footnote, Theme.Text.secondary,
+            Modifier.weight(1f).shimmer(true),
+            maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+        )
+        ElapsedText(start, IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
+        Box {
+            Row(
+                Modifier.pressable(onLongClick = {
+                    // A stuck agent: the hand is already on Stop.
+                    Haptics.impact(Haptics.Impact.Medium)
+                    menu = true
+                }) { stop() }
+                    .clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Sym("stop.fill", IosFont.footnote.semibold, Theme.Text.primary)
+                T("Stop", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+            }
+            IosMenu(
+                menu, { menu = false },
+                listOf(MenuItem("Stop", symbol = "stop.fill") { stop() }) +
+                    (if (pane.canRestart) listOf(MenuItem.Divider) + restartMenuItems(agents, pane) else emptyList()),
+                alignment = Alignment.BottomEnd,
+            )
+        }
+    }
+}
+
+/** A restart under way, in three steps, or why it didn't work. */
+@Composable
+private fun RestartBar(restart: AgentRestart, showScreen: () -> Unit, dismiss: () -> Unit, retry: () -> Unit) {
+    val failed = restart.phase as? AgentRestart.Phase.Failed
+    if (failed != null) {
+        Column(
+            Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
+                .floatingChrome(RoundedCornerShape(24.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sym("exclamationmark.triangle.fill", IosFont.footnote, Theme.Text.destructive, Modifier.padding(top = 1.dp))
+                T(failed.message, IosFont.footnote, Theme.Text.primary, Modifier.weight(1f))
+                Box(
+                    Modifier.size(24.dp).pressable { dismiss() }.semantics { contentDescription = "Dismiss" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("xmark", IosFont.caption.semibold, Theme.Text.tertiary) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RestartChip("Retry", "arrow.clockwise") {
+                    Haptics.impact(Haptics.Impact.Medium)
+                    retry()
+                }
+                RestartChip("Show Screen", "terminal") {
+                    Haptics.selection()
+                    showScreen()
+                }
+            }
+        }
+        return
+    }
+    val step = when (restart.phase) {
+        AgentRestart.Phase.Quitting -> 0
+        AgentRestart.Phase.Reopening -> 1
+        else -> 2
+    }
+    val title = when (restart.phase) {
+        AgentRestart.Phase.Quitting -> "Quitting ${restart.agentName}…"
+        AgentRestart.Phase.Reopening -> "Reopening the session…"
+        else -> "${restart.agentName} is back"
+    }
+    Row(
+        Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
+            .floatingChrome(CircleShape)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .heightIn(min = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            AnimatedContent(step == 2, transitionSpec = {
+                (scaleIn(Motion.snappy()) + fadeIn(Motion.snappy())) togetherWith fadeOut(Motion.snappy())
+            }, label = "restartIcon") { done ->
+                if (done) Sym("checkmark.circle.fill", IosFont.body, AgentStatus.Done.color)
+                else Spinner(SpinnerSize.small)
+            }
+        }
+        AnimatedContent(title, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.snappy()) togetherWith fadeOut(Motion.snappy()) }, label = "restartTitle") {
+            T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(3) { i ->
+                val alpha by androidx.compose.animation.core.animateFloatAsState(if (i <= step) 0.75f else 0.15f, Motion.snappy(), label = "dot")
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = alpha)))
+            }
+        }
+        if (step < 2) ElapsedText(restart.started, IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
+    }
+}
+
+@Composable
+private fun RestartChip(title: String, symbol: String, action: () -> Unit) {
+    Row(
+        Modifier.pressable { action() }
+            .clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Sym(symbol, IosFont.footnote.semibold, Theme.Text.primary)
+        T(title, IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+    }
+}
+
+/** What a pending question is about: the tool, what it does, the command
+ *  and any warning, read off the panel above the question. */
+@Composable
+private fun PromptContextView(context: PendingPrompt.Context, showAll: () -> Unit) {
+    var copyMenu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        T(context.title, IosFont.caption.semibold, Theme.Text.secondary)
+        context.detail.forEach { T(it, IosFont.footnote, Theme.Text.primary) }
+        context.command?.let { command ->
+            Box {
+                T(
+                    command, IosFont.footnote.monospaced, Theme.Text.primary,
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .pressable(scale = 1f, onLongClick = {
+                            Haptics.impact(Haptics.Impact.Medium)
+                            copyMenu = true
+                        }) { showAll() }
+                        .background(Theme.Text.primary.copy(alpha = 0.06f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Shows the screen" },
+                    maxLines = 6, overflow = TextOverflow.Ellipsis,
+                )
+                IosMenu(
+                    copyMenu, { copyMenu = false },
+                    listOf(MenuItem("Copy", symbol = "doc.on.doc") { me.yetone.alma.artifacts.Pasteboard.string = command }),
+                )
+            }
+        }
+        context.notes.forEach { note ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Sym("exclamationmark.triangle", IosFont.caption, Theme.Text.secondary)
+                T(note, IosFont.caption, Theme.Text.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Prompt banner
+
+private fun move(steps: Int): List<String> = List(abs(steps)) { if (steps < 0) "up" else "down" }
+
+/** The agent's pending question and its choices, as buttons. */
+@Composable
+private fun AgentPromptBanner(
+    agents: AgentsModel,
+    pane: HerdrPane,
+    /** Why the answer before didn't reach the computer. */
+    notSent: String? = null,
+    /** A choice was made: the banner goes at once. */
+    onAnswer: (PendingPrompt) -> Unit = {},
+    /** The choice didn't go: the banner comes back, saying why if known. */
+    onNotSent: (String?) -> Unit = {},
+    /** "Chat about this" was chosen: the composer takes over. */
+    onChat: () -> Unit = {},
+    /** Outlives the banner, which goes as soon as a choice is made. */
+    pageScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+) {
+    val scope = rememberCoroutineScope()
+    var prompt by remember { mutableStateOf<PendingPrompt?>(null) }
+    var screen by remember { mutableStateOf("") }
+    var showScreen by remember { mutableStateOf(false) }
+    /** The choice just sent, ticked until the agent moves on. */
+    var chosen by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    /** Why the last answer didn't reach the computer. */
+    var failure by remember { mutableStateOf<String?>(null) }
+    /** The "Type something" row being written in, and what is written. */
+    var editing by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
+    val draftFocus = remember { FocusRequester() }
+
+    suspend fun reread() {
+        val text = try { agents.screen(pane, ansi = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { return }
+        screen = text
+        prompt = PendingPrompt.parse(ANSIText.strip(text))
+    }
+
+    /** Enter on `row`, or the option's number when the cursor can't be seen. */
+    suspend fun press(number: String, row: Int, p: PendingPrompt) {
+        val steps = p.steps(row)
+        if (steps != null) agents.sendKeys(pane, move(steps) + "enter") else agents.sendText(pane, number)
+    }
+
+    /** The question on screen now, when it is still `seen`: the same
+     *  question with the same options and boxes, wherever the cursor went.
+     *  Anything else (answered on the computer, a new question drawn) shows
+     *  in the banner instead, and nothing is sent. */
+    suspend fun confirm(seen: PendingPrompt): PendingPrompt? {
+        val text = try {
+            agents.screen(pane, ansi = true).also { failure = null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            chosen = null
+            failure = me.yetone.alma.support.ErrorText.of(e, "The computer didn't answer.")
+            Haptics.notify(Haptics.Notify.Error)
+            return null
+        }
+        screen = text
+        val now = PendingPrompt.parse(ANSIText.strip(text))
+        if (now == null || !now.isSameQuestion(seen)) {
+            prompt = now
+            chosen = null
+            Haptics.notify(Haptics.Notify.Warning)
+            return null
+        }
+        if (now != prompt) prompt = now
+        return now
+    }
+
+    /** Options go by Enter on their row rather than their number, which
+     *  the "Type something" row takes as text while the cursor is on it.
+     *  Keys move the cursor relative to where it was read, so each answer
+     *  reads the screen again first and goes only to the question it was
+     *  meant for. */
+    fun choose(index: Int, seen: PendingPrompt) {
+        val option = seen.options[index]
+        if (seen.isFreeText(index)) {
+            draft = if (option.label.startsWith("Type something")) "" else option.label
+            editing = option.number
+            scope.launch {
+                delay(50)
+                runCatching { draftFocus.requestFocus() }
+            }
+        } else if (option.checked != null) {
+            // A box toggles and the question stays: read it again.
+            scope.launch {
+                val now = confirm(seen) ?: return@launch
+                runCatching { press(option.number, now.row(index), now) }
+                delay(300)
+                reread()
+            }
+        } else {
+            // Gone at once, as the agent moves on; a press that doesn't
+            // reach the computer brings the question back and says so.
+            chosen = option.number
+            onAnswer(seen)
+            // The banner leaves composition: the press must outlive it.
+            pageScope.launch {
+                val now = confirm(seen) ?: return@launch onNotSent(null)
+                try {
+                    press(option.number, now.row(index), now)
+                    if (option.label.startsWith("Chat about this")) onChat()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Haptics.notify(Haptics.Notify.Error)
+                    onNotSent(e.message)
+                }
+            }
+        }
+    }
+
+    /** The user's own words on the "Type something" row: Claude Code ticks
+     *  the row as text lands on it, and a single choice goes with Enter. */
+    fun type(text: String, index: Int, seen: PendingPrompt) {
+        val words = text.trim()
+        editing = null
+        if (words.isEmpty()) return
+        scope.launch {
+            val now = confirm(seen) ?: return@launch
+            val steps = now.steps(now.row(index)) ?: return@launch
+            val old = now.options[index].label
+            val erase = if (old.startsWith("Type something")) 0 else graphemes(old).size
+            runCatching { agents.sendKeys(pane, move(steps) + List(erase) { "backspace" }) }
+            runCatching { agents.sendText(pane, words) }
+            if (now.submit == null) {
+                chosen = now.options[index].number
+                runCatching { agents.sendKeys(pane, listOf("enter")) }
+            }
+            delay(300)
+            reread()
+        }
+    }
+
+    LaunchedEffect(pane.agentStatus) {
+        chosen = null
+        if (notSent != null && failure == null) failure = notSent
+        // The prompt may still be drawing when the status flips; read twice.
+        repeat(2) {
+            reread()
+            delay(700)
+        }
+    }
+    // `.sensoryFeedback(.warning)` when a question arrives.
+    var lastQuestion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(prompt?.question) {
+        val q = prompt?.question
+        if (q != lastQuestion && q != null) Haptics.notify(Haptics.Notify.Warning)
+        lastQuestion = q
+    }
+
+    Column(
+        Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
+            .floatingChrome(RoundedCornerShape(24.dp))
+            .padding(14.dp)
+            .animateContentSize(Motion.settleSize),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AgentStatusDot(AgentStatus.Blocked)
+            T(prompt?.question ?: "Waiting for you", IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                    .pressable { showScreen = true }
+                    .semantics { contentDescription = "Show screen" },
+                contentAlignment = Alignment.Center,
+            ) { Sym("rectangle.and.text.magnifyingglass", IosFont.footnote.semibold, Theme.Text.secondary) }
+        }
+        failure?.let { f ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Sym("exclamationmark.triangle.fill", IosFont.caption, Sys.red)
+                T("Not sent: $f", IosFont.caption, Sys.red, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        prompt?.context?.let { PromptContextView(it) { showScreen = true } }
+        val p = prompt
+        if (p != null) {
+            p.options.forEachIndexed { index, option ->
+                key(option.id) {
+                    val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
+                    val px = with(LocalDensity.current) { 8.dp.roundToPx() }
+                    AnimatedVisibility(
+                        appear,
+                        enter = slideInVertically(tween(260, delayMillis = index * 40)) { px } + fadeIn(tween(260, delayMillis = index * 40)),
+                    ) {
+                        val selected = option.selected || chosen == option.number
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .pressable {
+                                    Haptics.selection()
+                                    choose(index, p)
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) Theme.accent.copy(alpha = 0.16f) else Theme.Text.primary.copy(alpha = 0.06f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+                            val checked = option.checked
+                            if (checked != null) {
+                                Sym(
+                                    if (checked) "checkmark.square.fill" else "square",
+                                    IosFont.subheadline,
+                                    if (checked) Theme.Text.primary else Theme.Text.tertiary,
+                                )
+                            }
+                            if (editing == option.number) {
+                                val textColor = Theme.Text.primary
+                                BasicTextField(
+                                    draft,
+                                    { draft = it },
+                                    Modifier.weight(1f).focusRequester(draftFocus),
+                                    textStyle = IosFont.subheadline.copy(color = textColor),
+                                    cursorBrush = SolidColor(Theme.accent),
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.None,
+                                        imeAction = if (p.submit == null) ImeAction.Send else ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(onSend = { type(draft, index, p) }, onDone = { type(draft, index, p) }),
+                                    decorationBox = { inner ->
+                                        Box {
+                                            if (draft.isEmpty()) {
+                                                T(
+                                                    if (option.label.startsWith("Type something")) "Type something" else option.label,
+                                                    IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1,
+                                                )
+                                            }
+                                            inner()
+                                        }
+                                    },
+                                )
+                            } else {
+                                T(option.label, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), align = TextAlign.Start)
+                            }
+                            AnimatedVisibility(
+                                chosen == option.number,
+                                enter = scaleIn(Motion.snappy(), initialScale = 0.3f) + fadeIn(Motion.snappy()),
+                                exit = scaleOut(Motion.snappy(), targetScale = 0.3f) + fadeOut(Motion.snappy()),
+                            ) { Sym("checkmark", IosFont.footnote.bold, Theme.accent) }
+                        }
+                    }
+                }
+            }
+            val submit = p.submit
+            if (submit != null && p.cursor != null) {
+                val ready = p.options.any { it.checked == true }
+                /** Ticked boxes go in from the question's closing row: walk the
+                 *  cursor there and press it. */
+                Row(
+                    Modifier.padding(top = 2.dp).fillMaxWidth()
+                        .pressable(enabled = ready && !submitting) {
+                            Haptics.selection()
+                            submitting = true
+                            scope.launch {
+                                val now = confirm(p)
+                                val steps = now?.submit?.let { now.steps(it.second) }
+                                if (steps != null) {
+                                    runCatching { agents.sendKeys(pane, move(steps) + "enter") }
+                                    delay(400)
+                                    reread()
+                                }
+                                submitting = false
+                            }
+                        }
+                        .clip(CircleShape)
+                        .background(Theme.Text.primary.copy(alpha = if (ready) 1f else 0.25f))
+                        .padding(vertical = 11.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (submitting) Spinner(SpinnerSize.small, Theme.Surface.background)
+                    T(submit.first, IosFont.subheadline.semibold, Theme.Surface.background)
+                }
+            }
+        }
+    }
+
+    if (showScreen) {
+        IosSheet({ showScreen = false }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true) {
+            NavBar(title = { NavTitle("Screen") })
+            val scroll = rememberScrollState()
+            // `.defaultScrollAnchor(.bottom)`
+            LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll)) {
+                TerminalText(screen, modifier = Modifier.padding(16.dp).iosBottomSafeArea())
+            }
+        }
+    }
+}
+
+// MARK: - Composer
+
+/** Sends outlive the composer: leaving the chat mid-send doesn't take the message back. */
+private val sendScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
+
+/** Text and photos for the agent. */
+@Composable
+private fun AgentComposer(
+    agents: AgentsModel,
+    pane: HerdrPane,
+    /** Where a message shows the moment it's sent. */
+    chat: AgentChatModel? = null,
+    /** Carries an image annotated in the viewer to this field. */
+    lightbox: Lightbox? = null,
+    placeholder: String = "Message",
+    suggestion: String? = null,
+    focusRequest: Int = 0,
+    onSent: (String) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    val attachments = remember { mutableStateListOf<ComposerAttachment>() }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showKeys by remember { mutableStateOf(false) }
+    var attachMenu by remember { mutableStateOf(false) }
+    var draftFocus by remember { mutableIntStateOf(0) }
+    // What was typed and attached here before, back as it was left.
+    LaunchedEffect(pane.id) {
+        val draft = AgentComposerDrafts.load(pane.id)
+        if (text.isEmpty()) text = draft.first
+        if (attachments.isEmpty()) attachments.addAll(draft.second)
+    }
+    LaunchedEffect(text) { AgentComposerDrafts.saveText(pane.id, text) }
+    val latestText by rememberUpdatedState(text)
+    DisposableEffect(pane.id) {
+        onDispose { AgentComposerDrafts.save(pane.id, latestText, attachments.toList()) }
+    }
+    val dictation = remember { Dictation() }
+    val startDictation = rememberDictationStarter(dictation)
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(dictation) { onDispose { dictation.cancel() } }
+    val dictationIdle = dictation.state == Dictation.State.Idle
+    // An empty composer offers the microphone where Send would be.
+    val showsMic = dictationIdle && !sending && attachments.isEmpty() && text.isBlank()
+
+    val canSend = !sending && attachments.all { it.path != null } &&
+        (text.trim().isNotEmpty() || attachments.isNotEmpty())
+
+    fun thumbnail(bitmap: Bitmap): ImageBitmap {
+        val scale = minOf(1f, 192f / maxOf(bitmap.width, bitmap.height))
+        val small = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, maxOf(1, (bitmap.width * scale).toInt()), maxOf(1, (bitmap.height * scale).toInt()), true) else bitmap
+        return small.asImageBitmap()
+    }
+
+    /** Gone from the field, and from the kept draft if the chat was left meanwhile.
+     *  A path lands in both by itself: they share the attachment. */
+    fun dropped(id: String) {
+        attachments.removeAll { it.id == id }
+        AgentComposerDrafts.drop(pane.id, id)
+    }
+
+    suspend fun upload(image: Bitmap?, body: ByteArray, mime: String, name: String? = null) {
+        val attachment = ComposerAttachment(image?.let { thumbnail(it) }, name)
+        attachments.add(attachment)
+        Haptics.selection()
+        try {
+            attachment.path = agents.upload(body, mime, name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            dropped(attachment.id)
+            error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+        }
+    }
+
+    /** A video goes up as a 720p MP4 under its own name; the chip shows
+     *  right away and fills in its still once the conversion is done. */
+    suspend fun attachVideo(uri: Uri) {
+        val attachment = ComposerAttachment(null, null, isVideo = true)
+        attachments.add(attachment)
+        Haptics.selection()
+        var video: me.yetone.alma.chat.ExportedVideo? = null
+        try {
+            val v = me.yetone.alma.chat.VideoExport.mp4(context, uri)
+            video = v
+            if (v.bytes > 200_000_000) throw AgentError("${v.name} is over 200 MB.")
+            if (attachments.none { it.id == attachment.id }) return
+            attachment.thumbnail = v.thumbnail?.let { thumbnail(it) }
+            attachment.name = v.name
+            attachment.path = agents.upload(v.file, "video/mp4", v.name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            dropped(attachment.id)
+            error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+        } finally {
+            video?.let { v -> withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { v.discard() } }
+        }
+    }
+
+    /** A pasted image goes up as PNG, so a screenshot's text stays sharp;
+     *  only one too big for that goes as JPEG. */
+    suspend fun attach(image: Bitmap) {
+        val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
+        if (png.size < 8_000_000) {
+            upload(image, png, "image/png")
+        } else {
+            val jpeg = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() }
+            upload(image, jpeg, "image/jpeg")
+        }
+    }
+
+    /** A photo from the library: PNG stays PNG; anything else (HEIC
+     *  included) goes up as JPEG, which every agent can read. */
+    suspend fun attachPhoto(uri: Uri) {
+        val resolver = context.contentResolver
+        val data = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() } ?: return
+        val image = withContext(Dispatchers.Default) {
+            runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(data)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
+        } ?: return
+        if (resolver.getType(uri) == "image/png") {
+            upload(image, data, "image/png")
+        } else {
+            val jpeg = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() }
+            upload(image, jpeg, "image/jpeg")
+        }
+    }
+
+    /** A file from Files goes up under its own name, which the agent sees. */
+    suspend fun attachFile(uri: Uri) {
+        val resolver = context.contentResolver
+        val name = withContext(Dispatchers.IO) {
+            runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()
+        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        val data = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+        if (data == null) {
+            error = "Couldn't read $name."
+            return
+        }
+        if (data.size > 30_000_000) {
+            error = "$name is over 30 MB."
+            return
+        }
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val mime = resolver.getType(uri)
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "application/octet-stream"
+        upload(null, data, mime, name)
+    }
+
+    // An image annotated in the viewer: its notes join the text, the image goes up.
+    val annotated = lightbox?.draft
+    LaunchedEffect(annotated?.id) {
+        val result = annotated?.result ?: return@LaunchedEffect
+        lightbox.draft = null
+        val words = me.yetone.alma.chat.ImageEditInstruction.draft(result.marks, result.note)
+        text = listOf(text.trim(), words).filter { it.isNotEmpty() }.joinToString("\n\n")
+        draftFocus += 1
+        // Its own job: clearing the draft restarts this effect.
+        scope.launch {
+            val image = withContext(Dispatchers.Default) {
+                runCatching { android.graphics.BitmapFactory.decodeByteArray(result.data, 0, result.data.size) }.getOrNull()
+            }
+            upload(image, result.data, result.mediaType)
+        }
+    }
+
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
+        for (uri in uris) scope.launch {
+            if (context.contentResolver.getType(uri)?.startsWith("video/") == true) attachVideo(uri) else attachPhoto(uri)
+        }
+    }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        for (uri in uris.take(6)) scope.launch { attachFile(uri) }
+    }
+
+    /** Sent at once: the field clears and the message shows in the chat
+     *  before the computer answers. Only a failure takes it back, into the
+     *  field again with the reason. */
+    fun send(message: String) {
+        if (message.isEmpty() || sending) return
+        sending = true
+        error = null
+        val typed = text
+        val attached = attachments.toList()
+        text = ""
+        attachments.clear()
+        AgentComposerDrafts.save(pane.id, "", emptyList())
+        // The session never shows the command, so neither does the chat.
+        val shown = if (pane.commandShowsOnScreen(message)) null else chat?.send(message)
+        Haptics.notify(Haptics.Notify.Success)
+        onSent(message)
+        sendScope.launch {
+            try {
+                agents.prompt(pane, message)
+                if (shown != null) chat?.sent(shown, sendScope)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (shown != null) chat?.unsend(shown)
+                // Whatever was typed since stays; the message comes back
+                // only into an empty field.
+                if (text.isEmpty() && attachments.isEmpty()) {
+                    text = typed.ifEmpty { message }
+                    attachments.addAll(attached)
+                }
+                Haptics.notify(Haptics.Notify.Error)
+                error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    fun submit() {
+        // A path with a space in it is quoted, so it stays one path.
+        val paths = attachments.mapNotNull { it.path }.map { if (it.contains(" ")) "\"$it\"" else it }
+        var message = text.trim()
+        if (paths.isNotEmpty()) message = (paths + message).filter { it.isNotEmpty() }.joinToString(" ")
+        send(message)
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AnimatedVisibility(showKeys, enter = floatUpEnter(), exit = floatUpExit()) {
+            AgentKeyStrip { keys -> scope.launch { runCatching { agents.sendKeys(pane, keys) } } }
+        }
+        AnimatedVisibility(suggestion != null && text.isEmpty() && attachments.isEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
+            var last by remember { mutableStateOf(suggestion ?: "") }
+            if (suggestion != null) last = suggestion
+            SuggestionChip(last, sending, onEdit = { text = last }, onSend = { send(last) })
+        }
+        error?.let {
+            T(it, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
+        }
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = Theme.Spacing.gutter, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                attachments.forEach { a ->
+                    key(a.id) {
+                        val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
+                        AnimatedVisibility(appear, enter = scaleIn(Motion.snappy(), initialScale = 0.7f) + fadeIn(Motion.snappy())) {
+                            Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    AttachmentPreview(a)
+                                    if (a.path == null) Spinner()
+                                }
+                                Box(
+                                    Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(20.dp)
+                                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
+                                        .pressable { dropped(a.id) }
+                                        .semantics { contentDescription = if (a.isVideo) "Remove video" else if (a.thumbnail == null) "Remove file" else "Remove photo" },
+                                    contentAlignment = Alignment.Center,
+                                ) { Sym("xmark", 10.dp, Color.White) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box {
+                Box(
+                    Modifier.size(36.dp).floatingChrome(CircleShape)
+                        .pressable { attachMenu = true }
+                        .semantics { contentDescription = "Attach" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("plus", IosFont.body.medium, Theme.Text.primary) }
+                IosMenu(
+                    attachMenu,
+                    { attachMenu = false },
+                    listOf(
+                        MenuItem("Photos & Videos", "photo.on.rectangle") {
+                            photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        },
+                        MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
+                    ),
+                    offset = androidx.compose.ui.unit.DpOffset(0.dp, (-44).dp),
+                    alignment = Alignment.BottomStart,
+                )
+            }
+            Box(
+                Modifier.size(36.dp)
+                    .floatingChrome(CircleShape, tint = if (showKeys) Theme.accent else null)
+                    .pressable {
+                        Haptics.selection()
+                        showKeys = !showKeys
+                    }
+                    .semantics { contentDescription = if (showKeys) "Hide keys" else "Show keys" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Sym(
+                    "command",
+                    IosFont.body.medium,
+                    if (showKeys) Theme.Palette.primaryForeground else Theme.Text.primary,
+                )
+            }
+            if (!dictationIdle) {
+                // Speaking: the words gather here, then go into the field to
+                // read over and send.
+                DictationPill(
+                    dictation,
+                    onSend = { words ->
+                        val typed = text.trim()
+                        text = if (typed.isEmpty()) words else "$typed $words"
+                    },
+                    modifier = Modifier.weight(1f).floatingChrome(CircleShape),
+                    sendSymbol = "checkmark",
+                    sendLabel = "Use these words",
+                )
+            } else {
+            AgentComposerField(
+                text = text,
+                onTextChange = { text = it },
+                placeholder = placeholder,
+                modifier = Modifier.weight(1f)
+                    .floatingChrome(RoundedCornerShape(Theme.Radius.composer))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                focusRequest = focusRequest + draftFocus,
+                onReturn = { if (canSend) submit() },
+            ) { images ->
+                for (image in images.take(6)) scope.launch { attach(image) }
+            }
+            }
+            AnimatedVisibility(
+                showsMic,
+                enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.6f),
+                exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.6f),
+            ) {
+                Box(
+                    Modifier.size(36.dp)
+                        .floatingChrome(CircleShape, tint = Theme.accent)
+                        .pressable {
+                            Haptics.impact(Haptics.Impact.Light)
+                            focusManager.clearFocus()
+                            startDictation()
+                        }
+                        .semantics { contentDescription = "Dictate" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("mic.fill", IosFont.body.semibold, Theme.Palette.primaryForeground) }
+            }
+            if (dictationIdle && !showsMic) {
+            val sendPulse = rememberInfiniteTransition(label = "sending")
+            val pulse by sendPulse.animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p")
+            Box(
+                Modifier.size(36.dp)
+                    .floatingChrome(CircleShape, tint = if (canSend) Theme.accent else null)
+                    .pressable(enabled = canSend) { submit() }
+                    .semantics { contentDescription = "Send" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Sym(
+                    "arrow.up",
+                    IosFont.body.bold,
+                    if (canSend) Theme.Palette.primaryForeground else Theme.Text.secondary,
+                    Modifier.graphicsLayer { alpha = if (sending) pulse else 1f },
+                )
+            }
+            }
+        }
+    }
+}
+
+/** Claude Code's suggested next prompt: tap to send it as is, or
+ *  long-press to put it in the message field and edit it first. */
+@Composable
+private fun SuggestionChip(suggestion: String, sending: Boolean, onEdit: () -> Unit, onSend: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .floatingChrome(RoundedCornerShape(20.dp))
+                .pressable(enabled = !sending, onLongClick = {
+                    Haptics.impact(Haptics.Impact.Medium)
+                    menu = true
+                }) {
+                    Haptics.impact(Haptics.Impact.Light)
+                    onSend()
+                }
+                .semantics(mergeDescendants = true) { contentDescription = "Send suggestion: $suggestion" }
+                .padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Sym("sparkles", IosFont.subheadline, Theme.accent)
+            T(suggestion, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
+            Sym("arrow.up.circle.fill", IosFont.title3, Theme.accent)
+        }
+        IosMenu(
+            menu, { menu = false },
+            listOf(
+                MenuItem("Send", symbol = "arrow.up") { onSend() },
+                MenuItem("Edit", symbol = "pencil") { onEdit() },
+            ),
+            alignment = Alignment.TopStart,
+        )
+    }
+}
+
+@Composable
+private fun AttachmentPreview(a: ComposerAttachment) {
+    val thumbnail = a.thumbnail
+    if (thumbnail != null) {
+        Box(contentAlignment = Alignment.Center) {
+            Image(
+                thumbnail, null,
+                Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Crop,
+            )
+            if (a.isVideo && a.path != null) {
+                // A video's still, marked as one.
+                Box(
+                    Modifier.size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) { Sym("play.fill", 11.dp, Color.White) }
+            }
+        }
+    } else if (a.isVideo) {
+        Box(Modifier.size(64.dp).background(Theme.Text.primary.copy(alpha = 0.06f), RoundedCornerShape(12.dp)))
+    } else {
+        Column(
+            Modifier.size(width = 88.dp, height = 64.dp)
+                .background(Theme.Text.primary.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+                .padding(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        ) {
+            Sym("doc", IosFont.title3, Theme.Text.secondary)
+            T(a.name ?: "File", IosFont.caption2, Theme.Text.primary, maxLines = 2, align = TextAlign.Center, overflow = TextOverflow.MiddleEllipsis)
+        }
+    }
+}

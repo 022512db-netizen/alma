@@ -1,0 +1,917 @@
+// The conversation. Assistant text is flat and full-width; user messages
+// are accent bubbles. The list is bottom-anchored and follows streaming
+// only while the reader is already at the bottom.
+// Port of Chat/ChatView.swift.
+
+package me.yetone.alma.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.ConnectionStatus
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.artifacts.ScreenFullView
+import me.yetone.alma.artifacts.WorkspaceSheet
+import me.yetone.alma.artifacts.WorkspaceRoute
+import me.yetone.alma.artifacts.artifactWorkspace
+import me.yetone.alma.design.*
+import me.yetone.alma.networking.ApiError
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Log
+import me.yetone.alma.threads.RenameDraft
+import me.yetone.alma.threads.RenameThreadSheet
+import java.time.Instant
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** How close to the end still counts as "at the bottom" (points). */
+private val bottomSlack = 48.dp
+
+private const val TAIL_KEY = "tail"
+private const val BOTTOM_KEY = "bottom"
+
+/**
+ * `ChatView.answerAnchor(_:)`: the marker `AssistantRow` puts where a
+ * reply's answer begins (the first text after its last thinking or tool
+ * row). The row applies `Modifier.answerAnchor(message.id)`; the page reads
+ * where it landed to open at the start of an unread answer.
+ */
+object ChatAnchors {
+    fun answerAnchor(messageId: String) = "answer-$messageId"
+}
+
+/** Root-space top edges of the answer markers on this page, by message id. */
+class AnswerAnchors {
+    internal val tops = HashMap<String, Float>()
+}
+
+val LocalAnswerAnchors = staticCompositionLocalOf<AnswerAnchors?> { null }
+
+/** Marks where a reply's answer begins (see [ChatAnchors.answerAnchor]). */
+fun Modifier.answerAnchor(messageId: String): Modifier = composed {
+    val anchors = LocalAnswerAnchors.current
+    if (anchors == null) this else this.onGloballyPositioned { anchors.tops[messageId] = it.positionInRoot().y }
+}
+
+/** Mutable scroll bookkeeping that must not invalidate the view. */
+class ScrollMemo {
+    var minY = 0f
+    var maxY = 0f
+    var insetTop = 0f
+    var insetBottom = 0f
+    /** Last frame ended within `bottomSlack` of the end. */
+    var near = true
+    /**
+     * Until then the page moves because the reading area was resized (the
+     * keyboard coming or going resizes the hold), not because the reader
+     * pulled it.
+     */
+    var resizedUntil: Instant = Instant.EPOCH
+    /** The list is moving on its own account (a finger, a fling, a programmatic scroll). */
+    var scrolling = false
+    /** Diagnostics: moves nobody asked for, logged; capped per view. */
+    var jumpLogs = 0
+    var quietSince: Instant = Instant.MAX
+    /** Root-space top of the newest exchange, for the answer marker's offset in it. */
+    var tailTop = 0f
+    /** Each tail message's top inside the newest exchange (the fallback landing spot). */
+    val tailOffsets = HashMap<String, Int>()
+}
+
+/** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
+@Composable
+private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+    val holder = remember { arrayOf<Any?>(value) }
+    LaunchedEffect(value) {
+        @Suppress("UNCHECKED_CAST") val old = holder[0] as T
+        if (old == value) return@LaunchedEffect
+        holder[0] = value
+        action(old, value)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+fun ChatView(app: AppModel, model: ThreadModel) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val nav = LocalNav.current
+
+    // Within `bottomSlack` of the end of the conversation.
+    var atBottom by remember { mutableStateOf(true) }
+    // Whether streaming keeps the reader pinned to the bottom. Off the
+    // moment a finger takes hold of the list, and on again once the reader
+    // is back at the bottom (or sends, or taps the arrow).
+    var follow by remember { mutableStateOf(true) }
+    val memo = remember { ScrollMemo() }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var titleMenu by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf(RenameDraft()) }
+    var showWorkspace by remember { mutableStateOf(false) }
+    val lightbox = remember { Lightbox() }
+    // Headless screenshot runs (iOS parity): ALMA_DEV_SCREEN=models|workspace|lightbox.
+    LaunchedEffect(Unit) {
+        when (DevFlags.env("ALMA_DEV_SCREEN")) {
+            "models" -> showModelPicker = true
+            "workspace" -> showWorkspace = true
+            "lightbox" -> repeat(40) {
+                val url = model.messages.flatMap { it.parts }
+                    .firstOrNull { it.kind == PartKind.File && (it.mediaType ?: "").startsWith("image/") }?.url
+                val image = url?.let { me.yetone.alma.support.ImageCache.image(it, app.api) }
+                if (url != null && image != null) { lightbox.show(image, url); return@LaunchedEffect }
+                delay(250)
+            }
+        }
+    }
+    var showSubagents by remember { mutableStateOf(false) }
+    val devTab = WorkspaceSheet.Tab.entries.firstOrNull { it.rawValue == DevFlags.workspaceTab } ?: WorkspaceSheet.Tab.Files
+    var workspaceTab by remember { mutableStateOf(devTab) }
+    // The floating Mac-screen thumbnail was closed for this turn.
+    var screenPIPDismissed by remember { mutableStateOf(false) }
+    // The Mac's screen filling the phone.
+    var showScreenFull by remember { mutableStateOf(false) }
+    // The agent opened a page in the Mac's sidebar browser this turn: keep
+    // its thumbnail floating through the end of the turn, until closed or
+    // the next turn starts.
+    var browserPIPArmed by remember { mutableStateOf(false) }
+    var browserPIPDismissed by remember { mutableStateOf(false) }
+    val answerAnchors = remember { AnswerAnchors() }
+    // After a send, the newest exchange is held at the top of the reading
+    // area (ChatGPT-style) instead of sitting at the bottom: the tail is at
+    // least the reading area tall, which is used up as the reply grows.
+    // Off until the reader sends in this view, so an old thread opens
+    // without a gap.
+    var holdTail by remember { mutableStateOf(false) }
+    // Whether a follow lands on the sent bubble rather than the end. Only
+    // until the reader moves the page themselves.
+    var pinToBubble by remember { mutableStateOf(false) }
+    var viewport by remember { mutableFloatStateOf(0f) }
+    // The reading area without the keyboard: the tallest one measured. The
+    // hold is capped by this, so the keyboard coming up does not shrink the
+    // page under a held exchange.
+    var readingArea by remember { mutableFloatStateOf(0f) }
+    var paneWidth by remember { mutableFloatStateOf(0f) }
+    var tailHeight by remember { mutableFloatStateOf(0f) }
+    // Bumped to give the list a fresh identity when a nudge could not
+    // bring a row on screen (see `rescueBlankRows`). Capped.
+    var rescueGeneration by remember { mutableIntStateOf(0) }
+    // Whether this visit already asked `ReadMarks` about an unread reply.
+    var landingChecked by remember { mutableStateOf(false) }
+    var composerHeight by remember { mutableFloatStateOf(0f) }
+    var listHeight by remember { mutableFloatStateOf(0f) }
+
+    val ws = model.workspace
+    val workspaceId = model.thread?.artifactWorkspace
+    val messages = model.messages
+    val imeVisible = WindowInsets.isImeVisible
+
+    // The agent is on the Mac's desktop right now: its newest tool call in
+    // this turn drives the computer (the computer-use tools, or the CLI).
+    val lastTool = if (model.isGenerating) messages.lastOrNull()?.takeIf { it.role == MessageRole.Assistant }?.parts?.lastOrNull { it.isTool } else null
+    val agentOnScreen = lastTool != null && run {
+        if (lastTool.toolName?.startsWith("computer-use__") == true) return@run true
+        val cmd = lastTool.input["command"]?.string
+        if (lastTool.toolName == "Bash" && cmd != null) cmd.contains("alma cu ") || cmd.contains("alma computer-use ") else false
+    }
+    val showsScreenPIP = DevFlags.screenPIP || (agentOnScreen && !screenPIPDismissed && !showWorkspace)
+    // The agent is in the Mac's sidebar browser right now (the Browser
+    // tools, or `alma iab` from the CLI). Chrome Relay (`alma browser`) is
+    // the user's own Chrome and never shows here.
+    val agentInBrowser = lastTool != null && run {
+        val name = lastTool.toolName
+        if (name != null && name.startsWith("Browser")) return@run name != "BrowserClose"
+        val cmd = lastTool.input["command"]?.string
+        if (name == "Bash" && cmd != null) cmd.contains("alma iab ") && !cmd.contains("alma iab pip ") else false
+    }
+    val showsBrowserPIP = DevFlags.browserPIP || (browserPIPArmed && !browserPIPDismissed && !showWorkspace && !showsScreenPIP)
+    LaunchedEffect(Unit) { if (DevFlags.screenFull) showScreenFull = true; if (DevFlags.subagents.isNotEmpty()) showSubagents = true }
+
+    // The tail is the last user message and everything after it.
+    val tailStart = messages.indexOfLast { it.role == MessageRole.User }.let { if (it < 0) 0 else it }
+    val head = messages.subList(0, min(tailStart, messages.size))
+    val tail = messages.subList(min(tailStart, messages.size), messages.size)
+    val tailIndex = head.size
+    val bottomIndex = head.size + 1
+
+    val gapPx = with(density) { Theme.Spacing.messageGap.toPx() }
+    val eightPx = with(density) { 8.dp.toPx() }
+    val onePx = with(density) { 1.dp.toPx() }
+    val slackPx = with(density) { bottomSlack.toPx() }
+    // The hold: while the newest exchange is pinned to the top, it is at
+    // least the reading area tall (top padding, the gap to the sentinel,
+    // the sentinel, bottom padding), never taller than the reading area
+    // measured without the keyboard.
+    val holdMin = run {
+        val area = if (readingArea > 0) min(viewport.takeIf { !imeVisible && it > 0 } ?: readingArea, readingArea) else viewport
+        if (holdTail) max(0f, area - eightPx - gapPx - onePx - eightPx) else 0f
+    }
+    // How much of the reading area the newest exchange leaves empty under itself.
+    val holdHeight = if (!holdTail || viewport <= 0) 0f else max(0f, viewport - tailHeight - eightPx - gapPx - onePx - eightPx)
+
+    val listState = key(rescueGeneration) { rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex) }
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+
+    fun short(id: String) = id.takeLast(8)
+
+    fun logLayout(why: String) {
+        Log.view.info(
+            "$why ${short(model.threadId)} messages=${model.messages.size} loaded=${model.loaded} generating=${model.isGenerating} " +
+                "viewport=${viewport.toInt()} insets=${memo.insetTop.toInt()}/${memo.insetBottom.toInt()} content=${memo.minY.toInt()}…${memo.maxY.toInt()} " +
+                "tail=${tailHeight.toInt()} hold=${holdHeight.toInt()} holdTail=$holdTail follow=$follow atBottom=$atBottom",
+        )
+    }
+
+    // The page moved or resized with no finger on it, no scroll running,
+    // nothing streaming and no keyboard resize under way.
+    fun noteUnrequested(what: String) {
+        val now = Instant.now()
+        if (!model.loaded || model.isGenerating || dragging || memo.scrolling || now < memo.resizedUntil || now < memo.quietSince || memo.jumpLogs >= 30) return
+        memo.jumpLogs += 1
+        Log.view.error("unrequested move $what ${short(model.threadId)} viewport=${viewport.toInt()} tail=${tailHeight.toInt()} follow=$follow atBottom=$atBottom holdTail=$holdTail")
+    }
+
+    // Where a follow lands. While the newest exchange is held at the top and
+    // still fits under the hold, the pin is the last user message's own top
+    // edge; otherwise the end. A reader who has moved the page since the
+    // send has picked a place; from then on a follow keeps the end.
+    fun pin(animated: Boolean = false) {
+        scope.launch {
+            val toBubble = holdTail && pinToBubble && holdHeight > 0 && model.messages.any { it.role == MessageRole.User }
+            val index = if (toBubble) tailIndex else bottomIndex
+            if (animated) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+        }
+    }
+
+    // The conversation's rows say none can be visible.
+    fun rowsOffScreen(): Boolean = listState.layoutInfo.visibleItemsInfo.none { it.key != BOTTOM_KEY }
+
+    // Messages in the model but no row on screen is the one state this
+    // page must never rest in: nudge to the end marker, failing that, rebuild.
+    fun rescueBlankRows() {
+        if (model.messages.isEmpty() || !rowsOffScreen()) return
+        Log.view.error("rows not on screen ${short(model.threadId)} messages=${model.messages.size} content=${memo.minY.toInt()}…${memo.maxY.toInt()} viewport=${viewport.toInt()}; nudging")
+        scope.launch {
+            listState.scrollToItem(bottomIndex)
+            delay(300)
+            logLayout("after nudge")
+            if (model.messages.isEmpty() || !rowsOffScreen() || rescueGeneration >= 2) return@launch
+            rescueGeneration += 1
+            Log.view.error("rows still off screen ${short(model.threadId)}; rebuilding the page ($rescueGeneration)")
+            delay(500)
+            logLayout("after rebuild")
+            rescueBlankRows()
+        }
+    }
+
+    // A tapped notification, or a reply this phone has not shown yet: the
+    // page opens at the start of its answer, with the thinking and tool
+    // rows above it. A reply still being written keeps the end.
+    fun landOnAnswer() {
+        if (model.isGenerating) return
+        val last = model.messages.lastOrNull() ?: return
+        if (last.role != MessageRole.Assistant) return
+        Log.view.info("landing on answer ${short(model.threadId)} message=${short(last.id)}")
+        pinToBubble = false
+        follow = false
+        fun offset(): Int {
+            val anchor = answerAnchors.tops[last.id]
+            if (anchor != null) return max(0, (anchor - memo.tailTop).toInt())
+            return memo.tailOffsets[last.id] ?: 0
+        }
+        scope.launch {
+            listState.scrollToItem(tailIndex, offset())
+            // Again once the rows above have re-measured.
+            delay(250)
+            if (dragging) return@launch
+            listState.scrollToItem(tailIndex, offset())
+            follow = false
+            delay(300)
+            logLayout("landed")
+        }
+    }
+
+    fun hideKeyboard() {
+        // Only while the keyboard is up.
+        if (imeVisible) focusManager.clearFocus()
+    }
+
+    // Upload the marked-up image and send the edit instruction as a
+    // message, closing whatever presented the annotator once the upload is in.
+    suspend fun sendImageEdit(result: ImageAnnotation.Result, close: () -> Unit) {
+        val api = app.api ?: throw ApiError(0, "Not connected to the computer.")
+        val uploaded = api.uploadImage(result.data, result.mediaType)
+        val text = ImageEditInstruction.build(result.marks, result.note, uploaded.filePath)
+        Haptics.notify(Haptics.Notify.Success)
+        close()
+        model.send(text, listOf(FileAttachment(result.mediaType, uploaded.url, result.filename)))
+    }
+
+    // MARK: scroll tracking
+
+    // Where the conversation sits in the reading area, on every scroll and growth.
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val bottom = info.visibleItemsInfo.lastOrNull { it.key == BOTTOM_KEY }
+            val first = info.visibleItemsInfo.firstOrNull()
+            Triple(bottom?.let { (it.offset + it.size - info.viewportEndOffset).toFloat() }, first?.offset?.toFloat(), listState.isScrollInProgress)
+        }.collect { (bottomGap, firstTop, scrolling) ->
+            memo.scrolling = scrolling
+            val near = bottomGap != null && bottomGap <= slackPx
+            // A scroll toward older content while the end is out of reach
+            // can only be the reader pulling (a fling the drag did not see).
+            // Not while the reading area is being resized (the keyboard).
+            val pulledUp = scrolling && listState.lastScrolledBackward && Instant.now() >= memo.resizedUntil
+            val settling = memo.near
+            if (firstTop != null) memo.minY = firstTop
+            memo.maxY = (bottomGap ?: Float.MAX_VALUE).let { if (it == Float.MAX_VALUE) memo.maxY else viewport + it }
+            memo.near = near
+            if (near != atBottom) atBottom = near
+            if (!near && pulledUp && !settling && follow) {
+                pinToBubble = false
+                follow = false
+            }
+            if (near && !dragging && !follow) follow = true
+        }
+    }
+
+    // The list's own pan: taking hold stops following, and coming to rest
+    // at the end resumes it.
+    OnChange(dragging) { _, held ->
+        if (held) {
+            pinToBubble = false
+            if (follow) follow = false
+        } else if (atBottom && !follow) {
+            follow = true
+        }
+    }
+
+    // The reading area changed (the keyboard, the composer growing, rotation).
+    val topBarPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp).toPx() }
+    val measuredViewport = max(0f, listHeight - topBarPx - composerHeight)
+    LaunchedEffect(measuredViewport) {
+        if (measuredViewport <= 0f || measuredViewport == viewport) return@LaunchedEffect
+        memo.insetTop = topBarPx
+        memo.insetBottom = composerHeight
+        // Covers the keyboard's animation and the rows re-measuring after it.
+        if (viewport > 0) memo.resizedUntil = Instant.now().plusMillis(1000)
+        viewport = measuredViewport
+        // Never while the keyboard is up.
+        if (!imeVisible && measuredViewport > readingArea) readingArea = measuredViewport
+        logLayout("viewport")
+        // A reader at the end stays at the end when the keyboard comes or goes.
+        if (follow && !dragging) {
+            pin()
+            scope.launch {
+                delay(350)
+                if (follow && !dragging) pin()
+            }
+        }
+    }
+
+    OnChange(model.streamTick) { _, _ ->
+        // Never under a finger: a pin mid-drag fights the reader.
+        if (follow && !dragging) pin()
+    }
+
+    // Re-runs the landing once the page has a loaded conversation.
+    val landingKey = "${app.landOnAnswerThreadId == model.threadId}-${model.loaded}-${messages.isEmpty()}"
+    LaunchedEffect(landingKey) {
+        if (!model.loaded || model.messages.isEmpty()) return@LaunchedEffect
+        val fromNotification = app.landOnAnswerThreadId == model.threadId
+        // An unread reply decides once per visit; a notification tap always does.
+        if (!fromNotification && landingChecked) return@LaunchedEffect
+        landingChecked = true
+        if (!fromNotification && !ReadMarks.hasUnreadReply(model)) return@LaunchedEffect
+        // After the rows have laid out from the bottom.
+        delay(350)
+        if (app.landOnAnswerThreadId == model.threadId) app.landOnAnswerThreadId = null
+        landOnAnswer()
+    }
+
+    OnChange(messages.size) { old, new ->
+        // The first load opens at the end, as iOS does. The list state was
+        // made while the thread was still empty (its start index was 1),
+        // so without this it rests near the top. An unread answer's landing
+        // runs after this and wins.
+        if (old == 0 && new > 0 && follow && !dragging) {
+            scope.launch {
+                listState.scrollToItem(max(0, listState.layoutInfo.totalItemsCount - 1))
+                delay(200)
+                if (follow && !dragging) listState.scrollToItem(max(0, listState.layoutInfo.totalItemsCount - 1))
+            }
+        }
+        // A new row mid-turn must not yank a reader who has scrolled up.
+        scope.launch {
+            delay(120)
+            logLayout("messages $old→$new")
+            delay(400)
+            rescueBlankRows()
+        }
+        if (follow) pin(animated = true)
+    }
+
+    OnChange(model.sendTick) { _, _ ->
+        holdTail = true
+        pinToBubble = true
+        follow = true
+        pin(animated = true)
+    }
+
+    OnChange(holdHeight) { _, _ ->
+        // The hold is sized after the new message lays out; keep the pin
+        // so the message lands at the top.
+        if (holdTail && follow) pin()
+    }
+
+    OnChange(model.turnEndTick) { _, _ ->
+        // The finished reply is laid out differently from the streamed one.
+        // If the reader was at the bottom, keep them there.
+        if (!follow) return@OnChange
+        scope.launch {
+            for (d in listOf(0L, 250L)) {
+                delay(d)
+                pin(animated = true)
+            }
+        }
+    }
+
+    OnChange(agentInBrowser) { _, now -> if (now && !browserPIPArmed) browserPIPArmed = true }
+
+    // MARK: workspace
+
+    LaunchedEffect(workspaceId) {
+        ws.bind(workspaceId)
+        ws.loadChanges()
+    }
+    // ALMA_DEV_OPEN_FILE=<path>: the file preview, as iOS's dev hook opens it.
+    LaunchedEffect(Unit) {
+        val file = DevFlags.env("ALMA_DEV_OPEN_FILE")
+        if (!file.isNullOrEmpty()) { delay(2000); ws.openRequest = WorkspaceRoute.File(file) }
+    }
+    LaunchedEffect(ws.openRequest) {
+        if (ws.openRequest != null && !showWorkspace) showWorkspace = true
+    }
+    OnChange(model.isGenerating) { _, generating ->
+        // The turn just ended: pick up whatever it wrote.
+        if (!generating) scope.launch { ws.loadChanges() }
+        // A closed thumbnail stays closed for the turn, not for good.
+        if (generating) {
+            screenPIPDismissed = false
+            browserPIPDismissed = false
+            // The last turn's page is old news; it comes back if this turn opens one.
+            browserPIPArmed = false
+        }
+    }
+
+    // MARK: lifecycle
+
+    DisposableEffect(model) {
+        Log.chat.info("chat view appear ${model.threadId} messages=${model.messages.size} loaded=${model.loaded}")
+        app.attach(model)
+        app.visibleThread = model
+        onDispose {
+            Log.chat.info("chat view disappear ${model.threadId} messages=${model.messages.size}")
+            ReadMarks.markSeen(model)
+            if (app.visibleThread === model) app.visibleThread = null
+            app.releaseThreadModel(model)
+        }
+    }
+    LaunchedEffect(model) {
+        lightbox.gallery = {
+            model.messages.flatMap { it.parts }
+                .filter { it.kind == PartKind.File && (it.mediaType ?: "").startsWith("image/") }
+                .mapNotNull { it.url }
+        }
+        delay(400)
+        logLayout("settled")
+        memo.quietSince = Instant.now().plusMillis(1000)
+        delay(400)
+        rescueBlankRows()
+    }
+    OnChange(app.connectionGeneration) { _, _ ->
+        // A new link while this page is up: own the registry slot again so
+        // events reach it, and fetch what the old link never delivered.
+        app.attach(model)
+        if (model.needsLoad) model.load()
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        // Leaving the app on this page counts as having seen its reply.
+        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) ReadMarks.markSeen(model) }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    // MARK: layout
+
+    CompositionLocalProvider(
+        LocalApp provides app,
+        LocalThread provides model,
+        LocalLightbox provides lightbox,
+        LocalAnswerAnchors provides answerAnchors,
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(Theme.Surface.background)
+                .onSizeChanged { paneWidth = with(density) { it.width.toDp().value } },
+        ) {
+            val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp
+            val bottomPad = with(density) { composerHeight.toDp() }
+            key(rescueGeneration) {
+                LazyColumn(
+                    Modifier.fillMaxSize().glassSource()
+                        .onSizeChanged { listHeight = it.height.toFloat() }
+                        .interactiveKeyboardDismiss()
+                        // A tap anywhere in the conversation puts the keyboard away.
+                        .pointerInput(imeVisible) { detectTapGestures { hideKeyboard() } },
+                    state = listState,
+                    contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad + 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
+                ) {
+                    items(head, key = { it.id }) { m ->
+                        MessageRow(m, false, model.isGenerating)
+                    }
+                    item(TAIL_KEY) {
+                        // The newest exchange, held at least the reading
+                        // area tall after a send.
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = with(density) { holdMin.toDp() })
+                                .onGloballyPositioned { memo.tailTop = it.positionInRoot().y },
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().onSizeChanged { s ->
+                                    val h = s.height.toFloat()
+                                    // The newest exchange changing height at rest,
+                                    // with nothing streaming, is the layout
+                                    // disagreeing with itself; say so.
+                                    if (abs(h - tailHeight) > 4 && tailHeight > 0) noteUnrequested("tail ${tailHeight.toInt()}→${h.toInt()}")
+                                    tailHeight = h
+                                },
+                                verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
+                            ) {
+                                val lastId = messages.lastOrNull()?.id
+                                tail.forEach { m ->
+                                    key(m.id) {
+                                        Box(Modifier.onGloballyPositioned { c ->
+                                            memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
+                                        }) {
+                                            MessageRow(m, m.id == lastId, model.isGenerating)
+                                        }
+                                    }
+                                }
+                                if (model.isGenerating && messages.lastOrNull()?.role != MessageRole.Assistant) {
+                                    ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
+                                }
+                                model.lastError?.let { err ->
+                                    ErrorRow(err) { app.scope.launch { model.retryLast() } }
+                                }
+                            }
+                        }
+                    }
+                    item(BOTTOM_KEY) { Spacer(Modifier.fillMaxWidth().height(1.dp)) }
+                }
+            }
+
+            // Empty states sit in the middle of the reading area, not at the
+            // top of an empty list.
+            if (messages.isEmpty()) {
+                Box(
+                    Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!model.loaded) {
+                        val err = model.loadError
+                        if (err != null) {
+                            ContentUnavailable("Couldn't load", "exclamationmark.triangle", err) {
+                                // Measured on iOS: (26,26,26) on (230,237,238), RootView's
+                                // foreground over the accent fill.
+                                BorderedButton("Try Again", label = Theme.Text.primary, fill = 0.177f) {
+                                    app.resume()
+                                    model.load()
+                                }
+                            }
+                        } else {
+                            LoadingHint(app.status)
+                        }
+                    } else {
+                        EmptyThreadHint()
+                    }
+                }
+            }
+
+            // The jump-to-bottom arrow, while the reader is away from the end.
+            AnimatedVisibility(
+                !follow,
+                Modifier.align(Alignment.BottomEnd).padding(bottom = bottomPad).padding(end = 16.dp, bottom = 8.dp),
+                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
+                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
+            ) {
+                Box(
+                    Modifier.size(36.dp).floatingChrome(CircleShape)
+                        .pressable {
+                            Haptics.selection()
+                            pinToBubble = false
+                            follow = true
+                            scope.launch {
+                                listState.animateScrollToItem(bottomIndex)
+                            }
+                            // Again once the rows passed on the way have measured.
+                            scope.launch {
+                                delay(400)
+                                if (follow && !dragging) listState.scrollToItem(bottomIndex)
+                            }
+                        }
+                        .semantics { contentDescription = "Scroll to bottom" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("arrow.down", IosFont.footnote.semibold, Theme.Text.primary) }
+            }
+
+            // The live pictures, over the reading area.
+            Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
+                AnimatedVisibility(
+                    showsScreenPIP,
+                    enter = scaleIn(Motion.snappy(), 0.8f) + fadeIn(Motion.snappy()),
+                    exit = scaleOut(Motion.snappy(), 0.8f) + fadeOut(Motion.snappy()),
+                ) {
+                    ScreenPIP(ws.screen, onOpen = { showScreenFull = true }, onClose = { screenPIPDismissed = true })
+                }
+                AnimatedVisibility(
+                    !showsScreenPIP && showsBrowserPIP,
+                    enter = scaleIn(Motion.snappy(), 0.8f) + fadeIn(Motion.snappy()),
+                    exit = scaleOut(Motion.snappy(), 0.8f) + fadeOut(Motion.snappy()),
+                ) {
+                    BrowserPIP(
+                        ws.browser, model.threadId,
+                        onOpen = {
+                            workspaceTab = WorkspaceSheet.Tab.Browser
+                            showWorkspace = true
+                        },
+                        onClose = { browserPIPDismissed = true },
+                    )
+                }
+            }
+
+            // The bottom scroll edge: the conversation washes out behind the composer.
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .height(with(density) { composerHeight.toDp() } + 16.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Theme.Surface.background.copy(alpha = 0f),
+                            0.12f to Theme.Surface.background,
+                            1f to Theme.Surface.background,
+                        ),
+                    ),
+            )
+            // The composer, floating over the end of the conversation.
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .onSizeChanged { composerHeight = it.height.toFloat() }
+                    .imePadding().iosBottomSafeArea(),
+            ) { ComposerView(model) }
+
+            NavBar(
+                title = {
+                    // ChatGPT-style: the title is the model switch; hold for the chat itself.
+                    Box {
+                        val maxW = if (paneWidth > 0) max(120f, paneWidth - 176f).dp else androidx.compose.ui.unit.Dp.Unspecified
+                        Column(
+                            Modifier.widthIn(max = maxW)
+                                .pressableRow(onLongClick = {
+                                    Haptics.impact(Haptics.Impact.Medium)
+                                    titleMenu = true
+                                }) {
+                                    Haptics.selection()
+                                    showModelPicker = true
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            T(ChatThread.displayTitle(model.title), IosFont.headline, Theme.Text.primary, maxLines = 1)
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val m = app.models.firstOrNull { it.id == (model.thread?.model ?: app.selectedModel) }
+                                T(m?.name ?: "Model", IosFont.caption2, Sys.secondaryLabel, maxLines = 1)
+                                Sym("chevron.down", sysFont(8, FontWeight.Bold), Sys.secondaryLabel)
+                            }
+                        }
+                        IosMenu(
+                            titleMenu, { titleMenu = false },
+                            listOf(
+                                MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
+                                    rename = RenameDraft.begin(model.threadId, model.title)
+                                },
+                                MenuItem("Change Model", "cpu") { showModelPicker = true },
+                            ),
+                            alignment = Alignment.TopCenter,
+                            offset = androidx.compose.ui.unit.DpOffset(0.dp, 44.dp),
+                        )
+                    }
+                },
+                leading = { if (nav?.canPop != false) NavCircleButton("chevron.left", "Back") { nav?.pop() } },
+                trailing = {
+                    NavButtonGroup {
+                        // Only once the chat has delegated: most never do.
+                        if (model.subagentCalls.isNotEmpty()) {
+                            NavGroupIcon("person.2", contentDescription = "Subagents") {
+                                Haptics.selection()
+                                showSubagents = true
+                            }
+                        }
+                        // Always: the panel's Browser and Screen tabs need no project.
+                        // A quiet dot once this chat has written files.
+                        NavGroupIcon("folder", contentDescription = "Workspace", badge = if (ws.hasChanges) Theme.accent else null) {
+                            Haptics.selection()
+                            showWorkspace = true
+                        }
+                    }
+                },
+                scrollEdge = Theme.Surface.background,
+            )
+        }
+
+        if (showModelPicker) {
+            ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort) { showModelPicker = false }
+        }
+        RenameThreadSheet(app, rename) { rename = it }
+        if (showSubagents) SubagentListSheet(model.threadId) { showSubagents = false }
+        if (showWorkspace) {
+            val close = {
+                showWorkspace = false
+                workspaceTab = devTab
+            }
+            IosSheet(onDismiss = close, grabber = false) {
+                WorkspaceSheet(
+                    ws, workspaceTab, { workspaceTab = it },
+                    // Same edit from an image opened in the workspace sheet:
+                    // the sheet closes so the message is seen going out.
+                    onImageEdit = { r -> sendImageEdit(r) { showWorkspace = false } },
+                    onDismiss = close,
+                )
+            }
+        }
+        FullScreenCover(showScreenFull, onDismiss = { showScreenFull = false }) {
+            ScreenFullView(ws.screen) { showScreenFull = false }
+        }
+        val item = lightbox.item
+        FullScreenCover(item != null, onDismiss = { lightbox.item = null }) {
+            if (item != null) {
+                // Annotate & Edit from the lightbox: the marked-up image goes
+                // into the Mac's gallery cache and a message asks the AI to
+                // edit it there, the same message the desktop sends.
+                ImageLightboxView(item, dismiss = { lightbox.item = null }, onEdit = { r -> sendImageEdit(r) { lightbox.item = null } })
+            }
+        }
+    }
+}
+
+/**
+ * The spinner says why it is spinning once the link is the reason: a page
+ * that waits on a tunnel still being dialled must not look hung.
+ */
+@Composable
+private fun LoadingHint(status: ConnectionStatus) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spinner()
+        when (status) {
+            is ConnectionStatus.Connecting -> T("Connecting to your computer…", IosFont.footnote, Sys.secondaryLabel)
+            is ConnectionStatus.Offline -> T(status.reason, IosFont.footnote, Sys.secondaryLabel)
+            else -> {}
+        }
+    }
+}
+
+@Composable
+private fun EmptyThreadHint() {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Sym("bubble.left.and.bubble.right", IosFont.title2, Theme.Text.tertiary)
+        T("Ask your computer anything.", IosFont.subheadline, Sys.secondaryLabel)
+    }
+}
+
+/**
+ * While a reply has no parts yet: the desktop's thinking orb beside a
+ * shimmering "Thinking…", in place of three blinking dots.
+ */
+@Composable
+fun ThinkingIndicator(modifier: Modifier = Modifier) {
+    Row(
+        modifier.padding(vertical = 4.dp).clearAndSetSemantics { contentDescription = "Thinking" },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ThinkingOrb(16.dp)
+        T("Thinking…", IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.shimmer(true))
+    }
+}
+
+@Composable
+fun ErrorRow(text: String, retry: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp)).background(Theme.Surface.code).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Sym("exclamationmark.circle", tint = Theme.Text.destructive)
+        T(text, IosFont.subheadline, Sys.secondaryLabel, Modifier.weight(1f))
+        T("Retry", IosFont.subheadline.semibold, Theme.accent, Modifier.pressable { retry() })
+    }
+}
+
+/**
+ * Which finished reply each conversation last showed on this phone, so a
+ * conversation opened from the list can tell a reply the reader has not
+ * seen (it finished after they left, or on the Mac) and open at its start.
+ * Kept per phone.
+ */
+object ReadMarks {
+    private const val SEEN_KEY = "chat.seenReplies"
+    private const val SINCE_KEY = "chat.seenRepliesSince"
+    private const val CAP = 800
+
+    private fun seen(): MutableMap<String, String> =
+        Defaults.json(SEEN_KEY)?.obj?.mapNotNull { (k, v) -> v.string?.let { k to it } }?.toMap(LinkedHashMap()) ?: LinkedHashMap()
+
+    /**
+     * Called as the reader leaves a page. A reply still being written is
+     * not seen yet: its end arrives after they have gone.
+     */
+    fun markSeen(model: ThreadModel) {
+        if (!model.loaded || model.isGenerating) return
+        val last = model.messages.lastOrNull() ?: return
+        if (last.role != MessageRole.Assistant || last.isOptimistic) return
+        val seen = seen()
+        if (seen[model.threadId] == last.id) return
+        seen[model.threadId] = last.id
+        // Bounded: a forgotten mark only means that conversation falls back
+        // to the `since` rule.
+        if (seen.size > CAP) {
+            val drop = seen.keys.filter { it != model.threadId }.shuffled().take(seen.size - CAP * 3 / 4)
+            drop.forEach { seen.remove(it) }
+        }
+        Defaults.setJson(SEEN_KEY, JsonValue.Obj(seen.mapValues { JsonValue.Str(it.value) }))
+    }
+
+    /**
+     * The last message is a finished reply this phone has not shown. In a
+     * conversation never opened here, only a reply written after this phone
+     * started keeping marks counts.
+     */
+    fun hasUnreadReply(model: ThreadModel): Boolean {
+        if (model.isGenerating) return false
+        val last = model.messages.lastOrNull() ?: return false
+        if (last.role != MessageRole.Assistant) return false
+        val mark = seen()[model.threadId]
+        if (mark != null) return mark != last.id
+        return last.createdAt > since
+    }
+
+    private val since: Instant
+        get() {
+            Defaults.double(SINCE_KEY)?.let { return Instant.ofEpochMilli(it.toLong()) }
+            val now = Instant.now()
+            Defaults.set(SINCE_KEY, now.toEpochMilli().toDouble())
+            return now
+        }
+}

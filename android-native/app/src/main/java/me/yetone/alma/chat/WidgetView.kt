@@ -1,0 +1,226 @@
+// Generative-UI widgets (the widgetRenderer tool: flowcharts, charts, small
+// interactive pages). The phone has no copy of the widget stylesheet, so it
+// asks the Mac for the same self-contained document the desktop renders a
+// finished widget in, and shows it in a web view sized to its content.
+// Port of Chat/WidgetView.swift.
+
+package me.yetone.alma.chat
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color as AColor
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.Theme
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+
+/** A finished widgetRenderer call with markup to show. */
+val Part.widgetHTML: String?
+    get() {
+        if (!isTool || toolName != "widgetRenderer" || state == "input-streaming") return null
+        val html = input["html"]?.string
+        return if (html.isNullOrEmpty()) null else html
+    }
+
+private object WidgetDocumentCache {
+    val documents = HashMap<String, String>()
+    /** Last measured height, so a row scrolled back into view keeps its size. */
+    val heights = HashMap<String, Float>()
+    /** Keys the backend could not render (an older Mac without the endpoint). */
+    val unsupported = HashSet<String>()
+
+    fun key(html: String, dark: Boolean): String = "${if (dark) "d" else "l"}${html.hashCode()}"
+}
+
+@Composable
+fun WidgetView(part: Part, html: String) {
+    val app = LocalApp.current
+    val thread = LocalThread.current
+    val dark = LocalDark.current
+    val key = WidgetDocumentCache.key(html, dark)
+    var document by remember(key) { mutableStateOf<String?>(null) }
+    var height by remember(key) { mutableFloatStateOf(0f) }
+    var unsupported by remember(key) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    fun handle(message: JsonValue) {
+        when (message["type"]?.string) {
+            "widget-resize" -> {
+                val h = message["height"]?.double ?: return
+                if (h <= 0) return
+                val next = ceil(h).toFloat()
+                if (abs(next - height) < 1) return
+                height = next
+                WidgetDocumentCache.heights[key] = next
+            }
+            "open-link" -> {
+                val s = message["url"]?.string ?: return
+                val uri = runCatching { Uri.parse(s) }.getOrNull() ?: return
+                if ((uri.scheme?.lowercase() ?: "") !in listOf("http", "https")) return
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            "send-prompt" -> {
+                val text = message["text"]?.string
+                if (text.isNullOrEmpty() || thread == null) return
+                Haptics.impact(Haptics.Impact.Light)
+                scope.launch { thread.send(text, emptyList()) }
+            }
+            else -> {}
+        }
+    }
+
+    val doc = document
+    when {
+        unsupported -> ToolGroupRow(listOf(part))
+        doc != null -> Box {
+            WidgetWebView(doc, { handle(it) }, Modifier.fillMaxWidth().height(max(height, 1f).dp).alpha(if (height > 0) 1f else 0f))
+            if (height == 0f) WidgetPlaceholder()
+        }
+        else -> WidgetPlaceholder()
+    }
+
+    LaunchedEffect(key) {
+        val cache = WidgetDocumentCache
+        if (key in cache.unsupported) { unsupported = true; return@LaunchedEffect }
+        height = cache.heights[key] ?: 0f
+        cache.documents[key]?.let { document = it; return@LaunchedEffect }
+        val api = app?.api ?: return@LaunchedEffect
+        val body = JsonValue.of("html" to html, "isDark" to dark)
+        try {
+            val r = api.backend.post("/api/generative-ui/document", body)
+            val d = if (r.isOK) r.json?.get("document")?.string else null
+            if (d == null) {
+                // 404 = a Mac from before the endpoint existed: keep the plain tool row.
+                if (r.status == 404) { cache.unsupported.add(key); unsupported = true }
+                return@LaunchedEffect
+            }
+            cache.documents[key] = d
+            document = d
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Tunnel hiccup: leave the placeholder; the effect reruns when the row returns.
+        }
+    }
+}
+
+@Composable
+private fun WidgetPlaceholder() {
+    Box(
+        Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(14.dp)).background(Theme.Surface.code),
+        contentAlignment = Alignment.Center,
+    ) { Spinner() }
+}
+
+/**
+ * The widget document posts to `window.parent`; at the top level that is the
+ * page itself, so a listener relays those messages to the app.
+ */
+private const val widgetBridge = """
+window.addEventListener('message', function (e) {
+  var d = e.data;
+  if (d && typeof d === 'object' && typeof d.type === 'string') {
+    try { AlmaWidget.postMessage(JSON.stringify(d)); } catch (err) { /* handler gone during teardown */ }
+  }
+});
+"""
+
+/** WKUserScript(.atDocumentStart): the bridge goes in front of the document's own scripts. */
+private fun withBridge(document: String): String {
+    val tag = "<script>$widgetBridge</script>"
+    val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(document)
+    return if (head != null) document.substring(0, head.range.last + 1) + tag + document.substring(head.range.last + 1) else tag + document
+}
+
+/** A web view that never scrolls itself; its frame is the content height. */
+private class StaticWebView(context: Context) : WebView(context) {
+    var loaded: String? = null
+    var onMessage: (JsonValue) -> Unit = {}
+
+    override fun overScrollBy(deltaX: Int, deltaY: Int, scrollX: Int, scrollY: Int, scrollRangeX: Int, scrollRangeY: Int, maxOverScrollX: Int, maxOverScrollY: Int, isTouchEvent: Boolean) = false
+    override fun scrollTo(x: Int, y: Int) {}
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun WidgetWebView(document: String, onMessage: (JsonValue) -> Unit, modifier: Modifier) {
+    AndroidView(
+        factory = { ctx ->
+            StaticWebView(ctx).apply {
+                setBackgroundColor(AColor.TRANSPARENT)
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                val main = Handler(Looper.getMainLooper())
+                addJavascriptInterface(object {
+                    @JavascriptInterface
+                    fun postMessage(json: String) {
+                        val body = JsonValue.parse(json) ?: return
+                        if (body !is JsonValue.Obj) return
+                        main.post { this@apply.onMessage(body) }
+                    }
+                }, "AlmaWidget")
+                webViewClient = object : WebViewClient() {
+                    /** Plain link taps leave the widget for the system browser; the document itself never navigates. */
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        if (!request.isForMainFrame) return false
+                        val url = request.url
+                        if ((url.scheme?.lowercase() ?: "") in listOf("http", "https")) {
+                            runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
+                        return true
+                    }
+                }
+                this.onMessage = onMessage
+                loadDataWithBaseURL(null, withBridge(document), "text/html", "utf-8", null)
+                loaded = document
+            }
+        },
+        update = { web ->
+            web.onMessage = onMessage
+            if (web.loaded != document) {
+                web.loaded = document
+                web.loadDataWithBaseURL(null, withBridge(document), "text/html", "utf-8", null)
+            }
+        },
+        onRelease = { web -> web.removeJavascriptInterface("AlmaWidget"); web.destroy() },
+        modifier = modifier,
+    )
+}

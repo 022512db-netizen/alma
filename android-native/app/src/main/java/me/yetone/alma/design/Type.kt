@@ -1,0 +1,94 @@
+// Typography. iOS text styles at the default Dynamic Type size (Large),
+// in sp so Android's font scale applies the way Dynamic Type does. Inter
+// stands in for SF Pro (same metrics class, and freely licensed); SF's
+// per-size tracking is carried over.
+
+package me.yetone.alma.design
+
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import me.yetone.alma.R
+
+val Inter = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
+
+/** Code: SF Mono's role. JetBrains Mono (Nerd Font build) also covers glyphs. */
+val Mono = FontFamily(
+    Font(R.font.jetbrainsmononerdfontmono_regular, FontWeight.Normal),
+    Font(R.font.jetbrainsmononerdfontmono_bold, FontWeight.Bold),
+)
+
+private val tight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+
+/** SF tracking at a point size (Apple's published table), as em. */
+private fun tracking(size: Int): TextUnit = when {
+    size <= 11 -> 0.06f / 11
+    size == 12 -> 0f
+    size == 13 -> -0.08f / 13
+    size == 14 -> -0.15f / 14
+    size == 15 -> -0.23f / 15
+    size == 16 -> -0.31f / 16
+    size == 17 -> -0.43f / 17
+    size == 18 -> -0.44f / 18
+    size == 19 -> -0.45f / 19
+    size == 20 -> -0.45f / 20
+    size == 22 -> -0.26f / 22
+    size == 28 -> 0.38f / 28
+    size == 34 -> 0.40f / 34
+    else -> 0f
+}.em
+
+/**
+ * The line height SwiftUI's `Text` actually lays out: SF Pro's natural
+ * ascender+descender (≈1.193em), not the Dynamic Type "leading" table —
+ * measured on the iOS 26 simulator, a body+subheadline list row is 63.5pt.
+ */
+private fun leading(size: Int): Float = size * 1.193f
+
+/** `Font.system(size:weight:)`. */
+fun sysFont(size: Int, weight: FontWeight = FontWeight.Normal, mono: Boolean = false) = TextStyle(
+    fontFamily = if (mono) Mono else Inter,
+    fontSize = size.sp,
+    lineHeight = leading(size).sp,
+    letterSpacing = if (mono) 0.em else tracking(size),
+    fontWeight = weight,
+    lineHeightStyle = tight,
+)
+
+/** SwiftUI's text styles (`Font.body`, `.headline`, …). */
+object IosFont {
+    val largeTitle = sysFont(34)
+    val title = sysFont(28)
+    val title2 = sysFont(22)
+    val title3 = sysFont(20)
+    val headline = sysFont(17, FontWeight.SemiBold)
+    val body = sysFont(17)
+    val callout = sysFont(16)
+    val subheadline = sysFont(15)
+    val footnote = sysFont(13)
+    val caption = sysFont(12)
+    val caption2 = sysFont(11)
+
+    /** Theme `Font.message` / `Font.code`. */
+    val message = body
+    val code = sysFont(16, mono = true)
+}
+
+fun TextStyle.weight(w: FontWeight) = copy(fontWeight = w)
+val TextStyle.semibold get() = weight(FontWeight.SemiBold)
+val TextStyle.medium get() = weight(FontWeight.Medium)
+val TextStyle.bold get() = weight(FontWeight.Bold)
+val TextStyle.monospaced get() = copy(fontFamily = Mono, letterSpacing = 0.em)
+val TextStyle.italic get() = copy(fontStyle = FontStyle.Italic)

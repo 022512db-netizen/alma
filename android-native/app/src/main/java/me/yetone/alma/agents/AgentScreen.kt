@@ -1,0 +1,1121 @@
+// What an agent pane shows on the Mac: its terminal screen with colors,
+// and the numbered choices of a prompt waiting for an answer.
+// Port of Agents/AgentScreen.swift.
+
+package me.yetone.alma.agents
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.artifacts.TerminalFont
+import me.yetone.alma.design.*
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.relay.SocketMessage
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** The appearance colors ANSI black and white follow. */
+class AnsiColors(val primary: Color, val secondary: Color, val background: Color)
+
+@Composable
+fun ansiColors() = AnsiColors(Theme.Text.primary, Theme.Text.secondary, Theme.Surface.background)
+
+/** Turns terminal output with SGR escapes into styled text. Other escape
+ *  sequences (cursor moves, OSC titles) are dropped. */
+object ANSIText {
+    private data class Style(
+        val fg: Color? = null,
+        val bg: Color? = null,
+        val bold: Boolean = false,
+        val dim: Boolean = false,
+        val italic: Boolean = false,
+        val underline: Boolean = false,
+        val inverse: Boolean = false,
+    )
+
+    /** `kern`, when given, returns the extra advance (in em) a character
+     *  needs so it takes exactly its terminal cells (see `TerminalCells`). */
+    fun parse(input: String, colors: AnsiColors, kern: ((String) -> Float)? = null): AnnotatedString = buildAnnotatedString {
+        var style = Style()
+        val run = StringBuilder()
+        val cps = input.codePoints().toArray()
+        var i = 0
+
+        fun flush() {
+            if (run.isEmpty()) return
+            var fg = style.fg
+            var bg = style.bg
+            if (style.inverse) {
+                val f = bg ?: colors.background
+                val b = fg ?: colors.primary
+                fg = f; bg = b
+            }
+            val color = when {
+                fg != null -> if (style.dim) fg.copy(alpha = fg.alpha * 0.6f) else fg
+                style.dim -> colors.secondary
+                else -> Color.Unspecified
+            }
+            val span = SpanStyle(
+                color = color,
+                background = bg ?: Color.Unspecified,
+                fontWeight = if (style.bold) FontWeight.Bold else null,
+                fontStyle = if (style.italic) FontStyle.Italic else null,
+                textDecoration = if (style.underline) TextDecoration.Underline else null,
+            )
+            val start = length
+            if (kern != null) cellAligned(this, run.toString(), kern) else append(run.toString())
+            addStyle(span, start, length)
+            run.setLength(0)
+        }
+
+        while (i < cps.size) {
+            val c = cps[i]
+            if (c == 0x1B && i + 1 < cps.size) {
+                val next = cps[i + 1]
+                if (next == '['.code) {
+                    var j = i + 2
+                    val params = StringBuilder()
+                    while (j < cps.size && cps[j] !in 0x40..0x7E) {
+                        params.appendCodePoint(cps[j])
+                        j += 1
+                    }
+                    if (j < cps.size && cps[j] == 'm'.code) {
+                        flush()
+                        style = apply(params.toString(), style, colors)
+                    }
+                    i = j + 1
+                    continue
+                }
+                if (next == ']'.code) {
+                    // OSC: skip to BEL or ST.
+                    var j = i + 2
+                    while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
+                    i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
+                    continue
+                }
+                i += 2
+                continue
+            }
+            if (c == '\r'.code) { i += 1; continue }
+            run.appendCodePoint(c)
+            i += 1
+        }
+        flush()
+    }
+
+    /** The text without any escape sequences. */
+    fun strip(input: String): String {
+        val out = StringBuilder()
+        val cps = input.codePoints().toArray()
+        var i = 0
+        while (i < cps.size) {
+            val c = cps[i]
+            if (c == 0x1B && i + 1 < cps.size) {
+                val next = cps[i + 1]
+                if (next == '['.code) {
+                    var j = i + 2
+                    while (j < cps.size && cps[j] !in 0x40..0x7E) j += 1
+                    i = j + 1
+                    continue
+                }
+                if (next == ']'.code) {
+                    var j = i + 2
+                    while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
+                    i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
+                    continue
+                }
+                i += 2
+                continue
+            }
+            if (c == '\r'.code) { i += 1; continue }
+            out.appendCodePoint(c)
+            i += 1
+        }
+        return out.toString()
+    }
+
+    /** A run split so each character that is wider or narrower in the font
+     *  than its cells carries the kerning that makes up the difference. */
+    private fun cellAligned(b: AnnotatedString.Builder, run: String, kern: (String) -> Float) {
+        for (ch in graphemes(run)) {
+            val k = if (ch.all { it.code < 128 }) 0f else kern(ch)
+            if (abs(k) < 0.001f) {
+                b.append(ch)
+                continue
+            }
+            val start = b.length
+            b.append(ch)
+            b.addStyle(SpanStyle(letterSpacing = k.em), start, b.length)
+        }
+    }
+
+    private fun apply(params: String, s0: Style, colors: AnsiColors): Style {
+        var s = s0
+        val codes = if (params.isEmpty()) listOf(0) else params.split(";").map { it.toIntOrNull() ?: 0 }
+        var k = 0
+        while (k < codes.size) {
+            val c = codes[k]
+            when (c) {
+                0 -> s = Style()
+                1 -> s = s.copy(bold = true)
+                2 -> s = s.copy(dim = true)
+                3 -> s = s.copy(italic = true)
+                4 -> s = s.copy(underline = true)
+                7 -> s = s.copy(inverse = true)
+                22 -> s = s.copy(bold = false, dim = false)
+                23 -> s = s.copy(italic = false)
+                24 -> s = s.copy(underline = false)
+                27 -> s = s.copy(inverse = false)
+                in 30..37 -> s = s.copy(fg = basic(c - 30, false, colors))
+                in 90..97 -> s = s.copy(fg = basic(c - 90, true, colors))
+                39 -> s = s.copy(fg = null)
+                in 40..47 -> s = s.copy(bg = basic(c - 40, false, colors))
+                in 100..107 -> s = s.copy(bg = basic(c - 100, true, colors))
+                49 -> s = s.copy(bg = null)
+                38, 48 -> {
+                    var color: Color? = null
+                    if (k + 2 < codes.size && codes[k + 1] == 5) {
+                        color = indexed(codes[k + 2], colors)
+                        k += 2
+                    } else if (k + 4 < codes.size && codes[k + 1] == 2) {
+                        color = Color(codes[k + 2].coerceIn(0, 255) / 255f, codes[k + 3].coerceIn(0, 255) / 255f, codes[k + 4].coerceIn(0, 255) / 255f)
+                        k += 4
+                    }
+                    s = if (c == 38) s.copy(fg = color) else s.copy(bg = color)
+                }
+            }
+            k += 1
+        }
+        return s
+    }
+
+    private val palette = listOf(
+        floatArrayOf(0.0f, 0.0f, 0.0f), floatArrayOf(0.80f, 0.24f, 0.24f), floatArrayOf(0.30f, 0.69f, 0.31f), floatArrayOf(0.80f, 0.65f, 0.20f),
+        floatArrayOf(0.25f, 0.47f, 0.85f), floatArrayOf(0.69f, 0.35f, 0.78f), floatArrayOf(0.24f, 0.66f, 0.73f), floatArrayOf(0.80f, 0.80f, 0.80f),
+    )
+    private val brightPalette = listOf(
+        floatArrayOf(0.45f, 0.45f, 0.45f), floatArrayOf(0.95f, 0.40f, 0.40f), floatArrayOf(0.45f, 0.85f, 0.45f), floatArrayOf(0.95f, 0.85f, 0.40f),
+        floatArrayOf(0.45f, 0.65f, 0.98f), floatArrayOf(0.85f, 0.50f, 0.92f), floatArrayOf(0.40f, 0.85f, 0.90f), floatArrayOf(1.0f, 1.0f, 1.0f),
+    )
+
+    private fun basic(n: Int, bright: Boolean, colors: AnsiColors): Color {
+        // Black and white follow the appearance, so text stays readable in both.
+        if (n == 7 && !bright) return colors.primary
+        if (n == 0 && !bright) return colors.secondary
+        val p = (if (bright) brightPalette else palette)[n]
+        return Color(p[0], p[1], p[2])
+    }
+
+    private fun indexed(n: Int, colors: AnsiColors): Color = when (n) {
+        in 0 until 8 -> basic(n, false, colors)
+        in 8 until 16 -> basic(n - 8, true, colors)
+        in 16 until 232 -> {
+            val v = n - 16
+            val steps = listOf(0f, 95f, 135f, 175f, 215f, 255f).map { it / 255f }
+            Color(steps[v / 36], steps[(v / 6) % 6], steps[v % 6])
+        }
+        in 232 until 256 -> {
+            val w = (8 + (n - 232) * 10) / 255f
+            Color(w, w, w)
+        }
+        else -> colors.primary
+    }
+}
+
+fun trimmingTrailingBlankLines(s: String): String {
+    val lines = s.split("\n").toMutableList()
+    while (lines.isNotEmpty() && ANSIText.strip(lines.last()).trim(' ', '\t').isEmpty()) lines.removeAt(lines.size - 1)
+    return lines.joinToString("\n")
+}
+
+private val ruleRun = Regex("[─━═]{4,}")
+
+/** Shortens runs of rule characters (───) so no line is wider than
+ *  `columns`. A separator drawn across the Mac's pane would otherwise
+ *  wrap onto a second line on the phone. */
+fun fittingRules(s: String, columns: Int): String = s.split("\n").joinToString("\n") { line ->
+    var excess = graphemes(ANSIText.strip(line)).size - columns
+    if (excess <= 0) return@joinToString line
+    var out = line
+    for (run in ruleRun.findAll(line).toList().asReversed()) {
+        if (excess <= 0) break
+        val n = run.value.length
+        val cut = min(excess, n - 1)
+        out = out.replaceRange(run.range, run.value[0].toString().repeat(n - cut))
+        excess -= cut
+    }
+    out
+}
+
+/** The terminal face chosen in Settings at `size`, so prompt icons and
+ *  powerline glyphs from the Mac draw instead of boxing out. */
+fun terminalFace(size: Float): TextStyle = TextStyle(fontFamily = TerminalFont.current.fontFamily, fontSize = size.sp, letterSpacing = 0.sp)
+
+/** Terminal output laid out at the phone's width: long lines wrap instead
+ *  of scrolling sideways, and it reflows on rotation and pinch-to-zoom. The
+ *  pane on the Mac keeps its own width, so a TUI's own layout can't change. */
+@Composable
+fun TerminalText(raw: String, fontSize: Float = 12f, modifier: Modifier = Modifier) {
+    var width by remember { mutableStateOf(0) }
+    val measurer = rememberTextMeasurer()
+    val family = TerminalFont.current.fontFamily
+    val density = LocalDensity.current
+    val columns = run {
+        val cellPx = TerminalCells.cellEm(measurer, family) * with(density) { fontSize.sp.toPx() }
+        max(1, (width / max(cellPx, 1f)).toInt())
+    }
+    val colors = ansiColors()
+    SelectionContainer(modifier.fillMaxWidth().onSizeChanged { width = it.width }) {
+        Text(
+            ANSIText.parse(if (width > 0) fittingRules(raw, columns) else raw, colors),
+            style = terminalFace(fontSize),
+            color = Theme.Text.primary,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** The choices a blocked agent offers on screen, such as Claude Code's
+ *  permission prompt:
+ *
+ *      Do you want to proceed?
+ *      ❯ 1. Yes
+ *        2. Yes, and don't ask again for this command
+ *        3. No, and tell Claude what to do differently (esc)
+ */
+data class PendingPrompt(
+    val question: String?,
+    val options: List<Option>,
+    /** A multiple-choice question's closing row (`Submit`, or `Next` before
+     *  another question): its label, and its row, after the options it follows. */
+    val submit: Pair<String, Int>? = null,
+    /** The row the cursor is on. Rows run the options, with `submit` among them. */
+    val cursor: Int? = null,
+    /** What the question is about, from the panel above it. */
+    val context: Context? = null,
+) {
+    /** What the question is about, from the panel above it: the tool, what
+     *  it does and the command, so "Do you want to proceed?" isn't asked blind. */
+    data class Context(
+        /** "Bash command · from the fork agent". */
+        val title: String,
+        /** "Clone plugins repo and fetch PR heads". */
+        val detail: List<String> = emptyList(),
+        val command: String? = null,
+        /** "Dangerous rm operation not ruled out …". */
+        val notes: List<String> = emptyList(),
+    )
+
+    /** The same question with the same options, each ticked as before;
+     *  only the cursor may differ. */
+    fun isSameQuestion(other: PendingPrompt): Boolean =
+        question == other.question && submit == other.submit &&
+            options.map { Triple(it.number, it.label, it.checked) } == other.options.map { Triple(it.number, it.label, it.checked) }
+
+    data class Option(
+        val number: String,
+        val label: String,
+        val selected: Boolean,
+        /** Ticked or not in a multiple-choice question (`[✔]` / `[ ]`); null for a plain choice. */
+        val checked: Boolean? = null,
+    ) {
+        val id: String get() = number
+    }
+
+    fun row(ofOption: Int): Int {
+        val s = submit
+        return if (s != null && ofOption >= s.second) ofOption + 1 else ofOption
+    }
+
+    /** Rows from the cursor down to `row`, negative when above. */
+    fun steps(row: Int): Int? = cursor?.let { row - it }
+
+    /** Whether the option takes the user's own words: Claude Code's "Type
+     *  something" row, which in a multiple-choice question shows what was
+     *  typed in place of its label, so there it is the last box. */
+    fun isFreeText(i: Int): Boolean {
+        val option = options[i]
+        if (option.label.startsWith("Type something")) return true
+        return submit != null && option.checked != null && i == options.indexOfLast { it.checked != null }
+    }
+
+    private class Submit(val label: String, val after: Int, val selected: Boolean)
+
+    companion object {
+        private val frameChars = setOf('│', '┃', '║', ' ', '\t')
+        private val pattern = Regex("""^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$""")
+        private val closing = Regex("""^([❯›>]\s*)?(Submit|Next)$""")
+        private val box = Regex("""^\[([ xX✓✔☒])\]\s+""")
+        private val bars = setOf("│", "┃", "║")
+
+        /** The last numbered list (1, 2, …) on screen, and the line above it. */
+        fun parse(screen: String): PendingPrompt? {
+            var raw = screen.split("\n").takeLast(40)
+            // A panel beside the prompt (Claude Code's diff view) shares its rows:
+            // keep only what is left of the divider.
+            val divider = dividerColumn(raw)
+            if (divider != null) raw = raw.map { prefix(it, divider) }
+            val lines = raw.map { it.trim { c -> c in frameChars } }
+            var best: Triple<Int, List<Option>, Submit?>? = null
+            var current = ArrayList<Option>()
+            var submit: Submit? = null
+            var start = 0
+            for ((i, line) in lines.withIndex()) {
+                val cm = closing.matchEntire(line)
+                if (cm != null && current.isNotEmpty() && current.any { it.checked != null }) {
+                    submit = Submit(cm.groupValues[2], current.size, cm.groups[1] != null)
+                    if (current.size >= 2) best = Triple(start, current.toList(), submit)
+                    continue
+                }
+                val m = pattern.matchEntire(line) ?: continue
+                val n = m.groupValues[2]
+                if (n == "1") {
+                    current = ArrayList()
+                    submit = null
+                    start = i
+                } else if (n != (current.size + 1).toString()) {
+                    current = ArrayList()
+                    submit = null
+                    continue
+                }
+                var label = m.groupValues[3]
+                var checked: Boolean? = null
+                val b = box.find(label)
+                if (b != null) {
+                    checked = b.groupValues[1] != " "
+                    label = label.substring(b.range.last + 1)
+                }
+                current.add(Option(n, label, m.groups[1] != null, checked))
+                if (current.size >= 2) best = Triple(start, current.toList(), submit)
+            }
+            val bst = best ?: return null
+            val question = lines.subList(0, bst.first).asReversed().firstOrNull { line ->
+                line.isNotEmpty() && !line.all { it in "─━═╭╮╰╯" }
+            }
+            var prompt = PendingPrompt(question, bst.second)
+            val q = lines.subList(0, bst.first).indexOfLast { it == question }
+            if (q >= 0) prompt = prompt.copy(context = context(raw, q))
+            val s = bst.third
+            if (s != null) prompt = prompt.copy(submit = s.label to s.after)
+            if (s?.selected == true) {
+                prompt = prompt.copy(cursor = s.after)
+            } else {
+                val i = bst.second.indexOfFirst { it.selected }
+                if (i >= 0) prompt = prompt.copy(cursor = prompt.row(i))
+            }
+            return prompt
+        }
+
+        /** The panel between the rule above the question and the question:
+         *
+         *      ──────────────────────────────
+         *       Bash command · from the fork agent
+         *       Clone plugins repo and fetch PR heads
+         *      ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+         *       │ cd ~/x && git clone -q https://github.com/a/plugins
+         *       │ plugins-rr && git log --oneline -1
+         *      ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+         *       │ Dangerous rm operation not ruled out
+         *
+         *       Do you want to proceed?
+         *
+         *  or the older box, with the command indented under the title. */
+        fun context(raw: List<String>, q: Int): Context? {
+            val rule = setOf('─', '━', '═', '╭', '╮')
+            var i = q - 1
+            while (i >= 0 && q - i <= 30) {
+                val t = raw[i].trim()
+                if (t.isNotEmpty() && t.all { it in rule }) break
+                i -= 1
+            }
+            if (i < 0 || q - i > 30) return null
+            val boxed = raw[i].trim().startsWith("╭")
+
+            // Paragraphs, split at blank and dashed lines; quoted ones are `│ …`.
+            class Block(val quoted: Boolean, val indented: Boolean, val lines: MutableList<String>)
+            val blocks = ArrayList<Block>()
+            var open = false
+            for (r in raw.subList(i + 1, q)) {
+                var line = r
+                if (boxed) {
+                    line = line.trim()
+                    if (line.startsWith("│")) line = line.substring(1)
+                    if (line.endsWith("│")) line = line.dropLast(1)
+                }
+                val t = line.trim()
+                if (t.isEmpty() || t.all { it in "╌┄┈╍" }) {
+                    open = false
+                    continue
+                }
+                val quoted = t.startsWith("│")
+                val text = if (quoted) t.substring(1).trim() else t
+                val indented = line.takeWhile { it == ' ' }.length >= 3
+                val last = blocks.lastOrNull()
+                if (open && last != null && last.quoted == quoted) {
+                    last.lines.add(text)
+                } else {
+                    blocks.add(Block(quoted, indented, mutableListOf(text)))
+                    open = true
+                }
+            }
+            val head = blocks.firstOrNull() ?: return null
+            if (head.quoted) return null
+            val title = head.lines.firstOrNull() ?: return null
+            // The terminal wrapped a command at its width, between words.
+            val join: (List<String>) -> String = { if (title.contains("command", ignoreCase = true)) it.joinToString(" ") else it.joinToString("\n") }
+            val detail = head.lines.drop(1).toMutableList()
+            val notes = ArrayList<String>()
+            val command: String
+            val rest = blocks.drop(1)
+            val c = rest.indexOfFirst { it.quoted }
+            if (c >= 0) {
+                command = join(rest[c].lines)
+                for (b in rest.subList(0, c)) detail.add(b.lines.joinToString(" "))
+                for (b in rest.subList(c + 1, rest.size)) notes.add(b.lines.joinToString(" "))
+            } else if (boxed && rest.firstOrNull()?.indented == true) {
+                // The box: the command, then what it does.
+                val first = rest.first()
+                command = first.lines[0]
+                detail += first.lines.drop(1)
+                for (b in rest.drop(1)) notes.add(b.lines.joinToString(" "))
+            } else {
+                return null
+            }
+            return Context(title, detail, command, notes)
+        }
+
+        /** The display column of a vertical divider that most rows cross with
+         *  text on its left, such as a side panel's edge. A box's left edge has
+         *  nothing before it, so it never counts; its right edge may, and
+         *  cutting there only drops the frame. */
+        fun dividerColumn(lines: List<String>): Int? {
+            val counts = HashMap<Int, Int>()
+            var rows = 0
+            for (line in lines) {
+                if (!line.any { !it.isWhitespace() }) continue
+                rows += 1
+                var col = 0
+                var text = false
+                for (ch in graphemes(line)) {
+                    if (ch in bars) {
+                        if (text) counts[col] = (counts[col] ?: 0) + 1
+                    } else if (!ch.isBlank()) {
+                        text = true
+                    }
+                    col += TerminalCells.width(ch)
+                }
+            }
+            val top = counts.entries.maxByOrNull { it.value } ?: return null
+            if (rows < 4 || top.value * 2 < rows) return null
+            return top.key
+        }
+
+        /** The part of `line` drawn left of display column `columns`. */
+        fun prefix(line: String, columns: Int): String {
+            var col = 0
+            val out = StringBuilder()
+            for (ch in graphemes(line)) {
+                col += TerminalCells.width(ch)
+                if (col > columns) break
+                out.append(ch)
+            }
+            return out.toString()
+        }
+    }
+}
+
+/** How many cells a character takes in a terminal, and the kerning that
+ *  makes the phone's font agree. The terminal face is monospaced, but CJK
+ *  text and emoji fall back to fonts whose glyphs are not two cells wide,
+ *  which would push the rest of the line (box edges, columns) out of place. */
+object TerminalCells {
+    /** 2 for East Asian wide characters and emoji, otherwise 1. */
+    fun width(ch: String): Int {
+        if (ch.isEmpty() || ch.all { it.code < 128 }) return 1
+        val first = ch.codePointAt(0)
+        if (ch.contains('️') || isEmojiPresentation(first)) return 2
+        return when (first) {
+            in 0x1100..0x115F, in 0x2E80..0x303E, in 0x3041..0x33FF, in 0x3400..0x4DBF, in 0x4E00..0x9FFF, in 0xA000..0xA4CF,
+            in 0xAC00..0xD7A3, in 0xF900..0xFAFF, in 0xFE30..0xFE4F, in 0xFF00..0xFF60, in 0xFFE0..0xFFE6, in 0x20000..0x3FFFD -> 2
+            else -> 1
+        }
+    }
+
+    private fun isEmojiPresentation(cp: Int): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= 28) android.icu.lang.UCharacter.hasBinaryProperty(cp, android.icu.lang.UProperty.EMOJI_PRESENTATION)
+        else cp in 0x1F300..0x1FAFF
+
+    fun widthOfLine(line: String): Int = graphemes(line).sumOf { width(it) }
+
+    /** Advances at 1 em, per font, measured once. They scale linearly. */
+    private val advances = HashMap<FontFamily, HashMap<String, Float>>()
+
+    private fun advanceEm(ch: String, measurer: TextMeasurer, family: FontFamily): Float {
+        advances[family]?.get(ch)?.let { return it }
+        val r = measurer.measure(ch, TextStyle(fontFamily = family, fontSize = 100.sp, letterSpacing = 0.sp), softWrap = false)
+        val sizePx = r.layoutInput.density.run { 100.sp.toPx() }
+        val w = r.size.width.toFloat() / sizePx
+        advances.getOrPut(family) { HashMap() }[ch] = w
+        return w
+    }
+
+    /** The width of one cell, in em. */
+    fun cellEm(measurer: TextMeasurer, family: FontFamily): Float = advanceEm("0", measurer, family)
+
+    /** Styled terminal text in which every character spans exactly its cells. */
+    fun aligned(raw: String, measurer: TextMeasurer, family: FontFamily, colors: AnsiColors): AnnotatedString {
+        val cell = cellEm(measurer, family)
+        return ANSIText.parse(raw, colors) { ch -> width(ch) * cell - advanceEm(ch, measurer, family) }
+    }
+}
+
+/** How the screen fits the pane's columns onto the phone. */
+enum class TerminalWidthMode(val raw: String) {
+    /** Wrapped again at the phone's width, at a size you pinch: paragraphs
+     *  the pane wrapped are joined and wrapped to the phone's columns. */
+    Reflow("reflow"),
+    /** The pane's real width at a size you pinch; scrolls both ways. */
+    Original("original"),
+    /** The font shrinks until every column fits the phone's width. */
+    Fit("fit");
+
+    val id: String get() = raw
+
+    val title: String
+        get() = when (this) {
+            Reflow -> "Wrap to Phone"
+            Original -> "Original Width"
+            Fit -> "Shrink to Fit"
+        }
+
+    val symbol: String
+        get() = when (this) {
+            Reflow -> "text.justify.left"
+            Original -> "arrow.left.and.right"
+            Fit -> "arrow.right.and.line.vertical.and.arrow.left"
+        }
+
+    companion object {
+        fun of(raw: String?) = entries.firstOrNull { it.raw == raw } ?: Reflow
+    }
+}
+
+/** `@AppStorage("agents.screen.layout")` and `("agents.screen.fontSize")`,
+ *  shared by the screen and the page's toolbar. */
+object AgentScreenPrefs {
+    var widthMode by mutableStateOf(TerminalWidthMode.of(Defaults.string("agents.screen.layout")))
+        private set
+    var fontSize by mutableStateOf(Defaults.double("agents.screen.fontSize") ?: 12.0)
+        private set
+
+    fun updateWidthMode(m: TerminalWidthMode) { widthMode = m; Defaults.set("agents.screen.layout", m.raw) }
+    fun updateFontSize(s: Double) { fontSize = s; Defaults.set("agents.screen.fontSize", s) }
+}
+
+/** Terminal output on a fixed grid: lines never wrap, and every character
+ *  keeps its column, so boxes and TUIs look as they do on the Mac. */
+@Composable
+fun TerminalGrid(raw: String, fontSize: Float, columns: Int) {
+    val measurer = rememberTextMeasurer()
+    val family = TerminalFont.current.fontFamily
+    val colors = ansiColors()
+    val text = remember(raw, family, colors.primary, colors.secondary, colors.background) { TerminalCells.aligned(raw, measurer, family, colors) }
+    val cellDp = with(LocalDensity.current) { (TerminalCells.cellEm(measurer, family) * fontSize).sp.toDp() }
+    SelectionContainer {
+        Text(
+            text,
+            style = terminalFace(fontSize),
+            color = Theme.Text.primary,
+            softWrap = false,
+            modifier = Modifier.widthIn(min = cellDp * columns),
+        )
+    }
+}
+
+/** A pane's screen as the Mac pushes it over /ws/herdr/screen, or, from an
+ *  Alma that has no such socket, read every second or so. */
+class AgentScreenFeed {
+    var text by mutableStateOf(""); private set
+    /** The pane's size in cells, once known. */
+    var cols by mutableStateOf<Int?>(null); private set
+    var rows by mutableStateOf<Int?>(null); private set
+    /** The widest line, in cells, and how many lines there are. */
+    var widest by mutableIntStateOf(0); private set
+    var lineCount by mutableIntStateOf(0); private set
+
+    private enum class FollowEnd { Gone, Dropped, Unsupported }
+
+    suspend fun run(agents: AgentsModel, paneID: String) {
+        // Something on screen right away, whichever way the rest arrives.
+        poll(agents, paneID, true)
+        var pushRetry = System.nanoTime()
+        var polls = 0
+        while (coroutineContext.isActive) {
+            if (System.nanoTime() >= pushRetry) {
+                when (follow(agents.backend, paneID)) {
+                    FollowEnd.Gone -> return
+                    FollowEnd.Dropped -> {
+                        delay(500)
+                        continue
+                    }
+                    // An older Alma, or no link right now. Poll, and try
+                    // the socket again in a while.
+                    FollowEnd.Unsupported -> pushRetry = System.nanoTime() + 30_000_000_000L
+                }
+            }
+            polls += 1
+            poll(agents, paneID, polls % 10 == 0)
+            delay(if (agents.snapshot.pane(paneID)?.agentStatus == AgentStatus.Working) 700 else 1400)
+        }
+    }
+
+    private suspend fun poll(agents: AgentsModel, paneID: String, size: Boolean) {
+        if (size) {
+            val res = try { agents.rpc("pane.layout", mapOf("pane_id" to paneID)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val rect = res?.get("layout")?.get("panes")?.array?.firstOrNull { it["pane_id"]?.string == paneID }?.get("rect")
+            if (rect != null) apply(rect["width"]?.double, rect["height"]?.double)
+        }
+        val res = try {
+            agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "visible", "format" to "ansi"))
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        res?.get("read")?.get("text")?.string?.let { apply(it) }
+    }
+
+    /** Follows the pushed screen until the socket closes. */
+    private suspend fun follow(backend: Backend, paneID: String): FollowEnd {
+        val s = try {
+            backend.socket("/ws/herdr/screen?pane=${queryEncode(paneID)}")
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { return FollowEnd.Unsupported }
+        // The Mac sends the screen as soon as the socket opens. An Alma that
+        // doesn't know the path may leave it open and silent.
+        var heard = false
+        val outer = kotlinx.coroutines.CoroutineScope(coroutineContext)
+        val watchdog = outer.launch {
+            delay(6_000)
+            if (!heard) withContext(Dispatchers.IO) { runCatching { s.close() } }
+        }
+        try {
+            var seq = 0.0
+            for (m in s.messages) {
+                if (!coroutineContext.isActive) break
+                val t = (m as? SocketMessage.Text)?.text ?: continue
+                val j = JsonValue.parse(t) ?: continue
+                when (j["type"]?.string) {
+                    "screen" -> {
+                        heard = true
+                        val n = j["seq"]?.double ?: (seq + 1)
+                        if (n <= seq) continue
+                        seq = n
+                        apply(j["cols"]?.double, j["rows"]?.double)
+                        apply(j["read"]?.get("text")?.string ?: "")
+                    }
+                    "closed" -> return FollowEnd.Gone
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        } finally {
+            watchdog.cancel()
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
+        }
+        return if (heard) FollowEnd.Dropped else FollowEnd.Unsupported
+    }
+
+    private fun apply(cols: Double?, rows: Double?) {
+        if (cols != null && cols.toInt() != this.cols) this.cols = cols.toInt()
+        if (rows != null && rows.toInt() != this.rows) this.rows = rows.toInt()
+    }
+
+    private fun apply(raw: String) {
+        val trimmed = trimmingTrailingBlankLines(raw)
+        if (trimmed == text) return
+        text = trimmed
+        val lines = ANSIText.strip(trimmed).split("\n")
+        lineCount = lines.size
+        widest = lines.maxOfOrNull { TerminalCells.widthOfLine(it) } ?: 0
+    }
+}
+
+/** `.transition(.floatUp)`: rises from below with a fade and a slight scale. */
+@Composable
+fun floatUpEnter(): EnterTransition {
+    val px = with(LocalDensity.current) { 24.dp.roundToPx() }
+    return slideInVertically(Motion.snappyOffset) { px } + fadeIn(Motion.snappy()) +
+        scaleIn(Motion.snappy(), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 1f))
+}
+
+@Composable
+fun floatUpExit(): ExitTransition {
+    val px = with(LocalDensity.current) { 12.dp.roundToPx() }
+    return slideOutVertically(Motion.snappyOffset) { px } + fadeOut(Motion.snappy())
+}
+
+/** The screen's width menu, for the page's toolbar. */
+@Composable
+fun AgentScreenWidthMenu(feed: AgentScreenFeed) {
+    var open by remember { mutableStateOf(false) }
+    val mode = AgentScreenPrefs.widthMode
+    Box {
+        NavCircleButton(mode.symbol, "Screen width") { open = true }
+        val items = TerminalWidthMode.entries.map { m ->
+            MenuItem(m.title, m.symbol, checked = m == mode) {
+                Haptics.selection()
+                AgentScreenPrefs.updateWidthMode(m)
+            }
+        }.toMutableList()
+        val cols = feed.cols
+        val rows = feed.rows
+        if (cols != null && rows != null) {
+            items.add(MenuItem.Divider)
+            items.add(MenuItem.Header("Pane is $cols × $rows"))
+        }
+        IosMenu(open, { open = false }, items, alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.DpOffset(0.dp, 48.dp))
+    }
+}
+
+private val inset = 10.dp
+
+/** What a pane shows, live while on screen. For shells and agents without a
+ *  transcript. `focusInput` puts the cursor in the command field on arrival:
+ *  set when the user switched here from the chat to type, not when the pane
+ *  opens on its screen and the keyboard would only hide it. */
+@Composable
+fun AgentScreenView(
+    agents: AgentsModel,
+    pane: HerdrPane,
+    focusInput: Boolean = false,
+    feed: AgentScreenFeed = remember { AgentScreenFeed() },
+    modifier: Modifier = Modifier,
+) {
+    val widthMode = AgentScreenPrefs.widthMode
+    val fontSize = AgentScreenPrefs.fontSize
+    var pinchBase by remember { mutableStateOf<Double?>(null) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var line by remember { mutableStateOf("") }
+    /** The part of `line` already typed into the pane: a slash command goes
+     *  in as it is typed, so the agent's own list of commands shows on screen. */
+    var mirrored by remember { mutableStateOf("") }
+    /** Keys go one call after another, in the order typed (a Mutex is FIFO). */
+    val typing = remember { Mutex() }
+    var showKeys by remember { mutableStateOf(true) }
+    var lineFocused by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val family = TerminalFont.current.fontFamily
+    val cellEm = TerminalCells.cellEm(measurer, family)
+    val insetPx = with(density) { inset.toPx() }
+    val spPx = with(density) { 1.sp.toPx() }
+
+    /** Columns the grid spans: the pane's own, or its widest line before the size is known. */
+    val columns = max(max(feed.cols ?: 0, feed.widest), 1)
+
+    /** The size at which `columns` fill the phone's width exactly. */
+    val fitSize: Double = run {
+        val perPoint = cellEm * spPx
+        if (viewport.width <= 0 || perPoint <= 0f) fontSize
+        else max(1.0, ((viewport.width - insetPx * 2) / (columns * perPoint)).toDouble())
+    }
+    val shownSize = if (widthMode == TerminalWidthMode.Fit) fitSize else fontSize
+
+    /** The phone's width in cells at the chosen size. */
+    val phoneColumns: Int = run {
+        val cell = cellEm * fontSize.toFloat() * spPx
+        if (viewport.width <= 0 || cell <= 0f) columns else max(12, ((viewport.width - insetPx * 2) / cell).toInt())
+    }
+
+    /** Runs `work` after everything typed before it has landed. */
+    fun type(work: suspend () -> Unit) {
+        scope.launch { typing.withLock { runCatching { work() } } }
+    }
+
+    /** Backspaces over what differs from `old`, then types the rest of `new`. */
+    suspend fun retype(old: String, new: String) {
+        val o = graphemes(old)
+        val n = graphemes(new)
+        val same = o.zip(n).takeWhile { it.first == it.second }.size
+        val erase = o.size - same
+        if (erase > 0) runCatching { agents.sendKeys(pane, List(erase) { "backspace" }) }
+        val rest = n.drop(same).joinToString("")
+        if (rest.isNotEmpty()) runCatching { agents.sendText(pane, rest) }
+    }
+
+    /** Keeps the pane's input in step with a slash command being typed;
+     *  anything else waits for Send. */
+    fun mirror(now: String) {
+        val target = if (now.startsWith("/")) now else ""
+        if (target == mirrored) return
+        val from = mirrored
+        mirrored = target
+        type { retype(from, target) }
+    }
+
+    fun send() {
+        val typed = line
+        val already = mirrored
+        mirrored = ""
+        line = ""
+        Haptics.impact(Haptics.Impact.Light)
+        type {
+            if (already.isNotEmpty()) retype(already, typed)
+            else if (typed.isNotEmpty()) runCatching { agents.sendText(pane, typed) }
+            runCatching { agents.sendKeys(pane, listOf("enter")) }
+        }
+    }
+
+    LaunchedEffect(pane.id) { feed.run(agents, pane.id) }
+    LaunchedEffect(Unit) {
+        // After the switch's transition: focus asked for mid-transition is dropped.
+        if (!focusInput) return@LaunchedEffect
+        delay(350)
+        runCatching { focus.requestFocus() }
+    }
+
+    Column(modifier.fillMaxSize().background(Theme.Surface.background)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val vScroll = rememberScrollState()
+            val hScroll = rememberScrollState()
+            // `.defaultScrollAnchor(.bottomLeading)` and following new lines.
+            LaunchedEffect(feed.lineCount, vScroll.maxValue) { vScroll.scrollTo(vScroll.maxValue) }
+            // The keyboard goes with a drag or a tap on the screen
+            // (`.scrollDismissesKeyboard(.interactively)` + a tap).
+            LaunchedEffect(vScroll.isScrollInProgress, hScroll.isScrollInProgress) {
+                if (vScroll.isScrollInProgress || hScroll.isScrollInProgress) focusManager.clearFocus()
+            }
+            Box(
+                Modifier.fillMaxSize()
+                    .onSizeChanged { viewport = it }
+                    .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var pinching = false
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.count { it.pressed }
+                                if (pressed >= 2) {
+                                    val zoom = event.calculateZoom()
+                                    // Pinching a fitted screen goes back to the pane's
+                                    // width, starting from the size it had.
+                                    if (pinchBase == null && AgentScreenPrefs.widthMode == TerminalWidthMode.Fit) {
+                                        AgentScreenPrefs.updateFontSize(fitSize)
+                                        AgentScreenPrefs.updateWidthMode(TerminalWidthMode.Original)
+                                    }
+                                    if (pinchBase == null) pinchBase = AgentScreenPrefs.fontSize
+                                    pinching = true
+                                    if (zoom != 1f) {
+                                        AgentScreenPrefs.updateFontSize(min(22.0, max(4.0, AgentScreenPrefs.fontSize * zoom)))
+                                    }
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
+                            if (pinching) pinchBase = null
+                        }
+                    }
+                    .verticalScroll(vScroll)
+                    .then(if (widthMode == TerminalWidthMode.Original) Modifier.horizontalScroll(hScroll) else Modifier),
+            ) {
+                Column(
+                    Modifier.padding(inset)
+                        .widthIn(min = with(density) { viewport.width.toDp() } - inset * 2),
+                ) {
+                    if (widthMode == TerminalWidthMode.Reflow) {
+                        val text = remember(feed.text, columns, phoneColumns) { TerminalReflow.reflow(feed.text, columns, phoneColumns) }
+                        TerminalGrid(text, shownSize.toFloat(), phoneColumns)
+                    } else {
+                        TerminalGrid(feed.text, shownSize.toFloat(), columns)
+                    }
+                }
+            }
+            // The size while pinching, gone when the fingers lift.
+            androidx.compose.animation.AnimatedVisibility(
+                pinchBase != null,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+                enter = scaleIn(Motion.snappy(), initialScale = 0.8f) + fadeIn(Motion.snappy()),
+                exit = scaleOut(Motion.snappy(), targetScale = 0.8f) + fadeOut(Motion.snappy()),
+            ) {
+                T(
+                    "${fontSize.roundToInt()} pt",
+                    IosFont.footnote.semibold.copy(fontFeatureSettings = "tnum"),
+                    Theme.Text.primary,
+                    Modifier.floatingChrome(CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+        // `.safeAreaInset(edge: .bottom)`: the key strip and the command line.
+        Column(
+            Modifier.fillMaxWidth().iosBottomSafeArea().imePadding().padding(top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AnimatedVisibility(showKeys, enter = floatUpEnter(), exit = floatUpExit()) {
+                AgentKeyStrip { keys ->
+                    // A key picks from the command list or edits what was
+                    // typed there: the pane's input is its own from now on.
+                    if (mirrored.isNotEmpty()) {
+                        mirrored = ""
+                        line = ""
+                    }
+                    type { agents.sendKeys(pane, keys) }
+                }
+            }
+            Row(
+                Modifier.padding(horizontal = Theme.Spacing.gutter),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.size(36.dp)
+                        .floatingChrome(CircleShape, tint = if (showKeys) Theme.accent else null)
+                        .pressable {
+                            Haptics.selection()
+                            showKeys = !showKeys
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Sym(
+                        "command",
+                        IosFont.body.medium,
+                        if (showKeys) Theme.Palette.primaryForeground else Theme.Text.primary,
+                    )
+                }
+                val textColor = Theme.Text.primary
+                BasicTextField(
+                    line,
+                    {
+                        line = it
+                        mirror(it)
+                    },
+                    Modifier.weight(1f).heightIn(min = 36.dp)
+                        .floatingChrome(RoundedCornerShape(Theme.Radius.composer))
+                        .focusRequester(focus)
+                        .onFocusChanged { lineFocused = it.isFocused },
+                    textStyle = IosFont.body.monospaced.copy(color = textColor),
+                    cursorBrush = SolidColor(Theme.accent),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    decorationBox = { inner ->
+                        Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                            if (line.isEmpty()) T("Type a command", IosFont.body.monospaced, Sys.tertiaryLabel, maxLines = 1)
+                            inner()
+                        }
+                    },
+                )
+                // Puts the keyboard away: a third-party keyboard may have no key for it.
+                AnimatedVisibility(
+                    lineFocused,
+                    enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
+                    exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
+                ) {
+                    Box(
+                        Modifier.size(36.dp).floatingChrome(CircleShape).pressable { focusManager.clearFocus() },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym("keyboard.chevron.compact.down", IosFont.body.medium, Theme.Text.primary) }
+                }
+                Box(
+                    Modifier.size(36.dp).floatingChrome(CircleShape, tint = Theme.accent).pressable { send() },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("return", IosFont.body.bold, Theme.Palette.primaryForeground) }
+            }
+        }
+    }
+}
+
+/** Keys a terminal agent needs that a phone keyboard lacks. */
+@Composable
+fun AgentKeyStrip(send: (List<String>) -> Unit) {
+    val keys = listOf(
+        "esc" to listOf("esc"), "⌃C" to listOf("ctrl+c"), "⇧⇥" to listOf("shift+tab"), "⇥" to listOf("tab"),
+        "↑" to listOf("up"), "↓" to listOf("down"), "←" to listOf("left"), "→" to listOf("right"), "⏎" to listOf("enter"), "⌫" to listOf("backspace"),
+    )
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(horizontal = Theme.Spacing.gutter, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        keys.forEach { (label, k) ->
+            Box(
+                Modifier.floatingChrome(CircleShape)
+                    .pressable {
+                        Haptics.impact(Haptics.Impact.Light)
+                        send(k)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .widthIn(min = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) { T(label, IosFont.footnote.monospaced.medium, Theme.Text.primary) }
+        }
+    }
+}

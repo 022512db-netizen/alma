@@ -1,0 +1,609 @@
+// Per-thread live state: the message list, the streaming accumulators and
+// the ledger that keeps snapshots from clobbering live writes. Port of
+// Chat/ThreadModel.swift. All mutation happens on the main thread.
+
+package me.yetone.alma.chat
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.artifacts.WorkspaceModel
+import me.yetone.alma.networking.ApiError
+import me.yetone.alma.networking.ThreadEvent
+import me.yetone.alma.networking.ThreadSocket
+import me.yetone.alma.relay.RelayError
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Log
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
+
+/** What a Task / Agent tool call says about the subagent it started. */
+class SubagentCall(val part: Part) {
+    private val input: JsonValue get() = if (part.input["args"]?.obj != null) part.input["args"]!! else part.input
+    val description: String get() = input["description"]?.string?.trim()?.ifEmpty { null } ?: "Subagent"
+    val prompt: String? get() = input["prompt"]?.string
+    val agentType: String? get() = input["subagent_type"]?.string ?: input["agent_id"]?.string
+    val model: String? get() = input["model"]?.string
+    val taskId: String? get() = part.output["taskId"]?.string ?: part.output["task_id"]?.string
+
+    companion object {
+        fun isSubagent(p: Part) = p.isTool && (p.toolName == "Task" || p.toolName == "Agent")
+    }
+}
+
+class ThreadModel private constructor(
+    threadId: String,
+    val draftId: String?,
+    private val draftWorkspaceId: String?,
+    private val app: AppModel,
+) {
+    var threadId by mutableStateOf(threadId); private set
+    var thread by mutableStateOf<ChatThread?>(null); private set
+    val workspace = WorkspaceModel(threadId, app)
+    var messages by mutableStateOf<List<ChatMessage>>(emptyList()); private set
+    var isGenerating by mutableStateOf(false); private set
+    var loaded by mutableStateOf(false); private set
+    var loadError by mutableStateOf<String?>(null); private set
+    var lastError by mutableStateOf<String?>(null); private set
+    var streamTick by mutableIntStateOf(0); private set
+    var turnEndTick by mutableIntStateOf(0); private set
+    var sendTick by mutableIntStateOf(0); private set
+
+    data class EditTarget(val id: String, val text: String)
+    var editing by mutableStateOf<EditTarget?>(null); private set
+
+    private val ledger = ThreadLedger()
+    private val accumulators = HashMap<String, DeltaAccumulator>()
+    private val earlyDeltas = HashMap<String, MutableList<MessageDelta>>()
+    private var activePath: List<String> = emptyList()
+    private var loadJob: Job? = null
+    private var creation: CompletableDeferred<Boolean>? = null
+
+    constructor(threadId: String, app: AppModel) : this(threadId, null, null, app) {
+        app.threads.firstOrNull { it.id == threadId }?.let {
+            thread = it
+            isGenerating = it.isGenerating
+        }
+        Log.chat.info("model init $threadId seeded=${thread != null} api=${app.api != null}")
+        load()
+    }
+
+    companion object {
+        /** A new chat opens instantly; the server row is created behind it. */
+        fun draft(draftId: String, workspaceId: String?, app: AppModel): ThreadModel {
+            val m = ThreadModel(draftId, draftId, workspaceId, app)
+            m.loaded = true
+            m.startCreation()
+            return m
+        }
+
+        private val uploadRetryDelays = listOf(500L, 2000L)
+        private const val MAX_AUTO_RESENDS = 2
+
+        private fun isTunnelDrop(e: Throwable): Boolean =
+            e is IOException || e is RelayError.NotConnected || e is RelayError.Timeout || e is RelayError.Closed
+
+        private fun secs(from: Instant) = "%.2fs".format(Duration.between(from, Instant.now()).toMillis() / 1000.0)
+    }
+
+    private fun startCreation(): CompletableDeferred<Boolean> {
+        val d = CompletableDeferred<Boolean>()
+        creation = d
+        app.scope.launch { d.complete(createOnServer()) }
+        return d
+    }
+
+    private suspend fun createOnServer(): Boolean = try {
+        val t = app.createThread(ChatThread.UNTITLED, draftWorkspaceId)
+        thread = t
+        threadId = t.id
+        activePath = t.activePath
+        workspace.rebind(t.id)
+        app.adoptDraft(this, t.id)
+        lastError = null
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        lastError = e.message
+        false
+    }
+
+    private suspend fun ensureCreated(): Boolean {
+        if (draftId == null || thread != null) return true
+        creation?.let { if (it.await()) return true }
+        return startCreation().await()
+    }
+
+    val title: String get() = thread?.title ?: ""
+
+    fun applyTitle(title: String) { thread = thread?.copy(title = title) }
+    fun applyModel(id: String) { thread = thread?.copy(model = id) }
+    fun applyEffort(effort: String) { thread = thread?.copy(reasoningEffort = effort) }
+
+    val workspaceId: String? get() = thread?.workspaceId ?: draftWorkspaceId
+
+    // Skills
+
+    private var localSkillIds by mutableStateOf<List<String>>(emptyList())
+    private var skillIdsSeeded by mutableStateOf(false)
+    val skillIds: List<String> get() = if (skillIdsSeeded) localSkillIds else thread?.skillIds ?: emptyList()
+
+    suspend fun toggleSkill(id: String) {
+        if (!skillIdsSeeded) { skillIdsSeeded = true; localSkillIds = thread?.skillIds ?: emptyList() }
+        localSkillIds = if (id in localSkillIds) localSkillIds - id else localSkillIds + id
+        val ids = localSkillIds
+        if (!ensureCreated()) return
+        val api = app.api ?: return
+        try {
+            api.updateThread(threadId, JsonValue.of("skillIds" to ids))
+            thread = thread?.copy(skillIds = ids)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.chat.error("skills: update failed: ${e.message}")
+        }
+    }
+
+    // Compaction
+
+    sealed class Compaction {
+        data object Running : Compaction()
+        data class Done(val savedTokens: Int) : Compaction()
+        data object Nothing : Compaction()
+        data class Failed(val message: String) : Compaction()
+    }
+    var compaction by mutableStateOf<Compaction?>(null); private set
+    private var compactionClear: Job? = null
+
+    suspend fun compact() {
+        val api = app.api
+        if ((draftId != null && thread == null) || api == null || messages.size <= 1) {
+            updateCompaction(Compaction.Nothing)
+            return
+        }
+        updateCompaction(Compaction.Running)
+        try {
+            val r = api.compactThread(threadId, thread?.model ?: app.selectedModel)
+            when {
+                r.success -> updateCompaction(Compaction.Done(r.savedTokens))
+                r.code == "nothing_to_compact" -> updateCompaction(Compaction.Nothing)
+                else -> updateCompaction(Compaction.Failed(r.error ?: "Couldn't compact"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (compaction == Compaction.Running && e is RelayError.Timeout) return
+            updateCompaction(Compaction.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't compact")))
+        }
+        load()
+    }
+
+    private fun updateCompaction(c: Compaction?) {
+        compaction = c
+        compactionClear?.cancel()
+        if (c == null || c == Compaction.Running) return
+        compactionClear = app.scope.launch {
+            delay(4000)
+            compaction = null
+        }
+    }
+
+    fun load() {
+        loadJob?.cancel()
+        loadJob = app.scope.launch { fetch() }
+    }
+
+    fun resync() = load()
+
+    val needsLoad: Boolean get() = draftId == null && (!loaded || loadError != null)
+
+    private suspend fun fetch() {
+        val api = app.api
+        if (api == null) {
+            Log.chat.error("fetch $threadId skipped: no api")
+            return
+        }
+        val requestedAt = Instant.now()
+        try {
+            val (t, snapshot) = api.thread(threadId)
+            thread = t
+            isGenerating = t.isGenerating || threadId in app.generatingIds
+            val r = ledger.reconcile(if (loaded) messages else null, snapshot, requestedAt)
+            messages = r.messages
+            activePath = t.activePath
+            for (m in r.messages) accumulators[m.id]?.reconcile(m, authoritative = true)
+            Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${secs(requestedAt)}")
+            val firstLoad = !loaded
+            loaded = true
+            loadError = null
+            if (firstLoad) restoreOutbox(snapshot)
+            settleUnacked(snapshot)
+        } catch (e: CancellationException) {
+            Log.chat.info("fetch $threadId cancelled after ${secs(requestedAt)}")
+            throw e
+        } catch (e: Throwable) {
+            Log.chat.error("fetch $threadId failed: ${e.message}")
+            if (!loaded) loadError = me.yetone.alma.support.ErrorText.of(e, "Couldn't load")
+        }
+    }
+
+    private fun mergeLive(m: ChatMessage) {
+        val list = messages.toMutableList()
+        ledger.merge(m, list)
+        messages = list
+    }
+
+    // Sending
+
+    private data class PendingSend(val optimisticId: String, val text: String, val files: List<FileAttachment>, val attempt: Int = 0)
+    private var pendingSend: PendingSend? = null
+    private val unacked = HashMap<String, PendingSend>()
+    private val ackWatches = HashMap<String, Job>()
+
+    val hasPendingWork: Boolean get() = isGenerating || unacked.isNotEmpty() || pendingSend != null
+
+    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0) {
+        val t0 = Instant.now()
+        val replacing = editing?.id
+        editing = null
+        val optimisticId = if (replacing == null) "optimistic-${System.currentTimeMillis()}" else null
+        val steer = isGenerating && replacing == null
+        if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files))
+        isGenerating = true
+        lastError = null
+        pendingSend = null
+        sendTick += 1
+        Log.chat.info("send: optimistic ${optimisticId ?: "none (edit)"} messages=${messages.size}")
+        fun fail(reason: String) {
+            pendingSend = optimisticId?.let { PendingSend(it, text, files, attempt) }
+            if (!steer) isGenerating = false
+            lastError = reason
+        }
+        if (!ensureCreated()) {
+            Log.chat.error("send: thread creation failed after ${secs(t0)}: ${lastError ?: ""}")
+            fail(lastError ?: "Couldn't create the chat")
+            return
+        }
+        Log.chat.info("send: thread ready after ${secs(t0)}")
+        val sent = try {
+            uploadInlineImages(files)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.chat.error("send: image upload failed after ${secs(t0)}: ${e.message}")
+            fail("Couldn't send the photo to your computer: ${e.message}")
+            return
+        }
+        if (optimisticId != null) SendOutbox.put(threadId, optimisticId, text)
+        val socket = app.socket
+        if (socket == null) {
+            Log.chat.error("send: no thread socket")
+            fail(RelayError.NotConnected().message ?: "Not connected")
+            return
+        }
+        val model = thread?.model ?: app.selectedModel
+        val effort = if (app.models.firstOrNull { it.id == model }?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort else null
+        try {
+            socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer))
+            Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}")
+            if (optimisticId != null) {
+                unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt)
+                watchAck(optimisticId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.chat.error("send: failed after ${secs(t0)}: ${e.message}")
+            fail(me.yetone.alma.support.ErrorText.of(e, "Couldn't send"))
+        }
+    }
+
+    private suspend fun uploadInlineImages(files: List<FileAttachment>): List<FileAttachment> {
+        if (files.none { it.dataURL.startsWith("data:image/") }) return files
+        val api = app.api ?: throw RelayError.NotConnected()
+        val out = files.toMutableList()
+        for ((i, f) in files.withIndex()) {
+            if (!f.dataURL.startsWith("data:image/")) continue
+            val data = api.imageData(f.dataURL)
+            val t0 = Instant.now()
+            var attempt = 0
+            while (true) {
+                try {
+                    val uploaded = api.uploadImage(data, f.mediaType)
+                    out[i] = f.copy(dataURL = uploaded.url)
+                    Log.chat.info("send: uploaded ${f.filename} ${data.size}B in ${secs(t0)}")
+                } catch (e: ApiError) {
+                    if (e.status != 404) throw e
+                    Log.chat.error("send: Mac has no upload endpoint; sending ${f.filename} inline")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    if (attempt < uploadRetryDelays.size && isTunnelDrop(e)) {
+                        Log.chat.error("send: upload of ${f.filename} hit a dropped tunnel (${e.message}); retrying")
+                        delay(uploadRetryDelays[attempt])
+                        attempt += 1
+                        continue
+                    }
+                    throw e
+                }
+                break
+            }
+        }
+        return out
+    }
+
+    private fun acknowledge(optimisticId: String) {
+        SendOutbox.remove(threadId, optimisticId)
+        if (unacked.remove(optimisticId) == null) return
+        ackWatches.remove(optimisticId)?.cancel()
+        Log.chat.info("send acknowledged $optimisticId")
+    }
+
+    private fun watchAck(optimisticId: String) {
+        ackWatches[optimisticId]?.cancel()
+        ackWatches[optimisticId] = app.scope.launch {
+            delay(15_000)
+            if (unacked[optimisticId] == null) return@launch
+            Log.chat.error("send $optimisticId unacknowledged after 15s; verifying")
+            fetch()
+        }
+    }
+
+    private fun restoreOutbox(snapshot: List<ChatMessage>) {
+        val landed = snapshot.mapNotNull { it.metadata.optimisticId }.toSet()
+        for (e in SendOutbox.entries(threadId)) {
+            if (e.id in landed) { SendOutbox.remove(threadId, e.id); continue }
+            if (unacked[e.id] != null || pendingSend?.optimisticId == e.id || messages.any { it.id == e.id }) continue
+            Log.chat.error("send ${e.id} restored from the outbox: never reached the Mac")
+            mergeLive(ChatMessage.optimistic(e.id, threadId, e.text, emptyList()))
+            pendingSend = PendingSend(e.id, e.text, emptyList(), MAX_AUTO_RESENDS)
+            lastError = "Your message didn't reach your computer."
+        }
+    }
+
+    private suspend fun settleUnacked(snapshot: List<ChatMessage>) {
+        if (unacked.isEmpty()) return
+        val landed = snapshot.mapNotNull { it.metadata.optimisticId }.toSet()
+        for (id in unacked.keys.toList()) {
+            val p = unacked[id] ?: continue
+            if (id in landed || messages.none { it.id == id && it.isOptimistic }) { acknowledge(id); continue }
+            unacked.remove(id)
+            ackWatches.remove(id)?.cancel()
+            if (p.attempt >= MAX_AUTO_RESENDS) {
+                Log.chat.error("send $id never reached the Mac after ${p.attempt} resends; waiting for Retry")
+                pendingSend = p
+                isGenerating = false
+                lastError = "Your message didn't reach your computer."
+                continue
+            }
+            Log.chat.error("send $id never reached the Mac; resending")
+            messages = messages.filter { it.id != id }
+            SendOutbox.remove(threadId, id)
+            send(p.text, p.files, p.attempt + 1)
+        }
+    }
+
+    suspend fun retry(assistantMessageId: String) {
+        val socket = app.socket ?: return
+        isGenerating = true
+        lastError = null
+        runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, retryOfMessageId = assistantMessageId)) }
+    }
+
+    suspend fun retryAfterUser(id: String) {
+        val i = messages.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val next = messages.drop(i + 1).firstOrNull { it.role == MessageRole.Assistant && !it.isOptimistic }
+        if (next != null) retry(next.id) else retryLast()
+    }
+
+    suspend fun retryLast() {
+        lastError = null
+        val p = pendingSend
+        if (p != null) {
+            pendingSend = null
+            messages = messages.filter { it.id != p.optimisticId }
+            SendOutbox.remove(threadId, p.optimisticId)
+            send(p.text, p.files)
+            return
+        }
+        if (draftId != null && thread == null) { ensureCreated(); return }
+        messages.lastOrNull { it.role == MessageRole.Assistant && !it.isOptimistic }?.let { retry(it.id) }
+    }
+
+    // Versions
+
+    fun beginEdit(m: ChatMessage) { editing = EditTarget(m.id, m.plainText) }
+    fun cancelEdit() { editing = null }
+
+    suspend fun switchVersion(messageId: String, direction: String) {
+        val api = app.api ?: return
+        try {
+            activePath = api.switchVersion(messageId, direction)
+            fetch()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            lastError = e.message
+        }
+    }
+
+    fun part(toolCallId: String): Part? {
+        for (m in messages.asReversed()) m.parts.firstOrNull { it.toolCallId == toolCallId }?.let { return it }
+        return null
+    }
+
+    val subagentCalls: List<Part>
+        get() = messages.flatMap { m -> m.parts.filter { SubagentCall.isSubagent(it) }.map { it.withThread(m.threadId) } }
+
+    suspend fun stop() {
+        val socket = app.socket ?: return
+        runCatching { socket.stopGeneration(threadId) }
+    }
+
+    // Events
+
+    fun handle(e: ThreadEvent) {
+        apply(e)
+        trace(e)
+    }
+
+    private val deltaCounts = HashMap<String, Int>()
+
+    private fun trace(e: ThreadEvent) {
+        when (e.type) {
+            "message_delta" -> {
+                val id = e.data["messageId"]?.string ?: "?"
+                val n = (deltaCounts[id] ?: 0) + 1
+                deltaCounts[id] = n
+                if (n == 1 || n % 200 == 0) {
+                    Log.chat.info("delta #$n for …${id.takeLast(6)} known=${messages.any { it.id == id }} acc=${accumulators[id] != null} early=${earlyDeltas[id]?.size ?: 0} messages=${messages.size}")
+                }
+            }
+            "message_added", "message_updated", "message_sync", "message_streaming" -> {
+                val id = e.data["id"]?.string ?: "?"
+                val role = e.data["message"]?.get("role")?.string ?: "?"
+                val parts = e.data["message"]?.get("parts")?.array?.size ?: -1
+                Log.chat.info("${e.type} $role …${id.takeLast(6)} parts=$parts known=${messages.any { it.id == id }} messages=${messages.size} generating=$isGenerating")
+            }
+            "thread_generating" -> Log.chat.info("thread_generating $isGenerating reason=${e.data["reason"]?.string ?: "-"} messages=${messages.size}")
+            "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_updated", "thread_workspace_set", "title_generated" ->
+                Log.chat.info("${e.type} messages=${messages.size}${if (e.type == "generation_error") " error=${lastError ?: ""}" else ""}")
+        }
+    }
+
+    private fun apply(e: ThreadEvent) {
+        when (e.type) {
+            "thread_generating" -> {
+                val on = e.data["isGenerating"]?.bool ?: false
+                val reason = e.data["reason"]?.string
+                isGenerating = on
+                if (!on && reason != "reset") {
+                    for (id in accumulators.keys.toList()) finalizeStreaming(id)
+                    turnEndTick += 1
+                }
+            }
+            "message_added" -> {
+                val m = ChatMessage.from(e.data)
+                if (m == null) {
+                    Log.chat.error("message_added without a usable payload: ${e.data.obj?.keys?.sorted()?.joinToString(",") ?: ""}")
+                    return
+                }
+                m.metadata.optimisticId?.let { acknowledge(it) }
+                ledger.markLiveWrite(m.id)
+                if (m.id !in activePath) activePath = activePath + m.id
+                mergeLive(m)
+                if (m.role == MessageRole.Assistant) {
+                    val acc = DeltaAccumulator(m)
+                    earlyDeltas.remove(m.id)?.let { acc.apply(it) }
+                    accumulators[m.id] = acc
+                    replace(acc.message)
+                }
+            }
+            "message_delta" -> {
+                val id = e.data["messageId"]?.string ?: return
+                val deltas = (e.data["deltas"]?.array ?: emptyList()).mapNotNull { MessageDelta.from(it) }
+                if (deltas.isEmpty()) return
+                ledger.markLiveWrite(id)
+                var acc = accumulators[id]
+                if (acc == null) {
+                    val existing = messages.firstOrNull { it.id == id }
+                    if (existing == null) {
+                        earlyDeltas.getOrPut(id) { mutableListOf() }.addAll(deltas)
+                        return
+                    }
+                    acc = DeltaAccumulator(existing)
+                    accumulators[id] = acc
+                }
+                if (acc.apply(deltas)) {
+                    replace(acc.message)
+                    streamTick += 1
+                }
+            }
+            "message_updated", "message_sync", "message_streaming" -> {
+                val m = ChatMessage.from(e.data) ?: return
+                ledger.markLiveWrite(m.id)
+                val acc = accumulators[m.id]
+                if (acc != null) {
+                    acc.reconcile(m, authoritative = e.type == "message_sync")
+                    replace(acc.message)
+                } else {
+                    mergeLive(m)
+                }
+            }
+            "message_deleted" -> {
+                val id = e.data["id"]?.string ?: return
+                ledger.addTombstone(id)
+                messages = messages.filter { it.id != id }
+                accumulators.remove(id)
+            }
+            "message_rollback" -> {
+                if (e.data["mode"]?.string == "files-and-messages") {
+                    val ids = e.data["deletedMessageIds"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
+                    for (id in ids) { ledger.addTombstone(id); accumulators.remove(id) }
+                    messages = messages.filter { it.id !in ids }
+                }
+            }
+            "thread_updated" -> {
+                val t = ChatThread.from(e.data) ?: return
+                thread = t
+                val live = messages.map { it.id }.toSet()
+                activePath = t.activePath + activePath.filter { it !in t.activePath && it in live }
+            }
+            "thread_workspace_set" -> {
+                val ws = e.data["workspaceId"]?.string
+                if (e.data["id"]?.string == threadId && !ws.isNullOrEmpty()) thread = thread?.copy(workspaceId = ws)
+            }
+            "terminal_created", "terminal_closed" -> workspace.handleTerminalEvent(e)
+            "generation_error" -> {
+                lastError = e.data["error"]?.string
+                isGenerating = false
+            }
+            "generation_completed" -> {
+                e.data["assistantMessageId"]?.string?.let { finalizeStreaming(it) }
+                turnEndTick += 1
+            }
+            "title_generated" -> e.data["title"]?.string?.let { thread = thread?.copy(title = it) }
+            "context_compaction_started" -> updateCompaction(Compaction.Running)
+            "context_compacted" -> {
+                if (e.data["success"]?.bool == true) {
+                    val saved = (e.data["originalTokens"]?.int ?: 0) - (e.data["compactedTokens"]?.int ?: 0)
+                    updateCompaction(Compaction.Done(maxOf(saved, 0)))
+                    load()
+                } else if (compaction == Compaction.Running) {
+                    updateCompaction(Compaction.Nothing)
+                }
+            }
+        }
+    }
+
+    private fun finalizeStreaming(id: String) {
+        val acc = accumulators.remove(id) ?: return
+        val m = acc.message
+        replace(m.copy(parts = m.parts.map { if (it.state == "streaming") it.copy(state = "done") else it }))
+    }
+
+    private fun replace(m: ChatMessage) {
+        val i = messages.indexOfFirst { it.id == m.id }
+        if (i >= 0) {
+            var mm = m
+            if (mm.metadata.slotId == null) mm = mm.copy(metadata = mm.metadata.withSlot(messages[i].metadata.slotId))
+            messages = messages.toMutableList().also { it[i] = mm }
+        } else {
+            mergeLive(m)
+        }
+    }
+}
+
+/** SwiftUI `@Environment(ThreadModel.self)` (optional) stand-in; ChatView provides it, MessageRow reads it. */
+val LocalThread = androidx.compose.runtime.compositionLocalOf<ThreadModel?> { null }

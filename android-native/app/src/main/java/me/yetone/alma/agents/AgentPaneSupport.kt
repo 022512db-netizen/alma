@@ -1,0 +1,243 @@
+// What the agent pane page reads off a pane and keeps for it: the status
+// line above the agent's input box, a restart in progress, the composer's
+// unsent draft, and Alma at her laptop while the agent works.
+// Port of parts of Agents/AgentModels.swift and Agents/AgentPaneView.swift.
+
+package me.yetone.alma.agents
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.R
+import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.JsonValue
+import java.time.Instant
+import java.util.UUID
+
+// MARK: - Pane
+
+/** Whether a message is a slash command the chat can't follow: pi and
+ *  Codex keep their commands out of the session, and most open a picker
+ *  on the terminal. A message that starts with a path isn't one. */
+fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
+    if (agent != "pi" && agent != "codex") return false
+    return Regex("""^/[A-Za-z][\w:.\-]*(\s|$)""").containsMatchIn(message.trimStart())
+}
+
+/** Whether the computer can quit the agent and open its session again. */
+val HerdrPane.canRestart: Boolean get() = hasChat && agent != null
+
+/** The agent's name in a sentence ("Restart Claude"). */
+val HerdrPane.agentName: String
+    get() = when (val a = sessionAgent ?: agent) {
+        "claude" -> "Claude"
+        "codex" -> "Codex"
+        "pi" -> "pi"
+        null -> "the agent"
+        else -> capitalized(a)
+    }
+
+// MARK: - Status line
+
+/** The line a working agent shows above its input box: Claude Code's
+ *  spinner ("✽ Compacting conversation… (40s · ↓ 2.6k tokens)", "✻ Waiting
+ *  for 3 background agents to finish") or Codex's "• Working (12s • esc to
+ *  interrupt)", the text without the counters, which the bar shows itself.
+ *  Compaction, hooks and waiting on agents leave no transcript item, so this
+ *  is the only place they show. */
+data class AgentStatusLine(
+    val text: String,
+    /** The agent's own counter in brackets ("3m 12s"): how long this step has run, in seconds. */
+    val elapsed: Double?,
+    /** Counters in brackets: the spinner is running, not a finished turn's summary. */
+    val live: Boolean,
+) {
+    companion object {
+        private val spinners = setOf('·', '✢', '✳', '✶', '✻', '✽', '*', '•')
+        private const val edge = "│  "
+        private val brackets = Regex("""\s*\(([^()]*)\)?\s*$""")
+        private val counters = Regex("""\d+s|interrupt|tokens""")
+        private val counter = Regex("""^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?""")
+
+        private fun trimEdge(s: String): String = s.trim { it in edge || it.isWhitespace() }
+
+        fun parse(screen: String): AgentStatusLine? {
+            val lines = screen.split(Regex("\r\n|\n|\r")).map { raw ->
+                // herdr's side panel sits to the right of a │ on the same rows.
+                val line = trimEdge(raw)
+                trimEdge(line.substringBefore('│'))
+            }
+            val input = lines.indexOfLast { it.startsWith("❯") || it.startsWith("›") }
+            if (input < 0) return null
+            for (line in lines.subList(0, input).asReversed().take(8)) {
+                if (line.isEmpty() || line.startsWith("⎿") || line.all { it in "─━═╭╮╰╯" }) continue
+                val glyph = line.first()
+                if (glyph !in spinners) return null
+                var text = line.drop(1).trim()
+                // Codex draws its output with the same bullet; only its status line can be interrupted.
+                if (glyph == '•' && !text.contains("interrupt")) return null
+                // The counters in brackets, cut off at the edge when the pane is narrow.
+                var elapsed: Double? = null
+                var live = false
+                val m = brackets.find(text)
+                if (m != null && counters.containsMatchIn(m.groupValues[1])) {
+                    elapsed = counter(m.groupValues[1])
+                    live = true
+                    text = text.substring(0, m.range.first)
+                }
+                return if (text.isEmpty()) null else AgentStatusLine(text, elapsed, live)
+            }
+            return null
+        }
+
+        /** "1h 2m 3s" / "45s" at the start of the counters. */
+        private fun counter(s: String): Double? {
+            val m = counter.find(s) ?: return null
+            val (h, mi, sec) = m.destructured
+            if (h.isEmpty() && mi.isEmpty() && sec.isEmpty()) return null
+            return ((h.toDoubleOrNull() ?: 0.0) * 60 + (mi.toDoubleOrNull() ?: 0.0)) * 60 + (sec.toDoubleOrNull() ?: 0.0)
+        }
+    }
+}
+
+// MARK: - Restart
+
+/** A restart of a pane's agent, as the phone follows it. */
+data class AgentRestart(
+    val phase: Phase = Phase.Quitting,
+    val agentName: String,
+    val thenPrompt: String?,
+    val started: Instant = Instant.now(),
+    val finished: Instant? = null,
+    /** The request was cut off, so the snapshot says when it's done. */
+    val lost: Boolean = false,
+    val afterItemID: String? = null,
+    val anchored: Boolean = false,
+) {
+    sealed class Phase {
+        data object Quitting : Phase()
+        data object Reopening : Phase()
+        /** Back, shown for a moment before the bar goes. */
+        data object Ready : Phase()
+        data object Done : Phase()
+        data class Failed(val message: String) : Phase()
+    }
+
+    val running: Boolean get() = phase == Phase.Quitting || phase == Phase.Reopening
+
+    companion object {
+        fun message(code: String?, detail: String?, name: String): String = when (code) {
+            "quit_timeout" -> "$name wouldn't quit, even when it was killed."
+            "start_failed" -> "$name quit but didn't open again" + (detail?.let { ": $it" } ?: ".")
+            "no_agent_session" -> "$name has no session to open again yet."
+            "unsupported_agent" -> "$name can't be restarted from the phone."
+            "pane_not_found" -> "This pane is no longer open."
+            else -> detail ?: "The restart didn't work."
+        }
+    }
+}
+
+// MARK: - Composer drafts
+
+internal class ComposerAttachment(
+    /** A photo's thumbnail; a file shows its name instead. */
+    thumbnail: ImageBitmap?,
+    name: String?,
+    val isVideo: Boolean = false,
+    val id: String = UUID.randomUUID().toString(),
+) {
+    var thumbnail by mutableStateOf(thumbnail)
+    var name by mutableStateOf(name)
+    var path by mutableStateOf<String?>(null)
+}
+
+/** What's typed and attached in an agent's composer but not sent, per pane,
+ *  so leaving the chat and coming back finds it there. The text is also
+ *  kept across launches; attachments (already on the computer, or still
+ *  going up) last while the app runs. */
+internal object AgentComposerDrafts {
+    private const val key = "agent.composer.drafts"
+    private val kept = HashMap<String, Pair<String, List<ComposerAttachment>>>()
+
+    private fun all(): MutableMap<String, String> =
+        (runCatching { Defaults.json(key)?.obj }.getOrNull() ?: emptyMap())
+            .mapNotNull { (k, v) -> v.string?.let { k to it } }.toMap().toMutableMap()
+
+    fun load(pane: String): Pair<String, List<ComposerAttachment>> {
+        kept[pane]?.let { return it }
+        return (all()[pane] ?: "") to emptyList()
+    }
+
+    fun save(pane: String, text: String, attachments: List<ComposerAttachment>) {
+        if (text.isEmpty() && attachments.isEmpty()) kept.remove(pane) else kept[pane] = text to attachments
+        saveText(pane, text)
+    }
+
+    fun saveText(pane: String, text: String) {
+        val all = runCatching { all() }.getOrNull() ?: return
+        if (text.isBlank()) {
+            if (all.remove(pane) == null) return
+        } else {
+            if (all[pane] == text) return
+            all[pane] = text
+        }
+        runCatching { Defaults.setJson(key, JsonValue.wrap(all)) }
+    }
+
+    /** An upload that ends after the composer has gone lands in the kept draft.
+     *  Attachments are shared objects, so a path set on one shows in both;
+     *  only a dropped one needs taking out here. */
+    fun drop(pane: String, id: String) {
+        val draft = kept[pane] ?: return
+        val list = draft.second.filter { it.id != id }
+        if (draft.first.isEmpty() && list.isEmpty()) kept.remove(pane) else kept[pane] = draft.first to list
+    }
+}
+
+// MARK: - Alma busy
+
+/** Alma at her laptop, typing away: 32 frames of a 4-second loop, laid
+ *  out 8 by 4 on one sheet. Still on the first frame under Reduce Motion. */
+@Composable
+fun AlmaBusy(side: Dp = 24.dp, modifier: Modifier = Modifier) {
+    val sheet = ImageBitmap.imageResource(R.drawable.alma_busy)
+    val still = LocalReduceMotion.current
+    var frame by remember { mutableIntStateOf(0) }
+    LaunchedEffect(still) {
+        if (still) { frame = 0; return@LaunchedEffect }
+        while (true) {
+            withFrameMillis { frame = ((System.currentTimeMillis() / 125) % 32).toInt() }
+        }
+    }
+    Box(
+        modifier.size(side).drawBehind {
+            val fw = sheet.width / 8
+            val fh = sheet.height / 4
+            val f = frame
+            drawImage(
+                sheet,
+                srcOffset = IntOffset((f % 8) * fw, (f / 8) * fh),
+                srcSize = IntSize(fw, fh),
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                filterQuality = FilterQuality.High,
+            )
+        },
+    )
+}

@@ -1,0 +1,803 @@
+// The coding agents on the paired Mac, through Alma's own backend: herdr
+// state over /ws/herdr, actions over /api/herdr/rpc. One per connection, so
+// switching Macs swaps it with everything else that belongs to a Mac.
+// Port of Agents/AgentsModel.swift.
+
+package me.yetone.alma.agents
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.relay.SocketMessage
+import me.yetone.alma.support.JsonValue
+import kotlin.coroutines.coroutineContext
+
+class AgentError(override val message: String) : Exception(message)
+
+class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val cache: AgentCache? = null) {
+    /** null until the Mac answers; false when its Alma has no herdr support. */
+    var available by mutableStateOf<Boolean?>(null); private set
+    /** Whether herdr is running on the Mac. */
+    var herdrOnline by mutableStateOf(true); private set
+    /** Why herdr is down, as the Mac says it ("not installed", …). */
+    var herdrOfflineReason by mutableStateOf<String?>(null); private set
+    /** Spaces whose agents don't notify; null when the Mac's Alma can't mute. */
+    var muted by mutableStateOf<Set<String>?>(null); private set
+    /** Tabs muted on their own; null when the Mac's Alma mutes only spaces. */
+    var mutedTabs by mutableStateOf<Set<String>?>(null); private set
+    /** The agent pane on screen now, so its notifications don't banner. */
+    var visiblePane: String? = null
+
+    /** Finished panes the user has opened: they leave Needs You until the
+     *  agent works again. Kept on disk, so a restart doesn't bring them back. */
+    var readDone by mutableStateOf<Set<String>>(emptySet()); private set
+
+    /** What Needs You lists: a Done agent drops out once it's been seen. */
+    val needsYou: List<HerdrPane>
+        get() = snapshot.needsYou.filter { it.agentStatus != AgentStatus.Done || it.id !in readDone }
+
+    fun markRead(paneID: String) {
+        if (snapshot.pane(paneID)?.agentStatus != AgentStatus.Done || paneID in readDone) return
+        readDone = readDone + paneID
+        cache?.save(readDone)
+    }
+
+    /** A pane that's back at work, or gone, isn't read any more. */
+    private fun forgetUnfinishedReads() {
+        val still = readDone.filter { snapshot.pane(it)?.agentStatus == AgentStatus.Done }.toSet()
+        if (still == readDone) return
+        readDone = still
+        cache?.save(still)
+    }
+
+    /** The snapshot came from the Mac, not the disk cache. */
+    private var live = false
+
+    /** Panes that needed the user at the last snapshot. */
+    private var waiting: Set<String>? = null
+
+    /** An agent answered on the Mac, or back at work, no longer needs the
+     *  user: its notification comes off the shade. Only panes the snapshot
+     *  shows count; herdr going away says nothing about them. */
+    private fun clearSettledNotifications() {
+        val now = snapshot.needsYou.map { it.id }.toSet()
+        if (now == waiting) return
+        waiting = now
+        AgentNotifications.remove(snapshot.panes.map { it.id }.toSet() - now)
+    }
+    var snapshot by mutableStateOf(HerdrSnapshot.empty); private set
+    /** The socket is open and has said hello. */
+    var connected by mutableStateOf(false); private set
+
+    val anyBlocked: Boolean get() = snapshot.anyBlocked
+
+    /** Each pane's chat, kept while these agents are: a page built again
+     *  picks up the same one instead of laying the saved page out anew. */
+    private val chats = HashMap<String, AgentChatModel>()
+
+    fun chatModel(paneID: String): AgentChatModel =
+        chats.getOrPut(paneID) { AgentChatModel(paneID, cache) }
+
+    // Restart
+
+    /** Restarts asked for from this phone, by pane: in progress, failed, or
+     *  done (then the chat marks where the new process starts). */
+    var restarts by mutableStateOf<Map<String, AgentRestart>>(emptyMap()); private set
+
+    private fun updateRestart(id: String, f: (AgentRestart) -> AgentRestart) {
+        val r = restarts[id] ?: return
+        restarts = restarts + (id to f(r))
+    }
+
+    /** Quits the pane's agent and opens its session again, then sends
+     *  `thenPrompt`. The computer does it all in one request, so a phone
+     *  that drops off halfway can't leave the agent quit. */
+    fun restartAgent(pane: HerdrPane, thenPrompt: String? = null) {
+        if (!pane.canRestart || restarts[pane.id]?.running == true) return
+        val id = pane.id
+        val name = pane.agentName
+        restarts = restarts + (id to AgentRestart(agentName = name, thenPrompt = thenPrompt))
+        scope.launch {
+            val body = mutableListOf<Pair<String, Any?>>("pane_id" to id)
+            if (thenPrompt != null) body += "then_prompt" to thenPrompt
+            try {
+                val r = backend.post("/api/herdr/restart-agent", JsonValue.of(*body.toTypedArray()))
+                val e = r.json?.get("error")
+                when {
+                    r.status == 404 -> failRestart(id, "Update Alma on your computer to restart $name from here.")
+                    e != null -> failRestart(id, AgentRestart.message(e["code"]?.string, e["message"]?.string, name))
+                    !r.isOK -> failRestart(id, "The computer answered with HTTP ${r.status}.")
+                    else -> finishRestart(id)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // The computer carries on without the phone: follow it in the
+                // snapshot, as long as a restart can take.
+                updateRestart(id) { it.copy(lost = true) }
+                followRestarts()
+                delay(90_000)
+                if (restarts[id]?.running == true) {
+                    failRestart(id, "Lost touch with the computer while $name restarted. Check the screen.")
+                }
+            }
+        }
+    }
+
+    fun dismissRestart(paneID: String) {
+        if (restarts[paneID]?.running != false) return
+        restarts = restarts - paneID
+    }
+
+    /** Where the "Restarted" line goes: after the last chat item seen when
+     *  the restart began. */
+    fun anchorRestart(paneID: String, itemID: String?) {
+        if (restarts[paneID]?.anchored != false) return
+        updateRestart(paneID) { it.copy(afterItemID = itemID, anchored = true) }
+    }
+
+    /** The steps read off the pane: back at the shell, then an agent again. */
+    private fun followRestarts() {
+        for ((id, r) in restarts) {
+            if (!r.running) continue
+            val pane = snapshot.pane(id) ?: continue
+            if (pane.agent == null && r.phase == AgentRestart.Phase.Quitting) {
+                updateRestart(id) { it.copy(phase = AgentRestart.Phase.Reopening) }
+            } else if (pane.agent != null && r.phase == AgentRestart.Phase.Reopening && r.lost) {
+                finishRestart(id)
+            }
+        }
+    }
+
+    private fun finishRestart(id: String) {
+        if (restarts[id]?.running != true) return
+        updateRestart(id) { it.copy(phase = AgentRestart.Phase.Ready, finished = java.time.Instant.now()) }
+        me.yetone.alma.support.Haptics.notify(me.yetone.alma.support.Haptics.Notify.Success)
+        scope.launch {
+            delay(1_500)
+            if (restarts[id]?.phase == AgentRestart.Phase.Ready) updateRestart(id) { it.copy(phase = AgentRestart.Phase.Done) }
+        }
+    }
+
+    private fun failRestart(id: String, message: String) {
+        if (restarts[id] == null) return
+        updateRestart(id) { it.copy(phase = AgentRestart.Phase.Failed(message)) }
+        me.yetone.alma.support.Haptics.notify(me.yetone.alma.support.Haptics.Notify.Error)
+    }
+
+    init {
+        // A cold start shows what was there last time while the link comes up.
+        AgentCache.current = cache
+        cache?.snapshot()?.let { snapshot = HerdrSnapshot.from(it) }
+        readDone = cache?.readDone() ?: emptySet()
+    }
+
+    private var loop: Job? = null
+    private var socket: BackendSocket? = null
+
+    fun start() {
+        if (loop != null) return
+        loop = scope.launch { run() }
+    }
+
+    fun stop() {
+        loop?.cancel()
+        loop = null
+        val s = socket
+        socket = null
+        CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
+    }
+
+    /** After a resume: an Alma that lacked herdr may have been updated, and
+     *  a socket on a dead link redials. */
+    fun kick() {
+        if (available == false) {
+            available = null
+            stop()
+            start()
+        } else {
+            val s = socket
+            CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
+        }
+    }
+
+    private suspend fun run() {
+        // An older Alma answers unknown routes with its web app, not JSON.
+        while (available == null && coroutineContext.isActive) {
+            val r = try { backend.get("/api/herdr/info") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            // Only a definite no hides herdr: a 404, or a page that isn't
+            // the info JSON. A 5xx or a relay hiccup is asked again, or the
+            // Agents button would vanish until the next resume.
+            if (r != null && (r.isOK || r.status == 404)) {
+                available = r.isOK && r.json?.get("online")?.bool != null
+            } else {
+                delay(3_000)
+            }
+        }
+        if (available != true) return
+        loadMutes()
+        var wait = 1.0
+        // A socket that just closed redials once straight away before the
+        // page says it lost the Mac: a tunnel moving between the relay and
+        // the LAN closes every socket on purpose and is back within a second.
+        var redialNow = false
+        while (coroutineContext.isActive) {
+            var heard = false
+            val s = try { backend.socket("/ws/herdr") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            if (s != null) {
+                socket = s
+                try {
+                    for (m in s.messages) {
+                        val text = (m as? SocketMessage.Text)?.text ?: continue
+                        val json = JsonValue.parse(text) ?: continue
+                        wait = 1.0
+                        heard = true
+                        connected = true
+                        apply(json)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+                if (socket === s) socket = null
+            }
+            if (!coroutineContext.isActive) return
+            if (heard) {
+                redialNow = true
+                delay(200)
+                continue
+            }
+            if (redialNow) {
+                redialNow = false
+                delay(300)
+                continue
+            }
+            connected = false
+            delay((wait * 1000).toLong())
+            wait = minOf(wait * 2, 8.0)
+        }
+    }
+
+    private fun apply(j: JsonValue) {
+        when (j["type"]?.string) {
+            "snapshot" -> {
+                val raw = j["snapshot"] ?: JsonValue.Null
+                val snap = HerdrSnapshot.from(raw)
+                if (snap != snapshot || !live) {
+                    if (snap.panes.map { it.id }.toSet() != snapshot.panes.map { it.id }.toSet() || !live) {
+                        cache?.prune(snap.panes.map { it.id }.toSet())
+                    }
+                    snapshot = snap
+                    cache?.save(raw)
+                }
+                live = true
+                forgetUnfinishedReads()
+                clearSettledNotifications()
+                AgentNotifications.sync(this)
+                followRestarts()
+            }
+            "herdr" -> {
+                herdrOnline = j["online"]?.bool ?: true
+                herdrOfflineReason = if (herdrOnline) null else j["reason"]?.string
+                if (!herdrOnline) {
+                    snapshot = HerdrSnapshot.empty
+                    live = true
+                }
+            }
+            // Status changes reach the phone as push notifications.
+            else -> {}
+        }
+    }
+
+    // Actions
+
+    /** Calls a herdr socket method on the Mac. */
+    suspend fun rpc(method: String, params: Map<String, Any?> = emptyMap()): JsonValue {
+        val r = backend.post("/api/herdr/rpc", JsonValue.of("method" to method, "params" to JsonValue.Obj(params.mapValues { JsonValue.wrap(it.value) })))
+        val json = r.json
+        val e = json?.get("error")
+        if (e != null) throw AgentError(e["message"]?.string ?: "herdr error")
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+        return json?.get("result") ?: JsonValue.Null
+    }
+
+    suspend fun prompt(pane: HerdrPane, text: String) = prompt(pane.id, text)
+
+    suspend fun prompt(paneID: String, text: String) {
+        try {
+            rpc("agent.prompt", mapOf("target" to paneID, "text" to text))
+        } catch (e: AgentError) {
+            if (!notReady(e)) throw e
+            // herdr never calls a pi it started with agent.start ready (its
+            // hook owns the state, so the screen isn't checked), and turns
+            // every prompt away. Paste it in and press Enter instead.
+            rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to "\u001b[200~$text\u001b[201~"))
+            delay(150)
+            rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")))
+        }
+    }
+
+    suspend fun sendKeys(pane: HerdrPane, keys: List<String>) {
+        rpc("pane.send_keys", mapOf("pane_id" to pane.id, "keys" to keys))
+    }
+
+    suspend fun sendText(pane: HerdrPane, text: String) {
+        rpc("pane.send_text", mapOf("pane_id" to pane.id, "text" to text))
+    }
+
+    /** Text the pane shows now. `ansi` keeps colors. */
+    suspend fun screen(pane: HerdrPane, ansi: Boolean): String {
+        val res = rpc("pane.read", mapOf("pane_id" to pane.id, "source" to "visible", "format" to if (ansi) "ansi" else "text"))
+        return res["read"]?.get("text")?.string ?: ""
+    }
+
+    /** Opens a tab in the workspace, starts the agent in it and returns
+     *  its pane once the snapshot shows it, so a page can open on it. */
+    suspend fun newAgentTab(workspace: HerdrWorkspace, cwd: String?, agent: AgentKind = AgentKind.Claude): String? {
+        val params = mutableMapOf<String, Any?>("workspace_id" to workspace.id, "focus" to false)
+        if (cwd != null) params["cwd"] = cwd
+        val res = rpc("tab.create", params)
+        val paneID = first("pane_id", res) ?: return null
+        start(agent, paneID)
+        for (i in 0 until 40) {
+            if (snapshot.pane(paneID) != null) break
+            delay(100)
+        }
+        return paneID
+    }
+
+    /** Opens a workspace in `cwd` and, when asked, starts an agent in its
+     *  first pane. Returns that pane once the snapshot shows it. */
+    suspend fun newWorkspace(label: String?, cwd: String?, agent: AgentKind?): String? {
+        val params = mutableMapOf<String, Any?>("focus" to false)
+        if (!label.isNullOrEmpty()) params["label"] = label
+        if (!cwd.isNullOrEmpty()) params["cwd"] = cwd
+        val res = rpc("workspace.create", params)
+        val paneID = first("pane_id", res) ?: return null
+        if (agent != null) start(agent, paneID)
+        for (i in 0 until 40) {
+            if (snapshot.pane(paneID) != null) break
+            delay(100)
+        }
+        return paneID
+    }
+
+    /** Starts the agent in a fresh pane with herdr's `agent.start`. herdr
+     *  refuses it while the new shell is still reading its rc ("not an
+     *  available shell"), which in a big repo takes seconds, so it's asked
+     *  again until the prompt is up; the page opens meanwhile. A herdr or
+     *  Mac without it, or a shell that never settles, gets the command typed. */
+    private fun start(agent: AgentKind, paneID: String) {
+        scope.launch {
+            val name = agent.raw + "-" + java.util.UUID.randomUUID().toString().take(8).lowercase()
+            for (attempt in 0 until 60) {
+                try {
+                    rpc("agent.start", mapOf("name" to name, "kind" to agent.raw, "pane_id" to paneID))
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: AgentError) {
+                    if (shellNotReady(e) && attempt < 59) { delay(500); continue }
+                    if (lacksMethod(e) || shellNotReady(e)) break
+                    return@launch
+                } catch (_: Throwable) {
+                    return@launch
+                }
+            }
+            runCatching { rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to agent.raw)) }
+            runCatching { rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter"))) }
+        }
+    }
+
+    private suspend fun loadMutes() {
+        val r = try { backend.get("/api/herdr/mutes") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (r?.isOK == true) takeMutes(r.json)
+    }
+
+    /** False when the answer wasn't a list of mutes. */
+    private fun takeMutes(json: JsonValue?): Boolean {
+        val list = json?.get("workspaces")?.array ?: return false
+        muted = list.mapNotNull { it.string }.toSet()
+        mutedTabs = json["tabs"]?.array?.mapNotNull { it.string }?.toSet()
+        return true
+    }
+
+    suspend fun setMuted(workspace: HerdrWorkspace, on: Boolean) {
+        val r = backend.put("/api/herdr/mutes", JsonValue.of("workspace" to workspace.id, "muted" to on))
+        if (!r.isOK || !takeMutes(r.json)) throw AgentError("The computer answered with HTTP ${r.status}.")
+        // Its agents' notifications already in the shade go too.
+        if (on) AgentNotifications.remove(snapshot.panes.filter { it.workspaceID == workspace.id }.map { it.id }.toSet())
+    }
+
+    suspend fun setMuted(tab: HerdrTab, on: Boolean) {
+        val r = backend.put("/api/herdr/mutes", JsonValue.of("tab" to tab.id, "muted" to on))
+        if (!r.isOK || !takeMutes(r.json) || mutedTabs == null) throw AgentError("The computer answered with HTTP ${r.status}.")
+        if (on) AgentNotifications.remove(snapshot.panes(tab).map { it.id }.toSet())
+    }
+
+    fun isMuted(workspace: HerdrWorkspace): Boolean = muted?.contains(workspace.id) == true
+    fun isMuted(tab: HerdrTab): Boolean = mutedTabs?.contains(tab.id) == true
+
+    suspend fun rename(tab: HerdrTab, label: String) {
+        rpc("tab.rename", mapOf("tab_id" to tab.id, "label" to label))
+    }
+
+    suspend fun close(tab: HerdrTab) {
+        rpc("tab.close", mapOf("tab_id" to tab.id))
+    }
+
+    /** Moves a tab to `offset` among its workspace's tabs. The offset
+     *  counts as a list's onMove counts it, before the tab is taken out,
+     *  which is how herdr's tab.move counts too. The new order shows at
+     *  once; a failed move is undone by the next snapshot. */
+    suspend fun move(tab: HerdrTab, offset: Int) {
+        snapshot = snapshot.copy(tabs = moving(tab.id, offset, snapshot.tabs, { it.id }) { it.workspaceID == tab.workspaceID })
+        rpc("tab.move", mapOf("tab_id" to tab.id, "insert_index" to offset.toDouble()))
+    }
+
+    /** The same for a workspace among all of them. */
+    suspend fun move(workspace: HerdrWorkspace, offset: Int) {
+        snapshot = snapshot.copy(workspaces = moving(workspace.id, offset, snapshot.workspaces, { it.id }) { true })
+        rpc("workspace.move", mapOf("workspace_id" to workspace.id, "insert_index" to offset.toDouble()))
+    }
+
+    /** Puts an image, or any file under `name`, on the Mac; returns its path there. */
+    suspend fun upload(data: ByteArray, mimeType: String, name: String? = null): String {
+        val path = "/api/herdr/upload" + (if (name != null) "?name=" + queryEncode(name) else "")
+        val r = backend.request("POST", path, mapOf("content-type" to mimeType), data)
+        val p = r.json?.get("path")?.string
+        if (!r.isOK || p == null) {
+            // An older Alma on the Mac takes images only.
+            if (r.status == 415 && name != null) throw AgentError("Update Alma on your computer to send files.")
+            throw AgentError(r.json?.get("error")?.string ?: "Upload failed (HTTP ${r.status}).")
+        }
+        return p
+    }
+
+    /** A file too big for one request through the relay (32 MiB a message)
+     *  goes up in parts, appended in order on the computer. */
+    suspend fun upload(file: java.io.File, mimeType: String, name: String): String {
+        val part = 8 * 1024 * 1024
+        val size = file.length()
+        if (size <= part) return upload(withContext(Dispatchers.IO) { file.readBytes() }, mimeType, name)
+        val id = java.util.UUID.randomUUID().toString().uppercase()
+        var offset = 0L
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            while (offset < size) {
+                val end = minOf(offset + part, size)
+                val done = end == size
+                val chunk = ByteArray((end - offset).toInt())
+                withContext(Dispatchers.IO) {
+                    raf.seek(offset)
+                    raf.readFully(chunk)
+                }
+                var path = "/api/herdr/upload?name=" + queryEncode(name) + "&upload=" + id + "&offset=" + offset
+                if (done) path += "&done=1"
+                val r = backend.request("POST", path, mapOf("content-type" to mimeType), chunk)
+                if (!r.isOK) {
+                    if (r.status == 415) throw AgentError("Update Alma on your computer to send files.")
+                    throw AgentError(r.json?.get("error")?.string ?: "Upload failed (HTTP ${r.status}).")
+                }
+                if (done) return r.json?.get("path")?.string ?: throw AgentError("Upload failed.")
+                // An older Alma saves each part as a file of its own.
+                if (r.json?.get("received") == null) throw AgentError("Update Alma on your computer to send videos.")
+                offset = end
+            }
+        }
+        throw AgentError("Upload failed.")
+    }
+
+    companion object {
+        /** herdr's answer to a prompt for an agent it started but never saw
+         *  become ready. */
+        fun notReady(e: AgentError): Boolean = e.message.contains("is not an active named agent")
+
+        /** herdr's answer to `agent.start` in a pane whose shell isn't at its
+         *  prompt yet. */
+        fun shellNotReady(e: AgentError): Boolean = e.message.contains("not an available shell")
+
+        /** herdr's answer to a method it doesn't know, or an older Mac's to
+         *  one it doesn't let the phone call. */
+        fun lacksMethod(e: AgentError): Boolean =
+            e.message.contains("unknown variant") || e.message.contains("not available from the phone")
+
+        /** `items` with the one named `moved` put at `offset` among those that
+         *  are `inGroup`, the rest left where they are. */
+        fun <T> moving(moved: String, offset: Int, items: List<T>, id: (T) -> String, inGroup: (T) -> Boolean): List<T> {
+            val group = items.filter(inGroup).toMutableList()
+            val from = group.indexOfFirst { id(it) == moved }
+            if (from < 0) return items
+            val item = group.removeAt(from)
+            group.add(minOf(maxOf(if (offset > from) offset - 1 else offset, 0), group.size), item)
+            val next = group.iterator()
+            return items.map { if (inGroup(it)) next.next() else it }
+        }
+
+        /** The first string found under `key` anywhere in a value. */
+        private fun first(key: String, value: JsonValue): String? = when (value) {
+            is JsonValue.Obj -> value.value[key]?.string ?: value.value.values.firstNotNullOfOrNull { first(key, it) }
+            is JsonValue.Arr -> value.value.firstNotNullOfOrNull { first(key, it) }
+            else -> null
+        }
+    }
+}
+
+/** One agent pane's conversation: a page of history, older pages on demand,
+ *  and live items from /ws/herdr/chat. */
+class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) {
+    sealed class Phase {
+        data object Loading : Phase()
+        data object Ready : Phase()
+        /** The pane has no transcript the app can read (another agent, or none yet). */
+        data class Unavailable(val code: String) : Phase()
+        data class Failed(val message: String) : Phase()
+    }
+
+    var items by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
+    var phase by mutableStateOf<Phase>(Phase.Loading); private set
+    var loadingOlder by mutableStateOf(false); private set
+    /** Bumped when new items arrive at the bottom, so the view can follow. */
+    var appendCount by mutableIntStateOf(0); private set
+    /** Sent while the agent works, not taken in yet. */
+    var queued by mutableStateOf<List<HerdrQueuedMessage>>(emptyList()); private set
+    /** Sent from the phone and shown at once, before the transcript or the
+     *  queue has it: a slow tunnel must not make a sent message look lost. */
+    var sending by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
+    /** Bumped when the history starts over, so an older page asked for
+     *  before it is dropped. */
+    private var generation = 0
+    /** How many items at the front came from "Load earlier". The view lays
+     *  those out lazily; the boundary never moves as new items arrive. */
+    var olderCount by mutableIntStateOf(0); private set
+    /** The pane moved to another session: the next load starts over. */
+    private var mustReplace = true
+
+    private var start by mutableStateOf(0L)
+    private var end = 0L
+    private var index = HashMap<String, Int>()
+
+    val hasOlder: Boolean get() = start > 0
+
+    init {
+        // Starts from the page last seen of this pane, if any, until the
+        // computer answers.
+        HerdrChatPage.from(cache?.chat(paneID))?.let { page ->
+            replace(page.items)
+            start = page.start
+        }
+    }
+
+    /** The model outlives its page, and a page built again starts its own
+     *  loop while the old one's still runs: one loop reads at a time, and
+     *  the next takes over when it ends. */
+    private var running = false
+
+    /** Runs on the main thread (the caller's composition scope). */
+    suspend fun run(backend: Backend) {
+        while (running) {
+            if (!coroutineContext.isActive) return
+            delay(150)
+        }
+        running = true
+        try {
+            while (coroutineContext.isActive) {
+                loadLatest(backend)
+                // A new chat has no transcript until its first message: keep
+                // asking, so what is sent next shows without leaving the chat.
+                if (phase is Phase.Unavailable) {
+                    waitForNudge()
+                    continue
+                }
+                if (phase != Phase.Ready) return
+                val changed = follow(backend)
+                if (changed) mustReplace = true else delay(1_000)
+            }
+        } finally {
+            running = false
+        }
+    }
+
+    private var nudges = 0
+
+    /** Something about the pane changed (its session, its status, a message
+     *  sent) that may mean a transcript now exists. */
+    fun nudge() { nudges += 1 }
+
+    /** Waits for a nudge, or a while in case none comes, before asking the
+     *  computer again; the snapshot already says when anything happens. */
+    private suspend fun waitForNudge() {
+        val seen = nudges
+        for (i in 0 until 30) {
+            if (nudges != seen || !coroutineContext.isActive) break
+            delay(500)
+        }
+        // The transcript file lands a moment after the status turns.
+        if (nudges != seen) delay(400)
+    }
+
+    private fun chatPath(before: Long? = null): String {
+        var p = "/api/herdr/chat?pane=${queryEncode(paneID)}&limit=60"
+        if (before != null) p += "&before=$before"
+        return p
+    }
+
+    private suspend fun loadLatest(backend: Backend) {
+        try {
+            val r = backend.get(chatPath())
+            val json = r.json
+            val code = json?.get("error")?.get("code")?.string
+            if (code != null) {
+                phase = Phase.Unavailable(code)
+                return
+            }
+            val page = HerdrChatPage.from(json?.get("page"))
+            if (page == null) {
+                if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
+                return
+            }
+            if (mustReplace || items.isEmpty()) {
+                replace(page.items)
+                olderCount = 0
+                start = page.start
+                // Another session is another file: following it from the old
+                // file's offset replayed its history at the bottom of the chat.
+                end = page.end
+                generation += 1
+                mustReplace = false
+            } else {
+                // A link that dropped and came back: what is on screen stays,
+                // and what arrived meanwhile joins it.
+                val before = items.size
+                val list = items.toMutableList()
+                for (item in page.items) upsert(list, item)
+                items = list
+                if (items.size != before) appendCount += 1
+                end = maxOf(end, page.end)
+            }
+            applyQueued(HerdrQueuedMessage.list(json?.get("queued")))
+            phase = Phase.Ready
+            json?.get("page")?.let { cache?.save(it, paneID) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (items.isEmpty()) phase = Phase.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't load the chat."))
+        }
+    }
+
+    /** Follows the transcript until the socket closes. Returns true when the
+     *  pane moved to another session and the history must be reloaded. */
+    private suspend fun follow(backend: Backend): Boolean {
+        val s = try {
+            backend.socket("/ws/herdr/chat?pane=${queryEncode(paneID)}&from=$end")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return false
+        }
+        try {
+            for (m in s.messages) {
+                if (!coroutineContext.isActive) return false
+                val text = (m as? SocketMessage.Text)?.text ?: continue
+                val j = JsonValue.parse(text) ?: continue
+                when (j["type"]?.string) {
+                    "items" -> {
+                        val fresh = (j["items"]?.array ?: emptyList()).mapNotNull { HerdrChatItem.from(it) }
+                        val list = items.toMutableList()
+                        for (item in fresh) upsert(list, item)
+                        items = list
+                        j["end"]?.double?.let { end = it.toLong() }
+                        if (fresh.isNotEmpty()) appendCount += 1
+                    }
+                    "queued" -> applyQueued(HerdrQueuedMessage.list(j["queued"]))
+                    "session_changed" -> return true
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
+        }
+        return false
+    }
+
+    suspend fun loadOlder(backend: Backend) {
+        if (!hasOlder || loadingOlder) return
+        loadingOlder = true
+        val asked = generation
+        try {
+            val r = try { backend.get(chatPath(before = start)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val page = HerdrChatPage.from(r?.json?.get("page")) ?: return
+            // The pane moved to another session meanwhile: this page is the old one's.
+            if (asked != generation) return
+            val fresh = page.items.filter { index[it.id] == null }
+            replace(fresh + items)
+            olderCount += fresh.size
+            start = page.start
+        } finally {
+            loadingOlder = false
+        }
+    }
+
+    private fun applyQueued(list: List<HerdrQueuedMessage>) {
+        if (list == queued) return
+        val known = queued.map { it.id }.toSet()
+        queued = list
+        for (q in list) if (q.id !in known) arrived(AgentQueued.display(q.text))
+    }
+
+    /** Shows `text` as sent. Returns its id for `sent` or `unsend`. */
+    fun send(text: String): String {
+        val item = HerdrChatItem(
+            id = "sending-" + java.util.UUID.randomUUID().toString(),
+            kind = HerdrChatItem.Kind.User, text = text, images = emptyList(), tool = null, queued = false,
+            time = java.time.Instant.now(),
+        )
+        sending = sending + item
+        appendCount += 1
+        return item.id
+    }
+
+    /** The computer took it. It stays until the transcript or the queue
+     *  shows it, or a while in case neither ever does (no transcript). */
+    fun sent(id: String, scope: CoroutineScope) {
+        scope.launch {
+            delay(20_000)
+            sending = sending.filter { it.id != id }
+        }
+    }
+
+    /** The computer didn't take it. */
+    fun unsend(id: String) {
+        sending = sending.filter { it.id != id }
+    }
+
+    /** The real message is here: the one shown for it goes. The transcript
+     *  may have reworded it (a paste, a path), so failing a match the
+     *  oldest one goes. */
+    private fun arrived(text: String?) {
+        if (sending.isEmpty()) return
+        val key = normalized(text ?: "")
+        val i = sending.indexOfFirst { normalized(it.text ?: "") == key }
+        if (i >= 0) {
+            sending = sending.filterIndexed { j, _ -> j != i }
+        } else if (text != null) {
+            sending = sending.drop(1)
+        }
+    }
+
+    private fun normalized(s: String): String = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+
+    private fun replace(list: List<HerdrChatItem>) {
+        items = list
+        val m = HashMap<String, Int>()
+        list.forEachIndexed { i, it -> m[it.id] = i }
+        index = m
+        // A fresh page: only what it plainly holds is matched.
+        val said = list.takeLast(20).filter { it.kind == HerdrChatItem.Kind.User }.map { normalized(it.text ?: "") }.toSet()
+        if (sending.isNotEmpty()) sending = sending.filter { normalized(it.text ?: "") !in said }
+    }
+
+    private fun upsert(list: MutableList<HerdrChatItem>, item: HerdrChatItem) {
+        val i = index[item.id]
+        if (i != null) {
+            list[i] = item
+        } else {
+            index[item.id] = list.size
+            list.add(item)
+            if (item.kind == HerdrChatItem.Kind.User) arrived(item.text)
+        }
+    }
+}

@@ -1,0 +1,362 @@
+// The two indexes behind the agents home: every workspace on the Mac, and
+// every agent across them, sorted by what it needs from you.
+// Port of Agents/AgentListsView.swift.
+
+package me.yetone.alma.agents
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.yetone.alma.R
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.*
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
+import kotlin.math.roundToInt
+
+/** Every workspace, with how many tabs and agents it holds and the most
+ *  pressing state among them. A tap opens the workspace's tabs. */
+@Composable
+fun SpacesView() {
+    val app = LocalApp.current ?: return
+    val nav = LocalNav.current
+    var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
+    var editing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty
+    val spaces = snapshot.workspaces(spaceSort)
+
+    AgentListPage(
+        title = "Spaces",
+        onRefresh = { app.agents?.kick() },
+        trailing = {
+            if (editing) {
+                NavTextButton("Done") { editing = false }
+            } else if (spaces.size > 1) {
+                // A plain toolbar Button(systemImage:) takes the app tint (AccentColor);
+                // dark glass lifts #61AFEF to (118,199,255), light reads it exactly.
+                NavCircleButton("line.3.horizontal", "Reorder", tint = if (LocalDark.current) Color(0xFF76C7FF) else Theme.accent) {
+                    spaceSort = AgentSort.Herdr
+                    Defaults.set("agents.sortSpaces", AgentSort.Herdr.raw)
+                    editing = true
+                }
+            }
+        },
+        overlay = {
+            if (snapshot.workspaces.isEmpty()) {
+                ContentUnavailable("No workspaces", "square.stack", "Open a folder on your computer to start an agent in it.")
+            }
+        },
+    ) {
+        if (spaces.isNotEmpty()) {
+            item("spaces") {
+                // A headerless insetGrouped section starts 35pt under the bar.
+                IosSection(modifier = Modifier.padding(top = 27.dp)) {
+                    if (editing && spaceSort == AgentSort.Herdr) {
+                        // Drag to reorder, in herdr's own order only.
+                        AgentReorderRows(spaces, { it.id }, onMove = { from, offset ->
+                            val agents = app.agents ?: return@AgentReorderRows
+                            Haptics.impact(Haptics.Impact.Light)
+                            scope.launch { runCatching { agents.move(spaces[from], offset) } }
+                        }) { ws -> SpaceRow(snapshot, ws) }
+                    } else {
+                        spaces.forEachIndexed { i, ws ->
+                            key(ws.id) {
+                                IosRow(
+                                    onClick = { nav?.push(AgentRoute.workspace(ws.id)) },
+                                    separator = i < spaces.lastIndex,
+                                    separatorInset = 68.dp,
+                                ) {
+                                    SpaceRow(snapshot, ws)
+                                    Spacer(Modifier.width(8.dp))
+                                    Disclosure()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.SpaceRow(snapshot: HerdrSnapshot, workspace: HerdrWorkspace) {
+    val panes = snapshot.panes.filter { it.workspaceID == workspace.id }
+    val agents = panes.filter { it.agent != null }
+    // The state that most needs a look: an agent waiting beats one at work.
+    val top = agents.map { it.agentStatus }.minByOrNull { it.rank }
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ListLinkTile("folder")
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T(workspace.label, IosFont.body, Theme.Text.primary, maxLines = 1)
+            T(
+                spaceSummary(snapshot.tabs(workspace).size, agents.size, panes.firstOrNull()?.shortCwd),
+                IosFont.footnote, Sys.secondaryLabel, maxLines = 1,
+            )
+        }
+        StatusTransition(top?.takeIf { it != AgentStatus.Unknown && it != AgentStatus.Idle })
+    }
+}
+
+private fun spaceSummary(tabs: Int, agents: Int, folder: String?): String {
+    val parts = mutableListOf(if (tabs == 1) "1 tab" else "$tabs tabs")
+    if (agents > 0) parts.add(if (agents == 1) "1 agent" else "$agents agents")
+    if (folder != null) parts.add(folder)
+    return parts.joinToString(" · ")
+}
+
+/** Every agent on the Mac, grouped by what it needs: waiting on you first,
+ *  then at work, finished, and idle. */
+@Composable
+fun AllAgentsView() {
+    val app = LocalApp.current ?: return
+    val nav = LocalNav.current
+    val groups = listOf(
+        AgentStatus.Blocked to "Needs Input",
+        AgentStatus.Working to "Working",
+        AgentStatus.Done to "Done",
+        AgentStatus.Idle to "Idle",
+        AgentStatus.Unknown to "Other",
+    )
+    val snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty
+    val agents = snapshot.panes.filter { it.agent != null }
+
+    AgentListPage(
+        title = "Agents",
+        onRefresh = { app.agents?.kick() },
+        overlay = {
+            if (agents.isEmpty()) {
+                ContentUnavailable("No agents", "sparkle", "Agents running in herdr on your computer show up here.")
+            }
+        },
+    ) {
+        for ((status, title) in groups) {
+            val members = agents.filter { it.agentStatus == status }
+            if (members.isNotEmpty()) {
+                item(status.raw) {
+                    IosSection(header = title, modifier = Modifier.animateItem()) {
+                        members.forEachIndexed { i, pane ->
+                            key(pane.id) {
+                                IosRow(onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < members.lastIndex) {
+                                    AgentRow(snapshot, pane)
+                                    Spacer(Modifier.width(8.dp))
+                                    Disclosure()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane) {
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T(snapshot.name(pane), IosFont.body, Theme.Text.primary, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                AgentGlyph(pane.agent, Sys.secondaryLabel)
+                T(
+                    listOfNotNull(snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd).joinToString(" · "),
+                    IosFont.footnote, Sys.secondaryLabel, maxLines = 1,
+                )
+            }
+        }
+        StatusTransition(pane.agentStatus)
+    }
+}
+
+/** `StatusAccessory(...).id(status).transition(.blurReplace)`. */
+@Composable
+internal fun StatusTransition(status: AgentStatus?) {
+    AnimatedContent(
+        status,
+        transitionSpec = { (fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f)) togetherWith fadeOut(Motion.snappy()) },
+        label = "status",
+    ) { s -> if (s != null) StatusAccessory(s) }
+}
+
+/** A small monochrome mark for the agent in a pane, set before a row's
+ *  subtitle in the subtitle's own colour: a terminal for a plain shell,
+ *  nothing for agents without a mark. */
+@Composable
+fun AgentGlyph(agent: String?, tint: androidx.compose.ui.graphics.Color = Theme.Text.secondary, size: androidx.compose.ui.unit.Dp = 11.dp) {
+    val kind = AgentKind.of(agent)
+    when {
+        kind != null -> Image(
+            painterResource(kind.drawable), kind.title,
+            Modifier.size(size), contentScale = ContentScale.Fit, colorFilter = ColorFilter.tint(tint),
+        )
+        agent == null -> Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            Sym("terminal", size - 1.dp, tint, contentDescription = "Terminal")
+        }
+        else -> {}
+    }
+}
+
+/** `Label(agent.title, image: agent.menuImage)`: the agent's mark in its
+ *  own colours, for menus and pickers, where a template would take the
+ *  row's tint. */
+@Composable
+fun AgentMenuMark(agent: AgentKind, size: androidx.compose.ui.unit.Dp = 22.dp) {
+    Image(painterResource(agent.menuDrawable), null, Modifier.size(size), contentScale = ContentScale.Fit)
+}
+
+// MARK: - Shared list scaffolding
+
+/** An inset-grouped `List` page: the inline bar over it, pull to refresh
+ *  (`.refreshable`), and an overlay centred in the space below the bar. */
+@Composable
+internal fun AgentListPage(
+    title: String,
+    onRefresh: () -> Unit,
+    titleContent: (@Composable () -> Unit)? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
+    overlay: @Composable BoxScope.() -> Unit = {},
+    /** False for a plain `.grouped` list whose rows sit on the page (the
+     *  agents home on a phone, deb79d54). */
+    sectionFill: Boolean = true,
+    content: LazyListScope.() -> Unit,
+) {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    val top = navBarHeight()
+    Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                onRefresh()
+                scope.launch {
+                    delay(700)
+                    refreshing = false
+                }
+            },
+            state = rememberPullToRefreshState(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            // A stock insetGrouped list: the system's grouped cell fill,
+            // white / #1C1C1E (measured (28,28,30) on the dark page).
+            CompositionLocalProvider(LocalSectionFill provides if (!sectionFill) null else if (LocalDark.current) Color(0xFF1C1C1E) else Color.White) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = rememberLazyListState(),
+                contentPadding = PaddingValues(
+                    top = top + 8.dp,
+                    bottom = 24.dp + iosBottomInset,
+                ),
+                content = content,
+            )
+            }
+        }
+        Box(Modifier.fillMaxSize().padding(top = top), contentAlignment = Alignment.Center, content = overlay)
+        NavBar(
+            title = titleContent ?: { NavTitle(title) },
+            leading = { if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() } },
+            trailing = trailing,
+        )
+    }
+}
+
+/** `List` rows in edit mode with `.onMove`: each dragged by its trailing
+ *  grip while the others make room. `onMove` gets the row's index and the
+ *  offset SwiftUI's onMove would give, counted before the row is taken out. */
+@Composable
+internal fun <T> AgentReorderRows(
+    items: List<T>,
+    key: (T) -> String,
+    onMove: (from: Int, offset: Int) -> Unit,
+    row: @Composable RowScope.(T) -> Unit,
+) {
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var rowH by remember { mutableIntStateOf(1) }
+    val from = items.indexOfFirst { key(it) == dragging }
+    val target = if (from < 0) -1 else (from + (dragY / rowH).roundToInt()).coerceIn(0, items.lastIndex)
+
+    Column {
+        items.forEachIndexed { i, item ->
+            val id = key(item)
+            key(id) {
+                val isDragged = id == dragging
+                val shift = when {
+                    from < 0 || isDragged -> 0f
+                    from < target && i in (from + 1)..target -> -rowH.toFloat()
+                    from > target && i in target until from -> rowH.toFloat()
+                    else -> 0f
+                }
+                val animShift by animateFloatAsState(shift, Motion.snappy(), label = "shift")
+                val lift by animateFloatAsState(if (isDragged) 1.03f else 1f, Motion.snappy(), label = "lift")
+                Box(
+                    Modifier.zIndex(if (isDragged) 1f else 0f)
+                        .onSizeChanged { rowH = maxOf(1, it.height) }
+                        .graphicsLayer {
+                            translationY = if (isDragged) dragY else animShift
+                            scaleX = lift; scaleY = lift
+                        }
+                        .then(if (isDragged) Modifier.shadow(12.dp) else Modifier)
+                        .background(Theme.Surface.cell),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, top = 11.dp, bottom = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        row(item)
+                        Box(
+                            Modifier.size(52.dp, 36.dp)
+                                .semantics { contentDescription = "Reorder" }
+                                .pointerInput(id, items) {
+                                    detectDragGestures(
+                                        onDragStart = { Haptics.impact(Haptics.Impact.Light); dragging = id; dragY = 0f },
+                                        onDragEnd = {
+                                            val f = items.indexOfFirst { key(it) == dragging }
+                                            val t = if (f < 0) -1 else (f + (dragY / rowH).roundToInt()).coerceIn(0, items.lastIndex)
+                                            if (f >= 0 && t != f) onMove(f, if (t > f) t + 1 else t)
+                                            dragging = null; dragY = 0f
+                                        },
+                                        onDragCancel = { dragging = null; dragY = 0f },
+                                    ) { change, amount -> change.consume(); dragY += amount.y }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { Sym("line.3.horizontal", 17.dp, Sys.tertiaryLabel) }
+                    }
+                    if (i < items.lastIndex && !isDragged) Hairline(Modifier.align(Alignment.BottomStart).padding(start = 20.dp))
+                }
+            }
+        }
+    }
+}

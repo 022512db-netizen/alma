@@ -1,0 +1,269 @@
+// Phone notifications, the port of App/PushNotifications.swift.
+//
+// On iOS "the reply finished" and "Alma has a question" reach a pocketed
+// phone through Apple Push: the Mac hands the notification to the relay,
+// the relay signs it for APNs. Android registers an FCM token with the Mac
+// instead (AppModel.registerPushDevice) and the relay forwards the same
+// notification as an FCM data message (AlmaMessagingService → postRemote).
+// Independently of push, this file also raises the same notifications
+// locally from the live thread and question sockets while the process
+// lives; both paths share one collapse key, so whichever lands second
+// replaces the first silently instead of buzzing twice. It owns the three things iOS asks of the
+// AppDelegate/PushCenter pair — permission, posting, and what to do when a
+// notification is tapped — with the same payload (`alma` → threadId, kind,
+// mac) carried in the tap intent.
+
+package me.yetone.alma.app
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CompletableDeferred
+import me.yetone.alma.R
+import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.MessageRole
+import me.yetone.alma.networking.PendingQuestion
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Log
+import me.yetone.alma.support.Platform
+
+/** UNAuthorizationStatus, as far as Android can tell it. */
+enum class NotificationStatus {
+    NotDetermined, Denied, Authorized, Provisional, Ephemeral;
+
+    /** `.authorized, .provisional, .ephemeral`. */
+    val isOn: Boolean get() = this == Authorized || this == Provisional || this == Ephemeral
+}
+
+/** What the Mac put under `alma` in the APNs payload; here, the tap intent's extras. */
+data class PushInfo(
+    val threadId: String,
+    val kind: String,
+    /** Which paired Mac sent it (`Pairing.pushKey`); absent from older Macs. */
+    val mac: String?,
+) {
+    fun into(intent: Intent): Intent = intent.apply {
+        putExtra(EXTRA_THREAD, threadId)
+        putExtra(EXTRA_KIND, kind)
+        if (mac != null) putExtra(EXTRA_MAC, mac)
+    }
+
+    companion object {
+        const val ACTION_OPEN = "me.yetone.alma.OPEN_THREAD"
+        private const val EXTRA_THREAD = "alma.threadId"
+        private const val EXTRA_KIND = "alma.kind"
+        private const val EXTRA_MAC = "alma.mac"
+
+        fun from(intent: Intent?): PushInfo? {
+            val threadId = intent?.getStringExtra(EXTRA_THREAD)?.takeIf { it.isNotEmpty() } ?: return null
+            return PushInfo(threadId, intent.getStringExtra(EXTRA_KIND) ?: "reply", intent.getStringExtra(EXTRA_MAC))
+        }
+    }
+}
+
+/** Permission state, posting, and the tap path. Main-thread only, like `@MainActor`. */
+object PushCenter {
+    private const val CHANNEL = "alma.replies"
+    /** The system prompt has been shown at least once (Android can't say "not determined" itself). */
+    private const val PROMPTED_KEY = "notifications.prompted"
+    private const val TITLE_MAX = 80
+    private const val BODY_MAX = 180
+
+    var status by mutableStateOf(NotificationStatus.NotDetermined)
+        private set
+
+    private var launcher: ActivityResultLauncher<String>? = null
+    private var pending: CompletableDeferred<Boolean>? = null
+
+    private val context: Context get() = Platform.context
+
+    /** `application(_:didFinishLaunchingWithOptions:)`: the channel exists before anything posts. */
+    fun setup(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            val ch = NotificationChannel(CHANNEL, "Replies and questions", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "When a reply finishes or Alma has a question for you."
+                enableVibration(true)
+            }
+            nm.createNotificationChannel(ch)
+        }
+        status = read()
+    }
+
+    /** The activity hosts the system prompt; it must register before it starts. */
+    fun attach(activity: ComponentActivity) {
+        launcher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            pending?.complete(granted)
+            pending = null
+        }
+    }
+
+    private fun read(): NotificationStatus {
+        if (NotificationManagerCompat.from(context).areNotificationsEnabled()) return NotificationStatus.Authorized
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !Defaults.bool(PROMPTED_KEY)) return NotificationStatus.NotDetermined
+        return NotificationStatus.Denied
+    }
+
+    /** Reads the current permission. (The FCM token is fetched by AppModel on each connection.) */
+    fun refresh() {
+        status = read()
+    }
+
+    /** The one-time system prompt. Returns whether the reader said yes. */
+    suspend fun request(): Boolean {
+        val granted = when {
+            NotificationManagerCompat.from(context).areNotificationsEnabled() -> true
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> false
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED -> true
+            else -> {
+                val l = launcher
+                if (l == null) false else {
+                    val d = CompletableDeferred<Boolean>()
+                    pending?.complete(false)
+                    pending = d
+                    Defaults.set(PROMPTED_KEY, true)
+                    runCatching { l.launch(Manifest.permission.POST_NOTIFICATIONS) }.onFailure { d.complete(false) }
+                    d.await()
+                }
+            }
+        }
+        Log.app.info("notification permission ${if (granted) "granted" else "declined"}")
+        refresh()
+        return granted
+    }
+
+    fun openSystemSettings() {
+        val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(i) }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+
+    // MARK: Events → notifications
+
+    /**
+     * `thread_generating` going false: the reply finished. A reset broadcast
+     * is not a finished turn (postmortem/012), and a turn that was never
+     * seen generating has nothing to announce. Only conversations this
+     * phone has opened are announced — the Mac's own at-desk policy that
+     * gates iOS pushes is not visible from here.
+     */
+    fun noteGenerating(app: AppModel, threadId: String, wasGenerating: Boolean, on: Boolean, reason: String?) {
+        if (on || !wasGenerating || reason == "reset") return
+        val model = app.openThreadModel(threadId) ?: return
+        val thread = app.threads.firstOrNull { it.id == threadId }
+        val title = thread?.displayTitle ?: model.title.takeIf { it.isNotBlank() }?.let { ChatThread.displayTitle(it) } ?: "Alma"
+        val reply = model.messages.lastOrNull { it.role == MessageRole.Assistant }?.plainText?.trim().orEmpty()
+        post(app, PushInfo(threadId, "reply", app.pairing?.pushKey), title, reply.ifEmpty { "Reply finished" })
+    }
+
+    /** A new handoff question: the agent waits until someone answers. */
+    fun noteQuestion(app: AppModel, q: PendingQuestion) {
+        val threadId = q.threadId?.takeIf { it.isNotEmpty() } ?: return
+        val title = app.threads.firstOrNull { it.id == threadId }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
+        val first = q.questions.firstOrNull()
+        val body = listOfNotNull(first?.header?.trim(), first?.question?.trim()).filter { it.isNotEmpty() }.joinToString(" — ")
+            .ifEmpty { "Alma has a question for you" }
+        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body)
+    }
+
+    private fun clamp(text: String, max: Int): String {
+        val t = text.replace(Regex("\\s+"), " ").trim()
+        return if (t.length <= max) t else t.take(max - 1).trimEnd() + "…"
+    }
+
+    /**
+     * An FCM data message from the Mac: the `alma` keys flattened to strings,
+     * plus `title`, `body` and the iOS `category`. Agent alerts go to
+     * AgentNotifications so they keep their Allow / Deny / Reply buttons.
+     */
+    fun postRemote(data: Map<String, String>) {
+        val threadId = data["threadId"]?.takeIf { it.isNotEmpty() } ?: return
+        val kind = data["kind"] ?: "reply"
+        val title = data["title"].orEmpty()
+        val body = data["body"].orEmpty()
+        val paneId = data["paneId"]?.takeIf { it.isNotEmpty() }
+        if (kind == "agent" && paneId != null) {
+            me.yetone.alma.agents.AgentNotifications.postRemote(paneId, title.ifEmpty { "Alma" }, body, data["category"], data["screen"], data["mac"])
+            return
+        }
+        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        if (foreground && AlmaApplication.app.visibleThread?.threadId == threadId) return
+        show(PushInfo(threadId, kind, data["mac"]), title, body.ifEmpty { "Reply finished" })
+    }
+
+    /**
+     * `willPresent`: the reader looking at that very conversation already
+     * has the reply on screen, a banner over it would be noise.
+     */
+    private fun post(app: AppModel, info: PushInfo, title: String, body: String) {
+        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        if (foreground && app.visibleThread?.threadId == info.threadId) return
+        show(info, title, body)
+    }
+
+    private fun show(info: PushInfo, title: String, body: String) {
+        refresh()
+        if (!status.isOn) return
+        val collapse = "${info.kind}:${info.threadId}"
+        val id = collapse.hashCode()
+        val tap = info.into(
+            Intent(context, MainActivity::class.java)
+                .setAction(PushInfo.ACTION_OPEN)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+        val pi = PendingIntent.getActivity(context, id, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_alma)
+            .setContentTitle(clamp(title, TITLE_MAX).ifEmpty { "Alma" })
+            .setContentText(clamp(body, BODY_MAX))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(clamp(body, BODY_MAX)))
+            .setCategory(if (info.kind == "question") NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setGroup(info.threadId)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pi)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(collapse, id, n)
+            Log.app.info("notification posted (${info.kind}) → thread ${info.threadId}")
+        } catch (e: SecurityException) {
+            Log.app.error("notification post failed: ${e.message}")
+        }
+    }
+
+    /** `didReceive response`: a tapped notification opens its conversation. */
+    fun handleTap(app: AppModel, intent: Intent?): Boolean {
+        val info = PushInfo.from(intent) ?: return false
+        Log.app.info("notification tapped → thread ${info.threadId}")
+        app.open(info.threadId, info.mac)
+        // Consumed: a recreated activity must not open it again.
+        intent?.removeExtra("alma.threadId")
+        return true
+    }
+}

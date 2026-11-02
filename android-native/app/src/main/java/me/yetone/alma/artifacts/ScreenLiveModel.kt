@@ -1,0 +1,549 @@
+// The Mac's whole desktop on the phone, live, with the phone's touches
+// going back as real mouse and keyboard input. Talks to `/ws/screen` on
+// the Mac: a `status` with the display's size, JPEG `frame`s until a WebRTC
+// upgrade carries the picture as video (ScreenRTC is the same BrowserRTC
+// peer the Browser tab uses), and `pointer`/`scroll`/`text`/`key` going
+// up. Positions on the wire are fractions (0…1) of the display, so a
+// phone never needs to know the Mac's point size or scale.
+//
+// The model is shared by the Screen tab and the floating thumbnail over
+// the chat, which may both be up at once: it stays connected while
+// anyone holds it (`retain`/`release`) and goes away after the last.
+
+package me.yetone.alma.artifacts
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import java.time.Instant
+import java.util.Locale
+import kotlin.math.pow
+import kotlin.math.roundToLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.relay.SocketMessage
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Log
+import me.yetone.alma.support.Platform
+import org.webrtc.VideoTrack
+
+/** The system clipboard (UIPasteboard.general). */
+internal object Pasteboard {
+    private val cm: ClipboardManager? get() = Platform.context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+
+    /** Whether there is text to paste, from the clip's description only
+     *  (no read of the contents). */
+    val hasStrings: Boolean
+        get() = try {
+            val d = cm?.primaryClipDescription
+            d != null && (d.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || d.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML))
+        } catch (_: Throwable) { false }
+
+    var string: String?
+        get() = try { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(Platform.context)?.toString() } catch (_: Throwable) { null }
+        set(value) {
+            try { cm?.setPrimaryClip(ClipData.newPlainText("Alma", value ?: "")) } catch (_: Throwable) {}
+        }
+
+    fun addListener(l: ClipboardManager.OnPrimaryClipChangedListener) { cm?.addPrimaryClipChangedListener(l) }
+    fun removeListener(l: ClipboardManager.OnPrimaryClipChangedListener) { cm?.removePrimaryClipChangedListener(l) }
+}
+
+/** One of the computer's monitors, as the Mac/PC offers it for the picker. */
+data class ScreenDisplayChoice(
+    val id: Int,
+    val name: String,
+    val width: Int,
+    val height: Int,
+    /** The one the computer shows when the phone hasn't picked (the main
+     *  display; on Hyprland/Sway the focused monitor). */
+    val primary: Boolean,
+) {
+    companion object {
+        fun from(json: JsonValue): ScreenDisplayChoice? {
+            val id = json["id"]?.double ?: return null
+            val name = json["name"]?.string?.trim().orEmpty()
+            return ScreenDisplayChoice(
+                id = id.toInt(),
+                name = name.ifEmpty { "Display" },
+                width = (json["width"]?.double ?: 0.0).toInt(),
+                height = (json["height"]?.double ?: 0.0).toInt(),
+                primary = json["primary"]?.bool ?: false,
+            )
+        }
+    }
+}
+
+class ScreenLiveModel(private val app: AppModel) {
+    /** The last JPEG frame of the display (dropped once video draws). */
+    var frame: ImageBitmap? by mutableStateOf(null)
+        private set
+    /** The display's size in Mac points: the coordinate space of input. */
+    var displaySize: Size by mutableStateOf(Size.Zero)
+        private set
+    var displayId: Int? by mutableStateOf(null)
+        private set
+    /** The computer's monitors when it has several to choose from (empty
+     *  when it has one, or is an Alma that doesn't offer a choice). */
+    var displays: List<ScreenDisplayChoice> by mutableStateOf(emptyList())
+        private set
+    /** The monitor the phone asked for; null follows the computer's own pick. */
+    private var chosenDisplayId: Int? = null
+    /** "jpeg", "video" (Chromium screen capture) or "video-jpeg" (video
+     *  painted from the helper's screenshots). */
+    var mode: String by mutableStateOf("jpeg")
+        private set
+    /** The Mac has a display and the helper app to drive it. */
+    var bound by mutableStateOf(false)
+        private set
+    /** The socket is open. */
+    var connected by mutableStateOf(false)
+        private set
+    var lastError: String? by mutableStateOf(null)
+        private set
+    /** Voice input, shared by the Screen tab and the full-screen page. */
+    val dictation = Dictation()
+    /** True for a moment after the Mac's clipboard landed on the phone. */
+    var clipboardNotice by mutableStateOf(false)
+        private set
+    private var clipboardNoticeTask: Job? = null
+
+    var videoTrack: VideoTrack? by mutableStateOf(null)
+        private set
+    var rtcState: String by mutableStateOf("idle")
+        private set
+    /** The Mac encoder's own numbers, every couple of seconds while video streams. */
+    var link: ScreenLinkStats? by mutableStateOf(null)
+        private set
+    var videoReady by mutableStateOf(false)
+    val rtcActive: Boolean get() = rtcState == "connected" && videoTrack != null && videoReady
+    /** Something to draw: a JPEG or the live track. */
+    val hasPicture: Boolean get() = frame != null || rtcActive
+
+    private var rtc: BrowserRTC? = null
+    private var rtcAttempts = 0
+    private var rtcRetry: Job? = null
+    private var videoWatchdog: Job? = null
+    private var socket: BackendSocket? = null
+    private var socketLoop: Job? = null
+    private var holders = 0
+    private var decoding = false
+    private var pendingFrame: ByteArray? = null
+    private var scrollRemainder = Offset.Zero
+    private var lastFrameAt: Instant? = null
+
+    /** The status line's word on the picture: the display's size, and once
+     *  video streams the rate it arrives at; `detail` spells out codec,
+     *  frame rate, quantizer and whether the link went through a relay. */
+    fun pictureStatus(detail: Boolean): String {
+        val size = displaySize
+        val dims = if (size.width > 0) "${size.width.toInt()} × ${size.height.toInt()}" else "Display"
+        if (!rtcActive) return dims
+        val link = link ?: return "$dims · Live"
+        return if (detail) link.detail else "$dims · ${link.brief}"
+    }
+
+    // MARK: - Lifetime
+
+    /** A view that shows the screen came up; the first one opens the socket. */
+    fun retain() {
+        holders += 1
+        if (holders == 1) connect()
+    }
+
+    /** …and went away; the last one closes it. */
+    fun release() {
+        holders = maxOf(0, holders - 1)
+        if (holders == 0) disconnect()
+    }
+
+    fun reconnect() {
+        disconnect()
+        if (holders > 0) connect()
+    }
+
+    /** Show another of the computer's monitors: the socket reopens on it. */
+    fun choose(display: Int) {
+        if (display == displayId) return
+        chosenDisplayId = display
+        displayId = display
+        displaySize = Size.Zero
+        reconnect()
+    }
+
+    private fun connect() {
+        if (socketLoop != null) return
+        val backend = app.api?.backend ?: return
+        lastError = null
+        socketLoop = app.scope.launch {
+            var attempt = 0
+            while (isActive) {
+                try {
+                    val s = backend.socket(chosenDisplayId?.let { "/ws/screen?display=$it" } ?: "/ws/screen")
+                    socket = s
+                    connected = true
+                    lastError = null
+                    attempt = 0
+                    for (m in s.messages) {
+                        val text = (m as? SocketMessage.Text)?.text ?: continue
+                        val json = JsonValue.parse(text) ?: continue
+                        handle(json)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    lastError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+                }
+                if (!isActive) return@launch
+                connected = false
+                bound = false
+                stopRTC("closed")
+                rtcAttempts = 0
+                attempt += 1
+                val wait = minOf(8.0, 1.0 * 1.6.pow((attempt - 1).toDouble()))
+                delay((wait * 1000).toLong())
+            }
+        }
+    }
+
+    private fun disconnect() {
+        socketLoop?.cancel()
+        socketLoop = null
+        stopRTC("closed")
+        rtcAttempts = 0
+        socket?.let { s -> app.scope.launch { try { s.close() } catch (_: Throwable) {} } }
+        socket = null
+        connected = false
+        bound = false
+        frame = null
+        dictation.cancel()
+    }
+
+    /** A drawn stand-in desktop for headless runs with no Mac picture. */
+    private fun seedFakeFrame() {
+        val bmp = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(android.graphics.Color.rgb(41, 46, 61))
+        val p = Paint().apply { color = android.graphics.Color.argb(230, 255, 255, 255) }
+        c.drawRect(0f, 0f, 960f, 24f, p)
+        p.color = android.graphics.Color.argb(31, 255, 255, 255)
+        c.drawRect(120f, 80f, 680f, 460f, p)
+        c.drawRect(700f, 140f, 920f, 440f, p)
+        frame = bmp.asImageBitmap()
+        if (displaySize == Size.Zero) displaySize = Size(1920f, 1080f)
+    }
+
+    /** Feed a message as if the Mac had sent it (screenshot runs). */
+    fun debugReceive(json: JsonValue) = handle(json)
+
+    private fun handle(json: JsonValue) {
+        when (json["type"]?.string) {
+            "status" -> {
+                bound = json["bound"]?.bool ?: false
+                val w = json["width"]?.double
+                val h = json["height"]?.double
+                if (w != null && h != null && w > 0 && h > 0) displaySize = Size(w.toFloat(), h.toFloat())
+                json["displayId"]?.double?.let { displayId = it.toInt() }
+                json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
+                json["mode"]?.string?.let { mode = it }
+                // A clean status clears a complaint from before, such as the
+                // ask to approve sharing, so it isn't shown as a failure later.
+                lastError = json["error"]?.string ?: (if (bound) null else lastError)
+                if (!bound) frame = null
+                if (bound) requestRTC()
+                if (bound && frame == null && DevFlags.screenFakeFrame) seedFakeFrame()
+            }
+            "frame" -> {
+                val b64 = json["data"]?.string ?: return
+                val data = try { Base64.decode(b64, Base64.DEFAULT) } catch (_: Throwable) { return }
+                if (!bound) { bound = true; requestRTC() }
+                enqueue(data)
+            }
+            "viewport" -> {
+                val w = json["width"]?.double
+                val h = json["height"]?.double
+                if (w != null && h != null && w > 0 && h > 0) displaySize = Size(w.toFloat(), h.toFloat())
+            }
+            "rtc_offer" -> {
+                val sdp = json["sdp"]?.string ?: return
+                val rtc = rtc ?: return
+                rtc.accept(sdp, json["iceServers"], DevFlags.rtcRelayOnly)
+            }
+            "rtc_ice" -> json["candidate"]?.let { rtc?.add(it) }
+            "rtc" -> {
+                val state = json["state"]?.string ?: ""
+                if (state == "failed" || state == "closed" || state == "unavailable") stopRTC(state)
+            }
+            "rtc_stats" -> {
+                if (rtc == null) return
+                link = ScreenLinkStats.from(json)
+            }
+            "error" -> lastError = json["message"]?.string
+            "clipboard" -> {
+                // Copied on the Mac while we watch: it is the phone's now too.
+                val text = json["text"]?.string
+                if (text.isNullOrEmpty()) return
+                Pasteboard.string = text
+                clipboardNotice = true
+                clipboardNoticeTask?.cancel()
+                clipboardNoticeTask = app.scope.launch {
+                    delay(2400)
+                    if (!isActive) return@launch
+                    clipboardNotice = false
+                }
+            }
+        }
+    }
+
+    // MARK: - WebRTC upgrade
+
+    private fun requestRTC() {
+        if (DevFlags.rtcDisabled || rtc != null || rtcRetry != null || !connected || socket == null) return
+        if (rtcAttempts >= 3) return
+        rtcAttempts += 1
+        videoReady = false
+        rtcState = "connecting"
+        val peer = BrowserRTC { event ->
+            when (event) {
+                is BrowserRTC.Event.Answer -> sendOnSocket(JsonValue.of("type" to "rtc_answer", "sdp" to event.sdp))
+                is BrowserRTC.Event.Ice -> sendOnSocket(JsonValue.of("type" to "rtc_ice", "candidate" to event.json))
+                is BrowserRTC.Event.State -> {
+                    Log.view.debug("[ScreenLive] rtc ${event.name}")
+                    rtcState = event.name
+                    if (event.name == "connected") watchForVideo()
+                    if (event.name == "failed" || event.name == "closed") {
+                        stopRTC(event.name)
+                        scheduleRTCRetry()
+                    }
+                }
+                is BrowserRTC.Event.Track -> videoTrack = event.track
+                is BrowserRTC.Event.InputChannelOpen -> {}
+            }
+        }
+        rtc = peer
+        sendOnSocket(JsonValue.of("type" to "rtc_start", "relayOnly" to DevFlags.rtcRelayOnly))
+    }
+
+    /** The Mac stops sending stills once the link connects, so a video the
+     *  phone cannot draw (a decoder that refuses the stream, packets that
+     *  never arrive) would leave the picture empty for good. With no first
+     *  frame soon after connecting, fall back to stills for this session. */
+    private fun watchForVideo() {
+        videoWatchdog?.cancel()
+        videoWatchdog = app.scope.launch {
+            delay(5000)
+            if (!isActive || rtcState != "connected" || videoReady) return@launch
+            Log.view.info("[ScreenLive] no video frame 5s after connecting; staying on stills")
+            rtcAttempts = 3
+            stopRTC("failed")
+        }
+    }
+
+    private fun scheduleRTCRetry() {
+        if (rtcRetry != null || rtcAttempts >= 3) return
+        rtcRetry = app.scope.launch {
+            delay((6.0 * rtcAttempts * 1000).toLong())
+            if (!isActive) return@launch
+            rtcRetry = null
+            if (bound) requestRTC()
+        }
+    }
+
+    private fun stopRTC(state: String) {
+        rtcRetry?.cancel()
+        rtcRetry = null
+        videoWatchdog?.cancel()
+        videoWatchdog = null
+        val had = rtc != null
+        rtc?.close()
+        rtc = null
+        videoTrack = null
+        videoReady = false
+        link = null
+        rtcState = if (had) state else "idle"
+        if (had) sendOnSocket(JsonValue.of("type" to "rtc_stop"))
+    }
+
+    // MARK: - Frames
+
+    private fun enqueue(data: ByteArray) {
+        pendingFrame = data
+        if (decoding) return
+        decoding = true
+        app.scope.launch { drainFrames() }
+    }
+
+    private suspend fun drainFrames() {
+        while (true) {
+            val data = pendingFrame ?: break
+            pendingFrame = null
+            val image = withContext(Dispatchers.Default) {
+                try { BitmapFactory.decodeByteArray(data, 0, data.size)?.also { it.prepareToDraw() } } catch (_: Throwable) { null }
+            }
+            if (image != null) {
+                frame = image.asImageBitmap()
+                lastFrameAt = Instant.now()
+                if (displaySize == Size.Zero) displaySize = Size(image.width.toFloat(), image.height.toFloat())
+            }
+        }
+        decoding = false
+    }
+
+    // MARK: - Input (display points → fractions)
+
+    private fun send(msg: JsonValue) {
+        val rtc = rtc
+        if (rtc != null && rtcState == "connected" && rtc.send(msg)) return
+        sendOnSocket(msg)
+    }
+
+    private fun sendOnSocket(msg: JsonValue) {
+        val socket = socket ?: return
+        app.scope.launch { try { socket.send(msg.text) } catch (_: Throwable) {} }
+    }
+
+    private fun fraction(p: Offset): Pair<Double, Double>? {
+        if (displaySize.width <= 0 || displaySize.height <= 0) return null
+        val fx = (p.x / displaySize.width).toDouble().coerceIn(0.0, 1.0)
+        val fy = (p.y / displaySize.height).toDouble().coerceIn(0.0, 1.0)
+        return Math.rint(fx * 10_000) / 10_000 to Math.rint(fy * 10_000) / 10_000
+    }
+
+    /** A tap lands as a left click (two quick ones make a double click on
+     *  the Mac, which counts them itself). */
+    fun click(at: Offset) {
+        val (x, y) = fraction(at) ?: return
+        send(JsonValue.of("type" to "pointer", "action" to "click", "x" to x, "y" to y))
+    }
+
+    fun rightClick(at: Offset) {
+        val (x, y) = fraction(at) ?: return
+        send(JsonValue.of("type" to "pointer", "action" to "right", "x" to x, "y" to y))
+    }
+
+    /** A finger dragging the picture by `by` (display points) moves the
+     *  content the same way: the Mac scrolls naturally. */
+    fun scroll(at: Offset, by: Offset) {
+        val (x, y) = fraction(at) ?: return
+        // `by` arrives as the page's scroll delta (finger drag reversed);
+        // the Mac wants the finger's own movement.
+        scrollRemainder -= by
+        val dx = truncate(scrollRemainder.x)
+        val dy = truncate(scrollRemainder.y)
+        if (dx == 0f && dy == 0f) return
+        scrollRemainder -= Offset(dx, dy)
+        send(JsonValue.of("type" to "scroll", "x" to x, "y" to y, "dx" to dx.toDouble(), "dy" to dy.toDouble()))
+    }
+
+    fun type(text: String) {
+        if (text.isEmpty()) return
+        send(JsonValue.of("type" to "text", "text" to text))
+    }
+
+    /** A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c", "up". */
+    fun key(name: String) {
+        send(JsonValue.of("type" to "key", "key" to name))
+    }
+
+    /** Put the phone's clipboard on the Mac's and paste it there. Only on
+     *  an explicit tap. */
+    fun pastePhoneClipboard(): Boolean {
+        val text = Pasteboard.string
+        if (text.isNullOrEmpty()) return false
+        send(JsonValue.of("type" to "clipboard", "text" to text, "paste" to true))
+        return true
+    }
+}
+
+/** What the Mac's encoder reported for the video link (see `rtc_stats` in
+ *  screen-live.ts). The numbers explain a soft picture: a low rate with
+ *  `limit == "bandwidth"` is the network, a high quantizer is the encoder
+ *  starved of bits, `relay` in the path means TURN carried it. */
+data class ScreenLinkStats(
+    var width: Int = 0,
+    var height: Int = 0,
+    var fps: Int = 0,
+    var kbps: Int = 0,
+    var targetKbps: Int = 0,
+    var qp: Int = 0,
+    var rttMs: Int = 0,
+    var codec: String = "",
+    var profile: String = "",
+    var encoder: String = "",
+    var path: String = "",
+    var limit: String = "",
+) {
+    /** "4.2 Mbit/s" (what is actually arriving right now). */
+    val brief: String
+        get() = if (kbps >= 1000) String.format(Locale.US, "%.1f Mbit/s", kbps / 1000.0) else "$kbps kbit/s"
+
+    private val codecName: String
+        get() {
+            val name = codec.ifEmpty { "video" }
+            if (name.lowercase() != "h264" || profile.length != 6) return name
+            return when (profile.take(2)) {
+                "64" -> "H.264 High"
+                "4d" -> "H.264 Main"
+                else -> "H.264 Baseline"
+            }
+        }
+
+    private val pathName: String
+        get() {
+            if (path.contains("relay")) return "relay"
+            if (path.contains("srflx") || path.contains("prflx")) return "direct"
+            return if (path.isEmpty() || path.contains("?")) "" else "local"
+        }
+
+    /** "H.264 High · 1920×1080 · 24 fps · 4.2 Mbit/s · QP 24 · direct" */
+    val detail: String
+        get() {
+            val parts = mutableListOf(codecName)
+            if (width > 0) parts.add("$width×$height")
+            parts.add("$fps fps")
+            parts.add(brief)
+            if (qp > 0) parts.add("QP $qp")
+            if (pathName.isNotEmpty()) parts.add(pathName)
+            if (rttMs > 0) parts.add("$rttMs ms")
+            if (limit == "bandwidth" || limit == "cpu") parts.add("$limit-limited")
+            return parts.joinToString(" · ")
+        }
+
+    companion object {
+        fun from(json: JsonValue) = ScreenLinkStats(
+            width = json["width"]?.int ?: 0,
+            height = json["height"]?.int ?: 0,
+            fps = json["fps"]?.int ?: 0,
+            kbps = json["kbps"]?.int ?: 0,
+            targetKbps = json["targetKbps"]?.int ?: 0,
+            qp = json["qp"]?.int ?: 0,
+            rttMs = json["rttMs"]?.int ?: 0,
+            codec = json["codec"]?.string ?: "",
+            profile = json["profile"]?.string ?: "",
+            encoder = json["encoder"]?.string ?: "",
+            path = json["path"]?.string ?: "",
+            limit = json["limit"]?.string ?: "",
+        )
+    }
+}

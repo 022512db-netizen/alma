@@ -1,0 +1,340 @@
+// The folder an agent works in, browsed from the phone: read-only, through
+// the same Files rows and preview as a chat's project. The computer serves
+// only what is inside the pane's working directory.
+// Port of Agents/AgentFilesSheet.swift.
+
+package me.yetone.alma.agents
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.artifacts.FileContent
+import me.yetone.alma.artifacts.FileKind
+import me.yetone.alma.artifacts.FileNode
+import me.yetone.alma.artifacts.FileRow
+import me.yetone.alma.artifacts.FileRowSkeleton
+import me.yetone.alma.artifacts.SourceView
+import me.yetone.alma.chat.ImageLightboxView
+import me.yetone.alma.chat.Lightbox
+import me.yetone.alma.chat.LocalLightbox
+import me.yetone.alma.design.BorderedButton
+import me.yetone.alma.design.ContentUnavailable
+import me.yetone.alma.design.Disclosure
+import me.yetone.alma.design.FullScreenCover
+import me.yetone.alma.design.IosMenu
+import me.yetone.alma.design.ListSeparator
+import me.yetone.alma.design.LocalNav
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.NavBar
+import me.yetone.alma.design.NavButtonGroup
+import me.yetone.alma.design.NavCircleButton
+import me.yetone.alma.design.NavGroupIcon
+import me.yetone.alma.design.NavPath
+import me.yetone.alma.design.NavStack
+import me.yetone.alma.design.NavTextButton
+import me.yetone.alma.design.NavTitle
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.iosBottomInset
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.pressableRow
+import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
+import kotlin.math.max
+
+class AgentFilesModel(val paneID: String, private val backend: Backend) {
+    var files by mutableStateOf<List<FileNode>>(emptyList()); private set
+    var filesLoaded by mutableStateOf(false); private set
+    var filesError by mutableStateOf<String?>(null); private set
+
+    var showHidden by mutableStateOf(Defaults.bool("agentFiles.showHidden")); private set
+
+    suspend fun setShowHidden(on: Boolean) {
+        if (on == showHidden) return
+        showHidden = on
+        Defaults.set("agentFiles.showHidden", on)
+        loadFiles()
+    }
+
+    private fun path(endpoint: String, vararg items: Pair<String, String>): String =
+        endpoint + "?pane=" + queryEncode(paneID) + items.joinToString("") { "&${it.first}=${queryEncode(it.second)}" }
+
+    /** An older Alma on the computer has no such route: its catch-all
+     *  answers 404 "Route not found". */
+    private fun checked(r: HttpResponse): HttpResponse {
+        if (r.isOK) return r
+        if (r.status == 404 && (r.json?.get("error")?.string ?: "Route not found") == "Route not found") {
+            throw AgentError("Update Alma on your computer to browse an agent's files.")
+        }
+        throw AgentError(r.json?.get("error")?.string ?: "HTTP ${r.status}")
+    }
+
+    suspend fun loadFiles() {
+        try {
+            val r = checked(backend.get(path("/api/herdr/files", "showHiddenFiles" to showHidden.toString())))
+            val list = r.json?.get("files")?.array ?: throw AgentError("Bad file list payload (${r.body.size} bytes)")
+            files = FileNode.sorted(list.mapNotNull { FileNode.from(it) })
+            filesError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (files.isEmpty()) filesError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+        }
+        filesLoaded = true
+    }
+
+    fun children(of: String?): List<FileNode> =
+        if (of.isNullOrEmpty()) files else FileNode.find(of, files)?.children ?: emptyList()
+
+    suspend fun fileContent(file: String): FileContent {
+        val r = checked(backend.get(path("/api/herdr/files/content", "path" to file, "maxBytes" to "400000")))
+        return FileContent.from(r.json ?: throw AgentError("Bad file payload"))
+    }
+
+    suspend fun fileBytes(file: String): ByteArray =
+        checked(backend.get(path("/api/herdr/files/binary", "path" to file))).body
+}
+
+/** The sheet's content (the caller presents it in an `IosSheet`). [title] is
+ *  the folder's name, for the root's title. */
+@Composable
+fun AgentFilesSheet(model: AgentFilesModel, title: String, onDismiss: () -> Unit) {
+    val path = remember { NavPath() }
+    val lightbox = remember { Lightbox() }
+    LaunchedEffect(model) { model.loadFiles() }
+
+    CompositionLocalProvider(LocalLightbox provides lightbox) {
+        NavStack(
+            path,
+            root = { AgentFilesRoot(model, title, onDismiss) },
+            page = { id ->
+                when {
+                    id.startsWith("folder:") -> {
+                        val p = id.removePrefix("folder:")
+                        AgentFilesPage(p.substringAfterLast('/')) { AgentFolderBody(model, p) }
+                    }
+                    id.startsWith("file:") -> AgentFilePreview(model, id.removePrefix("file:"))
+                }
+            },
+        )
+    }
+    val item = lightbox.item
+    FullScreenCover(item != null, onDismiss = { lightbox.item = null }) {
+        if (item != null) ImageLightboxView(item, dismiss = { lightbox.item = null })
+    }
+}
+
+@Composable
+private fun AgentFilesRoot(model: AgentFilesModel, title: String, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+        NavBar(
+            title = { NavTitle(title) },
+            leading = {
+                Box {
+                    NavCircleButton("ellipsis.circle", "More") { menu = true }
+                    IosMenu(
+                        menu, { menu = false },
+                        listOf(
+                            MenuItem("Show Hidden Files", checked = model.showHidden) { scope.launch { model.setShowHidden(!model.showHidden) } },
+                            MenuItem("Refresh", "arrow.clockwise") { scope.launch { model.loadFiles() } },
+                        ),
+                        offset = DpOffset(0.dp, 50.dp),
+                    )
+                }
+            },
+            trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { onDismiss() } },
+        )
+        AgentFolderBody(model, null)
+    }
+}
+
+/** A pushed page: the inline bar with a back button over its content. */
+@Composable
+private fun AgentFilesPage(
+    title: String,
+    trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+        NavBar(
+            title = { NavTitle(title) },
+            leading = { if (nav != null) NavCircleButton("chevron.left", "Back") { nav.pop() } },
+            trailing = trailing,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    val nodes = model.children(folder)
+    Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+        val error = model.filesError
+        when {
+            !model.filesLoaded -> Column(Modifier.fillMaxSize()) { repeat(8) { FileRowSkeleton() } }
+            error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ContentUnavailable("Couldn't load files", "exclamationmark.triangle", error) {
+                    BorderedButton("Try Again") { scope.launch { model.loadFiles() } }
+                }
+            }
+            nodes.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ContentUnavailable("Empty folder", "folder", "Nothing here yet.")
+            }
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = iosBottomInset)) {
+                items(nodes, key = { it.id }) { n ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .pressableRow { nav?.push((if (n.isDirectory) "folder:" else "file:") + n.path) }
+                            .padding(horizontal = Theme.Spacing.gutter),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f)) { FileRow(n) }
+                        Disclosure()
+                    }
+                    ListSeparator(Modifier.padding(start = Theme.Spacing.gutter + 40.dp, end = Theme.Spacing.gutter))
+                }
+            }
+        }
+    }
+}
+
+/** One file, read-only: source, rendered Markdown, or an image. */
+@Composable
+private fun AgentFilePreview(model: AgentFilesModel, path: String) {
+    val context = LocalContext.current
+    val lightbox = LocalLightbox.current
+    val scope = rememberCoroutineScope()
+    val name = path.substringAfterLast('/')
+    val isImage = FileKind.isImage(name)
+    val isMarkdown = FileKind.isMarkdown(name)
+
+    var content by remember(path) { mutableStateOf<FileContent?>(null) }
+    var image by remember(path) { mutableStateOf<Bitmap?>(null) }
+    var error by remember(path) { mutableStateOf<String?>(null) }
+    var loading by remember(path) { mutableStateOf(true) }
+    var showSource by remember(path) { mutableStateOf(false) }
+
+    suspend fun load() {
+        loading = true
+        try {
+            if (isImage) {
+                val data = model.fileBytes(path)
+                image = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(data, 0, data.size) }
+                    ?: throw AgentError("Not a readable image.")
+            } else {
+                content = model.fileContent(path)
+            }
+            error = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+        }
+        loading = false
+    }
+    LaunchedEffect(path) { load() }
+
+    AgentFilesPage(
+        name,
+        trailing = {
+            if (isMarkdown && content != null) {
+                NavButtonGroup {
+                    NavGroupIcon(
+                        if (showSource) "doc.richtext" else "chevron.left.forwardslash.chevron.right",
+                        contentDescription = if (showSource) "Show rendered" else "Show source",
+                    ) {
+                        Haptics.selection()
+                        showSource = !showSource
+                    }
+                }
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+            val c = content
+            val img = image
+            val err = error
+            when {
+                loading && c == null && img == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+                err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ContentUnavailable("Couldn't open", "doc.questionmark", err) {
+                        BorderedButton("Try Again") { scope.launch { load() } }
+                    }
+                }
+                img != null -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(
+                        img.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .sizeIn(maxWidth = maxWidth - Theme.Spacing.gutter * 2, maxHeight = maxHeight - 32.dp)
+                            .aspectRatio(img.width.toFloat() / max(1, img.height))
+                            .clip(RoundedCornerShape(12.dp))
+                            .pressable { lightbox?.show(img, path) },
+                    )
+                }
+                c != null -> when {
+                    c.tooLarge -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ContentUnavailable("Too large to preview", "doc.zipper", me.yetone.alma.support.ByteCount.file(c.size.toLong()))
+                    }
+                    else -> Crossfade(isMarkdown && !showSource, animationSpec = Motion.snappy(), label = "markdown") { rendered ->
+                        if (rendered) {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                    .padding(horizontal = Theme.Spacing.gutter)
+                                    .padding(top = 12.dp, bottom = 12.dp + iosBottomInset),
+                            ) { MarkdownText(c.content) }
+                        } else {
+                            SourceView(c.content, c.language, c.truncated)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

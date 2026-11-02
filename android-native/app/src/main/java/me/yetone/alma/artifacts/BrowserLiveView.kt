@@ -1,0 +1,399 @@
+// The Browser tab of the workspace sheet: the Mac's sidebar browser, live.
+// An address bar on top, the streamed page in the middle (tap and drag
+// land on the real page), and a small keyboard bar at the bottom for
+// typing into whatever field the last tap focused.
+
+package me.yetone.alma.artifacts
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import me.yetone.alma.design.BorderedButton
+import me.yetone.alma.design.ContentUnavailable
+import me.yetone.alma.design.Hairline
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.medium
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.Haptics
+import kotlin.math.roundToInt
+
+@Composable
+fun BrowserLiveView(ws: WorkspaceModel) {
+    val live = ws.browser
+
+    var address by remember { mutableStateOf("") }
+    var editingAddress by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    val addressFocus = remember { FocusRequester() }
+    /** Set by "+": focus the address bar when the new tab becomes active. */
+    var focusOnNextTab by remember { mutableStateOf(false) }
+    /** The local magnification of the streamed page (see `page`). */
+    var zoom by remember { mutableStateOf(PageZoom()) }
+
+    DisposableEffect(live) {
+        live.retain(ws.threadId)
+        onDispose { live.release() }
+    }
+    LaunchedEffect(live.url) { if (!editingAddress) address = live.url }
+    // A tab switch replaces whatever was being typed: the field is the
+    // new tab's address, even mid-edit.
+    var seenTab by remember { mutableStateOf(live.activeTabId) }
+    LaunchedEffect(live.activeTabId) {
+        if (seenTab == live.activeTabId) return@LaunchedEffect
+        seenTab = live.activeTabId
+        address = live.url
+        // The "+" tab is on screen: put the caret in the address bar once
+        // the page area has settled.
+        if (!focusOnNextTab) return@LaunchedEffect
+        focusOnNextTab = false
+        delay(250)
+        try { addressFocus.requestFocus() } catch (_: Throwable) {}
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // MARK: Address bar
+        Row(
+            Modifier.fillMaxWidth().background(Theme.Surface.background)
+                .padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            NavGlyph("chevron.left", enabled = live.bound) { Haptics.selection(); live.back() }
+            NavGlyph("chevron.right", enabled = live.bound) { Haptics.selection(); live.forward() }
+
+            Box(Modifier.weight(1f).height(36.dp)) {
+                Row(
+                    Modifier.fillMaxSize().clip(CircleShape).background(Theme.Surface.composer).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Sym(if (live.url.startsWith("https://")) "lock.fill" else "globe", IosFont.caption, Theme.Text.tertiary)
+                    CapsuleTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        placeholder = "Search or enter address",
+                        modifier = Modifier.weight(1f).focusRequester(addressFocus).onFocusChanged { f ->
+                            if (f.isFocused != editingAddress) {
+                                editingAddress = f.isFocused
+                                address = live.url
+                            }
+                        },
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Go,
+                        onSubmit = {
+                            editingAddress = false
+                            Haptics.impact(Haptics.Impact.Light)
+                            live.navigate(address)
+                        },
+                    )
+                    if (editingAddress && address.isNotEmpty()) {
+                        Box(Modifier.clickable(remember { MutableInteractionSource() }, null) { address = "" }) {
+                            Sym("xmark.circle.fill", IosFont.subheadline, Theme.Text.tertiary)
+                        }
+                    }
+                }
+                // The host, centred, while the field isn't being edited.
+                if (!editingAddress) {
+                    Box(
+                        Modifier.fillMaxSize().clip(CircleShape).background(Theme.Surface.composer)
+                            .clickable(remember { MutableInteractionSource() }, null) {
+                                try { addressFocus.requestFocus() } catch (_: Throwable) {}
+                            }
+                            .padding(horizontal = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        T(
+                            if (live.url.isEmpty()) "Search or enter address" else live.host,
+                            IosFont.subheadline,
+                            if (live.url.isEmpty()) Theme.Text.tertiary else Theme.Text.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            NavGlyph(if (live.loading) "xmark" else "arrow.clockwise", enabled = live.bound) {
+                Haptics.selection()
+                if (live.loading) live.key("Escape") else live.reload()
+            }
+        }
+        Hairline(color = Theme.Surface.separator)
+        if (live.tabs.isNotEmpty()) {
+            WorkspaceTabStrip(
+                tabs = live.tabs.map { StripTab(it.id, it.label, if (it.url.isEmpty()) "plus.square" else "globe", it.agent, it.loading) },
+                activeId = live.activeTabId,
+                onSelect = { live.viewTab(it) },
+                onClose = { live.closeTab(it) },
+                onAdd = {
+                    live.newTab()
+                    focusOnNextTab = true
+                },
+            )
+            Hairline(color = Theme.Surface.separator)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped), contentAlignment = Alignment.TopCenter) {
+            BrowserContent(ws, live, zoom) { zoom = it }
+            if (live.loading) LoadingHairline(Modifier.fillMaxWidth().height(2.dp))
+        }
+        if (live.bound) {
+            // MARK: Typing bar
+            Column(Modifier.fillMaxWidth().background(Theme.Surface.background)) {
+                Hairline(color = Theme.Surface.separator)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    fun sendTyped() {
+                        val text = typed
+                        typed = ""
+                        if (text.isEmpty()) return
+                        Haptics.impact(Haptics.Impact.Light)
+                        live.type(text)
+                    }
+                    NavGlyph("delete.left") {
+                        Haptics.selection()
+                        live.key("Backspace")
+                    }
+                    CapsuleTextField(
+                        value = typed,
+                        onValueChange = { typed = it },
+                        placeholder = "Type into the page",
+                        modifier = Modifier.weight(1f).height(36.dp).clip(CircleShape).background(Theme.Surface.composer).padding(horizontal = 12.dp),
+                        imeAction = ImeAction.Send,
+                        onSubmit = { sendTyped() },
+                    )
+                    NavGlyph(if (typed.isEmpty()) "return" else "arrow.up.circle.fill") {
+                        Haptics.selection()
+                        if (typed.isEmpty()) live.key("Enter") else sendTyped()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserContent(ws: WorkspaceModel, live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+    val err = live.lastError
+    when {
+        !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("Couldn't reach the computer", "wifi.exclamationmark", err) {
+                BorderedButton("Try Again") { live.connect(ws.threadId) }
+            }
+        }
+        !live.bound && live.activeTabIsBlank -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("New Tab", "plus.square", "Enter an address above to open it in this tab on your computer.")
+        }
+        // The tab exists on the Mac but its page is still mounting.
+        !live.bound && live.activeTab != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+        !live.bound -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable(
+                "Browser is closed", "safari",
+                "Enter an address above to open it in Alma's browser on your computer, or wait for Alma to browse.",
+            )
+        }
+        live.frame != null || live.videoTrack != null -> BrowserPage(live, zoom, onZoom)
+        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+    }
+}
+
+/** The page: the WebRTC video once it has drawn a frame, the last JPEG
+ *  until then (and again whenever the peer connection goes away). A pinch
+ *  magnifies it in place, the way Safari does, so small type is readable
+ *  without asking the Mac to change anything: the box keeps the page's
+ *  aspect ratio, the layers inside grow with the zoom and slide under it,
+ *  and the box clips them. */
+@Composable
+private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+    val frame = live.frame
+    val aspect = if (live.frameSize.width > 0 && live.frameSize.height > 0) live.frameSize.width / live.frameSize.height
+    else frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (4f / 3f)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().aspectRatio(aspect).clipToBounds().background(Theme.Surface.background),
+    ) {
+        val w = maxWidth
+        val h = maxHeight
+        LaunchedEffect(Unit) {
+            // seedZoom
+            if (DevFlags.browserZoom > 1 && zoom.scale == 1f) {
+                val s = DevFlags.browserZoom.toFloat()
+                onZoom(PageZoom(s, Offset(w.value * (1 - s) / 2, h.value * (1 - s) / 2)))
+            }
+        }
+        Box(
+            Modifier.zoomedLayer(zoom),
+        ) {
+            // The layers a zoom scales: the JPEG and the video, both filling
+            // the frame they are given (the frame already has the page's aspect).
+            if (frame != null && !live.rtcActive) {
+                Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            }
+            live.videoTrack?.let { track ->
+                RTCVideoSurface(track, { live.videoReady = true }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+            }
+        }
+        PageTouchSurface(
+            size = Size(w.value, h.value),
+            pageSize = live.frameSize,
+            zoom = zoom,
+            onZoom = onZoom,
+            onEvent = { event ->
+                when (event) {
+                    is PageTouchSurface.Event.Tap -> {
+                        Haptics.impact(Haptics.Impact.Light)
+                        live.tap(event.at)
+                    }
+                    is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
+                    is PageTouchSurface.Event.LongPress -> {}
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** The layers of a zoomed picture: the box's size times the zoom, its
+ *  top-left corner at the zoom's offset (dp), inside a box of the
+ *  original size that clips them. */
+internal fun Modifier.zoomedLayer(zoom: PageZoom): Modifier = this.layout { measurable, constraints ->
+    val pw = (constraints.maxWidth * zoom.scale).roundToInt()
+    val ph = (constraints.maxHeight * zoom.scale).roundToInt()
+    val p = measurable.measure(Constraints.fixed(pw, ph))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        p.place((zoom.offset.x * density).roundToInt(), (zoom.offset.y * density).roundToInt())
+    }
+}
+
+/** A thin sweeping line while the page loads. */
+@Composable
+private fun LoadingHairline(modifier: Modifier) {
+    val t = rememberInfiniteTransition(label = "loading-hairline")
+    val phase by t.animateFloat(-0.4f, 1.05f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "phase")
+    BoxWithConstraints(modifier.clipToBounds()) {
+        Box(
+            Modifier.offset(x = maxWidth * phase).width(maxWidth * 0.35f).fillMaxHeight()
+                .clip(CircleShape).background(Theme.accent),
+        )
+    }
+}
+
+// MARK: - Shared pieces
+
+/** `NavGlyphStyle` / `ScreenGlyphStyle`: a bare 36×36 glyph that dims while pressed. */
+@Composable
+internal fun NavGlyph(symbol: String, enabled: Boolean = true, contentDescription: String? = null, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Box(
+        Modifier.size(36.dp).alpha(if (pressed) 0.5f else 1f)
+            .clickable(source, null, enabled, onClick = onClick)
+            .then(if (contentDescription != null) Modifier.semanticsLabel(contentDescription) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { Sym(symbol, IosFont.body.medium, if (enabled) Theme.Text.primary else Theme.Text.tertiary) }
+}
+
+internal fun Modifier.semanticsLabel(label: String): Modifier = this.semantics { contentDescription = label }
+
+/** A one-line plain text field (no autocapitalization, no autocorrect)
+ *  with a tertiary placeholder: SwiftUI's bare `TextField`. */
+@Composable
+internal fun CapsuleTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = IosFont.subheadline,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Done,
+    onSubmit: () -> Unit = {},
+) {
+    val color = Theme.Text.primary
+    val placeholderColor = Sys.tertiaryLabel
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = true,
+        textStyle = style.copy(color = color),
+        cursorBrush = SolidColor(Theme.accent),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = keyboardType,
+            imeAction = imeAction,
+        ),
+        keyboardActions = KeyboardActions(onAny = { onSubmit() }),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) T(placeholder, style, placeholderColor, maxLines = 1)
+                inner()
+            }
+        },
+    )
+}

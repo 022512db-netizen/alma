@@ -1,0 +1,465 @@
+// herdr's view of the Mac's terminals: workspaces, tabs, panes and the
+// coding agents running in them, as /ws/herdr reports it. Named Herdr* so
+// they never clash with Alma's own workspaces. Port of Agents/AgentModels.swift.
+
+package me.yetone.alma.agents
+
+import me.yetone.alma.support.JsonValue
+import java.net.URLEncoder
+import java.text.Collator
+
+/** The lifecycle state herdr reports for an agent. */
+enum class AgentStatus(val raw: String) {
+    Blocked("blocked"), Working("working"), Done("done"), Idle("idle"), Unknown("unknown");
+
+    /** Lower sorts first: what needs the user comes before what doesn't. */
+    val rank: Int
+        get() = when (this) {
+            Blocked -> 0
+            Done -> 1
+            Working -> 2
+            Idle -> 3
+            Unknown -> 4
+        }
+
+    val needsYou: Boolean get() = this == Blocked || this == Done
+
+    val label: String
+        get() = when (this) {
+            Blocked -> "Needs input"
+            Working -> "Working"
+            Done -> "Done"
+            Idle -> "Idle"
+            Unknown -> "—"
+        }
+
+    companion object {
+        fun of(json: JsonValue?): AgentStatus = json?.string?.let { s -> entries.firstOrNull { it.raw == s } } ?: Unknown
+        val byRank: Comparator<AgentStatus> = compareBy { it.rank }
+    }
+}
+
+data class HerdrWorkspace(val id: String, val label: String, val tabCount: Int) {
+    companion object {
+        fun from(j: JsonValue): HerdrWorkspace? {
+            val id = j["workspace_id"]?.string ?: return null
+            return HerdrWorkspace(id, j["label"]?.string ?: id, j["tab_count"]?.int ?: 0)
+        }
+    }
+}
+
+data class HerdrTab(val id: String, val workspaceID: String, val number: Int, val label: String, val agentStatus: AgentStatus) {
+    val displayName: String get() = if (label.isEmpty()) "Tab $number" else label
+
+    companion object {
+        fun from(j: JsonValue): HerdrTab? {
+            val id = j["tab_id"]?.string ?: return null
+            val ws = j["workspace_id"]?.string ?: return null
+            return HerdrTab(id, ws, j["number"]?.int ?: 0, j["label"]?.string ?: "", AgentStatus.of(j["agent_status"]))
+        }
+    }
+}
+
+data class HerdrPane(
+    val id: String,
+    val workspaceID: String,
+    val tabID: String,
+    val cwd: String?,
+    val agent: String?,
+    val title: String?,
+    val agentStatus: AgentStatus,
+    val sessionAgent: String?,
+    val sessionKind: String?,
+    /** What the session's latest turn was about, named by the Mac's tool model.
+     *  The terminal title is set once, from the session's first message. */
+    val turnTitle: String? = null,
+    val sessionID: String? = null,
+) {
+    /** Whether the pane can be shown as a chat rather than a screen. */
+    val hasChat: Boolean
+        get() = ((sessionAgent == "claude" || sessionAgent == "codex") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
+
+    /** Whether the pane opens as a chat: one with a session, or a new one
+     *  whose agent keeps chats. Codex names its session only with the
+     *  first message, so its new tab starts with an empty chat to write in. */
+    val opensInChat: Boolean
+        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi"
+
+    /** Whether the terminal title only names the agent ("Claude Code",
+     *  pi's "π - folder"), which a row's agent mark already says. */
+    val titleIsAgentName: Boolean
+        get() {
+            val title = title ?: return false
+            return when (agent) {
+                "claude" -> title == "Claude Code"
+                "pi" -> title == "π" || title.startsWith("π - ")
+                else -> false
+            }
+        }
+
+    val displayName: String
+        get() {
+            if (!title.isNullOrEmpty()) return title
+            if (agent != null) return capitalized(agent)
+            return cwd?.let { lastPathComponent(it) } ?: id
+        }
+
+    val shortCwd: String?
+        get() {
+            val cwd = cwd ?: return null
+            val home = "/Users/"
+            if (cwd.startsWith(home)) {
+                val slash = cwd.indexOf('/', home.length)
+                if (slash >= 0) return "~" + cwd.substring(slash)
+            }
+            return cwd
+        }
+
+    companion object {
+        fun from(j: JsonValue): HerdrPane? {
+            val id = j["pane_id"]?.string ?: return null
+            val ws = j["workspace_id"]?.string ?: return null
+            val tab = j["tab_id"]?.string ?: return null
+            return HerdrPane(
+                id, ws, tab,
+                cwd = j["cwd"]?.string,
+                agent = j["agent"]?.string,
+                title = j["terminal_title_stripped"]?.string,
+                agentStatus = AgentStatus.of(j["agent_status"]),
+                sessionAgent = j["agent_session"]?.get("agent")?.string,
+                sessionKind = j["agent_session"]?.get("kind")?.string,
+                turnTitle = j["turn_title"]?.string,
+                sessionID = j["agent_session"]?.get("value")?.string,
+            )
+        }
+    }
+}
+
+/** `String.capitalized`: every word's first letter upper case, the rest lower. */
+internal fun capitalized(s: String): String =
+    s.split(" ").joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.titlecase() } }
+
+/** `NSString.lastPathComponent`. */
+internal fun lastPathComponent(p: String): String {
+    if (p == "/") return "/"
+    val t = p.trimEnd('/')
+    return t.substringAfterLast('/')
+}
+
+data class HerdrSnapshot(
+    val version: String? = null,
+    val workspaces: List<HerdrWorkspace> = emptyList(),
+    val tabs: List<HerdrTab> = emptyList(),
+    val panes: List<HerdrPane> = emptyList(),
+) {
+    /** In herdr's order, which is the order on screen. `number` can lag
+     *  behind a tab that was moved, so it isn't used for sorting. */
+    fun tabs(workspace: HerdrWorkspace): List<HerdrTab> = tabs.filter { it.workspaceID == workspace.id }
+    fun panes(tab: HerdrTab): List<HerdrPane> = panes.filter { it.tabID == tab.id }
+    fun pane(id: String): HerdrPane? = panes.firstOrNull { it.id == id }
+    fun tab(id: String): HerdrTab? = tabs.firstOrNull { it.id == id }
+    fun workspace(id: String): HerdrWorkspace? = workspaces.firstOrNull { it.id == id }
+
+    /** What to call a pane: its tab's name, as the tab list shows it. The
+     *  pane's own terminal title is the agent's session name. */
+    fun name(pane: HerdrPane): String = tab(pane.tabID)?.displayName ?: pane.displayName
+
+    /** Agents waiting on the user, most urgent first. */
+    val needsYou: List<HerdrPane>
+        get() = panes.filter { it.agent != null && it.agentStatus.needsYou }.sortedBy { it.agentStatus.rank }
+
+    val anyBlocked: Boolean get() = panes.any { it.agent != null && it.agentStatus == AgentStatus.Blocked }
+
+    fun workspaces(sort: AgentSort): List<HerdrWorkspace> = when (sort) {
+        // sortedWith is stable: ties keep their order.
+        AgentSort.Herdr -> workspaces
+        AgentSort.Status -> workspaces.sortedWith(compareBy { status(it).rank })
+        AgentSort.Name -> workspaces.sortedWith { a, b -> localizedStandardCompare(a.label, b.label) }
+    }
+
+    fun tabs(workspace: HerdrWorkspace, sort: AgentSort): List<HerdrTab> {
+        val tabs = tabs(workspace)
+        return when (sort) {
+            AgentSort.Herdr -> tabs
+            AgentSort.Status -> tabs.sortedWith(compareBy { it.agentStatus.rank })
+            AgentSort.Name -> tabs.sortedWith { a, b -> localizedStandardCompare(a.displayName, b.displayName) }
+        }
+    }
+
+    /** The most pressing status among a workspace's panes. */
+    private fun status(workspace: HerdrWorkspace): AgentStatus =
+        panes.filter { it.workspaceID == workspace.id }.map { it.agentStatus }.minByOrNull { it.rank } ?: AgentStatus.Unknown
+
+    companion object {
+        val empty = HerdrSnapshot()
+
+        fun from(j: JsonValue): HerdrSnapshot = HerdrSnapshot(
+            version = j["version"]?.string,
+            workspaces = (j["workspaces"]?.array ?: emptyList()).mapNotNull { HerdrWorkspace.from(it) },
+            tabs = (j["tabs"]?.array ?: emptyList()).mapNotNull { HerdrTab.from(it) },
+            panes = (j["panes"]?.array ?: emptyList()).mapNotNull { HerdrPane.from(it) },
+        )
+    }
+}
+
+private val collator: Collator by lazy { Collator.getInstance().apply { strength = Collator.SECONDARY } }
+
+/** Finder-like ordering (`localizedStandardCompare`): case-insensitive, digit runs by value. */
+internal fun localizedStandardCompare(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        val ca = a[i]
+        val cb = b[j]
+        if (ca.isDigit() && cb.isDigit()) {
+            var ei = i
+            while (ei < a.length && a[ei].isDigit()) ei++
+            var ej = j
+            while (ej < b.length && b[ej].isDigit()) ej++
+            val na = a.substring(i, ei).trimStart('0')
+            val nb = b.substring(j, ej).trimStart('0')
+            if (na.length != nb.length) return na.length - nb.length
+            val c = na.compareTo(nb)
+            if (c != 0) return c
+            i = ei
+            j = ej
+        } else {
+            var ei = i
+            while (ei < a.length && !a[ei].isDigit()) ei++
+            var ej = j
+            while (ej < b.length && !b[ej].isDigit()) ej++
+            val c = collator.compare(a.substring(i, ei), b.substring(j, ej))
+            if (c != 0) return c
+            i = ei
+            j = ej
+        }
+    }
+    return (a.length - i) - (b.length - j)
+}
+
+// Chat
+
+/** An image the transcript refers to, as a path the backend serves. */
+data class HerdrImage(val url: String) {
+    companion object {
+        fun from(j: JsonValue): HerdrImage? = j["url"]?.string?.let { HerdrImage(it) }
+    }
+}
+
+data class HerdrToolCall(
+    val id: String,
+    val name: String,
+    val summary: String?,
+    val input: Map<String, JsonValue>,
+    val result: String?,
+    val resultImages: List<HerdrImage>,
+    val isError: Boolean,
+    val done: Boolean,
+) {
+    fun string(key: String): String? = input[key]?.string
+
+    companion object {
+        fun from(j: JsonValue): HerdrToolCall? {
+            val id = j["id"]?.string ?: return null
+            val name = j["name"]?.string ?: return null
+            return HerdrToolCall(
+                id, name,
+                summary = j["summary"]?.string,
+                input = j["input"]?.obj ?: emptyMap(),
+                result = j["result"]?.string,
+                resultImages = (j["result_images"]?.array ?: emptyList()).mapNotNull { HerdrImage.from(it) },
+                isError = j["is_error"]?.bool ?: false,
+                done = j["done"]?.bool ?: false,
+            )
+        }
+    }
+}
+
+data class HerdrChatItem(
+    val id: String,
+    val kind: Kind,
+    val text: String?,
+    val images: List<HerdrImage>,
+    val tool: HerdrToolCall?,
+    /** A message the user sent while the agent was working, which it took
+     *  in mid-turn rather than as a new turn. */
+    val queued: Boolean,
+    /** `teammate`: who sent it. */
+    val from: String? = null,
+    /** `teammate`: the sender's one-line summary, if any. */
+    val summary: String? = null,
+    /** When the agent wrote it, if the transcript says. */
+    val time: java.time.Instant? = null,
+) {
+    /** `Recap`: Claude Code's summary of where an idle session stands.
+     *  `Teammate`: a message an agent-teams teammate sent to this (lead) session. */
+    enum class Kind(val raw: String) {
+        User("user"), Assistant("assistant"), Thinking("thinking"), Tool("tool"), Notice("notice"), Recap("recap"), Teammate("teammate")
+    }
+
+    companion object {
+        fun from(j: JsonValue): HerdrChatItem? {
+            val id = j["id"]?.string ?: return null
+            val k = j["kind"]?.string ?: return null
+            val kind = Kind.entries.firstOrNull { it.raw == k } ?: return null
+            return HerdrChatItem(
+                id, kind,
+                text = j["text"]?.string,
+                images = (j["images"]?.array ?: emptyList()).mapNotNull { HerdrImage.from(it) },
+                tool = j["tool"]?.let { HerdrToolCall.from(it) },
+                queued = j["queued"]?.bool ?: false,
+                from = j["from"]?.string,
+                summary = j["summary"]?.string,
+                time = j["time"]?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() },
+            )
+        }
+    }
+}
+
+/** A message waiting in Claude Code's queue until the agent takes it. */
+data class HerdrQueuedMessage(val id: String, val text: String) {
+    companion object {
+        fun from(j: JsonValue): HerdrQueuedMessage? {
+            val id = j["id"]?.string ?: return null
+            val text = j["text"]?.string ?: return null
+            return HerdrQueuedMessage(id, text)
+        }
+
+        fun list(j: JsonValue?): List<HerdrQueuedMessage> = (j?.array ?: emptyList()).mapNotNull { from(it) }
+    }
+}
+
+class HerdrChatPage(val items: List<HerdrChatItem>, val start: Long, val end: Long) {
+    companion object {
+        fun from(j: JsonValue?): HerdrChatPage? {
+            if (j == null) return null
+            val start = j["start"]?.double ?: return null
+            val end = j["end"]?.double ?: return null
+            return HerdrChatPage((j["items"]?.array ?: emptyList()).mapNotNull { HerdrChatItem.from(it) }, start.toLong(), end.toLong())
+        }
+    }
+}
+
+object HerdrMedia {
+    val extensions = setOf("png", "jpg", "jpeg", "gif", "webp", "heic")
+
+    /** What RemoteImage fetches for an image the chat refers to: the
+     *  backend's own `/api/herdr/image/…` URL, or a file on the Mac. */
+    fun url(ref: String): String {
+        if (ref.startsWith("/api/")) return ref
+        return "/api/herdr/file?path=" + queryEncode(ref)
+    }
+
+    private val imagePattern = Regex(
+        """(?:^|[^A-Za-z0-9_./~\\-])(~?/(?!/)[^\s`)\]"'<>，。；、！？）」》]+\.(?:png|jpe?g|gif|webp|heic))(?![A-Za-z0-9_-]|\.[A-Za-z0-9])""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Absolute image paths mentioned in a piece of text, for showing the
+     *  screenshots an agent talks about. A path may follow any punctuation
+     *  ("全开：/tmp/a.png") but not a word or another path, and "//" is a
+     *  URL's, not a path; CJK punctuation ends one. */
+    fun imagePaths(text: String): List<String> {
+        val seen = HashSet<String>()
+        return imagePattern.findAll(text).mapNotNull { m ->
+            val p = m.groupValues[1]
+            if (seen.add(p)) p else null
+        }.toList()
+    }
+}
+
+/** URLComponents' query encoding: spaces as %20, `/` kept. */
+internal fun queryEncode(s: String): String =
+    URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("%2F", "/").replace("%3A", ":").replace("%7E", "~")
+
+/** The prompt Claude Code suggests next. It draws it as dim text on an
+ *  empty prompt line (`❯ ` then SGR 2), which the transcript never sees. */
+object ClaudeSuggestion {
+    private val dim = Regex("(?:\u001b\\[0m)?\u001b\\[2m([^\u001b]+)\u001b\\[0m\\s*")
+
+    fun parse(ansi: String): String? {
+        val lines = ansi.split(Regex("\r\n|\n|\r")).filter { it.isNotEmpty() }
+        for (line in lines.asReversed()) {
+            if (!(line.startsWith("❯ ") || line.startsWith("❯ "))) continue
+            val rest = line.substring(2)
+            // Only dim text: anything the user typed draws in plain colors.
+            val m = dim.matchEntire(rest) ?: return null
+            val text = m.groupValues[1].trim(' ', '\t', ' ')
+            return text.ifEmpty { null }
+        }
+        return null
+    }
+}
+
+/** An agent the phone can start in a new tab; the raw value is its command. */
+enum class AgentKind(val raw: String) {
+    Claude("claude"), Codex("codex"), Pi("pi");
+
+    val id: String get() = raw
+
+    val title: String
+        get() = when (this) {
+            Claude -> "Claude Code"
+            Codex -> "Codex"
+            Pi -> "pi"
+        }
+
+    /** The agent's monochrome mark (an SF-style symbol name AgentGlyph draws). */
+    val image: String
+        get() = when (this) {
+            Claude -> "AgentClaude"
+            Codex -> "AgentCodex"
+            Pi -> "AgentPi"
+        }
+
+    /** The template mark, tinted by whoever draws it. */
+    val drawable: Int
+        get() = when (this) {
+            Claude -> me.yetone.alma.R.drawable.agent_claude
+            Codex -> me.yetone.alma.R.drawable.agent_codex
+            Pi -> me.yetone.alma.R.drawable.agent_pi
+        }
+
+    /** The agent's mark in its own colours, padded to an SF Symbol's size,
+     *  for menus and pickers: there a template image takes the accent tint
+     *  and fills the whole slot. */
+    val menuDrawable: Int
+        get() = when (this) {
+            Claude -> me.yetone.alma.R.drawable.agent_claude_menu
+            Codex -> me.yetone.alma.R.drawable.agent_codex_menu
+            Pi -> me.yetone.alma.R.drawable.agent_pi_menu
+        }
+
+    companion object {
+        fun of(raw: String?): AgentKind? = entries.firstOrNull { it.raw == raw }
+    }
+}
+
+/** How the home page lists chats and spaces. */
+enum class AgentSort(val raw: String) {
+    /** The order on the Mac. */
+    Herdr("herdr"),
+    /** What needs the user first. */
+    Status("status"),
+    Name("name");
+
+    val id: String get() = raw
+
+    val title: String
+        get() = when (this) {
+            Herdr -> "As on Computer"
+            Status -> "Needs You First"
+            Name -> "Name"
+        }
+
+    val icon: String
+        get() = when (this) {
+            Herdr -> "desktopcomputer"
+            Status -> "exclamationmark.bubble"
+            Name -> "textformat"
+        }
+
+    companion object {
+        fun of(raw: String?): AgentSort = entries.firstOrNull { it.raw == raw } ?: Herdr
+    }
+}

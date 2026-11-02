@@ -1,0 +1,969 @@
+// iOS system components, drawn in Compose so ported screens look the way
+// SwiftUI renders them on iOS 26: the activity spinner, alerts, the inline
+// navigation bar, inset-grouped lists, menus, sheets, toggles and the
+// ContentUnavailableView. Every leaf screen builds on these.
+
+package me.yetone.alma.design
+
+import androidx.compose.ui.composed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import dev.chrisbanes.haze.hazeEffect
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.roundToInt
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.SheetValue
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+// MARK: - Text helpers
+
+/** `Text` with an iOS text style and colour. */
+@Composable
+fun T(
+    text: String,
+    style: TextStyle = IosFont.body,
+    color: Color = Color.Unspecified,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    align: TextAlign? = null,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+) {
+    // Android grows a line to fit a fallback font's extents (CJK runs come
+    // out ~3.7dp taller than the fixed lineHeight); SwiftUI keeps SF's line
+    // height for every script, so one-line labels are clamped to it, centred.
+    val lh = style.lineHeight
+    val m = if (maxLines == 1 && lh.isSp) {
+        val dp = with(androidx.compose.ui.platform.LocalDensity.current) { lh.toDp() }
+        modifier.heightIn(max = dp).wrapContentHeight(Alignment.CenterVertically, unbounded = true)
+    } else modifier
+    Text(
+        text, m, color = if (color == Color.Unspecified) LocalContentColor.current else color,
+        style = style, maxLines = maxLines, overflow = overflow, textAlign = align,
+    )
+}
+
+// MARK: - ProgressView
+
+/** UIActivityIndicatorView: eight rounded spokes, the lit one stepping round. */
+@Composable
+fun Spinner(size: Dp = 20.dp, color: Color = Sys.secondaryLabel, modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "spinner")
+    val step by t.animateFloat(0f, 8f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "spin")
+    Canvas(modifier.size(size)) {
+        val lit = step.toInt() % 8
+        val r = this.size.minDimension / 2
+        val w = r * 0.25f
+        for (i in 0 until 8) {
+            val a = (i * 45 - 90) * PI / 180
+            val age = (lit - i + 8) % 8
+            val alpha = 1f - age * 0.11f
+            val inner = r * 0.46f
+            val outer = r - w / 2
+            drawLine(
+                color.copy(alpha = color.alpha * alpha.coerceIn(0.2f, 1f)),
+                center + androidx.compose.ui.geometry.Offset((cos(a) * inner).toFloat(), (sin(a) * inner).toFloat()),
+                center + androidx.compose.ui.geometry.Offset((cos(a) * outer).toFloat(), (sin(a) * outer).toFloat()),
+                strokeWidth = w, cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/** `ProgressView().controlSize(.mini)` and `.small`/regular/`.large`. */
+object SpinnerSize { val mini = 12.dp; val small = 16.dp; val regular = 20.dp; val large = 34.dp }
+
+// MARK: - Alert
+
+class AlertButton(
+    val title: String,
+    val role: Role = Role.Default,
+    val action: () -> Unit = {},
+) {
+    enum class Role { Default, Cancel, Destructive }
+}
+
+/**
+ * `.alert(title, isPresented:) { buttons } message: {}` in iOS 26's look:
+ * a rounded glass card over a light (20%) dim, title and gray message set
+ * left, capsule buttons side by side when two fit, stacked otherwise; Cancel
+ * takes the tint. An optional text field sits above.
+ */
+@Composable
+fun IosAlert(
+    title: String,
+    message: String? = null,
+    buttons: List<AlertButton>,
+    onDismiss: () -> Unit,
+    field: AlertField? = null,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogDim(0.2f)
+        var appeared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { appeared = true }
+        AnimatedVisibility(
+            appeared,
+            enter = fadeIn(tween(160)) + scaleIn(iosSpring(0.3, 0.75), initialScale = 1.12f),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.95f),
+        ) {
+            val dark = LocalDark.current
+            Column(
+                Modifier
+                    .padding(horizontal = 44.dp)
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth()
+                    .shadow(30.dp, RoundedCornerShape(34.dp), ambientColor = Color.Black.copy(alpha = 0.2f))
+                    .clip(RoundedCornerShape(34.dp))
+                    .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.97f) else Color(0xFFF7F7F7).copy(alpha = 0.97f))
+                    .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+                    T(title, IosFont.headline, Sys.label)
+                    if (!message.isNullOrEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        T(message, IosFont.subheadline, Sys.secondaryLabel)
+                    }
+                }
+                if (field != null) {
+                    Spacer(Modifier.height(14.dp))
+                    AlertTextField(field)
+                }
+                Spacer(Modifier.height(18.dp))
+                val side = buttons.size == 2 && buttons.all { it.title.length <= 12 }
+                val ordered = if (side) buttons.sortedBy { if (it.role == AlertButton.Role.Cancel) 0 else 1 } else
+                    buttons.sortedBy { if (it.role == AlertButton.Role.Cancel) 1 else 0 }
+                val primaryIndex = ordered.indexOfLast { it.role == AlertButton.Role.Default }
+                if (side) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ordered.forEachIndexed { i, b -> AlertCapsule(b, i == primaryIndex && ordered.size > 1, onDismiss, Modifier.weight(1f)) }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ordered.forEachIndexed { i, b -> AlertCapsule(b, i == primaryIndex && ordered.size > 1, onDismiss, Modifier.fillMaxWidth()) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * `.confirmationDialog(title, titleVisibility: .visible) { buttons } message: {}`
+ * as iOS 26 shows it for a dialog on a whole page: a narrow glass card that
+ * drops in near the top, title and gray message set left, then full-width
+ * capsule buttons. No Cancel button and no dim: tapping outside cancels.
+ */
+@Composable
+fun IosConfirmationDialog(
+    title: String,
+    message: String? = null,
+    buttons: List<AlertButton>,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogDim(0f)
+        var appeared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { appeared = true }
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.TopCenter) {
+            AnimatedVisibility(
+                appeared,
+                enter = fadeIn(tween(160)) + scaleIn(iosSpring(0.32, 0.8), initialScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 0f)),
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
+            ) {
+                val dark = LocalDark.current
+                val actions = buttons.filter { it.role != AlertButton.Role.Cancel }
+                Column(
+                    Modifier
+                        .statusBarsPadding()
+                        .padding(top = 10.dp)
+                        .width(240.dp)
+                        .shadow(30.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black.copy(alpha = 0.2f))
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.97f) else Color(0xFFF7F7F7).copy(alpha = 0.97f))
+                        .clickable(remember { MutableInteractionSource() }, null) {}
+                        .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+                        T(title, IosFont.headline, Sys.label)
+                        if (!message.isNullOrEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            T(message, IosFont.subheadline, Sys.secondaryLabel)
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        actions.forEach { b -> AlertCapsule(b, false, onDismiss, Modifier.fillMaxWidth()) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The window dim behind a Dialog: iOS alerts dim lightly, popovers not at all. */
+@Composable
+private fun DialogDim(amount: Float) {
+    val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    SideEffect { window?.setDimAmount(amount) }
+}
+
+class AlertField(val placeholder: String, val value: String, val onChange: (String) -> Unit, val secure: Boolean = false, val autocap: Boolean = true)
+
+@Composable
+private fun AlertTextField(f: AlertField) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Sys.tertiaryFill)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        if (f.value.isEmpty()) T(f.placeholder, IosFont.body, Sys.tertiaryLabel, maxLines = 1)
+        BasicTextField(
+            f.value, f.onChange, Modifier.fillMaxWidth().focusRequester(focus),
+            textStyle = IosFont.body.copy(color = Sys.label), singleLine = true,
+            cursorBrush = SolidColor(Theme.accent),
+            keyboardOptions = KeyboardOptions(capitalization = if (f.autocap) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, autoCorrectEnabled = f.autocap),
+        )
+    }
+}
+
+@Composable
+private fun AlertCapsule(b: AlertButton, prominent: Boolean, dismiss: () -> Unit, modifier: Modifier) {
+    val fg = when {
+        prominent -> Color.White
+        b.role == AlertButton.Role.Destructive -> Sys.red
+        b.role == AlertButton.Role.Cancel -> Theme.accent
+        else -> Sys.label
+    }
+    val bg = when {
+        prominent && b.role == AlertButton.Role.Destructive -> Sys.red
+        prominent -> Sys.blue
+        else -> Sys.fill
+    }
+    Box(
+        modifier.height(48.dp).clip(CircleShape).background(bg)
+            .pressable(scale = 0.97f) { dismiss(); b.action() },
+        contentAlignment = Alignment.Center,
+    ) {
+        T(b.title, IosFont.body.copy(fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Medium), fg, maxLines = 1)
+    }
+}
+
+// MARK: - Navigation bar
+
+/**
+ * The inline navigation bar (`.navigationBarTitleDisplayMode(.inline)`):
+ * 44pt tall under the status bar, title centred in `headline`, iOS 26
+ * glass circle buttons at the edges. Content scrolls under it.
+ */
+@Composable
+fun NavBar(
+    title: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+    leading: @Composable RowScope.() -> Unit = {},
+    trailing: @Composable RowScope.() -> Unit = {},
+    background: Color? = null,
+    /** The page colour content washes out to under the bar (iOS 26 scroll edge). */
+    scrollEdge: Color? = null,
+) {
+    Box(
+        modifier.fillMaxWidth()
+            .then(
+                if (background != null) Modifier.background(background)
+                // iOS 26 soft scroll edge: content under the bar washes out to
+                // the page, fully by 14pt above the bar's bottom (measured).
+                // Under the wash the content is blurred, as on iOS, so the
+                // last 14pt reads as a soft smear rather than sharp text.
+                else if (scrollEdge != null) Modifier.navEdgeBlur().drawBehind {
+                    val edge = scrollEdge
+                    val fade = 14.dp.toPx() / size.height
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to edge, (1f - fade) to edge, 1f to edge.copy(alpha = 0f),
+                        ),
+                    )
+                } else Modifier,
+            )
+            .statusBarsPadding()
+            .padding(top = LocalSheetToolbarInset.current)
+            .height(54.dp)
+            .padding(horizontal = 16.dp),
+    ) {
+        NavBarLayout(
+            leading = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = leading) } },
+            title = { Box { title?.invoke() } },
+            trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
+        )
+    }
+}
+
+private fun Modifier.navEdgeBlur(): Modifier = composed {
+    val state = LocalHaze.current
+    if (state == null) return@composed this
+    // The blur thins out with the wash, or its bottom edge reads as a seam.
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val h = with(d) {
+        androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(this) +
+            (LocalSheetToolbarInset.current + 54.dp).toPx()
+    }
+    val fade = 14.dp.value * d.density
+    this.hazeEffect(state) {
+        blurRadius = 10.dp
+        noiseFactor = 0f
+        tints = emptyList()
+        mask = androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to Color.Black, ((h - fade) / h) to Color.Black, 1f to Color.Transparent, startY = 0f, endY = h,
+        )
+    }
+}
+
+/**
+ * UINavigationBar's inline title: centred on the bar while it clears both
+ * sides' items, otherwise laid out in the room between them, leading-aligned
+ * and truncated (measured: 12pt after a back button, ellipsis before the
+ * trailing group).
+ */
+@Composable
+private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(
+        contents = listOf(leading, title, trailing),
+        modifier = Modifier.fillMaxSize(),
+    ) { (lead, tit, trail), c ->
+        val w = c.maxWidth
+        val h = c.maxHeight
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val l = lead.first().measure(loose)
+        val r = trail.first().measure(loose)
+        val gap = 12.dp.roundToPx()
+        val lw = if (l.width > 0) l.width + gap else 0
+        val rw = if (r.width > 0) r.width + gap else 0
+        val t0 = tit.first()
+        val natural = t0.maxIntrinsicWidth(h)
+        val side = maxOf(lw, rw)
+        val centred = natural <= w - 2 * side
+        val room = if (centred) (w - 2 * side).coerceAtLeast(0) else (w - lw - rw).coerceAtLeast(0)
+        val t = t0.measure(loose.copy(maxWidth = room))
+        layout(w, h) {
+            l.place(0, (h - l.height) / 2)
+            r.place(w - r.width, (h - r.height) / 2)
+            t.place(if (centred) (w - t.width) / 2 else lw, (h - t.height) / 2)
+        }
+    }
+}
+
+/**
+ * Extra room above a NavBar inside a sheet: iOS 26 sheet toolbars sit 16pt
+ * under the sheet's top edge (measured), 11pt lower than a 54pt bar centres
+ * its 44pt buttons. Sheets with a grabber already clear that with the handle.
+ */
+val LocalSheetToolbarInset = staticCompositionLocalOf { 0.dp }
+
+@Composable
+fun NavTitle(text: String) = T(text, IosFont.headline, Sys.label, maxLines = 1)
+
+/** A toolbar button on iOS 26: a 44pt glass circle holding a 17pt symbol. */
+@Composable
+fun NavCircleButton(symbol: String, contentDescription: String? = null, tint: Color = Theme.Text.primary, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).floatingChrome(CircleShape).pressable(enabled) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { Sym(symbol, toolbarSymbolSize(symbol), if (enabled) tint else Sys.tertiaryLabel, contentDescription = contentDescription) }
+}
+
+/** A text toolbar button in a glass capsule ("Done", "Cancel"). */
+@Composable
+fun NavTextButton(text: String, prominent: Boolean = false, enabled: Boolean = true, weight: FontWeight? = null, onClick: () -> Unit) {
+    Box(
+        Modifier.height(44.dp)
+            .then(if (prominent) Modifier.clip(CircleShape).background(if (enabled) Theme.accent else Sys.fill) else Modifier.floatingChrome(CircleShape))
+            .pressable(enabled) { onClick() }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(
+            text, IosFont.body.copy(fontWeight = weight ?: if (prominent) FontWeight.SemiBold else FontWeight.Medium),
+            when { !enabled -> Sys.tertiaryLabel; prominent -> Theme.Palette.primaryForeground; else -> Theme.Text.primary },
+        )
+    }
+}
+
+// MARK: - Inset grouped list
+
+/** The page behind an inset-grouped List. */
+val groupedBackground: Color @Composable get() = Theme.Surface.grouped
+
+/**
+ * A grouped list's row fill where it differs from `Theme.Surface.cell`.
+ * iOS's settings sheet leaves rows at the system's elevated grouped fill
+ * (measured white / #2C2C2E dark), not the app's page colour.
+ */
+val LocalSectionFill = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+
+@Composable
+fun IosSection(
+    header: String? = null,
+    footer: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        if (header != null) {
+            // iOS 26 section headers: headline-sized, sentence case (measured 17pt;
+            // 20.5pt from the text's centre to the card).
+            T(header, IosFont.headline, Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.5.dp, top = 8.5.dp))
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(LocalSectionFill.current ?: Theme.Surface.cell), content = content)
+        if (footer != null) {
+            // iOS inherits RootView's foreground (Theme.Text.primary) here, not
+            // secondaryLabel; 16pt pitch, and the next header follows closer.
+            T(footer, IosFont.footnote.copy(lineHeight = 16.sp), Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
+        }
+        Spacer(Modifier.height(if (footer != null) 7.5.dp else 20.dp))
+    }
+}
+
+/**
+ * An inset-grouped List row on iOS 26: 52pt minimum, 16pt side and ~15pt
+ * vertical insets (a two-line model row measures 68.5pt), and a 1pt faint
+ * separator inset 16pt from both card edges under all but the last.
+ */
+@Composable
+fun IosRow(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    separator: Boolean = true,
+    separatorInset: Dp = 16.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+    content: @Composable RowScope.() -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val source = remember { MutableInteractionSource() }
+    LaunchedEffect(source) {
+        source.interactions.collect {
+            pressed = it is androidx.compose.foundation.interaction.PressInteraction.Press
+        }
+    }
+    val bg by animateColorAsState(if (pressed) Sys.gray4 else Color.Transparent, tween(if (pressed) 0 else 250), label = "row")
+    Box(modifier.fillMaxWidth().background(bg)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .then(
+                    if (onClick != null) Modifier.androidxCombined(source, onClick, onLongClick) else Modifier
+                )
+                .padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+        if (separator) {
+            ListSeparator(Modifier.align(Alignment.BottomStart).padding(start = separatorInset, end = 16.dp))
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.androidxCombined(source: MutableInteractionSource, onClick: () -> Unit, onLongClick: (() -> Unit)?) =
+    this.then(Modifier.combinedClickable(source, null, onLongClick = onLongClick, onClick = onClick))
+
+/** The trailing disclosure chevron of a NavigationLink row. */
+@Composable
+fun Disclosure() = DisclosureChevron()
+
+// MARK: - Toggle
+
+/** UISwitch: 51×31 track, 27pt knob; on is systemGreen. */
+@Composable
+fun IosToggle(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    val track by animateColorAsState(if (checked) Sys.green else Sys.fill, Motion.snappy(), label = "track")
+    val x by animateDpAsState(if (checked) 24.dp else 2.dp, Motion.snappy(), label = "knob")
+    Box(
+        Modifier.size(width = 63.dp, height = 28.dp).clip(CircleShape).background(track)
+            .clickable(remember { MutableInteractionSource() }, null, enabled) { onChange(!checked) },
+    ) {
+        Box(
+            Modifier.offset(x = x, y = 2.dp).size(width = 37.dp, height = 24.dp)
+                .shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White),
+        )
+    }
+}
+
+// MARK: - Menu
+
+class MenuItem(
+    val title: String,
+    val symbol: String? = null,
+    val destructive: Boolean = false,
+    val checked: Boolean = false,
+    val enabled: Boolean = true,
+    val subtitle: String? = null,
+    /** A nested `Menu`: tapping the row opens these in place of the menu. */
+    val children: List<MenuItem>? = null,
+    /** A `Section("…")` title: small grey text, not a row. */
+    val header: Boolean = false,
+    /** `Label(_, image:)`: a custom mark in the symbol's place, drawn in the row's colour. */
+    val icon: (@Composable (Color) -> Unit)? = null,
+    val action: () -> Unit = {},
+) {
+    companion object {
+        val Divider = MenuItem("—")
+        fun Header(title: String) = MenuItem(title, header = true)
+    }
+}
+
+/**
+ * A `Menu` / `.contextMenu` popover in iOS 26's look: a rounded glass panel,
+ * rows of 17pt text with the symbol leading, checkmarks for pickers, and a
+ * thick gap between groups (`MenuItem.Divider`).
+ */
+@Composable
+fun IosMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    items: List<MenuItem>,
+    offset: DpOffset = DpOffset(0.dp, 0.dp),
+    alignment: Alignment = Alignment.TopStart,
+    width: Dp = 250.dp,
+) {
+    if (!expanded) return
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // The popup window is grown by `bleed` on every side so the panel's
+    // shadow fades out inside it instead of ending on a hard window edge.
+    val bleed = 40.dp
+    val dx = when (alignment) {
+        Alignment.TopEnd, Alignment.BottomEnd, Alignment.CenterEnd -> bleed
+        Alignment.TopStart, Alignment.BottomStart, Alignment.CenterStart -> -bleed
+        else -> 0.dp
+    }
+    Popup(
+        alignment = alignment,
+        offset = with(density) { androidx.compose.ui.unit.IntOffset((offset.x + dx).roundToPx(), (offset.y - bleed).roundToPx()) },
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true, clippingEnabled = false),
+    ) {
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        Box(Modifier.padding(bleed)) {
+        AnimatedVisibility(
+            shown,
+            enter = fadeIn(tween(120)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.6f,
+                transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, 0f) else TransformOrigin(0f, 0f)),
+            exit = fadeOut(tween(100)),
+        ) {
+            val dark = LocalDark.current
+            // The open submenu, if any: iOS 26 expands it inside the same
+            // panel, the parent row on top as its header (tap to go back).
+            var open by remember { mutableStateOf<MenuItem?>(null) }
+            Column(
+                Modifier.width(width)
+                    .shadow(24.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.98f) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
+                    .animateContentSize(iosSpring(0.3, 0.9))
+                    .padding(vertical = 8.dp),
+            ) {
+                androidx.compose.animation.AnimatedContent(
+                    open,
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+                    label = "submenu",
+                ) { sub ->
+                    Column {
+                        if (sub != null) {
+                            MenuRow(sub, Sys.label, bold = true, trailing = "chevron.down") { open = null }
+                            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp).background(Sys.label.copy(alpha = 0.05f)))
+                        }
+                        (sub?.children ?: items).forEach { item ->
+                            when {
+                                item === MenuItem.Divider ->
+                                    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).height(0.5.dp).background(Sys.separator))
+                                item.header ->
+                                    T(item.title, IosFont.footnote, Sys.secondaryLabel, Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 4.dp), maxLines = 1)
+                                else -> {
+                                    val color = when {
+                                        !item.enabled -> Sys.tertiaryLabel
+                                        item.destructive -> Sys.red
+                                        else -> Sys.label
+                                    }
+                                    MenuRow(item, color, trailing = if (item.children != null) "chevron.right" else null) {
+                                        if (item.children != null) open = item else { onDismiss(); item.action() }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, trailing: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            .pressableRow(item.enabled) { onClick() }
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(30.dp)) {
+            when {
+                item.checked -> Sym("checkmark", 15.dp, color)
+                item.symbol != null -> Sym(item.symbol, 16.dp, color)
+                item.icon != null -> item.icon.invoke(color)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            T(item.title, if (bold) IosFont.body.semibold else IosFont.body, color, maxLines = 1)
+            if (item.subtitle != null) T(item.subtitle, IosFont.footnote, Sys.secondaryLabel, maxLines = 2)
+        }
+        if (trailing != null) Sym(trailing, IosFont.footnote.semibold, Sys.secondaryLabel)
+    }
+}
+
+// MARK: - Sheet
+
+/**
+ * `.sheet` with `.presentationDetents`: the iOS 26 floating sheet, inset
+ * from the screen edges at medium height and full-bleed at large, with the
+ * grabber when `grabber` is set.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IosSheet(
+    onDismiss: () -> Unit,
+    state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    background: Color = Theme.Surface.background,
+    grabber: Boolean = true,
+    medium: Boolean = false,
+    /** `[.medium, .large]`: pass with a state that keeps its partial detent. */
+    twoDetents: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // `.presentationDetents([.medium, …])` floats: measured on iOS 26, 8pt
+    // in from the sides and bottom, every corner rounded, and 51.6% of the
+    // screen tall whatever the content (a short list leaves room below).
+    val window = LocalWindowInfo.current.containerSize
+    val mediumHeight = with(LocalDensity.current) { (window.height * 0.516f).toDp() }
+    // A [.medium, .large] sheet floats the same way while it rests at
+    // medium, and docks edge to edge once pulled up to large. M3 lays such a
+    // sheet out at full height and slides it partly off the screen, so the
+    // card is drawn here: the sheet's own surface is clear, and the
+    // background (and content) is clipped to the part on screen, 8pt short
+    // of the bottom, every corner rounded.
+    // Not `state.hasPartiallyExpandedState`: M3 only knows that after layout,
+    // and a short sheet laid out docked never gains the partial anchor.
+    val twoDetent = !medium && twoDetents
+    val floating = twoDetent && state.targetValue != SheetValue.Expanded
+    val inset by animateDpAsState(if (floating) 8.dp else 0.dp, label = "sheet-inset")
+    val bottomCorner by animateDpAsState(if (floating) 38.dp else 0.dp, label = "sheet-corner")
+    val density = LocalDensity.current
+    val dark = LocalDark.current
+    // Floating, the card is glass over the dimmed page: measured on iOS 26
+    // (235,235,236) light, (35,36,38) dark; docked it is the sheet's own colour.
+    val cardFill by animateColorAsState(
+        if (floating) (if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)) else background, label = "sheet-fill",
+    )
+    // M3 rests a partial sheet with half its height showing; iOS's medium
+    // card is 51.6% of the screen, 8pt off the bottom. `partialTop` is where
+    // M3 put the card's top (window px, before any lift), measured once it
+    // settles; the lift raises it to iOS's spot, scaled with the inset so it
+    // melts away as the sheet docks.
+    val partialTop = remember { mutableFloatStateOf(Float.NaN) }
+    val lift: () -> Float = {
+        val want = window.height * (1f - 0.516f) - with(density) { 8.dp.toPx() }
+        val p = partialTop.floatValue
+        if (p.isNaN()) 0f else (p - want).coerceAtLeast(0f) * (inset / 8.dp)
+    }
+    val grabberView: @Composable () -> Unit = {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(top = 5.dp, bottom = 4.dp).size(36.dp, 5.dp).clip(CircleShape).background(Sys.tertiaryLabel))
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        // The large detent stops at the status bar, like iOS (measured: the
+        // sheet's top edge sits on the safe-area top).
+        modifier = if (medium) Modifier.statusBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+        else Modifier.statusBarsPadding().padding(horizontal = inset)
+            .then(if (twoDetent) Modifier.offset { IntOffset(0, -lift().roundToInt()) } else Modifier),
+        sheetState = state,
+        shape = if (medium) RoundedCornerShape(38.dp) else if (twoDetent) RectangleShape else RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
+        containerColor = if (twoDetent) Color.Transparent else background,
+        contentColor = Sys.label,
+        // Measured on iOS 26: white dims to ~204 (20%); #282C34 to (21,23,27), ~48%.
+        scrimColor = Color.Black.copy(alpha = if (LocalDark.current) 0.48f else 0.2f),
+        tonalElevation = 0.dp,
+        dragHandle = if (grabber && !twoDetent) ({ grabberView() }) else null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    ) {
+        val column = this
+        // The sheet is its own window: glass here must not sample the page
+        // under it (dark buttons came out lifted to (55,61,72) against iOS's
+        // (42,47,57) from the chat behind showing through). Without a blur
+        // source the chrome takes its plain glass fill, which is what iOS
+        // shows over the sheet's flat background.
+        CompositionLocalProvider(
+            LocalSheetToolbarInset provides if (grabber) 0.dp else 11.dp,
+            LocalHaze provides null,
+            LocalSheetGlass provides if (floating) SheetGlass(true, cardFill, lightChrome = Color(0xFFE7E7E7)) else SheetGlass(medium, background),
+            // On the floating glass card, inset-grouped rows are a grey film
+            // rather than white cells: measured (207–217) light, (50,51,53) dark.
+            LocalSectionFill provides if (floating) (if (dark) Color(0xFF323335) else Color(0xFFD6D6D6)) else LocalSectionFill.current,
+        ) {
+            // The fixed height goes on the content: on the sheet itself it
+            // broke the anchors and the sheet sat at the top of the screen.
+            if (medium) Column(Modifier.height(mediumHeight - if (grabber) 14.dp else 0.dp)) { content() }
+            else if (twoDetent) {
+                val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                val windowHeight = window.height.toFloat()
+                Column(
+                    Modifier.onPlaced { placed[0] = it }.drawWithContent {
+                        // Reading the offset subscribes this draw to the drag.
+                        runCatching { state.requireOffset() }
+                        val top = placed[0]?.takeIf { it.isAttached }?.positionInWindow()?.y ?: 0f
+                        if (state.currentValue == SheetValue.PartiallyExpanded && state.targetValue == SheetValue.PartiallyExpanded && partialTop.floatValue.isNaN()) {
+                            partialTop.floatValue = top + lift()
+                        }
+                        val shown = (windowHeight - top - inset.toPx()).coerceAtLeast(0f)
+                        val card = Size(size.width, minOf(size.height, shown))
+                        val outline = RoundedCornerShape(38.dp, 38.dp, bottomCorner, bottomCorner).createOutline(card, layoutDirection, this)
+                        val path = Path().apply { addOutline(outline) }
+                        clipPath(path) {
+                            drawRect(cardFill)
+                            this@drawWithContent.drawContent()
+                            // Dark glass has a 1pt light rim (measured (78,81,89)
+                            // at the edge); it fades as the card docks.
+                            if (dark && inset > 0.dp) drawPath(path, Color(0xFF4A4D55).copy(alpha = inset / 8.dp), style = Stroke(2.dp.toPx()))
+                        }
+                    }
+                        // A short list still rests at iOS's medium height (empty
+                        // below), and keeps M3's partial detent, which it drops
+                        // for a sheet under half the screen.
+                        .heightIn(min = mediumHeight + 16.dp),
+                ) {
+                    if (grabber) grabberView()
+                    content()
+                }
+            }
+            else column.content()
+        }
+    }
+}
+
+/** A full-screen cover: slides up over everything, back closes it. */
+@Composable
+fun FullScreenCover(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (!visible) return
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BackHandler(onBack = onDismiss)
+        // Its own window, like a sheet: no blurring of the page underneath.
+        CompositionLocalProvider(LocalHaze provides null) { Box(Modifier.fillMaxSize()) { content() } }
+    }
+}
+
+// MARK: - ContentUnavailableView
+
+@Composable
+fun ContentUnavailable(
+    title: String,
+    symbol: String? = null,
+    description: String? = null,
+    modifier: Modifier = Modifier,
+    actions: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (symbol != null) {
+            Sym(symbol, 46.dp, Sys.secondaryLabel)
+            Spacer(Modifier.height(12.dp))
+        }
+        T(title, IosFont.title2.bold, Sys.label, align = TextAlign.Center)
+        if (description != null) {
+            // Measured: the description takes RootView's foreground, not
+            // secondaryLabel; 28pt from title top to description top.
+            Spacer(Modifier.height(2.dp))
+            T(description, IosFont.subheadline.copy(lineHeight = 20.sp), Theme.Text.primary, align = TextAlign.Center)
+        }
+        if (actions != null) {
+            Spacer(Modifier.height(20.dp))
+            actions()
+        }
+    }
+}
+
+// MARK: - Buttons
+
+/** `.buttonStyle(.borderedProminent)`: accent fill, the inherited foreground. */
+@Composable
+fun ProminentButton(
+    modifier: Modifier = Modifier,
+    radius: Dp = 14.dp,
+    height: Dp = 50.dp,
+    enabled: Boolean = true,
+    color: Color = Theme.accent,
+    padding: Dp = 16.dp,
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier.height(height).clip(RoundedCornerShape(radius)).background(if (enabled) color else Sys.fill)
+            .pressable(enabled) { onClick() }.padding(horizontal = padding),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // RootView sets `.foregroundStyle(Theme.Text.primary)` and the
+        // prominent style keeps it: #1A1A1A on the teal in light mode.
+        CompositionLocalProvider(LocalContentColor provides if (enabled) Theme.Text.primary else Sys.tertiaryLabel) { content() }
+    }
+}
+
+/** `.buttonStyle(.bordered)`: a tinted fill at low opacity. */
+@Composable
+fun BorderedButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    tint: Color = Theme.accent,
+    /** The title's colour: the tint, unless the view inherits a foreground (RootView's). */
+    label: Color = tint,
+    fill: Float = 0.15f,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier.clip(CircleShape).background(tint.copy(alpha = fill)).pressable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) { T(text, IosFont.subheadline.medium, label) }
+}
+
+/** `Label(title, systemImage:)`: symbol then text, 8pt apart. */
+@Composable
+fun IosLabel(text: String, symbol: String, style: TextStyle = IosFont.body, color: Color = Color.Unspecified) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Sym(symbol, style, color)
+        T(text, style, color, maxLines = 1)
+    }
+}
+
+/** A 1px hairline (`Divider()`). */
+@Composable
+fun Hairline(modifier: Modifier = Modifier, color: Color = Sys.separator) =
+    Box(modifier.fillMaxWidth().height(0.5.dp).background(color))
+
+/**
+ * A plain `List` row separator on iOS 26: a full point thick but faint
+ * (measured #E8E8E8 on white), inset to the row's leading and trailing
+ * content edges.
+ */
+@Composable
+fun ListSeparator(modifier: Modifier = Modifier) =
+    Box(modifier.fillMaxWidth().height(1.dp).background(if (LocalDark.current) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.09f)))
+
+/**
+ * The chevron a `NavigationLink` adds to a List row: 7.3×11.7pt, a 1.9pt
+ * round-capped stroke in tertiaryLabel, 2pt inside the trailing inset.
+ */
+@Composable
+fun DisclosureChevron(modifier: Modifier = Modifier, color: Color = Sys.tertiaryLabel) {
+    androidx.compose.foundation.Canvas(modifier.padding(end = 2.dp).size(width = 7.3.dp, height = 11.7.dp)) {
+        val w = 1.9.dp.toPx()
+        val h = w / 2
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(h, h); lineTo(size.width - h, size.height / 2); lineTo(h, size.height - h)
+        }
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    }
+}
+
+
+// MARK: - Bottom safe area
+
+/**
+ * iOS's bottom safe area on a Face ID iPhone is 34pt (the home indicator);
+ * Android's gesture bar reserves 24dp. Chrome pinned to the bottom (the
+ * composer, the desktop key bar, sheet lists) sits on iOS's 34pt, or on the
+ * real inset when that is larger (three-button navigation). Keyboard insets
+ * still win: an `imePadding()` before or after consumes this one.
+ */
+val iosBottomInsets: androidx.compose.foundation.layout.WindowInsets
+    @Composable get() = androidx.compose.foundation.layout.WindowInsets.navigationBars
+        .union(androidx.compose.foundation.layout.WindowInsets(bottom = 34.dp))
+
+fun Modifier.iosBottomSafeArea(): Modifier = composed { this.windowInsetsPadding(iosBottomInsets) }
+
+/** The same inset as a value, for content padding. */
+val iosBottomInset: androidx.compose.ui.unit.Dp
+    @Composable get() = iosBottomInsets.asPaddingValues().calculateBottomPadding()

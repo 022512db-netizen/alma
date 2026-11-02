@@ -1,0 +1,11 @@
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+captures/
+
+# Fetched by app/build.gradle.kts
+app/libs/*.aar
+app/libs/*.part

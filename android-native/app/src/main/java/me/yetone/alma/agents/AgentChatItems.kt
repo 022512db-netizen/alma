@@ -1,0 +1,715 @@
+// One entry of an agent's transcript: the user's message, the agent's
+// reply, its thinking, a tool call, or a notice such as a slash command.
+// Port of Agents/AgentChatItems.swift.
+
+package me.yetone.alma.agents
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.design.*
+import me.yetone.alma.chat.MessageContextMenu
+import me.yetone.alma.chat.MessageMenu
+import me.yetone.alma.chat.MessagePreview
+import me.yetone.alma.chat.SelectTextSheet
+import me.yetone.alma.chat.copyToClipboard
+import me.yetone.alma.chat.longPressMenu
+import me.yetone.alma.chat.shimmer
+import me.yetone.alma.markdown.CodeBlockView
+import me.yetone.alma.markdown.LinkedText
+import me.yetone.alma.markdown.LocalMarkdownSelectable
+import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.RemoteImage
+
+@Composable
+fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
+    when (item.kind) {
+        HerdrChatItem.Kind.User -> UserBubble(item)
+        HerdrChatItem.Kind.Assistant -> AssistantText(item.text ?: "")
+        HerdrChatItem.Kind.Thinking -> ThinkingView(item.text ?: "")
+        HerdrChatItem.Kind.Tool -> item.tool?.let { AgentToolCard(it) }
+        HerdrChatItem.Kind.Notice -> NoticeView(item, run)
+        HerdrChatItem.Kind.Recap -> RecapView(item.text ?: "")
+        HerdrChatItem.Kind.Teammate -> TeammateView(item)
+    }
+}
+
+/** One row of the transcript: a message, or the run of tool calls and
+ *  thinking between two messages. `run`: which time this row's slash
+ *  command came round (iOS keeps CommandRuns in the environment; the pane
+ *  groups every item it has loaded in one pass, so it is counted here). */
+class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
+    val id: String get() = items[0].id
+    val isSteps: Boolean get() = items[0].isStep
+
+    companion object {
+        fun grouping(items: Iterable<HerdrChatItem>): List<AgentChatGroup> {
+            val out = ArrayList<MutableList<HerdrChatItem>>()
+            for (item in items) {
+                val last = out.lastOrNull()
+                if (item.isStep && last != null && last[0].isStep) last.add(item)
+                else out.add(mutableListOf(item))
+            }
+            val runs = CommandRuns.of(out.flatten())
+            return out.map { AgentChatGroup(it, runs[it[0].id] ?: 1) }
+        }
+    }
+}
+
+@Composable
+fun AgentChatGroupView(group: AgentChatGroup) {
+    if (group.isSteps) AgentStepsGroup(group.items) else AgentChatItemView(group.items[0], group.run)
+}
+
+/** The disclosure chevron: turns a quarter when open. */
+@Composable
+private fun Chevron(open: Boolean, tint: Color) {
+    val angle by animateFloatAsState(if (open) 90f else 0f, Motion.snappy(), label = "chevron")
+    Sym("chevron.right", IosFont.caption2.semibold, tint, Modifier.rotate(angle))
+}
+
+/** A run of tool calls and thinking, folded to one quiet line ("Ran 4
+ *  commands, edited 2 files"); open, it shows each call as before. The
+ *  desktop's StepsGroup. */
+@Composable
+private fun AgentStepsGroup(items: List<HerdrChatItem>) {
+    var open by remember { mutableStateOf(false) }
+    val tools = items.mapNotNull { it.tool }
+    if (tools.isEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            items.forEach { key(it.id) { AgentChatItemView(it) } }
+        }
+        return
+    }
+    val running = tools.firstOrNull { !it.done }
+    val images = tools.flatMap { it.resultImages }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.clickable(remember { MutableInteractionSource() }, null) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (running != null) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
+            T(
+                running?.let { it.summary ?: it.name } ?: StepsSummary.summary(tools),
+                IosFont.footnote,
+                Theme.Text.secondary,
+                Modifier.weight(1f, fill = false).shimmer(running != null),
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+            if (running == null && tools.any { it.isError }) Sym("exclamationmark.circle", IosFont.caption, Theme.Text.secondary)
+            Chevron(open, Theme.Text.secondary)
+        }
+        AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+            Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEach { key(it.id) { AgentChatItemView(it) } }
+            }
+        }
+        if (!open && images.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+            }
+        }
+    }
+}
+
+private object StepsSummary {
+    enum class Kind { Command, Edit, Read, Search, Web, Agent, Other }
+
+    fun kind(name: String): Kind = when (name.lowercase()) {
+        "bash", "bashoutput", "shell", "exec_command", "local_shell" -> Kind.Command
+        "edit", "multiedit", "write", "notebookedit", "apply_patch" -> Kind.Edit
+        "read", "view", "read_file" -> Kind.Read
+        "grep", "glob", "ls", "find", "search" -> Kind.Search
+        "webfetch", "websearch", "web_search" -> Kind.Web
+        "task", "agent" -> Kind.Agent
+        else -> Kind.Other
+    }
+
+    fun phrase(kind: Kind, n: Int): String {
+        val s = if (n == 1) "" else "s"
+        return when (kind) {
+            Kind.Command -> "ran $n command$s"
+            Kind.Edit -> "edited $n file$s"
+            Kind.Read -> "read $n file$s"
+            Kind.Search -> if (n == 1) "searched once" else "searched $n times"
+            Kind.Web -> "looked up $n page$s"
+            Kind.Agent -> "ran $n subagent$s"
+            Kind.Other -> "$n other step$s"
+        }
+    }
+
+    /** What a run of tool calls did, in a line; a file edited twice counts once. */
+    fun summary(tools: List<HerdrToolCall>): String {
+        val counts = HashMap<Kind, Int>()
+        val files = HashSet<String>()
+        for (tool in tools) {
+            val kind = kind(tool.name)
+            if (kind == Kind.Edit) {
+                val path = tool.string("file_path") ?: tool.string("path")
+                if (path != null && !files.add(path)) continue
+            }
+            counts[kind] = (counts[kind] ?: 0) + 1
+        }
+        val line = Kind.entries.mapNotNull { k -> counts[k]?.let { phrase(k, it) } }.joinToString(", ")
+        return line.take(1).uppercase() + line.drop(1)
+    }
+}
+
+val HerdrChatItem.isStep: Boolean get() = kind == HerdrChatItem.Kind.Tool || kind == HerdrChatItem.Kind.Thinking
+
+/** The row's images in the order it shows them, for paging in the lightbox. */
+val HerdrChatItem.imageURLs: List<String>
+    get() {
+        val paths: List<String> = when (kind) {
+            HerdrChatItem.Kind.User -> images.map { it.url } + HerdrMedia.imagePaths(text ?: "")
+            HerdrChatItem.Kind.Assistant -> HerdrMedia.imagePaths(text ?: "")
+            HerdrChatItem.Kind.Tool -> tool?.resultImages?.map { it.url } ?: emptyList()
+            HerdrChatItem.Kind.Thinking, HerdrChatItem.Kind.Notice,
+            HerdrChatItem.Kind.Recap, HerdrChatItem.Kind.Teammate -> emptyList()
+        }
+        return paths.map { HerdrMedia.url(it) }
+    }
+
+@Composable
+private fun AssistantText(text: String) {
+    var menu by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val items = MessageMenu(text) { selecting = true }
+    // A long press is the message's menu (Copy, Select Text, Share), so the
+    // markdown hosts no selection of its own; Select Text picks any part.
+    CompositionLocalProvider(LocalMarkdownSelectable provides false) {
+        Column(Modifier.fillMaxWidth().longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MarkdownText(text)
+            HerdrMedia.imagePaths(text).forEach { key(it) { RemoteImage(HerdrMedia.url(it)) } }
+        }
+    }
+    if (menu) {
+        MessageContextMenu(items, alignEnd = false, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
+    }
+    if (selecting) SelectTextSheet(text) { selecting = false }
+}
+
+@Composable
+private fun UserBubble(item: HerdrChatItem) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        // At most the width left after 48pt (a weighted Spacer is measured
+        // last and would get nothing).
+        Spacer(Modifier.width(48.dp))
+        Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item.images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 220.dp) } }
+            HerdrMedia.imagePaths(item.text ?: "").forEach { key(it) { RemoteImage(HerdrMedia.url(it), 220.dp) } }
+            val text = item.text
+            if (!text.isNullOrEmpty()) {
+                var menu by remember { mutableStateOf(false) }
+                var selecting by remember { mutableStateOf(false) }
+                val items = MessageMenu(text) { selecting = true }
+                // Links drawn in the bubble's own colour, underlined, behind
+                // their site's favicon: the accent is lost on the bubble.
+                LinkedText(
+                    text,
+                    IosFont.message,
+                    Theme.Bubble.userText,
+                    Modifier.longPressMenu { menu = true }
+                        .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+                if (menu) {
+                    MessageContextMenu(items, alignEnd = true, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
+                }
+                if (selecting) SelectTextSheet(text) { selecting = false }
+            }
+            if (item.queued) {
+                Row(
+                    Modifier.semantics(mergeDescendants = true) { contentDescription = "Sent while the agent was working" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Sym("text.line.first.and.arrowtriangle.forward", IosFont.caption2, Theme.Text.tertiary)
+                    T("Sent while working", IosFont.caption2, Theme.Text.tertiary)
+                }
+            }
+        }
+    }
+}
+
+/** Messages waiting for the agent to finish its turn, stacked above the
+ *  composer the way Claude Code shows them under its prompt. */
+@Composable
+fun AgentQueuedStack(queued: List<HerdrQueuedMessage>) {
+    // A removed message stays on screen while it scales away.
+    var shown by remember { mutableStateOf(queued) }
+    val live = queued.map { it.id }.toSet()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(queued) {
+        val gone = shown.filter { it.id !in live }
+        val merged = ArrayList(queued)
+        gone.forEach { g -> merged.add(minOf(shown.indexOf(g), merged.size), g) }
+        shown = merged
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(start = 48.dp).animateContentSize(Motion.settleSize),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Sym("clock", IosFont.caption.medium, Theme.Text.secondary)
+            T(if (queued.size == 1) "Queued" else "${queued.size} queued", IosFont.caption.medium, Theme.Text.secondary)
+        }
+        shown.forEach { q ->
+            key(q.id) {
+                val state = remember { MutableTransitionState(false) }
+                state.targetState = q.id in live
+                if (state.currentState || state.targetState || !state.isIdle) {
+                    AnimatedVisibility(
+                        state,
+                        enter = slideInVertically(Motion.snappyOffset) { with(density) { 10.dp.roundToPx() } } + fadeIn(Motion.snappy()),
+                        exit = scaleOut(Motion.snappy(), 0.9f, TransformOrigin(1f, 1f)) + fadeOut(Motion.snappy()),
+                    ) {
+                        T(
+                            AgentQueued.display(q.text),
+                            IosFont.subheadline,
+                            Theme.Text.secondary,
+                            Modifier.floatingChrome(RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (state.isIdle && !state.currentState && q.id !in live) {
+                    LaunchedEffect(Unit) { shown = shown.filter { it.id != q.id } }
+                }
+            }
+        }
+    }
+}
+
+object AgentQueued {
+    private val pasted = Regex("</?pasted_content[^>]*>")
+
+    /** A paste goes into the queue wrapped in tags; show what was pasted. */
+    fun display(text: String): String = text.replace(pasted, "").trim()
+}
+
+@Composable
+private fun ThinkingView(text: String) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.clickable(remember { MutableInteractionSource() }, null) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            T("Thinking", IosFont.footnote, Theme.Text.secondary)
+            Chevron(open, Theme.Text.secondary)
+        }
+        if (open) {
+            val bar = Theme.Surface.separator
+            SelectionContainer {
+                T(
+                    text,
+                    IosFont.footnote.italic,
+                    Theme.Text.secondary,
+                    Modifier.drawBehind { drawRect(bar, Offset.Zero, androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
+                        .padding(start = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoticeView(item: HerdrChatItem, run: Int) {
+    val text = (item.text ?: "").trim()
+    val command = SlashCommand.parse(text)
+    if (command != null) {
+        if (run > 1) CommandRerunLine(command, run, item.time) else CommandCard(command, item.time)
+        return
+    }
+    // A capsule only suits one line: a wrapped notice in one turns into a
+    // lozenge with a huge radius.
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        T(
+            text,
+            IosFont.caption,
+            Theme.Text.secondary,
+            Modifier.background(Theme.Surface.code, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A slash command the user ran: `/loop every 10m check Slack`. */
+class SlashCommand private constructor(val text: String, val name: String, val args: String) {
+    val symbol: String get() = if (name == "/loop") "infinity" else "command"
+    val kind: String? get() = if (name == "/loop") "Recurring" else null
+
+    companion object {
+        private val pattern = Regex("""^(/[A-Za-z][\w:.\-]*)(?:\s+([\s\S]*))?$""")
+
+        fun parse(text: String): SlashCommand? {
+            val m = pattern.matchEntire(text) ?: return null
+            return SlashCommand(text, m.groupValues[1], m.groupValues[2].trim())
+        }
+    }
+}
+
+/** How many times each slash command had run, by item id. A command that
+ *  comes back word for word (a /loop firing every ten minutes) is shown
+ *  whole the first time and as one line after that. */
+object CommandRuns {
+    fun of(items: Iterable<HerdrChatItem>): Map<String, Int> {
+        val seen = HashMap<String, Int>()
+        val run = HashMap<String, Int>()
+        for (item in items) {
+            if (item.kind != HerdrChatItem.Kind.Notice) continue
+            val text = item.text?.trim() ?: continue
+            if (SlashCommand.parse(text) == null) continue
+            val n = (seen[text] ?: 0) + 1
+            seen[text] = n
+            run[item.id] = n
+        }
+        return run
+    }
+}
+
+private val shortTime = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+
+private fun java.time.Instant.shortTime(): String = shortTime.format(atZone(java.time.ZoneId.systemDefault()))
+
+/** The first run of a command: its name and time over the first two lines
+ *  of what it asked; tap for the rest. */
+@Composable
+private fun CommandCard(command: SlashCommand, time: java.time.Instant?, initiallyOpen: Boolean = false) {
+    var open by remember { mutableStateOf(initiallyOpen) }
+    var menu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shape = RoundedCornerShape(16.dp)
+    val hasArgs = command.args.isNotEmpty()
+    val angle by animateFloatAsState(if (open) 180f else 0f, Motion.snappy(), label = "command-chevron")
+    val card: @Composable (Modifier) -> Unit = { m ->
+        Column(
+            m.fillMaxWidth()
+                .softShadow(shape, 0.18f, 8.dp, 4.dp)
+                .background(Theme.Surface.card, shape)
+                .border(0.5.dp, Color.White.copy(alpha = 0.07f), shape)
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 13.dp)
+                .animateContentSize(Motion.settleSize),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // A bare glyph in the card's own grey: a coloured tile here
+                // read as a badge that belonged to something else.
+                Sym(command.symbol, sysFont(13, androidx.compose.ui.text.font.FontWeight.Medium), Theme.Text.secondary)
+                T(command.name, IosFont.subheadline.monospaced.semibold, Theme.Text.primary, maxLines = 1)
+                command.kind?.let { T(it, IosFont.caption, Theme.Text.secondary, maxLines = 1) }
+                Spacer(Modifier.weight(1f).widthIn(min = 4.dp))
+                time?.let { T(it.shortTime(), IosFont.caption, Theme.Text.secondary, maxLines = 1) }
+                if (hasArgs) Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.secondary, Modifier.rotate(angle))
+            }
+            if (hasArgs) {
+                T(
+                    command.args,
+                    IosFont.subheadline,
+                    Theme.Text.secondary,
+                    Modifier.fillMaxWidth(),
+                    maxLines = if (open) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    card(
+        Modifier.longPressMenu { menu = true }
+            .clickable(remember { MutableInteractionSource() }, null, enabled = hasArgs) { open = !open },
+    )
+    if (menu) {
+        MessageContextMenu(
+            listOf(MenuItem("Copy", "doc.on.doc") { copyToClipboard(context, command.text) }),
+            alignEnd = false,
+            onDismiss = { menu = false },
+        ) { card(Modifier) }
+    }
+}
+
+/** A later run of the same command: one quiet line; tap it for the
+ *  command in full. */
+@Composable
+private fun CommandRerunLine(command: SlashCommand, run: Int, time: java.time.Instant?) {
+    var open by remember { mutableStateOf(false) }
+    val angle by animateFloatAsState(if (open) 180f else 0f, Motion.snappy(), label = "rerun-chevron")
+    Column(
+        Modifier.fillMaxWidth().animateContentSize(Motion.settleSize),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.clip(androidx.compose.foundation.shape.CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null) { open = !open }
+                .semantics(mergeDescendants = true) {}
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Sym(command.symbol, IosFont.caption2.semibold, Theme.Text.secondary)
+            T(command.name, IosFont.caption.monospaced.semibold, Theme.Text.primary.copy(alpha = 0.75f), maxLines = 1)
+            T(time?.let { "run $run · ${it.shortTime()}" } ?: "run $run", IosFont.caption, Theme.Text.secondary, maxLines = 1)
+            Sym("chevron.down", sysFont(8, androidx.compose.ui.text.font.FontWeight.Bold), Theme.Text.secondary, Modifier.rotate(angle))
+        }
+        AnimatedVisibility(
+            open,
+            enter = fadeIn(Motion.snappy()) + androidx.compose.animation.scaleIn(Motion.snappy(), 0.97f, TransformOrigin(0.5f, 0f)),
+            exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), 0.97f, TransformOrigin(0.5f, 0f)),
+        ) {
+            CommandCard(command, time, initiallyOpen = true)
+        }
+    }
+}
+
+/** Claude Code's recap of an idle session: where things stand and what's next. */
+@Composable
+private fun RecapView(text: String) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Theme.Surface.code, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Sym("clock.arrow.circlepath", IosFont.caption.medium, Theme.Text.secondary)
+            T("Recap", IosFont.caption.medium, Theme.Text.secondary)
+        }
+        MarkdownText(text.trim())
+    }
+}
+
+/** A message an agent-teams teammate sent to this session: one line until
+ *  tapped, as Claude Code's own view shows it. */
+@Composable
+private fun TeammateView(item: HerdrChatItem) {
+    var open by remember { mutableStateOf(false) }
+    val text = (item.text ?: "").trim()
+    val preview = item.summary?.trim()?.takeIf { it.isNotEmpty() } ?: text.lineSequence().firstOrNull().orEmpty()
+    Column(
+        Modifier.fillMaxWidth().background(Theme.Surface.code, RoundedCornerShape(12.dp)).animateContentSize(Motion.settleSize),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(remember { MutableInteractionSource() }, null) { open = !open }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Sym("bubble.left", IosFont.caption, Theme.Text.secondary)
+            T("Message from @${item.from ?: "?"}", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+            T(if (open) "" else preview, IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Chevron(open, Theme.Text.secondary)
+        }
+        if (open) {
+            Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { MarkdownText(text) }
+        }
+    }
+}
+
+/** A tool call and its result, folded to one line until tapped. */
+@Composable
+fun AgentToolCard(tool: HerdrToolCall) {
+    val paneID = LocalHerdrPaneID.current
+    var open by remember { mutableStateOf(false) }
+    var showSubagent by remember { mutableStateOf(false) }
+    /** A subagent opens its own transcript rather than unfolding its prompt. */
+    val subagentPane = if (tool.name == "Agent" || tool.name == "Task") paneID else null
+    val shape = RoundedCornerShape(Theme.Radius.code)
+
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Theme.Surface.code.copy(alpha = Theme.Surface.code.alpha * 0.6f), shape)
+            .border(0.5.dp, if (tool.isError) Theme.Text.destructive.copy(alpha = 0.35f) else Theme.Surface.separator, shape),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    if (subagentPane != null) showSubagent = true else open = !open
+                }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
+                Sym(toolIcon(tool.name), IosFont.footnote.medium, Theme.Text.secondary)
+            }
+            T(tool.name, IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+            T(tool.summary ?: "", IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            when {
+                !tool.done -> Spinner(SpinnerSize.mini, Sys.secondaryLabel)
+                tool.isError -> Sym("exclamationmark.circle", IosFont.footnote, Theme.Text.destructive)
+                else -> Sym("checkmark", IosFont.caption.semibold, Theme.Text.tertiary)
+            }
+        }
+        AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+            Column {
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Theme.Surface.separator))
+                ToolDetail(tool, Modifier.padding(12.dp))
+            }
+        }
+        if (tool.resultImages.isNotEmpty()) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                tool.resultImages.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+            }
+        }
+    }
+    if (showSubagent && subagentPane != null) {
+        AgentSubagentSheet(subagentPane, tool) { showSubagent = false }
+    }
+}
+
+private fun toolIcon(name: String): String = when (name) {
+    "Bash", "BashOutput" -> "terminal"
+    "Read" -> "doc.text"
+    "Write" -> "square.and.pencil"
+    "Edit", "MultiEdit", "NotebookEdit" -> "pencil.line"
+    "Grep", "Glob" -> "magnifyingglass"
+    "WebFetch", "WebSearch" -> "globe"
+    "Task", "Agent" -> "person.2"
+    "TodoWrite" -> "checklist"
+    else -> if (name.startsWith("mcp__")) "puzzlepiece.extension" else "wrench.and.screwdriver"
+}
+
+@Composable
+private fun ToolDetail(tool: HerdrToolCall, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (tool.name) {
+            "Bash" -> tool.string("command")?.let { CodeBlockView("```sh\n$it\n```") }
+            "Edit" -> EditDiff(tool.string("old_string") ?: "", tool.string("new_string") ?: "")
+            "MultiEdit" -> (tool.input["edits"]?.array ?: emptyList()).forEach { e ->
+                EditDiff(e["old_string"]?.string ?: "", e["new_string"]?.string ?: "")
+            }
+            "Write" -> tool.string("content")?.let { content ->
+                val ext = (tool.string("file_path") ?: "").let { p ->
+                    val last = lastPathComponent(p)
+                    val dot = last.lastIndexOf('.')
+                    if (dot > 0) last.substring(dot + 1) else ""
+                }
+                CodeBlockView("```$ext\n$content\n```")
+            }
+            "TodoWrite" -> TodoList(tool.input["todos"]?.array ?: emptyList())
+            else -> if (tool.input.isNotEmpty()) CodeBlockView("```json\n${JsonValue.Obj(tool.input).prettyText}\n```")
+        }
+        tool.string("file_path")?.let { path ->
+            SelectionContainer { T(path, IosFont.caption.monospaced, Theme.Text.secondary) }
+        }
+        val result = tool.result
+        if (!result.isNullOrEmpty() && tool.name != "TodoWrite") {
+            Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                SelectionContainer {
+                    T(result, terminalFace(12f), if (tool.isError) Theme.Text.destructive else Theme.Text.secondary, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+/** Removed lines in red, added lines in green, trimmed to what changed. */
+@Composable
+private fun EditDiff(old: String, new: String) {
+    val lines = remember(old, new) { EditDiffLines.diff(old, new) }
+    val minus = Color.Red.copy(alpha = 0.08f)
+    val plus = Color.Green.copy(alpha = 0.09f)
+    Box(Modifier.fillMaxWidth().background(Theme.Surface.code, RoundedCornerShape(8.dp))) {
+        Column(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp).width(IntrinsicSize.Max)) {
+            lines.forEach { line ->
+                T(
+                    line.prefix + line.text,
+                    IosFont.caption.monospaced,
+                    if (line.prefix == " ") Theme.Text.secondary else Theme.Text.primary,
+                    Modifier.fillMaxWidth()
+                        .background(if (line.prefix == "-") minus else if (line.prefix == "+") plus else Color.Transparent)
+                        .padding(horizontal = 8.dp),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private object EditDiffLines {
+    class Line(val prefix: String, val text: String)
+
+    /** A line diff with the common head and tail kept as context. */
+    fun diff(old: String, new: String): List<Line> {
+        val a = old.split("\n")
+        val b = new.split("\n")
+        var head = 0
+        while (head < a.size && head < b.size && a[head] == b[head]) head += 1
+        var tail = 0
+        while (tail < a.size - head && tail < b.size - head && a[a.size - 1 - tail] == b[b.size - 1 - tail]) tail += 1
+        val out = ArrayList<Line>()
+        out += a.subList(maxOf(0, head - 2), head).map { Line(" ", it) }
+        out += a.subList(head, a.size - tail).map { Line("-", it) }
+        out += b.subList(head, b.size - tail).map { Line("+", it) }
+        out += a.subList(a.size - tail, minOf(a.size, a.size - tail + 2)).map { Line(" ", it) }
+        return out
+    }
+}
+
+@Composable
+private fun TodoList(todos: List<JsonValue>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        todos.forEach { todo ->
+            val status = todo["status"]?.string ?: ""
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sym(
+                    when (status) {
+                        "completed" -> "checkmark.circle.fill"
+                        "in_progress" -> "circle.dotted.circle"
+                        else -> "circle"
+                    },
+                    IosFont.body,
+                    if (status == "in_progress") Theme.Text.primary else Theme.Text.secondary,
+                )
+                T(
+                    todo["content"]?.string ?: "",
+                    IosFont.footnote.copy(textDecoration = if (status == "completed") TextDecoration.LineThrough else null),
+                    if (status == "completed") Theme.Text.secondary else Theme.Text.primary,
+                )
+            }
+        }
+    }
+}

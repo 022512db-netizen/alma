@@ -1,0 +1,97 @@
+// REST calls behind the workspace panel. Paths are workspace-relative and
+// percent-encoded one segment at a time, the way the desktop client does.
+
+package me.yetone.alma.artifacts
+
+import me.yetone.alma.chat.Workspace
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.ApiError
+import me.yetone.alma.support.JsonValue
+
+/** `.urlPathAllowed` minus `/?#%`: unreserved plus the path sub-delims. */
+private const val PATH_ALLOWED = "-._~!$&'()*+,;=:@"
+
+fun AlmaApi.Companion.encodePath(relative: String): String =
+    relative.split('/').filter { it.isNotEmpty() }.joinToString("/") { seg ->
+        val sb = StringBuilder()
+        for (b in seg.toByteArray(Charsets.UTF_8)) {
+            val c = (b.toInt() and 0xFF)
+            val ch = c.toChar()
+            if (c < 0x80 && (ch.isLetterOrDigit() || PATH_ALLOWED.indexOf(ch) >= 0)) sb.append(ch)
+            else sb.append('%').append(String.format("%02X", c))
+        }
+        sb.toString()
+    }
+
+suspend fun AlmaApi.workspace(id: String): Workspace {
+    val r = check(backend.get("/api/workspaces/$id"))
+    return Workspace.from(r.json) ?: throw ApiError(r.status, "Bad workspace payload")
+}
+
+suspend fun AlmaApi.workspaceFiles(id: String, showHidden: Boolean): List<FileNode> {
+    val r = check(backend.get("/api/workspaces/$id/files?showHiddenFiles=$showHidden"))
+    // A body that is not {files: [...]} is a failure, not an empty project:
+    // reading it as [] showed "Empty folder" for a tree that never arrived.
+    val list = r.json?.get("files")?.array ?: throw ApiError(r.status, "Bad file list payload (${r.body.size} bytes)")
+    return FileNode.sorted(list.mapNotNull { FileNode.from(it) })
+}
+
+suspend fun AlmaApi.fileContent(workspaceId: String, path: String, maxBytes: Int = 400_000): FileContent {
+    val r = check(backend.get("/api/workspaces/$workspaceId/files/${AlmaApi.encodePath(path)}?maxBytes=$maxBytes"))
+    val j = r.json ?: throw ApiError(r.status, "Bad file payload")
+    return FileContent.from(j)
+}
+
+suspend fun AlmaApi.fileBytes(workspaceId: String, path: String): ByteArray =
+    check(backend.get("/api/workspaces/$workspaceId/files-binary/${AlmaApi.encodePath(path)}")).body
+
+suspend fun AlmaApi.threadFileWrites(threadId: String): List<FileWrite> {
+    val r = check(backend.get("/api/threads/$threadId/file-writes"))
+    return (r.json?.get("fileWrites")?.array ?: emptyList()).withIndex().mapNotNull { (i, j) -> FileWrite.from(j, i) }
+}
+
+suspend fun AlmaApi.threadDiffStats(threadId: String): DiffStats {
+    val r = check(backend.get("/api/threads/$threadId/diff-stats"))
+    val j = r.json ?: throw ApiError(r.status, "Bad stats payload")
+    return DiffStats.from(j)
+}
+
+// MARK: - Terminals (the Mac's PTYs for this thread; the phone mirrors them)
+
+data class TerminalSessionInfo(
+    val id: String,
+    val name: String,
+    val createdAt: String,
+    /** The Mac's grid; the phone lays its emulator out to the same size. */
+    val cols: Int,
+    val rows: Int,
+) {
+    companion object {
+        fun from(j: JsonValue): TerminalSessionInfo? {
+            val id = j["id"]?.string ?: return null
+            return TerminalSessionInfo(
+                id = id,
+                name = j["name"]?.string ?: "Terminal",
+                createdAt = j["createdAt"]?.string ?: "",
+                cols = maxOf(2, j["cols"]?.int ?: 80),
+                rows = maxOf(1, j["rows"]?.int ?: 24),
+            )
+        }
+    }
+}
+
+suspend fun AlmaApi.terminalSessions(threadId: String): List<TerminalSessionInfo> {
+    val r = check(backend.get("/api/terminal/sessions?threadId=$threadId"))
+    return (r.json?.get("sessions")?.array ?: emptyList()).mapNotNull { TerminalSessionInfo.from(it) }
+}
+
+/** Returns the new session's id. */
+suspend fun AlmaApi.createTerminal(workspaceId: String, threadId: String, name: String): String {
+    val body = JsonValue.of("workspaceId" to workspaceId, "threadId" to threadId, "name" to name)
+    val r = check(backend.post("/api/terminal/create", body))
+    return r.json?.get("sessionId")?.string ?: throw ApiError(r.status, "No session id")
+}
+
+suspend fun AlmaApi.killTerminal(id: String) {
+    check(backend.delete("/api/terminal/$id"))
+}

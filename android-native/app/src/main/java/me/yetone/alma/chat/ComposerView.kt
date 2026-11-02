@@ -1,0 +1,972 @@
+// One rounded field, a + for photos and files, and a round send/stop
+// button. Photos are downscaled and inlined as data URLs; other files are
+// inlined as-is (text-like ones become text on the Mac side).
+// Port of Chat/ComposerView.swift.
+
+package me.yetone.alma.chat
+
+import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.design.iosBottomInset
+import android.Manifest
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.artifacts.FileKind
+import me.yetone.alma.design.AlertButton
+import me.yetone.alma.design.FullScreenCover
+import me.yetone.alma.design.IosAlert
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.IosMenu
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.bold
+import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.semibold
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.Log
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** A pending attachment: a photo thumbnail or a document chip. */
+class ComposerAttachment(
+    val kind: Kind,
+    val dataURL: String,
+    val mediaType: String,
+    val filename: String,
+) {
+    sealed class Kind {
+        class Image(val bitmap: Bitmap) : Kind()
+        class File(val bytes: Int) : Kind()
+    }
+    val id: String = UUID.randomUUID().toString()
+}
+
+/**
+ * Files bigger than this stay on the phone; the relay is not a file
+ * transfer channel.
+ */
+private const val MAX_FILE_BYTES = 20 * 1024 * 1024
+
+/** A video rides in the message itself (ComposerView.swift's 15 MB). */
+private const val MAX_VIDEO_BYTES = 15 * 1024 * 1024
+
+/** Unsent attachments per thread, beside the text ComposerDrafts keeps, so
+ *  leaving the chat doesn't drop them. Held while the app runs (eeaf2a20). */
+private object KeptAttachments {
+    val byThread = mutableMapOf<String, List<ComposerAttachment>>()
+}
+
+@Composable
+fun ComposerView(model: ThreadModel) {
+    val app: AppModel = LocalApp.current ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+
+    var text by remember { mutableStateOf("") }
+    var attachments by remember { mutableStateOf<List<ComposerAttachment>>(emptyList()) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showCamera by remember { mutableStateOf(false) }
+    var attachError by remember { mutableStateOf<String?>(null) }
+    var dropTargeted by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    // `/` and `@` (see ComposerPickers.kt)
+    var trigger by remember { mutableStateOf<ComposerTrigger?>(null) }
+    // Start offset of an `@` run the reader closed or completed: it stays
+    // closed until a new `@` begins.
+    var dismissedAtStart by remember { mutableStateOf<Int?>(null) }
+    var tokens by remember { mutableStateOf<List<ComposerReferenceToken>>(emptyList()) }
+    var skills by remember { mutableStateOf<List<SkillInfo>?>(null) }
+    var prompts by remember { mutableStateOf<List<PromptInfo>?>(null) }
+    var kinds by remember { mutableStateOf<List<ReferenceKindInfo>>(emptyList()) }
+    var results by remember { mutableStateOf<List<ReferenceCandidate>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var searchTask by remember { mutableStateOf<Job?>(null) }
+    var catalogTask by remember { mutableStateOf<Job?>(null) }
+    var kindsTask by remember { mutableStateOf<Job?>(null) }
+
+    val canSend = text.trim().isNotEmpty() || attachments.isNotEmpty()
+    val currentModel = app.models.firstOrNull { it.id == (model.thread?.model ?: app.selectedModel) }
+    val hasVision = currentModel?.vision ?: true
+    // Where this thread's unsent text is kept; a new chat has none until its row exists.
+    val draftKey: String? = if (model.draftId == null || model.thread != null) model.threadId else null
+    // While a reply streams, an empty field offers Stop; typed text turns
+    // the button back into Send, which steers the running turn.
+    val showsStop = model.isGenerating && !canSend
+
+    // MARK: attachments
+
+    // Shrinks and encodes off the main thread: a full-size photo decoded,
+    // redrawn and base64'd on it would freeze the composer.
+    fun addImage(make: () -> ByteArray?) {
+        scope.launch {
+            val encoded = withContext(Dispatchers.Default) {
+                val jpeg = runCatching { make() }.getOrNull() ?: return@withContext null
+                val preview = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+                Triple(jpeg, "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP), preview)
+            }
+            if (encoded == null) {
+                attachError = "The photo couldn't be read."
+                return@launch
+            }
+            val (jpeg, dataURL, preview) = encoded
+            Log.view.debug("attached photo ${preview.width}×${preview.height} ${jpeg.size} bytes")
+            Haptics.selection()
+            val n = attachments.size + 1
+            attachments = attachments + ComposerAttachment(ComposerAttachment.Kind.Image(preview), dataURL, "image/jpeg", "photo-$n.jpg")
+        }
+    }
+
+    fun addData(data: ByteArray, filename: String) {
+        if (data.size > MAX_FILE_BYTES) {
+            attachError = "$filename is larger than 20 MB."
+            return
+        }
+        val mime = AttachmentImage.mimeType(filename)
+        if (mime.startsWith("image/") && AttachmentImage.isDecodable(data)) {
+            addImage { AttachmentImage.jpeg(data) }
+            return
+        }
+        Haptics.selection()
+        attachments = attachments + ComposerAttachment(
+            ComposerAttachment.Kind.File(data.size),
+            "data:$mime;base64," + Base64.encodeToString(data, Base64.NO_WRAP), mime, filename,
+        )
+    }
+
+    fun addFile(uri: Uri) {
+        val name = displayName(context, uri)
+        scope.launch {
+            val data = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            if (data == null) {
+                attachError = "$name couldn't be read."
+                return@launch
+            }
+            addData(data, name)
+        }
+    }
+
+    // A video rides in the message itself, so it goes small: 540p, and
+    // lower still when that is too big for the trip to the computer.
+    fun addVideo(uri: Uri) {
+        scope.launch {
+            try {
+                for (preset in listOf(VideoExport.Preset.P960x540, VideoExport.Preset.MediumQuality)) {
+                    val video = VideoExport.mp4(context, uri, preset)
+                    try {
+                        if (video.bytes > MAX_VIDEO_BYTES) continue
+                        val data = withContext(Dispatchers.IO) { video.file.readBytes() }
+                        addData(data, video.name)
+                        return@launch
+                    } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { video.discard() } }
+                }
+                attachError = "This video is too long to send. Try a shorter clip."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                attachError = e.localizedMessage ?: "The video couldn't be read."
+            }
+        }
+    }
+
+    fun addImageUri(uri: Uri) {
+        addImage {
+            val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@addImage null
+            AttachmentImage.jpeg(data)
+        }
+    }
+
+    fun addMediaUri(uri: Uri) {
+        val type = context.contentResolver.getType(uri) ?: ""
+        if (type.startsWith("video/")) addVideo(uri) else addImageUri(uri)
+    }
+
+    // The edit menu offers no Paste for an image alone, so the + menu does.
+    fun clipboardImages(): List<Uri> {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return emptyList()
+        val desc = cm.primaryClipDescription ?: return emptyList()
+        if (!desc.hasMimeType("image/*")) return emptyList()
+        val clip = cm.primaryClip ?: return emptyList()
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+    }
+
+    fun pasteImages() {
+        for (uri in clipboardImages()) addImageUri(uri)
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        for (uri in uris) addMediaUri(uri)
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        for (uri in uris) addFile(uri)
+    }
+
+    fun remove(a: ComposerAttachment) {
+        Haptics.selection()
+        attachments = attachments.filter { it.id != a.id }
+    }
+
+    // Put the thread's unsent text and attachments back into the field.
+    fun restoreDraft() {
+        val key = draftKey ?: return
+        if (attachments.isEmpty()) KeptAttachments.byThread[key]?.let { attachments = it }
+        val saved = ComposerDrafts.load(key) ?: return
+        val (plain, refs) = ComposerReferences.unmaterialize(saved)
+        tokens = refs
+        text = plain
+    }
+
+    fun cancelEdit() {
+        Haptics.selection()
+        model.cancelEdit()
+        text = ""
+        tokens = emptyList()
+        restoreDraft()
+        focused = false
+        focusManager.clearFocus()
+    }
+
+    fun primaryAction() {
+        if (model.isGenerating && !(text.trim().isNotEmpty() || attachments.isNotEmpty())) {
+            Haptics.impact(Haptics.Impact.Rigid)
+            scope.launch { model.stop() }
+            return
+        }
+        if (!(text.trim().isNotEmpty() || attachments.isNotEmpty())) return
+        val t = ComposerReferences.materialize(text.trim(), tokens)
+        val files = attachments.map { FileAttachment(it.mediaType, it.dataURL, it.filename) }
+        val wasEditing = model.editing != null
+        text = ""
+        tokens = emptyList()
+        attachments = emptyList()
+        // Sending an edit leaves the unsent draft where it was.
+        if (wasEditing) restoreDraft()
+        Haptics.impact(Haptics.Impact.Light)
+        app.scope.launch { model.send(t, files) }
+    }
+
+    // MARK: `/` and `@`
+
+    fun loadCatalog() {
+        if (!(skills == null || prompts == null) || catalogTask != null) return
+        val api = app.api ?: return
+        val path = app.workspaces.firstOrNull { it.id == model.workspaceId }?.path
+        catalogTask = scope.launch {
+            val s = async { runCatching { api.skills(path) }.getOrNull() }
+            val p = async { runCatching { api.prompts() }.getOrNull() }
+            skills = s.await()?.filter { it.enabled } ?: emptyList()
+            prompts = p.await() ?: emptyList()
+            catalogTask = null
+        }
+    }
+
+    fun loadKinds() {
+        if (kinds.isNotEmpty() || kindsTask?.isActive == true) return
+        val api = app.api ?: return
+        kindsTask = scope.launch { kinds = runCatching { api.referenceKinds() }.getOrNull() ?: emptyList() }
+    }
+
+    fun search(query: String) {
+        searchTask?.cancel()
+        val api = app.api ?: return
+        val rs = ReferenceScope(query, kinds)
+        val threadId = if (model.draftId == null || model.thread != null) model.threadId else null
+        val workspaceId = model.workspaceId
+        searching = true
+        searchTask = scope.launch {
+            // The desktop picker's debounce; a keystroke burst is one request.
+            delay(120)
+            if (!isActive) return@launch
+            val limit = if (rs.kind != null) 40 else if (rs.text.isEmpty()) 4 else 6
+            val found = runCatching {
+                api.searchReferences(rs.text, rs.kind?.let { listOf(it.kind) } ?: emptyList(), threadId, workspaceId, limit)
+            }.getOrNull() ?: emptyList()
+            if (!isActive) return@launch
+            results = found
+            searching = false
+        }
+    }
+
+    fun textChanged(new: String) {
+        // A pasted reference (`@[label](alma://…)`, e.g. from Copy Reference)
+        // becomes an @ chip like a picked one.
+        if (new.contains("](alma://")) {
+            val (plain, refs) = ComposerReferences.unmaterialize(new)
+            val merged = tokens.toMutableList()
+            for (r in refs) if (r !in merged) merged.add(r)
+            tokens = merged
+            text = plain
+            return
+        }
+        tokens = ComposerReferences.prune(tokens, new)
+        var next = ComposerTrigger.detect(new)
+        if (next is ComposerTrigger.At && next.start == dismissedAtStart) next = null
+        // An `@` run that begins with a picked reference's label is that
+        // reference (plus whatever follows it), not a new search — so text
+        // restored for editing, or typed after a pick, keeps the panel closed.
+        if (next is ComposerTrigger.At) {
+            val q = next.query
+            if (tokens.any { q == it.label || q.startsWith(it.label + " ") }) next = null
+        }
+        if (next !is ComposerTrigger.At) dismissedAtStart = null
+        if (next != trigger) trigger = next
+        when (next) {
+            is ComposerTrigger.Slash -> loadCatalog()
+            is ComposerTrigger.At -> {
+                loadKinds()
+                search(next.query)
+            }
+            null -> {
+                searchTask?.cancel()
+                searching = false
+                if (results.isNotEmpty()) results = emptyList()
+            }
+        }
+    }
+
+    // Replace the run the trigger covers (from its `/` or `@` to the end).
+    fun replaceRun(replacement: String) {
+        val t = trigger ?: return
+        text = text.substring(0, min(t.start, text.length)) + replacement
+    }
+
+    fun pickSkill(skill: SkillInfo) {
+        Haptics.selection()
+        val t = trigger
+        val base = if (t == null) text else text.substring(0, min(t.start, text.length))
+        text = if (ComposerSkills.contains(base, skill)) {
+            ComposerSkills.remove(base, skill)
+        } else {
+            val sep = if (base.isEmpty() || base.last().isWhitespace()) "" else " "
+            base + sep + ComposerSkills.token(skill) + " "
+        }
+        app.scope.launch { model.toggleSkill(skill.id) }
+    }
+
+    // A saved prompt is sent as the message, as the desktop does.
+    fun pickPrompt(prompt: PromptInfo) {
+        Haptics.selection()
+        replaceRun(prompt.content)
+        trigger = null
+        primaryAction()
+    }
+
+    fun runCompact() {
+        Haptics.impact(Haptics.Impact.Light)
+        replaceRun("")
+        text = text.trim(' ', '\t')
+        trigger = null
+        app.scope.launch { model.compact() }
+    }
+
+    fun pickKind(kind: ReferenceKindInfo) {
+        Haptics.selection()
+        replaceRun("@${kind.kind}:")
+    }
+
+    fun clearKind() {
+        Haptics.selection()
+        replaceRun("@")
+    }
+
+    fun pickReference(c: ReferenceCandidate) {
+        Haptics.selection()
+        val t = trigger ?: return
+        val label = ComposerReferences.allocateLabel(c.title, c.uri, tokens)
+        if (tokens.none { it.uri == c.uri && it.label == label }) {
+            tokens = tokens + ComposerReferenceToken(label, c.uri, c.kind)
+        }
+        dismissedAtStart = t.start
+        replaceRun("@$label ")
+    }
+
+    // Photos dragged in from another app (split screen, desktop mode)
+    // attach like picked ones. Images are read as images first so a
+    // photo drag never arrives as an opaque file.
+    fun accept(event: DragAndDropEvent): Boolean {
+        val drag = event.toAndroidDragEvent()
+        val clip = drag.clipData ?: return false
+        context.findActivity()?.requestDragAndDropPermissions(drag)
+        var accepted = false
+        for (i in 0 until min(clip.itemCount, 8)) {
+            val uri = clip.getItemAt(i).uri ?: continue
+            val type = context.contentResolver.getType(uri) ?: clip.description.getMimeType(0) ?: ""
+            if (type.startsWith("image/")) {
+                if (!hasVision) {
+                    attachError = "This model can't read images."
+                    continue
+                }
+                accepted = true
+                addImageUri(uri)
+            } else {
+                accepted = true
+                addFile(uri)
+            }
+        }
+        return accepted
+    }
+
+    val acceptLatest = rememberUpdatedState(::accept)
+    val dropTarget = remember {
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) { dropTargeted = true }
+            override fun onExited(event: DragAndDropEvent) { dropTargeted = false }
+            override fun onEnded(event: DragAndDropEvent) { dropTargeted = false }
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                dropTargeted = false
+                return acceptLatest.value(event)
+            }
+        }
+    }
+
+    // MARK: effects
+
+    var lastSeenText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(text) {
+        val previous = lastSeenText
+        lastSeenText = text
+        if (previous == null || previous == text) return@LaunchedEffect
+        textChanged(text)
+        // Text being edited is the old message, not the draft.
+        if (model.editing == null && draftKey != null) ComposerDrafts.save(draftKey, ComposerReferences.materialize(text, tokens))
+    }
+    LaunchedEffect(attachments.map { it.id }) {
+        val key = draftKey ?: return@LaunchedEffect
+        if (model.editing != null) return@LaunchedEffect
+        if (attachments.isEmpty()) KeptAttachments.byThread.remove(key) else KeptAttachments.byThread[key] = attachments
+    }
+    LaunchedEffect(Unit) { if (text.isEmpty() && attachments.isEmpty() && model.editing == null) restoreDraft() }
+    // Headless runs (iOS parity): ALMA_DEV_ATTACH / ALMA_DEV_DROP hand the
+    // composer files on launch, as a pick or a drag would.
+    LaunchedEffect(Unit) {
+        for (f in me.yetone.alma.support.DevFlags.attachFiles) {
+            if (attachments.isNotEmpty() && attachments.any { it.filename == f.name }) continue
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { f.readBytes() }.getOrNull() }
+            if (bytes == null) attachError = "${f.name} couldn't be read." else addData(bytes, f.name)
+        }
+        if (attachments.isEmpty()) for (f in me.yetone.alma.support.DevFlags.dropFiles) {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { f.readBytes() }.getOrNull() } ?: continue
+            addData(bytes, f.name)
+        }
+    }
+    var lastEditing by remember { mutableStateOf(model.editing) }
+    LaunchedEffect(model.editing) {
+        val editing = model.editing
+        if (editing == lastEditing) return@LaunchedEffect
+        lastEditing = editing
+        // Entering edit mode moves the message into the field.
+        if (editing != null) {
+            val (plain, refs) = ComposerReferences.unmaterialize(editing.text)
+            tokens = refs
+            text = plain
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    // MARK: layout
+
+    val enterBottom = slideInVertically(Motion.snappyOffset) { it } + fadeIn(Motion.snappy())
+    val exitBottom = slideOutVertically(Motion.snappyOffset) { it } + fadeOut(Motion.snappy())
+
+    Column(
+        Modifier.fillMaxWidth().dragAndDropTarget(
+            shouldStartDragAndDrop = { e -> e.mimeTypes().isNotEmpty() },
+            target = dropTarget,
+        ),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val editing = model.editing
+        AnimatedVisibility(editing != null, enter = enterBottom, exit = exitBottom) {
+            val shown = remember(editing) { editing }
+            if (shown != null) EditingStrip(ComposerReferences.unmaterialize(shown.text).first) { cancelEdit() }
+        }
+        val compaction = model.compaction
+        AnimatedVisibility(compaction != null, enter = enterBottom, exit = exitBottom) {
+            var last by remember { mutableStateOf(compaction) }
+            if (compaction != null) last = compaction
+            last?.let { CompactionStrip(it) }
+        }
+        val tr = trigger
+        AnimatedVisibility(tr is ComposerTrigger.Slash, enter = enterBottom, exit = exitBottom) {
+            val q = (tr as? ComposerTrigger.Slash)?.query ?: ""
+            Box(Modifier.padding(top = 6.dp)) {
+                SlashMenu(
+                    q, skills, prompts, model.skillIds.toSet(), model.messages.size > 1,
+                    onSkill = ::pickSkill, onPrompt = ::pickPrompt, onCompact = ::runCompact,
+                )
+            }
+        }
+        AnimatedVisibility(tr is ComposerTrigger.At, enter = enterBottom, exit = exitBottom) {
+            val q = (tr as? ComposerTrigger.At)?.query ?: ""
+            val rs = ReferenceScope(q, kinds)
+            Box(Modifier.padding(top = 6.dp)) {
+                ReferencePanel(
+                    rs.text, kinds, rs.kind, results, searching,
+                    onKind = ::pickKind, onClearKind = ::clearKind, onPick = ::pickReference,
+                )
+            }
+        }
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 4.dp + 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                attachments.forEach { a -> AttachmentThumb(a) { remove(a) } }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp,
+                    top = if (attachments.isEmpty() && model.editing == null) 6.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Box {
+                Box(
+                    Modifier.size(36.dp).floatingChrome(CircleShape).pressable { showMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("plus", IosFont.body.medium, Theme.Text.primary) }
+                val pasteable = showMenu && clipboardImages().isNotEmpty()
+                IosMenu(
+                    expanded = showMenu,
+                    onDismiss = { showMenu = false },
+                    items = buildList {
+                        add(MenuItem("Photos & Videos", "photo.on.rectangle", enabled = hasVision) {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        })
+                        add(MenuItem("Take Photo", "camera", enabled = hasVision) {
+                            if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) showCamera = true
+                            else photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        })
+                        add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
+                        if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
+                    },
+                    alignment = Alignment.BottomStart,
+                    offset = androidx.compose.ui.unit.DpOffset(0.dp, (-44).dp),
+                )
+            }
+
+            // The model lives in the title; the field is just a field.
+            val composerShape = RoundedCornerShape(Theme.Radius.composer)
+            val strokeAlpha by animateFloatAsState(if (dropTargeted) 1f else 0f, Motion.snappy(), label = "drop")
+            Box(
+                Modifier.weight(1f)
+                    .floatingChrome(composerShape)
+                    .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), composerShape)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (text.isEmpty()) {
+                    T(if (model.editing == null) "Message" else "Edit message", IosFont.message, Sys.tertiaryLabel, maxLines = 1)
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { focused = it.isFocused }
+                        // Return on a hardware keyboard sends, as on a Mac;
+                        // Shift-Return breaks the line (f1763f84). The on-screen
+                        // keyboard's Return is a typed "\n", not a key press, and
+                        // an input method composing a word (pinyin) sees the key
+                        // first and commits it, so neither reaches here.
+                        .onPreviewKeyEvent { e ->
+                            val k = e.key
+                            if (k != Key.Enter && k != Key.NumPadEnter) return@onPreviewKeyEvent false
+                            if (e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || e.isShiftPressed) return@onPreviewKeyEvent false
+                            // Never Stop: an empty field's Return does nothing.
+                            if (e.type == KeyEventType.KeyDown && canSend) primaryAction()
+                            true
+                        },
+                    textStyle = IosFont.message.copy(color = Theme.Text.primary),
+                    cursorBrush = SolidColor(Theme.accent),
+                    minLines = 1,
+                    maxLines = 6,
+                )
+            }
+
+            val active = model.isGenerating || canSend
+            val fg by animateColorAsState(if (active) Theme.Palette.primaryForeground else Theme.Text.secondary, Motion.snappy(), label = "send-fg")
+            Box(
+                Modifier.size(36.dp)
+                    .floatingChrome(CircleShape, tint = if (active) Theme.accent else null)
+                    .pressable(enabled = active) { primaryAction() }
+                    .semantics { contentDescription = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send" },
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedContent(
+                    showsStop,
+                    transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
+                    label = "send-symbol",
+                ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up", IosFont.body.bold, fg) }
+            }
+        }
+    }
+
+    FullScreenCover(showCamera, onDismiss = { showCamera = false }) {
+        CameraPicker { bmp ->
+            showCamera = false
+            if (bmp != null) addImage { AttachmentImage.jpeg(bmp) }
+        }
+    }
+
+    attachError?.let { msg ->
+        IosAlert(
+            title = "Couldn't attach",
+            message = msg,
+            buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
+            onDismiss = { attachError = null },
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun displayName(context: Context, uri: Uri): String {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.let { return it }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+}
+
+/**
+ * `@kind:query` narrows the search to one kind; the prefix is any of the
+ * kind's aliases (id, label, short prefixes).
+ */
+class ReferenceScope(query: String, kinds: List<ReferenceKindInfo>) {
+    val kind: ReferenceKindInfo?
+    val text: String
+
+    init {
+        val colon = query.indexOf(':')
+        val k = if (colon > 0) kinds.firstOrNull { it.matches(query.substring(0, colon)) } else null
+        if (k != null) {
+            kind = k
+            text = query.substring(colon + 1).trim(' ', '\t')
+        } else {
+            kind = null
+            text = query.trim(' ', '\t')
+        }
+    }
+}
+
+/** "Editing" banner above the field: what is being rewritten, and a way out. */
+@Composable
+private fun EditingStrip(text: String, cancel: () -> Unit) {
+    Row(
+        Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Theme.Surface.code)
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym("pencil", IosFont.caption.semibold, Theme.accent)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            T("Editing", IosFont.caption.semibold, Theme.accent)
+            T(text, IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+        }
+        Box(
+            Modifier.size(28.dp).pressable { cancel() }.semantics { contentDescription = "Cancel editing" },
+            contentAlignment = Alignment.Center,
+        ) { Sym("xmark", IosFont.caption.bold, Sys.secondaryLabel) }
+    }
+}
+
+/**
+ * A pending attachment: a photo thumbnail or a document chip, with a
+ * remove button in the corner.
+ */
+@Composable
+private fun AttachmentThumb(attachment: ComposerAttachment, remove: () -> Unit) {
+    val context = LocalContext.current
+    Box {
+        when (val k = attachment.kind) {
+            is ComposerAttachment.Kind.Image -> Image(
+                k.bitmap.asImageBitmap(), null,
+                Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Crop,
+            )
+            is ComposerAttachment.Kind.File -> Row(
+                Modifier.height(64.dp).widthIn(max = 200.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(Theme.Surface.code)
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Sym(FileKind.of(attachment.filename, false).symbol, IosFont.title3, Theme.accent)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    T(attachment.filename, IosFont.caption.medium, Theme.Text.primary, maxLines = 1)
+                    T(me.yetone.alma.support.ByteCount.file(k.bytes.toLong()), IosFont.caption2, Sys.secondaryLabel)
+                }
+            }
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp)
+                .pressable { remove() }
+                .semantics { contentDescription = "Remove attachment" },
+            contentAlignment = Alignment.Center,
+        ) {
+            // `.foregroundStyle(.white, .black.opacity(0.6))`: a dark disc, a white cross.
+            Box(Modifier.size(17.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)))
+            Sym("xmark", 10.dp, Color.White)
+        }
+    }
+}
+
+/**
+ * Photos leave the phone at most 1600 px on the long side, as JPEG.
+ * Sizes are in pixels.
+ */
+object AttachmentImage {
+    const val maxPixels = 1600
+
+    private val textExtensions = setOf(
+        "txt", "log", "md", "markdown", "mdx", "csv", "json", "yaml", "yml", "toml", "xml", "plist", "lock", "env", "ini", "cfg",
+        "swift", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rb", "go", "rs", "java", "kt", "c", "cc", "cpp", "h", "hpp", "m", "mm",
+        "cs", "php", "sh", "zsh", "bash", "fish", "lua", "sql", "html", "vue", "svelte", "dart", "scala", "ex", "exs", "zig", "css", "scss", "less",
+    )
+
+    /** The MIME type a file name implies; text-like files without one are text/plain. */
+    fun mimeType(filename: String): String {
+        val ext = filename.substringAfterLast('.', "").lowercase()
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.let { return it }
+        return if (ext in textExtensions) "text/plain" else "application/octet-stream"
+    }
+
+    fun isDecodable(data: ByteArray): Boolean {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        return o.outWidth > 0 && o.outHeight > 0
+    }
+
+    /**
+     * Decodes straight to the target size, so a 48 MP original is never
+     * held in memory at full resolution. Honors EXIF orientation.
+     */
+    fun jpeg(data: ByteArray): ByteArray? = runCatching {
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(data))
+        val bmp = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            val k = min(1.0, maxPixels.toDouble() / max(w, h))
+            if (k < 1.0) decoder.setTargetSize(max(1, (w * k).roundToInt()), max(1, (h * k).roundToInt()))
+        }
+        compress(bmp)
+    }.getOrNull()
+
+    /** For camera captures, which arrive as a decoded bitmap. */
+    fun jpeg(image: Bitmap): ByteArray? {
+        val width = image.width
+        val height = image.height
+        if (width <= 0 || height <= 0) return null
+        val k = min(1.0, maxPixels.toDouble() / max(width, height))
+        val scaled = if (k < 1.0) Bitmap.createScaledBitmap(image, (width * k).roundToInt(), (height * k).roundToInt(), true) else image
+        return compress(scaled)
+    }
+
+    private fun compress(bmp: Bitmap): ByteArray {
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return out.toByteArray()
+    }
+}
+
+/** The camera, full screen: a preview, a shutter and Cancel (UIImagePickerController's camera). */
+@Composable
+fun CameraPicker(onImage: (Bitmap?) -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var granted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        if (!ok) onImage(null)
+    }
+    LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { provider?.unbindAll() } }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (granted) {
+            AndroidView(
+                factory = { ctx ->
+                    val view = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
+                    val future = ProcessCameraProvider.getInstance(ctx)
+                    future.addListener({
+                        val p = future.get()
+                        provider = p
+                        val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+                        runCatching {
+                            p.unbindAll()
+                            p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                        }
+                    }, ContextCompat.getMainExecutor(ctx))
+                    view
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().iosBottomSafeArea().padding(horizontal = 24.dp, vertical = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T("Cancel", IosFont.body, Color.White, Modifier.pressable { onImage(null) }.padding(8.dp))
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(72.dp).border(4.dp, Color.White, CircleShape).padding(8.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (busy) 0.5f else 1f))
+                    .pressable(enabled = granted && !busy) {
+                        busy = true
+                        capture.takePicture(ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageCapturedCallback() {
+                            override fun onCaptureSuccess(image: ImageProxy) {
+                                val rotation = image.imageInfo.rotationDegrees
+                                val raw = image.toBitmap()
+                                image.close()
+                                val bmp = if (rotation == 0) raw else {
+                                    val m = android.graphics.Matrix().apply { postRotate(rotation.toFloat()) }
+                                    Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                                }
+                                onImage(bmp)
+                            }
+                            override fun onError(exception: ImageCaptureException) {
+                                Log.view.error("camera capture failed: ${exception.message}")
+                                busy = false
+                            }
+                        })
+                    }
+                    .semantics { contentDescription = "Take Photo" },
+            )
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.size(64.dp, 1.dp).alpha(0f))
+        }
+        Spacer(Modifier.statusBarsPadding())
+    }
+}

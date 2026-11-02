@@ -1,0 +1,349 @@
+// The composer's two triggers. `/` opens skills, saved prompts and
+// `/compact`; `@` opens the object search. Mentions stay `@label` in the
+// field with a side table, and become `@[label](alma://…)` only when the
+// message is sent (the desktop's materializeDraft does the same).
+// Port of Chat/ComposerPickers.swift.
+
+package me.yetone.alma.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.SpinnerSize
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.bold
+import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.pressableRow
+import me.yetone.alma.design.semibold
+import java.text.NumberFormat
+
+// MARK: - Trigger detection
+
+sealed class ComposerTrigger {
+    abstract val start: Int
+
+    /** `/query` at the end of the text (no whitespace inside). */
+    data class Slash(val query: String, override val start: Int) : ComposerTrigger()
+
+    /**
+     * `@query` at the end of the text; single spaces are allowed so a
+     * two-word title can be typed, a double space or a newline ends it.
+     */
+    data class At(val query: String, override val start: Int) : ComposerTrigger()
+
+    companion object {
+        private fun isNewline(c: Char) = c == '\n' || c == '\r' || c == ' ' || c == ' ' || c == '\u0085' || c == '\u000B' || c == '\u000C'
+
+        /**
+         * The trigger the caret sits in, if any. The caret is taken to be at
+         * the end of the text: the common case is typing at the end.
+         */
+        fun detect(text: String): ComposerTrigger? {
+            val last = text.lastOrNull() ?: return null
+            if (isNewline(last)) return null
+            // Slash: the last whitespace-delimited word starts with `/`.
+            var i = text.length - 1
+            while (i >= 0 && !text[i].isWhitespace()) i -= 1
+            val wordStart = i + 1
+            if (wordStart < text.length && text[wordStart] == '/') {
+                return Slash(text.substring(wordStart + 1), wordStart)
+            }
+            // At: the last `@` that begins a word; the run must hold no newline,
+            // no double space, and be short enough to still be a search.
+            val atIndex = text.lastIndexOf('@')
+            if (atIndex < 0) return null
+            if (!(atIndex == 0 || text[atIndex - 1].isWhitespace())) return null
+            val run = text.substring(atIndex + 1)
+            if (run.length > 60 || run.any { isNewline(it) }) return null
+            if (run.contains("  ")) return null
+            return At(run, atIndex)
+        }
+    }
+}
+
+// MARK: - Mention tokens
+
+/** A mention living in the draft as `@label`. */
+data class ComposerReferenceToken(val label: String, val uri: String, val kind: String)
+
+// MARK: - Skill tokens
+
+object ComposerSkills {
+    /** `<name>` as the desktop shows a selected skill in the draft. */
+    fun token(skill: SkillInfo): String = "<${skill.name}>"
+
+    private fun re(skill: SkillInfo) = Regex("(?:^|\\s)" + Regex.escape(token(skill)) + "(?=\\s|$)")
+
+    fun contains(text: String, skill: SkillInfo): Boolean = re(skill).containsMatchIn(text)
+
+    fun remove(text: String, skill: SkillInfo): String =
+        text.replace(re(skill), "").replace(Regex("[ \\t]{2,}"), " ").trim(' ', '\t')
+}
+
+// MARK: - Panel chrome
+
+/**
+ * The floating panel both pickers sit in: the composer's own material,
+ * a soft rounded shape, capped so the conversation keeps most of the screen.
+ */
+@Composable
+private fun PickerPanel(maxHeight: Dp, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.padding(horizontal = Theme.Spacing.gutter)
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .clip(shape)
+            .floatingChrome(shape),
+        content = content,
+    )
+}
+
+@Composable
+private fun PickerSectionHeader(title: String, detail: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(title.uppercase(), IosFont.caption2.semibold.copy(letterSpacing = 0.055.em), Theme.Text.secondary, maxLines = 1)
+        if (detail != null) {
+            T(
+                detail, IosFont.caption2, Theme.Text.tertiary,
+                Modifier.clip(CircleShape).background(Theme.Surface.code).padding(horizontal = 5.dp, vertical = 1.dp),
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun PickerRow(symbol: String, title: String, subtitle: String? = null, selected: Boolean = false, action: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressableRow { action() }.padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+            Sym(symbol, IosFont.subheadline.medium, if (selected) Theme.accent else Theme.Text.secondary)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            T(title, IosFont.subheadline.medium, Theme.Text.primary, maxLines = 1, align = TextAlign.Start)
+            if (subtitle != null) T(subtitle, IosFont.caption, Theme.Text.secondary, maxLines = 1, align = TextAlign.Start)
+        }
+        if (selected) Sym("checkmark", IosFont.caption.semibold, Theme.accent)
+    }
+}
+
+@Composable
+private fun PickerEmpty(text: String) {
+    T(text, IosFont.caption, Theme.Text.secondary, Modifier.fillMaxWidth().padding(vertical = 18.dp), align = TextAlign.Center)
+}
+
+@Composable
+private fun PickerLoading(text: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spinner(SpinnerSize.small)
+        T(text, IosFont.caption, Theme.Text.secondary)
+    }
+}
+
+// MARK: - Slash menu
+
+@Composable
+fun SlashMenu(
+    query: String,
+    skills: List<SkillInfo>?,
+    prompts: List<PromptInfo>?,
+    selectedSkillIds: Set<String>,
+    canCompact: Boolean,
+    onSkill: (SkillInfo) -> Unit,
+    onPrompt: (PromptInfo) -> Unit,
+    onCompact: () -> Unit,
+) {
+    val q = query.lowercase()
+    // 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
+    // desktop's ranking, so "desi" puts `design` above a skill that merely
+    // mentions designing.
+    fun score(name: String, body: String): Int {
+        if (q.isEmpty()) return 0
+        val n = name.lowercase()
+        if (n.startsWith(q)) return 0
+        if (n.contains(q)) return 1
+        if (body.lowercase().contains(q)) return 2
+        return 3
+    }
+    val matchedSkills = (skills ?: emptyList()).map { it to score(it.name, it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
+    val matchedPrompts = (prompts ?: emptyList()).map { it to score(it.name, it.content) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
+    val showCompact = canCompact && "compact".startsWith(q)
+    val loading = skills == null || prompts == null
+    val isEmpty = !showCompact && matchedSkills.isEmpty() && matchedPrompts.isEmpty()
+
+    PickerPanel(300.dp) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
+            if (showCompact) {
+                PickerSectionHeader("Commands")
+                PickerRow("rectangle.compress.vertical", "/compact", "Fold older turns into a summary", action = onCompact)
+            }
+            if (matchedPrompts.isNotEmpty()) {
+                PickerSectionHeader("Prompts")
+                matchedPrompts.forEach { p -> PickerRow("text.quote", p.name, p.content) { onPrompt(p) } }
+            }
+            if (matchedSkills.isNotEmpty()) {
+                PickerSectionHeader("Skills")
+                matchedSkills.forEach { s ->
+                    PickerRow("wand.and.rays", s.name, s.description.ifEmpty { null }, s.id in selectedSkillIds) { onSkill(s) }
+                }
+            }
+            if (isEmpty) {
+                if (loading) PickerLoading("Loading…") else PickerEmpty("No matches for /$query")
+            }
+        }
+    }
+}
+
+// MARK: - Reference picker
+
+@Composable
+fun ReferencePanel(
+    query: String,
+    kinds: List<ReferenceKindInfo>,
+    activeKind: ReferenceKindInfo?,
+    results: List<ReferenceCandidate>,
+    searching: Boolean,
+    onKind: (ReferenceKindInfo) -> Unit,
+    onClearKind: () -> Unit,
+    onPick: (ReferenceCandidate) -> Unit,
+) {
+    val grouped = activeKind != null || query.trim(' ').isEmpty()
+    val byKind = results.groupBy { it.kind }
+    val groups = kinds.mapNotNull { k -> byKind[k.kind]?.let { k to it } }
+
+    PickerPanel(320.dp) {
+        if (activeKind != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Sym(activeKind.symbol, IosFont.caption.medium, Theme.Text.secondary)
+                T(activeKind.label, IosFont.caption.semibold, Theme.Text.secondary, maxLines = 1)
+                T(
+                    activeKind.scopeLabel, IosFont.caption2, Theme.Text.tertiary,
+                    Modifier.clip(CircleShape).background(Theme.Surface.code).padding(horizontal = 5.dp, vertical = 1.dp),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.weight(1f))
+                if (searching) Spinner(SpinnerSize.mini)
+                Box(
+                    Modifier.size(24.dp).pressable { onClearKind() }.semantics { contentDescription = "All kinds" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("xmark", IosFont.caption2.bold, Theme.Text.secondary) }
+            }
+        } else if (query.isEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                kinds.filter { it.available }.forEach { k ->
+                    Row(
+                        Modifier.pressable { onKind(k) }.clip(CircleShape).background(Theme.Surface.code)
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Sym(k.symbol, IosFont.caption2.medium, Theme.Text.primary)
+                        T(k.label, IosFont.caption.medium, Theme.Text.primary, maxLines = 1)
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
+            if (grouped) {
+                groups.forEach { (kind, items) ->
+                    // The active kind already names itself in the panel's header.
+                    if (activeKind == null) PickerSectionHeader(kind.label, kind.scopeLabel)
+                    items.forEach { c -> PickerRow(kind.symbol, c.title, c.subtitle) { onPick(c) } }
+                }
+            } else {
+                Column(Modifier.padding(top = 6.dp)) {
+                    results.forEach { c -> PickerRow(ReferenceKindInfo.symbol(c.kind), c.title, c.subtitle) { onPick(c) } }
+                }
+            }
+            if (results.isEmpty()) {
+                if (searching) PickerLoading("Searching…")
+                else PickerEmpty(if (query.isEmpty()) "Type to search, or pick a kind" else "Nothing matches “$query”")
+            }
+        }
+    }
+}
+
+// MARK: - Compaction status
+
+@Composable
+fun CompactionStrip(state: ThreadModel.Compaction) {
+    val symbol = when (state) {
+        ThreadModel.Compaction.Running -> "rectangle.compress.vertical"
+        is ThreadModel.Compaction.Done -> "checkmark"
+        ThreadModel.Compaction.Nothing -> "minus"
+        is ThreadModel.Compaction.Failed -> "exclamationmark.triangle"
+    }
+    val text = when (state) {
+        ThreadModel.Compaction.Running -> "Compacting the conversation…"
+        is ThreadModel.Compaction.Done ->
+            if (state.savedTokens > 0) "Compacted, about ${NumberFormat.getIntegerInstance().format(state.savedTokens)} tokens saved" else "Compacted"
+        ThreadModel.Compaction.Nothing -> "Nothing to compact yet"
+        is ThreadModel.Compaction.Failed -> state.message
+    }
+    Row(
+        Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Theme.Surface.code)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state == ThreadModel.Compaction.Running) {
+            Spinner(SpinnerSize.small)
+        } else {
+            Sym(symbol, IosFont.caption.semibold, if (state is ThreadModel.Compaction.Failed) Theme.Text.destructive else Theme.accent)
+        }
+        T(text, IosFont.caption, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1)
+    }
+}

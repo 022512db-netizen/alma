@@ -1,0 +1,124 @@
+// Screenshot stand-ins, DEBUG only — port of the `#if DEBUG` surfaces in
+// App/RootView.swift: ALMA_DEV_SCREEN=msgpreview | msgselect | msgsource
+// (with ALMA_DEV_SOURCE_FILE) | terminal (with ALMA_DEV_TERMINAL_URL).
+
+package me.yetone.alma.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.artifacts.SourceView
+import me.yetone.alma.artifacts.TerminalInputModeButton
+import me.yetone.alma.artifacts.TerminalSessionInfo
+import me.yetone.alma.artifacts.TerminalSessionView
+import me.yetone.alma.chat.MessagePreview
+import me.yetone.alma.chat.SelectTextSheet
+import me.yetone.alma.design.*
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.DirectBackend
+import me.yetone.alma.support.DevFlags
+import java.io.File
+import java.net.URI
+
+/** The dev surface ALMA_DEV_SCREEN asks for, or null for the normal app. */
+fun devSurface(): String? {
+    val s = DevFlags.env("ALMA_DEV_SCREEN") ?: return null
+    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" }
+}
+
+@Composable
+fun DevSurface(screen: String) {
+    when (screen) {
+        "terminal" -> DevTerminalSurface()
+        "videoexport" -> DevVideoExport()
+        else -> DevMessageSurfaces(screen)
+    }
+}
+
+/** VideoExport on ALMA_DEV_SOURCE_FILE, with what came out (Android only). */
+@Composable
+private fun DevVideoExport() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var result by remember { mutableStateOf("Converting…") }
+    LaunchedEffect(Unit) {
+        val path = DevFlags.env("ALMA_DEV_SOURCE_FILE") ?: return@LaunchedEffect
+        val started = System.currentTimeMillis()
+        result = runCatching {
+            // A content:// URI, as the picker hands over.
+            val copy = File(context.cacheDir, "share/dev-${File(path).name}").apply { parentFile?.mkdirs() }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { File(path).copyTo(copy, overwrite = true) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", copy)
+            val v = me.yetone.alma.chat.VideoExport.mp4(context, uri)
+            val r = android.media.MediaMetadataRetriever()
+            val dims = try {
+                r.setDataSource(v.file.path)
+                "${r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)}x${r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)} rot ${r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)} ${r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)}"
+            } finally { r.release() }
+            val s = "${v.name} ${v.bytes} bytes $dims still ${v.thumbnail?.width}x${v.thumbnail?.height} in ${System.currentTimeMillis() - started} ms"
+            v.discard()
+            s
+        }.getOrElse { "failed: $it" }
+        android.util.Log.i("AlmaDev", "videoexport $result")
+    }
+    Box(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) { T(result, IosFont.body, Theme.Text.primary) }
+}
+
+/** One terminal session against a stand-in server, no pairing. */
+@Composable
+private fun DevTerminalSurface() {
+    val api = remember { AlmaApi(DirectBackend(URI(DevFlags.env("ALMA_DEV_TERMINAL_URL") ?: "http://127.0.0.1:23999"))) }
+    val session = remember { TerminalSessionInfo(id = "dev", name = "zsh", createdAt = "", cols = 40, rows = 20) }
+    Column(Modifier.fillMaxSize().background(Theme.Surface.background).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("Terminal", IosFont.headline, Theme.Text.primary)
+            Spacer(Modifier.weight(1f))
+            TerminalInputModeButton()
+        }
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Theme.Surface.separator))
+        TerminalSessionView(session, api)
+    }
+}
+
+private const val ANSWER = """## Why the build failed
+
+The linker could not find `libsqlite3` because the **deployment target** moved to iOS 17 while the vendored framework still ships an iOS 15 slice.
+
+1. Rebuild the framework with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`.
+2. Clean the derived data folder.
+3. Archive again.
+
+If the error persists, check that the framework search path points at the new build rather than the cached one under `Carthage/Build`. The rest of the log is noise from the Swift package resolver retrying its fetch, which you can ignore.
+
+Once it links, run the unit tests on a device as well: the simulator slice hides a missing arm64 symbol that only shows up on hardware."""
+
+/** What a long press shows, without the long press. */
+@Composable
+private fun DevMessageSurfaces(screen: String) {
+    Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+        if (screen == "msgsource") {
+            val path = DevFlags.env("ALMA_DEV_SOURCE_FILE")
+            // The Mac path the simulator reads, else the same name pushed to the emulator.
+            val text = path?.let { p -> listOf(File(p), File("/data/local/tmp", File(p).name)).firstNotNullOfOrNull { runCatching { it.readText() }.getOrNull() } }
+            if (path != null && text != null) {
+                Column(Modifier.fillMaxSize()) {
+                    NavBar(title = { NavTitle(File(path).name) }, modifier = Modifier.statusBarsPadding())
+                    SourceView(text, "ini")
+                }
+            }
+        }
+        if (screen == "msgpreview") {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.clip(RoundedCornerShape(14.dp))) { MessagePreview("Can you check why the iOS archive fails?", user = true) }
+                Box(Modifier.clip(RoundedCornerShape(14.dp))) { MessagePreview(ANSWER, user = false) }
+            }
+        }
+    }
+    if (screen == "msgselect") SelectTextSheet(ANSWER) {}
+}

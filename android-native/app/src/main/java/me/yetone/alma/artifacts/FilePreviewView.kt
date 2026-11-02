@@ -1,0 +1,542 @@
+// One file from the workspace. Text gets line numbers and highlighting,
+// Markdown renders like a message (source one tap away), images open into
+// the same lightbox as chat images, documents render from their bytes (PDF
+// in place; Office and iWork in the app that opens them). Reloads itself
+// when the Mac reports the file changed.
+
+package me.yetone.alma.artifacts
+
+import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.design.iosBottomInset
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.webkit.MimeTypeMap
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.chat.LocalLightbox
+import me.yetone.alma.design.BorderedButton
+import me.yetone.alma.design.ContentUnavailable
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.NavButtonGroup
+import me.yetone.alma.design.NavGroupIcon
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.pressable
+import me.yetone.alma.markdown.Highlighter
+import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.networking.ApiError
+import me.yetone.alma.support.Haptics
+import java.io.File
+import kotlin.math.max
+
+@Composable
+fun FilePreviewView(ws: WorkspaceModel, path: String) {
+    val context = LocalContext.current
+    val lightbox = LocalLightbox.current
+    val scope = rememberCoroutineScope()
+
+    var content by remember(path) { mutableStateOf<FileContent?>(null) }
+    var image by remember(path) { mutableStateOf<Bitmap?>(null) }
+    /** The image's own bytes under its own name, for Share. */
+    var imageFile by remember(path) { mutableStateOf<File?>(null) }
+    /** A PDF or Office/iWork file, copied to a temp file under its own name.
+     *  These were read through the text endpoint and showed as mojibake. */
+    var document by remember(path) { mutableStateOf<File?>(null) }
+    /** Bumped per load so a rewritten document re-renders at the same temp path. */
+    var documentRevision by remember(path) { mutableIntStateOf(0) }
+    var error by remember(path) { mutableStateOf<String?>(null) }
+    var loading by remember(path) { mutableStateOf(true) }
+    var showSource by remember(path) { mutableStateOf(false) }
+    var copied by remember(path) { mutableStateOf(false) }
+    /** A temp copy under the file's own name, so the share sheet can hand
+     *  it to another app (e.g. a `.conf` straight into Surge). */
+    var shareFile by remember(path) { mutableStateOf<File?>(null) }
+
+    val name = path.substringAfterLast('/')
+    val isImage = FileKind.isImage(name)
+    val isMarkdown = FileKind.isMarkdown(name)
+    val isDocument = FileKind.isDocument(name)
+
+    suspend fun load(quiet: Boolean = false) {
+        val api = ws.api
+        val wid = ws.workspaceId
+        if (api == null || wid == null) {
+            error = "No workspace."; loading = false; return
+        }
+        if (!quiet) loading = true
+        try {
+            when {
+                isImage -> {
+                    val data = api.fileBytes(wid, path)
+                    val img = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(data, 0, data.size) }
+                        ?: throw ApiError(0, "Not a readable image.")
+                    image = img
+                    imageFile = withContext(Dispatchers.IO) { runCatching { tempCopy(context, "share", name, data) }.getOrNull() }
+                }
+                isDocument -> {
+                    val data = api.fileBytes(wid, path)
+                    val file = withContext(Dispatchers.IO) { tempCopy(context, "documents", name, data) }
+                    document = file
+                    documentRevision += 1
+                    shareFile = file
+                }
+                else -> {
+                    val c = api.fileContent(wid, path)
+                    content = c
+                    shareFile = if (c.tooLarge || c.truncated) null else withContext(Dispatchers.IO) {
+                        // No share button rather than a broken one; copy still works.
+                        runCatching { tempCopy(context, "share", name, c.content.toByteArray(Charsets.UTF_8)) }.getOrNull()
+                    }
+                }
+            }
+            error = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (!quiet) error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+        }
+        loading = false
+    }
+
+    // Keyed on the binding too: a file opened before the sheet's workspace
+    // is bound (a link tapped right after entering the thread) loads once it is.
+    LaunchedEffect(path, ws.workspaceId, ws.api) { load() }
+    val version = ws.fileVersions[path]
+    var seenVersion by remember(path) { mutableStateOf(version) }
+    LaunchedEffect(version) {
+        if (version != seenVersion) {
+            seenVersion = version
+            load(quiet = true)
+        }
+    }
+
+    WorkspacePage(
+        name,
+        trailing = {
+            val c = content
+            val img = image
+            val showsMarkdownToggle = isMarkdown && c != null
+            val showsShare = shareFile != null && (c?.tooLarge == false || document != null)
+            val showsCopy = c != null && !c.tooLarge
+            val showsImageShare = !showsCopy && img != null && imageFile != null
+            if (showsMarkdownToggle || showsShare || showsCopy || showsImageShare) {
+                NavButtonGroup {
+                    if (showsMarkdownToggle) {
+                        NavGroupIcon(
+                            if (showSource) "doc.richtext" else "chevron.left.forwardslash.chevron.right",
+                            contentDescription = if (showSource) "Show rendered" else "Show source",
+                        ) {
+                            Haptics.selection()
+                            showSource = !showSource
+                        }
+                    }
+                    if (showsShare) {
+                        NavGroupIcon("square.and.arrow.up", contentDescription = "Share file") {
+                            shareFile?.let { share(context, it) }
+                        }
+                    }
+                    if (showsCopy && c != null) {
+                        Crossfade(copied, label = "copied") { done ->
+                            NavGroupIcon(if (done) "checkmark" else "doc.on.doc", contentDescription = "Copy contents") {
+                                Pasteboard.string = c.content
+                                Haptics.impact(Haptics.Impact.Light)
+                                copied = true
+                                scope.launch { delay(1200); copied = false }
+                            }
+                        }
+                    } else if (showsImageShare) {
+                        NavGroupIcon("square.and.arrow.up", contentDescription = "Share") {
+                            imageFile?.let { share(context, it) }
+                        }
+                    }
+                }
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+            val c = content
+            val img = image
+            val doc = document
+            val err = error
+            when {
+                loading && c == null && img == null && doc == null ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+                err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ContentUnavailable("Couldn't open", "doc.questionmark", err) {
+                        BorderedButton("Try Again") { scope.launch { load() } }
+                    }
+                }
+                img != null -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(
+                        img.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .sizeIn(maxWidth = maxWidth - Theme.Spacing.gutter * 2, maxHeight = maxHeight - 32.dp)
+                            .aspectRatio(img.width.toFloat() / max(1, img.height))
+                            .clip(RoundedCornerShape(12.dp))
+                            .pressable { lightbox?.show(img, path) },
+                    )
+                }
+                doc != null -> key(documentRevision) {
+                    if (FileKind.isPDF(name)) PDFDocumentView(doc) else OfficeDocumentView(doc, name)
+                }
+                c != null -> when {
+                    c.tooLarge -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ContentUnavailable("Too large to preview", "doc.zipper", me.yetone.alma.support.ByteCount.file(c.size.toLong()))
+                    }
+                    else -> Crossfade(isMarkdown && !showSource, animationSpec = Motion.snappy(), label = "markdown") { rendered ->
+                        if (rendered) {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                    .padding(horizontal = Theme.Spacing.gutter)
+                                    .padding(top = 12.dp, bottom = 12.dp + iosBottomInset),
+                            ) { MarkdownText(c.content) }
+                        } else {
+                            SourceView(c.content, c.language, c.truncated)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The bytes under the file's own name: the renderer picks by extension,
+ *  and the share sheet reuses the copy. */
+private fun tempCopy(context: Context, folder: String, name: String, data: ByteArray): File {
+    val dir = File(context.cacheDir, folder)
+    dir.mkdirs()
+    val file = File(dir, name)
+    val tmp = File(dir, ".$name.tmp")
+    tmp.writeBytes(data)
+    if (!tmp.renameTo(file)) {
+        file.writeBytes(data)
+        tmp.delete()
+    }
+    return file
+}
+
+private fun fileUri(context: Context, file: File): Uri =
+    FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+
+private fun mimeType(name: String): String =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(FileKind.pathExtension(name).lowercase())
+        ?: if (FileKind.isImage(name)) "image/*" else "application/octet-stream"
+
+/** `ShareLink(item: url)`: the share sheet with the file under its own name. */
+private fun share(context: Context, file: File) {
+    val uri = fileUri(context, file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType(file.name)
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = android.content.ClipData.newRawUri(file.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+// MARK: - Source
+
+/**
+ * Monospaced source with a line-number gutter; scrolls both ways so long
+ * lines never wrap into soup. Each line is its own lazily built row, and
+ * lines longer than [wrapColumn] continue on rows with an empty gutter, so a
+ * big file with a long line (a Surge config's base64 cert) never grows one
+ * text past what the renderer will draw.
+ */
+@Composable
+fun SourceView(text: String, language: String, truncated: Boolean = false) {
+    val dark = LocalDark.current
+    val font = IosFont.code
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val cw = remember(font, density) { with(density) { measurer.measure("0", font).size.width.toDp() } }
+    var rows by remember { mutableStateOf<List<SourceRow>>(emptyList()) }
+    var columns by remember { mutableIntStateOf(0) }
+    LaunchedEffect(text, language, dark) {
+        val (r, c) = withContext(Dispatchers.Default) { buildSourceRows(text, language, dark) }
+        rows = r
+        columns = c
+    }
+    val lineCount = rows.lastOrNull { it.number != null }?.number ?: 0
+    val gutter = cw * max(lineCount.toString().length, 2)
+    val bottomInset = iosBottomInset
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = max(maxWidth.value, (gutter + 12.dp + cw * columns + Theme.Spacing.gutter * 2 + 4.dp).value).dp
+        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+            SelectionContainer {
+                LazyColumn(
+                    Modifier.width(width).fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = Theme.Spacing.gutter, end = Theme.Spacing.gutter,
+                        top = 12.dp, bottom = 12.dp + bottomInset,
+                    ),
+                ) {
+                    items(rows, key = { it.id }) { row ->
+                        Row {
+                            Text(
+                                row.number?.toString() ?: "", Modifier.width(gutter),
+                                color = Sys.tertiaryLabel, style = font, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(row.text, style = font, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    if (truncated) {
+                        item(key = "truncated") {
+                            T(
+                                "Truncated — the file is longer than this preview.", IosFont.caption, Sys.secondaryLabel,
+                                Modifier.padding(top = 12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class SourceRow(val id: Int, val number: Int?, val text: AnnotatedString)
+
+private const val wrapColumn = 160
+
+private fun buildSourceRows(text: String, language: String, dark: Boolean): Pair<List<SourceRow>, Int> {
+    val attr = if (text.length > 40_000) AnnotatedString(text) else Highlighter.attributed(text, language, dark)
+    val rows = ArrayList<SourceRow>()
+    var widest = 0
+    var number = 0
+    fun emit(start: Int, end: Int) {
+        number += 1
+        var s = start
+        var first = true
+        do {
+            // Never split a surrogate pair across rows.
+            var e = minOf(end, s + wrapColumn)
+            if (e < end && e > s && Character.isHighSurrogate(attr.text[e - 1])) e -= 1
+            widest = max(widest, e - s)
+            rows.add(SourceRow(rows.size, if (first) number else null, attr.subSequence(s, e)))
+            first = false
+            s = e
+        } while (s < end)
+    }
+    val chars = attr.text
+    var lineStart = 0
+    for (i in chars.indices) {
+        if (chars[i] == '\n') {
+            val end = if (i > lineStart && chars[i - 1] == '\r') i - 1 else i
+            emit(lineStart, end)
+            lineStart = i + 1
+        }
+    }
+    if (lineStart < chars.length || rows.isEmpty()) emit(lineStart, chars.length)
+    return rows to widest
+}
+
+// MARK: - Documents
+
+/** A PDF from the workspace, paged continuously and zoomable. */
+@Composable
+private fun PDFDocumentView(file: File) {
+    val renderer = remember(file) {
+        try {
+            val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            fd to PdfRenderer(fd)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+    DisposableEffect(renderer) {
+        onDispose {
+            renderer?.let { (fd, r) ->
+                synchronized(r) { r.close() }
+                fd.close()
+            }
+        }
+    }
+    if (renderer == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("Couldn't open", "doc.questionmark", "Not a readable PDF.")
+        }
+        return
+    }
+    val pdf = renderer.second
+    val pageSizes = remember(pdf) {
+        synchronized(pdf) {
+            (0 until pdf.pageCount).map { i -> pdf.openPage(i).use { it.width to it.height } }
+        }
+    }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Sys.secondarySystemBackground)
+            .pointerInput(Unit) {
+                // Pinch zooms (and a zoomed page pans sideways); one finger
+                // still scrolls the pages.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val fingers = event.changes.count { it.pressed }
+                        if (fingers >= 2) {
+                            scale = (scale * event.calculateZoom()).coerceIn(1f, 5f)
+                            val limit = size.width * (scale - 1f) / 2f
+                            panX = (panX + event.calculatePan().x).coerceIn(-limit, limit)
+                            event.changes.forEach { it.consume() }
+                        } else if (scale > 1f) {
+                            val limit = size.width * (scale - 1f) / 2f
+                            panX = (panX + event.calculatePan().x).coerceIn(-limit, limit)
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+    ) {
+        val pageWidthPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceAtLeast(1)
+        LazyColumn(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = panX
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+            },
+            contentPadding = PaddingValues(
+                top = 8.dp,
+                bottom = 8.dp + iosBottomInset,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(pageSizes.size) { i ->
+                val (w, h) = pageSizes[i]
+                var bitmap by remember(pdf, i) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(pdf, i, pageWidthPx) {
+                    bitmap = withContext(Dispatchers.IO) {
+                        try {
+                            synchronized(pdf) {
+                                pdf.openPage(i).use { page ->
+                                    val bw = pageWidthPx * 2
+                                    val bh = (bw.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                                    val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                                    bmp.eraseColor(AndroidColor.WHITE)
+                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    bmp
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                }
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(w.toFloat() / max(1, h))
+                        .shadow(2.dp, RoundedCornerShape(0.dp)).background(Color.White),
+                ) {
+                    bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Office and iWork documents. Android has no built-in renderer for them
+ * (iOS renders them through WebKit), so the page names the document and
+ * hands it to the app on the phone that opens that kind of file.
+ */
+@Composable
+private fun OfficeDocumentView(file: File, name: String) {
+    val context = LocalContext.current
+    var noApp by remember(file) { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Sys.secondarySystemBackground), contentAlignment = Alignment.Center) {
+        ContentUnavailable(
+            name, FileKind.of(name, false).symbol,
+            if (noApp) "No app on this phone opens this kind of document. Share it to one that can."
+            else me.yetone.alma.support.ByteCount.file(file.length()),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BorderedButton("Open") {
+                    val uri = fileUri(context, file)
+                    val view = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, mimeType(name))
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try {
+                        context.startActivity(view)
+                    } catch (_: ActivityNotFoundException) {
+                        noApp = true
+                    }
+                }
+                BorderedButton("Share") { share(context, file) }
+            }
+        }
+    }
+}

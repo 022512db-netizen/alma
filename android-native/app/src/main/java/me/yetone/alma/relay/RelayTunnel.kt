@@ -1,0 +1,846 @@
+// The E2E tunnel: one WebSocket to the relay, a three-message handshake,
+// then AEAD-sealed JSON frames that multiplex HTTP requests and WebSockets
+// to the Mac's local Alma server. Port of Relay/RelayTunnel.swift. On the
+// Mac's own network the same WebSocket goes straight to the Mac instead (see
+// LanDirect.kt); everything above the dial is unchanged.
+//
+// Actor confinement: every mutable field below is touched only on `actor`, a
+// one-at-a-time view of Dispatchers.Default. Suspension points inside it
+// interleave like Swift actor reentrancy, which the epoch checks guard.
+
+package me.yetone.alma.relay
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Log
+import java.net.URI
+import java.util.UUID
+
+sealed class TunnelState {
+    data object Idle : TunnelState()
+    data object Connecting : TunnelState()
+    data object Ready : TunnelState()
+    data class Closed(val reason: String) : TunnelState()
+}
+
+class RelayResponseHead(val status: Int, val headers: Map<String, String>)
+
+sealed class SocketMessage {
+    class Text(val text: String) : SocketMessage()
+    class Data(val data: ByteArray) : SocketMessage()
+}
+
+/** A WebSocket carried inside the tunnel. */
+class TunneledSocket internal constructor(val id: String, private val tunnel: RelayTunnel) {
+    private val channel = Channel<SocketMessage>(Channel.UNLIMITED)
+    val messages: ReceiveChannel<SocketMessage> get() = channel
+
+    suspend fun send(text: String) = tunnel.sendFrame(JsonValue.of("t" to "wmsg", "id" to id, "s" to text))
+    suspend fun send(data: ByteArray) = tunnel.sendFrame(JsonValue.of("t" to "wmsg", "id" to id, "b" to Base64URL.encode(data)))
+    suspend fun close(code: Int = 1000, reason: String = "") {
+        runCatching { tunnel.sendFrame(JsonValue.of("t" to "wclose", "id" to id, "code" to code, "reason" to reason)) }
+        tunnel.forgetSocket(id)
+        channel.close()
+    }
+
+    internal fun deliver(m: SocketMessage) {
+        channel.trySend(m)
+    }
+
+    internal fun finish() {
+        channel.close()
+    }
+}
+
+/** A response body streaming in from the Mac. Cancel it to tell the Mac to stop. */
+class TunnelBody internal constructor(val chunks: ReceiveChannel<ByteArray>, private val onCancel: () -> Unit) {
+    suspend fun readAll(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        for (c in chunks) out.write(c)
+        return out.toByteArray()
+    }
+
+    fun cancel() = onCancel()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RelayTunnel(private val origin: URI, private val code: String) {
+    private val actor = Dispatchers.Default.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + actor)
+
+    private var link: WsLink? = null
+    private var receiveLoop: Job? = null
+    private var heartbeat: Job? = null
+    private var dialing: Job? = null
+    private var epoch = 0
+    private var lastBulkSend: Long? = null
+    private var lastProgress = now()
+
+    var state: TunnelState = TunnelState.Idle
+        private set
+    private val readyWaiters = mutableListOf<CompletableDeferred<Unit>>()
+    private val stateObservers = mutableMapOf<UUID, (TunnelState) -> Unit>()
+
+    var route: TunnelRoute? = null
+        private set
+    private val routeObservers = mutableMapOf<UUID, (TunnelRoute?) -> Unit>()
+    private val network by lazy { NetworkWatch() }
+    private var watchingNetwork = false
+    private var lastNetwork: NetworkSnapshot? = null
+    private val lanFailures = mutableMapOf<String, Long>()
+    private var lanUpgrade: Job? = null
+    private var tryingDirect = false
+    val routeSwitch = RouteSwitchMarker()
+    val isSwitchingRoute: Boolean get() = routeSwitch.active
+
+    private var sendStream: AeadStream? = null
+    private var recvStream: AeadStream? = null
+
+    private var counter = 0
+    private val httpCalls = mutableMapOf<String, HttpCall>()
+    private val sockets = mutableMapOf<String, TunneledSocket>()
+    private val pendingOpens = mutableMapOf<String, CompletableDeferred<Unit>>()
+    private var probing = false
+
+    private class HttpCall(var head: CompletableDeferred<RelayResponseHead>?, val body: Channel<ByteArray>)
+
+    companion object {
+        const val HEARTBEAT_INTERVAL = 20_000L
+        const val PONG_TIMEOUT = 10_000L
+        const val SEND_GRACE = 120_000L
+        const val BULK_FRAME_BYTES = 64 * 1024
+        const val HEAD_TIMEOUT = 45_000L
+        const val SLOW_UPLINK_BYTES_PER_SECOND = 16 * 1024
+        fun headTimeout(bodyBytes: Int): Long = HEAD_TIMEOUT + (bodyBytes / SLOW_UPLINK_BYTES_PER_SECOND) * 1000L
+        const val STALL_PROBE_AFTER = 10_000L
+        const val PROBE_TIMEOUT = 8_000L
+        val DIAL_RETRY_DELAYS = longArrayOf(1_000, 2_000, 3_000)
+        const val RELAY_HANDSHAKE_TIMEOUT = 20_000L
+        const val LAN_PROBE_TIMEOUT = 700L
+        const val LAN_HANDSHAKE_TIMEOUT = 3_000L
+        const val LAN_UPGRADE_INTERVAL = 60_000L
+        const val LAN_FAILURE_MEMORY = 180_000L
+        const val ROUTE_SWITCH_WINDOW = 8_000L
+        const val ROUTE_SWITCH_REASON = "Switching connection route"
+
+        fun dialFailureReason(status: Int?, error: Throwable): String = when (status) {
+            502, 503 -> "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
+            null -> "Couldn't reach the relay: ${error.message ?: error.javaClass.simpleName}"
+            else -> "The relay refused the connection (HTTP $status)."
+        }
+
+        private fun now() = System.nanoTime() / 1_000_000
+    }
+
+    // MARK: State
+
+    suspend fun observeState(handler: (TunnelState) -> Unit): UUID = withContext(actor) {
+        val id = UUID.randomUUID()
+        stateObservers[id] = handler
+        handler(state)
+        id
+    }
+
+    suspend fun removeObserver(id: UUID) = withContext(actor) { stateObservers.remove(id); Unit }
+
+    suspend fun observeRoute(handler: (TunnelRoute?) -> Unit): UUID = withContext(actor) {
+        val id = UUID.randomUUID()
+        routeObservers[id] = handler
+        handler(route)
+        id
+    }
+
+    suspend fun removeRouteObserver(id: UUID) = withContext(actor) { routeObservers.remove(id); Unit }
+
+    suspend fun currentState(): TunnelState = withContext(actor) { state }
+
+    private fun setState(s: TunnelState) {
+        Log.relay.info("tunnel state ${describe(s)} (epoch $epoch)")
+        state = s
+        stateObservers.values.toList().forEach { it(s) }
+        if (s is TunnelState.Ready) {
+            val waiters = readyWaiters.toList()
+            readyWaiters.clear()
+            waiters.forEach { it.complete(Unit) }
+        }
+    }
+
+    private fun describe(s: TunnelState) = when (s) {
+        TunnelState.Idle -> "idle"
+        TunnelState.Connecting -> "connecting"
+        TunnelState.Ready -> "ready"
+        is TunnelState.Closed -> "closed(\"${s.reason}\")"
+    }
+
+    private fun setRoute(r: TunnelRoute?) {
+        if (route == r) return
+        route = r
+        routeObservers.values.toList().forEach { it(r) }
+    }
+
+    // MARK: Connect
+
+    suspend fun connect(): Unit = withContext(actor) {
+        when (state) {
+            TunnelState.Ready -> return@withContext
+            TunnelState.Connecting -> return@withContext waitReady()
+            else -> Unit
+        }
+        epoch += 1
+        Log.relay.info("tunnel dialing (epoch $epoch)")
+        val myEpoch = epoch
+        setState(TunnelState.Connecting)
+        watchNetwork()
+
+        dialDirect(myEpoch)?.let { l ->
+            if (epoch != myEpoch) {
+                l.ws.cancel()
+                throw RelayError.Closed("Client disconnected")
+            }
+            install(l)
+            return@withContext
+        }
+        if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
+        val l = dialRelay(myEpoch)
+        if (epoch != myEpoch) {
+            l.ws.cancel()
+            throw RelayError.Closed("Client disconnected")
+        }
+        install(l)
+    }
+
+    private val relayURL: URI?
+        get() = try {
+            val token = RelayCrypto.routingToken(code)
+            val scheme = if (origin.scheme == "http") "ws" else "wss"
+            URI(scheme, null, origin.host, origin.port, "/c/$token/__alma_e2e__", null, null)
+        } catch (_: Throwable) {
+            null
+        }
+
+    private suspend fun dialRelay(myEpoch: Int): Link {
+        val url = relayURL ?: run {
+            fail("Invalid pairing")
+            throw RelayError.InvalidPairing()
+        }
+        var attempt = 0
+        while (true) {
+            try {
+                return dial(url, TunnelRoute.Relay, RELAY_HANDSHAKE_TIMEOUT, null)
+            } catch (e: DialError.Unreachable) {
+                if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
+                if (attempt < DIAL_RETRY_DELAYS.size) {
+                    Log.relay.info("tunnel dial failed (status ${e.status ?: "none"}): ${e.cause?.message}; retrying")
+                    delay(DIAL_RETRY_DELAYS[attempt])
+                    attempt += 1
+                    if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
+                    continue
+                }
+                val reason = dialFailureReason(e.status, e.cause ?: e)
+                fail(reason)
+                throw RelayError.Closed(reason)
+            } catch (e: DialError.Failed) {
+                if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
+                fail(e.message ?: "Relay tunnel closed")
+                throw RelayError.Closed(e.message ?: "Relay tunnel closed")
+            } catch (e: Throwable) {
+                throw RelayError.Closed("Client disconnected")
+            }
+        }
+    }
+
+    private suspend fun dialDirect(myEpoch: Int): Link? {
+        val candidates = LanCandidateStore.load(code) ?: return null
+        val net = network.current(300)
+        if (net == null || !net.local) {
+            Log.relay.info("route: relay (not on Wi-Fi/Ethernet)")
+            return null
+        }
+        lanFailures[net.key]?.let { failed ->
+            if (now() - failed < LAN_FAILURE_MEMORY) {
+                Log.relay.info("route: relay (direct failed on this network recently)")
+                return null
+            }
+        }
+        val started = now()
+        val host = LanProbe.firstReachable(candidates, net.network, LAN_PROBE_TIMEOUT)
+        if (host == null) {
+            Log.relay.info("route: relay (Mac not reachable on the LAN: ${candidates.hosts.joinToString(", ")}:${candidates.port})")
+            noteLanFailure(net)
+            return null
+        }
+        if (epoch != myEpoch) return null
+        val url = candidates.url(host) ?: return null
+        return try {
+            val l = dial(url, TunnelRoute.Direct, LAN_HANDSHAKE_TIMEOUT, net)
+            lanFailures.remove(net.key)
+            Log.relay.info("route: direct via $host:${candidates.port} in ${now() - started}ms")
+            l
+        } catch (e: Throwable) {
+            if (epoch != myEpoch) return null
+            Log.relay.info("route: relay (direct handshake with $host failed: ${describeError(e)})")
+            noteLanFailure(net)
+            null
+        }
+    }
+
+    private fun noteLanFailure(net: NetworkSnapshot) {
+        lanFailures[net.key] = now()
+    }
+
+    private suspend fun waitReady() {
+        when (val s = state) {
+            TunnelState.Ready -> return
+            is TunnelState.Closed -> throw RelayError.Closed(s.reason)
+            else -> Unit
+        }
+        val d = CompletableDeferred<Unit>()
+        readyWaiters.add(d)
+        d.await()
+    }
+
+    suspend fun close() = withContext(actor) { teardown("Client disconnected") }
+
+    private fun fail(reason: String) {
+        Log.relay.error("tunnel failed: $reason")
+        teardown(reason)
+    }
+
+    private fun teardown(reason: String) {
+        epoch += 1
+        dialing?.cancel(); dialing = null
+        receiveLoop?.cancel(); receiveLoop = null
+        heartbeat?.cancel(); heartbeat = null
+        lanUpgrade?.cancel(); lanUpgrade = null
+        link?.cancel(); link = null
+        sendStream = null
+        recvStream = null
+        val waiters = readyWaiters.toList()
+        readyWaiters.clear()
+        waiters.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
+        Log.relay.info("tunnel teardown: $reason; dropping ${httpCalls.size} requests, ${pendingOpens.size} pending opens, ${sockets.size} sockets")
+        for (call in httpCalls.values) {
+            call.head?.completeExceptionally(RelayError.Closed(reason))
+            call.body.close(RelayError.Closed(reason))
+        }
+        httpCalls.clear()
+        pendingOpens.values.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
+        pendingOpens.clear()
+        sockets.values.forEach { it.finish() }
+        sockets.clear()
+        setRoute(null)
+        setState(TunnelState.Closed(reason))
+    }
+
+    // MARK: Dial
+
+    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream)
+
+    private sealed class DialError(message: String, cause: Throwable? = null) : Exception(message, cause) {
+        class Unreachable(val status: Int?, cause: Throwable) : DialError("unreachable", cause)
+        class Failed(message: String) : DialError(message)
+    }
+
+    private fun describeError(e: Throwable): String = when (e) {
+        is DialError.Unreachable -> "unreachable (status ${e.status ?: "none"}): ${e.cause?.message}"
+        is DialError.Failed -> e.message ?: "failed"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    private suspend fun dial(url: URI, route: TunnelRoute, timeoutMs: Long, net: NetworkSnapshot?): Link {
+        val attempt = scope.async(Dispatchers.IO) { handshake(url, route, timeoutMs, net) }
+        dialing = attempt
+        try {
+            return attempt.await()
+        } finally {
+            if (dialing === attempt) dialing = null
+        }
+    }
+
+    private suspend fun handshake(url: URI, route: TunnelRoute, timeoutMs: Long, net: NetworkSnapshot?): Link {
+        // The Mac's LAN address means nothing over cellular: bind to the local network.
+        val ws = WsLink(url, if (route == TunnelRoute.Direct) net?.network?.socketFactory else null)
+        val closed = if (route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
+        try {
+            return withTimeout(timeoutMs) {
+                ws.connect()
+                try {
+                    ws.opened.await()
+                } catch (e: WsLink.DialFailure) {
+                    throw DialError.Unreachable(e.status, e)
+                }
+                val kp = RelayCrypto.generateKeyPair()
+                val myPub = RelayCrypto.rawPublicKey(kp)
+                val myNonce = RelayCrypto.randomNonce16()
+                val hi = JsonValue.of("t" to "hi", "epk" to Base64URL.encode(myPub), "n" to Base64URL.encode(myNonce))
+                if (!ws.sendText(hi.text)) throw DialError.Unreachable(null, Exception("send failed"))
+                while (true) {
+                    val m = ws.incoming.receiveCatching().getOrNull() ?: run {
+                        Log.relay.error("tunnel receive failed during handshake")
+                        throw DialError.Failed(closed)
+                    }
+                    if (m is WsIn.Closed) {
+                        Log.relay.error("tunnel receive failed during handshake: ${m.reason}")
+                        throw DialError.Failed(closed)
+                    }
+                    val text = (m as? WsIn.Text)?.text ?: continue
+                    val obj = JsonValue.parse(text) ?: continue
+                    when (obj["t"]?.string) {
+                        "hi" -> {
+                            val epk = obj["epk"]?.string?.let { Base64URL.decode(it) }
+                            val n = obj["n"]?.string?.let { Base64URL.decode(it) }
+                            val cr = obj["cr"]?.string?.let { Base64URL.decode(it) }
+                            if (epk == null || n == null || cr == null) throw DialError.Failed("Malformed handshake")
+                            val k = try {
+                                RelayCrypto.deriveSessionKeys(kp, epk, code, myPub, epk, myNonce, n)
+                            } catch (e: Throwable) {
+                                throw DialError.Failed("Handshake failed: ${e.message}")
+                            }
+                            if (!RelayCrypto.timingSafeEqual(cr, k.confirmResponder)) {
+                                ws.sendText(JsonValue.of("t" to "err", "message" to "auth-failed").text)
+                                throw DialError.Failed("Handshake authentication failed (wrong code or man-in-the-middle)")
+                            }
+                            if (!ws.sendText(JsonValue.of("t" to "ok", "ci" to Base64URL.encode(k.confirmInitiator)).text)) {
+                                throw DialError.Failed(closed)
+                            }
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c))
+                        }
+                        "err" -> throw DialError.Failed("Peer rejected handshake: ${obj["message"]?.string ?: "unknown"}")
+                        else -> continue
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                throw IllegalStateException()
+            }
+        } catch (e: TimeoutCancellationException) {
+            ws.cancel()
+            throw DialError.Failed(if (route == TunnelRoute.Relay) "Encrypted relay connection timed out" else "Direct connection timed out")
+        } catch (e: Throwable) {
+            ws.cancel()
+            throw e
+        }
+    }
+
+    private fun install(l: Link) {
+        val myEpoch = epoch
+        link = l.ws
+        sendStream = l.send
+        recvStream = l.recv
+        lastProgress = now()
+        val closed = if (l.route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
+        receiveLoop = scope.launch {
+            for (m in l.ws.incoming) {
+                if (epoch != myEpoch) return@launch
+                if (m is WsIn.Closed) {
+                    Log.relay.error("tunnel receive failed: ${m.reason.ifEmpty { "closed (${m.code})" }}")
+                    fail(closed)
+                    return@launch
+                }
+                noteProgress()
+                handle(m)
+            }
+            if (epoch == myEpoch) fail(closed)
+        }
+        setRoute(l.route)
+        setState(TunnelState.Ready)
+        startHeartbeat()
+        scope.launch { afterReady(myEpoch) }
+    }
+
+    // MARK: Route switching
+
+    private suspend fun afterReady(e: Int) {
+        refreshLanCandidates()
+        if (epoch != e || route != TunnelRoute.Relay) return
+        for (i in 0 until 5) {
+            if (isIdle) break
+            delay(1000)
+            if (epoch != e) return
+        }
+        tryDirect("ready")
+        if (epoch != e || route != TunnelRoute.Relay) return
+        lanUpgrade?.cancel()
+        lanUpgrade = scope.launch {
+            while (isActive) {
+                delay(LAN_UPGRADE_INTERVAL)
+                if (epoch != e) return@launch
+                tryDirect("periodic")
+            }
+        }
+    }
+
+    private suspend fun refreshLanCandidates() {
+        if (state != TunnelState.Ready) return
+        try {
+            val (head, body) = requestInternal("GET", "/__alma_lan__", emptyMap(), null)
+            val data = body.readAll()
+            if (head.status != 200 && head.status != 404) return
+            val json = if (head.status == 200) JsonValue.parse(data) else null
+            val candidates = LanCandidates.from(json)
+            if (candidates != LanCandidateStore.load(code)) {
+                Log.relay.info("LAN candidates: ${candidates?.let { "${it.hosts.joinToString(", ")}:${it.port}" } ?: "none"}")
+            }
+            LanCandidateStore.save(candidates, code)
+        } catch (e: Throwable) {
+            Log.relay.debug("LAN candidates fetch failed: ${e.message}")
+        }
+    }
+
+    private suspend fun tryDirect(trigger: String) {
+        if (state != TunnelState.Ready || route != TunnelRoute.Relay || tryingDirect) return
+        val net = network.current ?: return
+        if (!net.local) return
+        val candidates = LanCandidateStore.load(code) ?: return
+        if (!isIdle) {
+            Log.relay.debug("direct check ($trigger) skipped: requests in flight")
+            return
+        }
+        tryingDirect = true
+        try {
+            val myEpoch = epoch
+            val host = LanProbe.firstReachable(candidates, net.network, LAN_PROBE_TIMEOUT)
+            if (host == null) {
+                Log.relay.debug("direct check ($trigger): Mac not reachable on the LAN")
+                noteLanFailure(net)
+                return
+            }
+            if (epoch != myEpoch) return
+            val url = candidates.url(host) ?: return
+            val l = try {
+                dial(url, TunnelRoute.Direct, LAN_HANDSHAKE_TIMEOUT, net)
+            } catch (e: Throwable) {
+                if (epoch != myEpoch) return
+                Log.relay.info("direct check ($trigger): handshake with $host failed: ${describeError(e)}")
+                noteLanFailure(net)
+                return
+            }
+            lanFailures.remove(net.key)
+            if (epoch != myEpoch || state != TunnelState.Ready || route != TunnelRoute.Relay || !isIdle) {
+                Log.relay.info("direct check ($trigger): reachable via $host, but the tunnel got busy; staying on the relay")
+                l.ws.cancel()
+                return
+            }
+            Log.relay.info("route: relay → direct via $host:${candidates.port} ($trigger)")
+            routeSwitch.mark(ROUTE_SWITCH_WINDOW)
+            teardown(ROUTE_SWITCH_REASON)
+            install(l)
+        } finally {
+            tryingDirect = false
+        }
+    }
+
+    private val isIdle: Boolean get() = httpCalls.isEmpty() && pendingOpens.isEmpty() && !uploading
+
+    private fun watchNetwork() {
+        if (watchingNetwork) return
+        watchingNetwork = true
+        lastNetwork = network.current
+        network.onChange { snap -> scope.launch { networkChanged(snap) } }
+    }
+
+    private suspend fun networkChanged(snap: NetworkSnapshot) {
+        val previous = lastNetwork
+        lastNetwork = snap
+        if (previous == snap) return
+        Log.relay.info("network changed: ${previous ?: "unknown"} → $snap")
+        if (state != TunnelState.Ready) return
+        when (route) {
+            TunnelRoute.Direct -> {
+                Log.relay.info("route: leaving direct (network changed); redialing")
+                routeSwitch.mark(ROUTE_SWITCH_WINDOW)
+                teardown(ROUTE_SWITCH_REASON)
+                scope.launch { runCatching { connect() } }
+            }
+            TunnelRoute.Relay -> {
+                if (!snap.local) return
+                delay(1000)
+                tryDirect("network change")
+            }
+            null -> Unit
+        }
+    }
+
+    // MARK: Inbound
+
+    private fun handle(m: WsIn) {
+        when (m) {
+            is WsIn.Text -> {
+                val obj = JsonValue.parse(m.text)
+                if (obj?.get("t")?.string == "err") fail("Peer rejected handshake: ${obj["message"]?.string ?: "unknown"}")
+            }
+            is WsIn.Binary -> {
+                val stream = recvStream ?: return
+                try {
+                    val plaintext = stream.open(m.data)
+                    JsonValue.parse(plaintext)?.let { if (it is JsonValue.Obj) dispatch(it) }
+                } catch (e: Throwable) {
+                    fail("E2E session failed: ${e.message}")
+                }
+            }
+            is WsIn.Closed -> Unit
+        }
+    }
+
+    private fun startHeartbeat() {
+        heartbeat?.cancel()
+        val myEpoch = epoch
+        val ws = link ?: return
+        heartbeat = scope.launch {
+            while (isActive) {
+                delay(HEARTBEAT_INTERVAL)
+                if (epoch != myEpoch) return@launch
+                val pinged = now()
+                val alive = ping(ws, PONG_TIMEOUT)
+                if (epoch != myEpoch) return@launch
+                if (!alive && isBusy(pinged)) {
+                    Log.relay.info("heartbeat pong late while a send is in flight; keeping the tunnel")
+                    continue
+                }
+                if (!alive) {
+                    fail("Relay tunnel unresponsive")
+                    return@launch
+                }
+                Log.relay.debug("heartbeat ok (epoch $myEpoch)")
+            }
+        }
+    }
+
+    /** Foreground / network change: prove the tunnel is still there before anything is sent over it. */
+    suspend fun checkAlive() = withContext(actor) {
+        val ws = link
+        if (state != TunnelState.Ready || ws == null) return@withContext
+        val myEpoch = epoch
+        val pinged = now()
+        val alive = ping(ws, 5_000)
+        if (epoch != myEpoch) return@withContext
+        if (!alive && !isBusy(pinged)) {
+            fail("Relay tunnel unresponsive after resume")
+            return@withContext
+        }
+        if (!uploading && !reachesMac(6_000)) {
+            if (epoch != myEpoch) return@withContext
+            fail("The computer stopped answering through the relay")
+            return@withContext
+        }
+        Log.relay.info("tunnel alive after resume")
+    }
+
+    private val uploading: Boolean get() = lastBulkSend?.let { now() - it < SEND_GRACE } ?: false
+
+    private suspend fun probeIfStalled(id: String, sent: Long) {
+        if (state != TunnelState.Ready || httpCalls[id]?.head == null || lastProgress >= sent || uploading || probing) return
+        val myEpoch = epoch
+        Log.relay.info("request $id silent for ${STALL_PROBE_AFTER / 1000}s; probing the Mac")
+        if (reachesMac(PROBE_TIMEOUT)) return
+        if (epoch != myEpoch) return
+        fail("The computer stopped answering through the relay")
+    }
+
+    private suspend fun reachesMac(timeoutMs: Long): Boolean {
+        if (probing) return true
+        probing = true
+        try {
+            val started = now()
+            scope.launch { runCatching { requestInternal("GET", "/api/health", emptyMap(), null).second.readAll() } }
+            while (now() - started < timeoutMs) {
+                if (lastProgress >= started) return true
+                delay(200)
+            }
+            return lastProgress >= started
+        } finally {
+            probing = false
+        }
+    }
+
+    private fun noteProgress() {
+        lastProgress = now()
+    }
+
+    private fun isBusy(pinged: Long): Boolean {
+        if (lastProgress >= pinged) return true
+        val b = lastBulkSend ?: return false
+        return now() - b < SEND_GRACE
+    }
+
+    /** True when the edge answers the ping in time; polled, never awaited. */
+    private suspend fun ping(ws: WsLink, timeoutMs: Long): Boolean {
+        val sentAt = ws.ping() ?: return false
+        val deadline = now() + timeoutMs
+        while (now() < deadline) {
+            if (ws.lastPongAt >= sentAt) return true
+            if (ws.closed) return false
+            delay(100)
+        }
+        return ws.lastPongAt >= sentAt
+    }
+
+    private fun dispatch(frame: JsonValue) {
+        val t = frame["t"]?.string ?: return
+        val idv = frame["id"] ?: return
+        val id = idv.string ?: idv.long?.toString() ?: return
+        when (t) {
+            "hres" -> {
+                val call = httpCalls[id] ?: return
+                val status = frame["status"]?.int ?: 200
+                val headers = frame["headers"]?.obj?.entries?.associate { (k, v) -> k.lowercase() to (v.string ?: v.text) } ?: emptyMap()
+                call.head?.complete(RelayResponseHead(status, headers))
+                call.head = null
+            }
+            "hchunk" -> {
+                val call = httpCalls[id] ?: return
+                val bytes = frame["b"]?.string?.let { Base64URL.decode(it) } ?: return
+                call.body.trySend(bytes)
+            }
+            "hend" -> {
+                val call = httpCalls.remove(id) ?: return
+                call.head?.completeExceptionally(RelayError.Upstream("Upstream ended before response head"))
+                call.body.close()
+            }
+            "herr" -> {
+                val call = httpCalls.remove(id) ?: return
+                val msg = frame["message"]?.string ?: "Upstream error"
+                call.head?.completeExceptionally(RelayError.Upstream(msg))
+                call.body.close(RelayError.Upstream(msg))
+            }
+            "wopened" -> pendingOpens.remove(id)?.complete(Unit)
+            "werr" -> {
+                val msg = frame["message"]?.string ?: "Desktop could not open the socket"
+                Log.relay.error("socket $id werr: $msg")
+                pendingOpens.remove(id)?.completeExceptionally(RelayError.Upstream(msg))
+                sockets.remove(id)?.finish()
+            }
+            "wmsg" -> {
+                val s = sockets[id] ?: return
+                val text = frame["s"]?.string
+                if (text != null) s.deliver(SocketMessage.Text(text))
+                else frame["b"]?.string?.let { Base64URL.decode(it) }?.let { s.deliver(SocketMessage.Data(it)) }
+            }
+            "wclose" -> {
+                Log.relay.info("socket $id closed by desktop")
+                pendingOpens.remove(id)?.completeExceptionally(RelayError.Closed("Socket closed"))
+                sockets.remove(id)?.finish()
+            }
+        }
+    }
+
+    // MARK: Outbound
+
+    suspend fun sendFrame(obj: JsonValue) = sendEncoded(obj.encoded())
+
+    suspend fun sendEncoded(plaintext: ByteArray) = withContext(actor) { sendEncodedLocked(plaintext) }
+
+    private fun sendEncodedLocked(plaintext: ByteArray) {
+        val stream = sendStream
+        val ws = link
+        if (state != TunnelState.Ready || stream == null || ws == null) throw RelayError.NotConnected()
+        val sealed = stream.seal(plaintext)
+        if (sealed.size >= BULK_FRAME_BYTES) lastBulkSend = now()
+        if (!ws.sendBinary(sealed)) throw RelayError.NotConnected()
+    }
+
+    // MARK: HTTP
+
+    /** Send an HTTP request through the tunnel. The body yields chunks as the Mac produces them. */
+    suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =
+        withContext(actor) { requestInternal(method, path, headers, body) }
+
+    private suspend fun requestInternal(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> {
+        connect()
+        counter += 1
+        val id = "h$counter"
+        val m = method.uppercase()
+        val pairs = mutableListOf<Pair<String, Any?>>("t" to "hreq", "id" to id, "method" to m, "path" to path, "headers" to headers)
+        if (body != null && m != "GET" && m != "HEAD") pairs.add("b" to Base64URL.encode(body))
+        val encoded = JsonValue.of(*pairs.toTypedArray()).encoded()
+        val sent = now()
+        val head = CompletableDeferred<RelayResponseHead>()
+        val chunks = Channel<ByteArray>(Channel.UNLIMITED)
+        httpCalls[id] = HttpCall(head, chunks)
+        try {
+            sendEncodedLocked(encoded)
+        } catch (e: Throwable) {
+            failCall(id, e)
+        }
+        scope.launch {
+            delay(STALL_PROBE_AFTER)
+            probeIfStalled(id, sent)
+        }
+        scope.launch {
+            delay(headTimeout(encoded.size))
+            timeOutHead(id)
+        }
+        val h = try {
+            head.await()
+        } catch (e: CancellationException) {
+            cancelRequest(id)
+            throw e
+        }
+        return h to TunnelBody(chunks) { scope.launch { cancelRequest(id) } }
+    }
+
+    private fun timeOutHead(id: String) {
+        val call = httpCalls[id] ?: return
+        if (call.head == null) return
+        Log.relay.error("request $id timed out waiting for the Mac")
+        failCall(id, RelayError.Upstream("The computer did not respond in time"))
+    }
+
+    private fun failCall(id: String, error: Throwable) {
+        val call = httpCalls.remove(id) ?: return
+        call.head?.completeExceptionally(error)
+        call.body.close(error)
+    }
+
+    private fun cancelRequest(id: String) {
+        if (httpCalls.remove(id) == null) return
+        runCatching { sendEncodedLocked(JsonValue.of("t" to "hcancel", "id" to id).encoded()) }
+    }
+
+    // MARK: WebSocket
+
+    suspend fun openSocket(path: String): TunneledSocket = withContext(actor) {
+        connect()
+        counter += 1
+        val id = "w$counter"
+        val socket = TunneledSocket(id, this@RelayTunnel)
+        sockets[id] = socket
+        Log.relay.info("socket $id opening $path")
+        val opened = CompletableDeferred<Unit>()
+        pendingOpens[id] = opened
+        try {
+            sendEncodedLocked(JsonValue.of("t" to "wopen", "id" to id, "path" to path).encoded())
+        } catch (e: Throwable) {
+            failOpen(id, e)
+        }
+        scope.launch {
+            delay(HEAD_TIMEOUT)
+            if (pendingOpens[id] == null) return@launch
+            Log.relay.error("socket $id open timed out")
+            failOpen(id, RelayError.Upstream("The computer did not open the socket in time"))
+        }
+        opened.await()
+        socket
+    }
+
+    private fun failOpen(id: String, error: Throwable) {
+        pendingOpens.remove(id)?.completeExceptionally(error)
+        sockets.remove(id)?.finish()
+    }
+
+    suspend fun forgetSocket(id: String) = withContext(actor) { sockets.remove(id); Unit }
+}

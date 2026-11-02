@@ -1,0 +1,139 @@
+// The composer's text field. A plain text field pastes text only, so a
+// screenshot on the clipboard could not reach the agent; this field takes
+// images from Paste (the context menu, the keyboard's clipboard or a
+// hardware Ctrl+V) as attachments and grows with its text like the field it
+// replaces.
+// Port of Agents/AgentComposerField.swift.
+
+package me.yetone.alma.agents
+
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+
+@Composable
+fun AgentComposerField(
+    text: String,
+    onTextChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 8,
+    /** Raised to put the cursor in the field. */
+    focusRequest: Int = 0,
+    /** A hardware keyboard's Return: sends, as in Alma's own chats.
+     *  Shift-Return still breaks the line. */
+    onReturn: (() -> Unit)? = null,
+    onPasteImages: (List<Bitmap>) -> Unit,
+) {
+    val context = LocalContext.current
+    val state = rememberTextFieldState(text)
+    val focus = remember { FocusRequester() }
+    val currentOnChange by rememberUpdatedState(onTextChange)
+    val currentOnPaste by rememberUpdatedState(onPasteImages)
+    val currentOnReturn by rememberUpdatedState(onReturn)
+    var lastFocusRequest by remember { mutableIntStateOf(focusRequest) }
+
+    // The binding, both ways: what's typed goes up, a cleared or replaced
+    // draft comes down.
+    LaunchedEffect(text) {
+        if (state.text.toString() != text) state.setTextAndPlaceCursorAtEnd(text)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { if (it != text) currentOnChange(it) }
+    }
+    LaunchedEffect(focusRequest) {
+        if (lastFocusRequest != focusRequest) {
+            lastFocusRequest = focusRequest
+            runCatching { focus.requestFocus() }
+        }
+    }
+
+    val receiver = remember(context) {
+        ReceiveContentListener { content ->
+            if (!content.hasMediaType(MediaType.Image)) return@ReceiveContentListener content
+            val images = ArrayList<Bitmap>()
+            val rest = content.consume { item ->
+                val uri: Uri = item.uri ?: return@consume false
+                val bitmap = runCatching {
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, _, _ ->
+                        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                }.getOrNull() ?: return@consume false
+                images.add(bitmap)
+                true
+            }
+            if (images.isEmpty()) return@ReceiveContentListener rest
+            // A copied image often carries its file name or URL as text too;
+            // the image is what was meant.
+            currentOnPaste(images)
+            null
+        }
+    }
+
+    val style = IosFont.body.copy(color = Theme.Text.primary)
+    BasicTextField(
+        state = state,
+        modifier = modifier.fillMaxWidth().focusRequester(focus).contentReceiver(receiver)
+            .onPreviewKeyEvent { e ->
+                val send = currentOnReturn
+                if (send == null || (e.key != Key.Enter && e.key != Key.NumPadEnter) || e.isShiftPressed) return@onPreviewKeyEvent false
+                // Both halves of the press are taken, so the Up doesn't type
+                // a newline after the field has cleared.
+                if (e.type == KeyEventType.KeyDown) send()
+                true
+            },
+        textStyle = style,
+        cursorBrush = SolidColor(Theme.accent),
+        // What's typed here is often a command or a path (`cd some/dir`).
+        // The keyboard's help rewrites it: a suggestion taken on Space turns
+        // a path it learned into another; autocorrect and capitals break
+        // commands the same way.
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Text,
+        ),
+        // Past the cap the text scrolls inside the field.
+        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = maxLines),
+        decorator = { inner ->
+            Box {
+                if (state.text.isEmpty()) {
+                    T(placeholder, IosFont.body, Sys.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                inner()
+            }
+        },
+    )
+}

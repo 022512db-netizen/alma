@@ -1,0 +1,223 @@
+// NavigationStack(path:) for Compose: pages pushed by string id, the iOS
+// push (new page slides in from the trailing edge, the one below shifts a
+// third left under a dim) and an interactive pop driven by Android's
+// predictive back gesture, so swiping back tracks the finger like iOS's
+// edge swipe.
+
+package me.yetone.alma.design
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlin.math.abs
+import kotlin.math.max
+
+/** The stack's path. Mutate it to push and pop; changes animate. */
+open class NavPath(initial: List<String> = emptyList()) {
+    private var stored by mutableStateOf(initial)
+    open var ids: List<String>
+        get() = stored
+        set(v) { stored = v }
+    open fun push(id: String) { ids = ids + id }
+    open fun pop() { if (ids.isNotEmpty()) ids = ids.dropLast(1) }
+    open fun set(list: List<String>) { ids = list }
+    val isEmpty get() = ids.isEmpty()
+    /** A page here has somewhere to go back to (its bar shows Back). */
+    open val canPop: Boolean get() = ids.isNotEmpty()
+}
+
+/** The pages after the first `keep` on `parent`: a split view's page
+ *  column, whose first page is its root (no Back on it). */
+class SubPath(private val parent: NavPath, private val keep: Int) : NavPath() {
+    override var ids: List<String>
+        get() = parent.ids.drop(keep)
+        set(v) { parent.ids = parent.ids.take(keep) + v }
+}
+
+/** A split view's list: a pick opens the page beside it, alone after
+ *  `prefix`; Back leaves the list (the agents' list back to the chats). */
+class SidebarPath(private val parent: NavPath, private val prefix: List<String>, private val leave: () -> Unit) : NavPath() {
+    override var ids: List<String>
+        get() = emptyList()
+        set(v) { if (v.isNotEmpty()) parent.ids = prefix + v }
+    override fun push(id: String) { parent.ids = prefix + id }
+    override fun pop() = leave()
+    override fun set(list: List<String>) { parent.ids = prefix + list }
+    override val canPop: Boolean get() = true
+}
+
+val LocalNav = staticCompositionLocalOf<NavPath?> { null }
+
+/**
+ * Renders `root` and every page on `path`. Only the top two layers are
+ * composed visible; the others stay composed (and keep their state) but
+ * hidden, like UIKit keeping the view controllers below.
+ */
+@Composable
+fun NavStack(
+    path: NavPath,
+    modifier: Modifier = Modifier,
+    background: Color = Theme.Surface.background,
+    root: @Composable () -> Unit,
+    page: @Composable (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    // The layers as drawn: lags `path` while a pop animates out.
+    var shown by remember { mutableStateOf(path.ids) }
+    val progress = remember { Animatable(1f) } // top layer: 0 = off screen trailing, 1 = in place
+    var popping by remember { mutableStateOf(false) }
+
+    LaunchedEffect(path.ids) {
+        val target = path.ids
+        when {
+            target.size > shown.size && target.take(shown.size) == shown -> {
+                shown = target
+                progress.snapTo(0f)
+                progress.animateTo(1f, iosSpring(0.35, 1.0))
+            }
+            target.size < shown.size && shown.take(target.size) == target && !popping -> {
+                // Programmatic pop: slide the top out, then drop it.
+                if (target.size == shown.size - 1) {
+                    progress.animateTo(0f, iosSpring(0.35, 1.0))
+                }
+                shown = target
+                progress.snapTo(1f)
+            }
+            else -> {
+                shown = target
+                progress.snapTo(1f)
+            }
+        }
+        popping = false
+    }
+
+    PredictiveBackHandler(enabled = path.ids.isNotEmpty()) { events ->
+        try {
+            events.collect { e -> progress.snapTo(1f - e.progress * 0.9f) }
+            popping = true
+            progress.animateTo(0f, tween(220))
+            val target = path.ids.dropLast(1)
+            shown = target
+            path.set(target)
+            progress.snapTo(1f)
+        } catch (e: CancellationException) {
+            scope.launch { progress.animateTo(1f, iosSpring(0.3, 1.0)) }
+            throw e
+        }
+    }
+
+    CompositionLocalProvider(LocalNav provides path) {
+        BoxWithConstraints(modifier.fillMaxSize().background(background)) {
+            val width = with(LocalDensity.current) { maxWidth.toPx() }
+            val layers = listOf<String?>(null) + shown
+            val top = layers.size - 1
+            layers.forEachIndexed { i, id ->
+                key(id ?: "\u0000root") {
+                    val p = progress.value
+                    val visible = i >= top - 1
+                    Box(
+                        Modifier.fillMaxSize()
+                            // Outside the layer: the finger is measured on the
+                            // screen, not on the page sliding under it.
+                            .then(
+                                if (i == top && top > 0) Modifier.contentPopGesture(width, progress, scope) {
+                                    popping = true
+                                    val target = path.ids.dropLast(1)
+                                    shown = target
+                                    path.set(target)
+                                    scope.launch { progress.snapTo(1f) }
+                                } else Modifier
+                            )
+                            .graphicsLayer {
+                                alpha = if (visible) 1f else 0f
+                                translationX = when (i) {
+                                    top -> if (top == 0) 0f else (1f - p) * width
+                                    top - 1 -> -p * width * 0.3f
+                                    else -> 0f
+                                }
+                            }
+                            .then(if (i == top && top > 0) Modifier.shadow(if (p < 1f) 16.dp else 0.dp) else Modifier)
+                            .background(background),
+                    ) {
+                        if (id == null) root() else page(id)
+                        if (i == top - 1 && p > 0f) {
+                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f * p)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * iOS 26's content swipe: a rightward drag that starts anywhere on the page
+ * (not just the edge) pulls it back with the finger. Watches the Final pass
+ * so anything inside that scrolls or swipes sideways keeps its gesture:
+ * once a child consumes the drag, this one stands down.
+ */
+private fun Modifier.contentPopGesture(
+    width: Float,
+    progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onPop: () -> Unit,
+): Modifier = this.pointerInput(width) {
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+        val tracker = VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, down.position)
+        var dragging = false
+        var dx = 0f
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            if (event.changes.size > 1) { if (dragging) break else return@awaitEachGesture }
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break
+            tracker.addPosition(change.uptimeMillis, change.position)
+            val total = change.position - down.position
+            if (!dragging) {
+                if (change.isConsumed) return@awaitEachGesture
+                if (abs(total.y) > slop && abs(total.y) > abs(total.x)) return@awaitEachGesture
+                if (total.x < -slop) return@awaitEachGesture
+                if (total.x > slop && total.x > abs(total.y) * 1.5f) dragging = true else continue
+            }
+            change.consume()
+            dx = max(0f, total.x - slop)
+            scope.launch { progress.snapTo(1f - dx / width) }
+        }
+        if (!dragging) return@awaitEachGesture
+        val v = tracker.calculateVelocity().x
+        val commit = v > 1000.dp.toPx() || (dx > width / 2 && v > -300.dp.toPx())
+        scope.launch {
+            if (commit) {
+                progress.animateTo(0f, tween(200))
+                onPop()
+            } else {
+                progress.animateTo(1f, iosSpring(0.3, 1.0))
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberNavPath(): NavPath = remember { NavPath() }
+

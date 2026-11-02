@@ -1,0 +1,135 @@
+// What the composer's `/` and `@` pickers show. Port of Chat/ComposerModels.swift.
+
+package me.yetone.alma.chat
+
+import me.yetone.alma.support.JsonValue
+
+data class SkillInfo(val id: String, val name: String, val description: String, val enabled: Boolean) {
+    companion object {
+        fun from(j: JsonValue?): SkillInfo? {
+            val id = j?.get("id")?.string ?: return null
+            val name = j["name"]?.string ?: return null
+            return SkillInfo(id, name, j["description"]?.string ?: "", j["enabled"]?.bool ?: true)
+        }
+    }
+}
+
+data class PromptInfo(val id: String, val name: String, val content: String) {
+    companion object {
+        fun from(j: JsonValue?): PromptInfo? {
+            val id = j?.get("id")?.string ?: return null
+            val name = j["name"]?.string ?: return null
+            return PromptInfo(id, name, j["content"]?.string ?: "")
+        }
+    }
+}
+
+/** One kind of object a message can point at, with the scope its search covers. */
+data class ReferenceKindInfo(
+    val kind: String,
+    val label: String,
+    val prefixes: List<String>,
+    val order: Int,
+    val scope: String,
+    val available: Boolean,
+) {
+    val id: String get() = kind
+
+    val scopeLabel: String
+        get() = when (scope) {
+            "thread" -> "this chat"
+            "project" -> "project"
+            else -> "everywhere"
+        }
+
+    fun matches(alias: String): Boolean {
+        val a = alias.lowercase()
+        return a == kind || a == label.lowercase() || prefixes.any { it.lowercase() == a }
+    }
+
+    val symbol: String get() = symbol(kind)
+
+    companion object {
+        fun from(j: JsonValue?): ReferenceKindInfo? {
+            val kind = j?.get("kind")?.string ?: return null
+            return ReferenceKindInfo(
+                kind,
+                j["label"]?.string ?: kind,
+                j["prefixes"]?.array?.mapNotNull { it.string } ?: emptyList(),
+                j["order"]?.int ?: 0,
+                j["scope"]?.string ?: "global",
+                j["available"]?.bool ?: true,
+            )
+        }
+
+        /** SF Symbol name per kind; the design layer maps symbols to icons. */
+        fun symbol(kind: String): String = when (kind) {
+            "date" -> "calendar"
+            "file" -> "doc"
+            "project" -> "folder"
+            "host" -> "server.rack"
+            "agent" -> "person.circle"
+            "skill" -> "wand.and.rays"
+            "prompt" -> "text.quote"
+            "thread" -> "bubble.left"
+            "message" -> "text.bubble"
+            "snippet" -> "quote.opening"
+            "mission" -> "flag"
+            "plan" -> "list.bullet.indent"
+            "mcp" -> "powerplug"
+            "model" -> "cpu"
+            "memory" -> "brain"
+            "artifact" -> "square.stack.3d.up"
+            "tool" -> "terminal"
+            "task" -> "checklist"
+            "provider" -> "shippingbox"
+            "cron" -> "clock"
+            "module" -> "square.grid.2x2"
+            "mail" -> "envelope"
+            "rearview" -> "signpost.right"
+            "crystal" -> "diamond"
+            "bundle" -> "square.stack"
+            "scratch" -> "paperclip"
+            else -> "doc"
+        }
+    }
+}
+
+/** A search hit the reader can turn into a mention. */
+data class ReferenceCandidate(val uri: String, val kind: String, val title: String, val subtitle: String?) {
+    val id: String get() = uri
+
+    companion object {
+        fun from(j: JsonValue?): ReferenceCandidate? {
+            val uri = j?.get("uri")?.string ?: return null
+            val kind = j["kind"]?.string ?: return null
+            val sub = j["subtitle"]?.string?.trim()
+            return ReferenceCandidate(uri, kind, j["title"]?.string ?: uri, if (sub.isNullOrEmpty()) null else sub)
+        }
+    }
+}
+
+data class CompactResult(val success: Boolean, val compactedCount: Int, val savedTokens: Int, val code: String?, val error: String?) {
+    companion object {
+        fun from(j: JsonValue?) = CompactResult(
+            j?.get("success")?.bool ?: false,
+            j?.get("compactedCount")?.int ?: 0,
+            j?.get("savedTokens")?.int ?: 0,
+            j?.get("code")?.string,
+            j?.get("error")?.string,
+        )
+    }
+}
+
+/** A subagent task as the Mac's task registry has it. */
+data class SubagentTaskStatus(val status: String, val result: String?, val error: String?) {
+    val isRunning: Boolean get() = status in RUNNING
+
+    companion object {
+        val RUNNING = setOf("created", "resumed", "running")
+        fun from(j: JsonValue?): SubagentTaskStatus? {
+            val status = j?.get("status")?.string ?: return null
+            return SubagentTaskStatus(status, j["result"]?.get("result")?.string, j["result"]?.get("error")?.string)
+        }
+    }
+}

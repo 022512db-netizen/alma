@@ -1,0 +1,284 @@
+// State behind the workspace panel for one thread: the file tree, the
+// agent's writes, and a live socket that keeps both fresh while the panel
+// is open. Created with the ThreadModel so the panel remembers where the
+// reader was between opens.
+
+package me.yetone.alma.artifacts
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.chat.Workspace
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.ApiError
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.ThreadEvent
+import me.yetone.alma.relay.SocketMessage
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.JsonValue
+
+class WorkspaceModel(threadId: String, private val app: AppModel) {
+    var threadId: String by mutableStateOf(threadId)
+        private set
+
+    var workspaceId: String? by mutableStateOf(null)
+        private set
+    var workspace: Workspace? by mutableStateOf(null)
+        private set
+    /** The thread has no workspace, or the Mac no longer knows it. */
+    var workspaceMissing by mutableStateOf(false)
+        private set
+
+    var files: List<FileNode> by mutableStateOf(emptyList())
+        private set
+    var filesLoaded by mutableStateOf(false)
+        private set
+    var filesError: String? by mutableStateOf(null)
+        private set
+
+    var writes: List<FileWrite> by mutableStateOf(emptyList())
+        private set
+    var stats: DiffStats? by mutableStateOf(null)
+        private set
+    var changesLoaded by mutableStateOf(false)
+        private set
+
+    /** Bumped per relative path on every file_change so an open preview reloads. */
+    var fileVersions: Map<String, Int> by mutableStateOf(emptyMap())
+        private set
+
+    private var _showHidden by mutableStateOf(Defaults.bool("workspace.showHidden"))
+    var showHidden: Boolean
+        get() = _showHidden
+        set(value) {
+            if (_showHidden == value) return
+            _showHidden = value
+            Defaults.set("workspace.showHidden", value)
+            app.scope.launch { sendHiddenPreference(); loadFiles() }
+        }
+
+    private var socket: BackendSocket? = null
+    private var socketLoop: Job? = null
+    private var connectedFor: String? = null
+
+    /** The Mac's in-app browser for this thread, streamed live (Browser tab). */
+    val browser: BrowserLiveModel = BrowserLiveModel(app)
+    /** The Mac's whole desktop, streamed live and driven from here (Screen tab,
+     *  and the floating thumbnail over the chat while the agent uses the Mac). */
+    val screen: ScreenLiveModel = ScreenLiveModel(app)
+
+    /** The Mac's terminals for this thread (Terminal tab); each one is a PTY
+     *  on the Mac that the phone mirrors over `/ws/terminal/<id>`. */
+    var terminals: List<TerminalSessionInfo> by mutableStateOf(emptyList())
+        private set
+    var terminalsLoaded by mutableStateOf(false)
+        private set
+    var activeTerminalId: String? by mutableStateOf(null)
+    val activeTerminal: TerminalSessionInfo?
+        get() = terminals.firstOrNull { it.id == activeTerminalId } ?: terminals.lastOrNull()
+
+    /** A draft chat's server row landed under a different id. */
+    fun rebind(threadId: String) { this.threadId = threadId }
+
+    val api: AlmaApi? get() = app.api
+
+    val groups: List<FileChangeGroup> get() = FileChangeGroup.group(writes, workspace?.path)
+    val hasChanges: Boolean get() = writes.isNotEmpty()
+
+    /** Set by a tool row in the chat; ChatView presents the panel and the
+     *  sheet navigates there, then clears it. */
+    var openRequest: WorkspaceRoute? by mutableStateOf(null)
+
+    /** Whether this thread wrote the file at an absolute path. */
+    fun hasWrites(absolutePath: String): Boolean = writes.any { it.filePath == absolutePath }
+
+    /** Point the panel at a workspace; a null id means "no project". */
+    fun bind(workspaceId: String?) {
+        if (workspaceId == this.workspaceId) return
+        this.workspaceId = workspaceId
+        workspace = null
+        files = emptyList()
+        filesLoaded = false
+        filesError = null
+        workspaceMissing = workspaceId == null
+        terminals = emptyList()
+        terminalsLoaded = false
+        activeTerminalId = null
+        if (connectedFor != null) { disconnect(); connect() }
+    }
+
+    // MARK: - Terminals
+
+    suspend fun loadTerminals() {
+        val api = app.api
+        if (api == null || workspaceId == null) { terminalsLoaded = true; return }
+        val list = try { api.terminalSessions(threadId) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (list != null) {
+            terminals = list
+            if (activeTerminalId == null || list.none { it.id == activeTerminalId }) {
+                activeTerminalId = list.lastOrNull()?.id
+            }
+        }
+        terminalsLoaded = true
+    }
+
+    /** Opens a PTY on the Mac (in this workspace) and shows it, on both ends. */
+    suspend fun createTerminal() {
+        val api = app.api ?: return
+        val wsId = workspaceId ?: return
+        val name = "Terminal ${terminals.size + 1}"
+        val id = try { api.createTerminal(wsId, threadId, name) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (id != null) {
+            activeTerminalId = id
+            loadTerminals()
+        }
+    }
+
+    /** Kills the Mac's PTY; the terminal_closed broadcast drops it everywhere. */
+    suspend fun closeTerminal(id: String) {
+        val api = app.api ?: return
+        try { api.killTerminal(id) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+        removeTerminal(id)
+    }
+
+    private fun removeTerminal(id: String) {
+        if (terminals.none { it.id == id }) return
+        terminals = terminals.filter { it.id != id }
+        if (activeTerminalId == id) activeTerminalId = terminals.lastOrNull()?.id
+    }
+
+    /** terminal_created / terminal_closed for this thread (routed by ThreadModel). */
+    fun handleTerminalEvent(e: ThreadEvent) {
+        when (e.type) {
+            "terminal_created" -> {
+                // The listing carries the PTY's grid; the event does not.
+                e.data["sessionId"]?.string?.let { activeTerminalId = it }
+                app.scope.launch { loadTerminals() }
+            }
+            "terminal_closed" -> e.data["sessionId"]?.string?.let { removeTerminal(it) }
+        }
+    }
+
+    suspend fun loadAll() {
+        coroutineScope {
+            val w = async { loadWorkspace() }
+            val f = async { loadFiles() }
+            val c = async { loadChanges() }
+            val t = async { loadTerminals() }
+            w.await(); f.await(); c.await(); t.await()
+        }
+    }
+
+    suspend fun loadWorkspace() {
+        val api = app.api
+        val id = workspaceId
+        if (api == null || id == null) { workspaceMissing = true; return }
+        try {
+            workspace = api.workspace(id)
+            workspaceMissing = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if ((e as? ApiError)?.status == 404) workspaceMissing = true
+        }
+    }
+
+    suspend fun loadFiles() {
+        val id = workspaceId
+        if (id == null) { filesLoaded = true; return }
+        // No link to the Mac yet: say so, rather than show the project as empty.
+        val api = app.api
+        if (api == null) {
+            if (files.isEmpty()) filesError = "Not connected to your computer."
+            filesLoaded = true
+            return
+        }
+        try {
+            files = api.workspaceFiles(id, showHidden)
+            filesError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (files.isEmpty()) filesError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+        }
+        filesLoaded = true
+    }
+
+    suspend fun loadChanges() {
+        val api = app.api ?: return
+        val tid = threadId
+        coroutineScope {
+            val w = async { try { api.threadFileWrites(tid) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } }
+            val s = async { try { api.threadDiffStats(tid) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } }
+            w.await()?.let { writes = it }
+            s.await()?.let { stats = it }
+        }
+        changesLoaded = true
+    }
+
+    fun node(path: String): FileNode? = FileNode.find(path, files)
+
+    fun children(path: String?): List<FileNode> {
+        if (path.isNullOrEmpty()) return files
+        return node(path)?.children ?: emptyList()
+    }
+
+    // MARK: - Live updates
+
+    fun connect() {
+        val id = workspaceId ?: return
+        if (connectedFor == id) return
+        val backend = app.api?.backend ?: return
+        connectedFor = id
+        socketLoop = app.scope.launch {
+            try {
+                val s = backend.socket("/ws/workspace/$id")
+                socket = s
+                if (showHidden) sendHiddenPreference()
+                for (m in s.messages) {
+                    val text = (m as? SocketMessage.Text)?.text ?: continue
+                    val json = JsonValue.parse(text) ?: continue
+                    handle(json)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // The panel still works from plain fetches; pull-to-refresh covers it.
+            }
+            if (connectedFor == id) connectedFor = null
+        }
+    }
+
+    fun disconnect() {
+        socketLoop?.cancel()
+        socketLoop = null
+        socket?.let { s -> app.scope.launch { try { s.close() } catch (_: Throwable) {} } }
+        socket = null
+        connectedFor = null
+    }
+
+    private suspend fun sendHiddenPreference() {
+        val socket = socket ?: return
+        val msg = JsonValue.of("type" to "set_show_hidden_files", "showHiddenFiles" to showHidden)
+        try { socket.send(msg.text) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+    }
+
+    private fun handle(json: JsonValue) {
+        when (json["type"]?.string) {
+            "file_tree_sync" -> {
+                files = FileNode.sorted((json["files"]?.array ?: emptyList()).mapNotNull { FileNode.from(it) })
+                filesLoaded = true
+                filesError = null
+            }
+            "file_change" -> json["path"]?.string?.let { p ->
+                fileVersions = fileVersions + (p to ((fileVersions[p] ?: 0) + 1))
+            }
+        }
+    }
+}

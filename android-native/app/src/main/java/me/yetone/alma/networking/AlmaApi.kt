@@ -1,0 +1,258 @@
+// Typed REST surface over a Backend. Port of Networking/AlmaAPI.swift.
+
+package me.yetone.alma.networking
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.yetone.alma.chat.ChatMessage
+import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.CompactResult
+import me.yetone.alma.chat.ModelInfo
+import me.yetone.alma.chat.PromptInfo
+import me.yetone.alma.chat.ReferenceCandidate
+import me.yetone.alma.chat.ReferenceKindInfo
+import me.yetone.alma.chat.SkillInfo
+import me.yetone.alma.chat.SubagentTaskStatus
+import me.yetone.alma.chat.Workspace
+import me.yetone.alma.support.JsonValue
+import java.net.URI
+import java.net.URL
+import java.util.TimeZone
+
+data class AppSettings(
+    val defaultModel: String?,
+    val theme: String,
+    val language: String,
+    val darkTheme: String?,
+    val lightTheme: String?,
+    val projectOrder: List<String>,
+    val favoriteModels: List<String>,
+) {
+    companion object {
+        fun from(json: JsonValue?) = AppSettings(
+            defaultModel = json?.get("chat")?.get("defaultModel")?.string,
+            theme = json?.get("general")?.get("theme")?.string ?: "system",
+            language = json?.get("general")?.get("language")?.string ?: "en",
+            darkTheme = json?.get("themeConfig")?.get("darkTheme")?.string,
+            lightTheme = json?.get("themeConfig")?.get("lightTheme")?.string,
+            projectOrder = json?.get("ui")?.get("projectSidebarOrder")?.array?.mapNotNull { it.string } ?: emptyList(),
+            favoriteModels = json?.get("favoriteModels")?.array?.mapNotNull { it.string } ?: emptyList(),
+        )
+    }
+}
+
+class ApiError(val status: Int, message: String) : Exception(message)
+
+data class SubagentRow(val toolCallId: String, val taskId: String?, val message: ChatMessage)
+
+class AlmaApi(val backend: Backend) {
+    fun check(r: HttpResponse): HttpResponse {
+        if (!r.isOK) throw ApiError(r.status, r.json?.get("error")?.string ?: "HTTP ${r.status}")
+        return r
+    }
+
+    suspend fun health(): Boolean {
+        val r = backend.get("/api/health")
+        return r.isOK && r.json?.get("status")?.string == "ok"
+    }
+
+    suspend fun macName(): String? = check(backend.get("/api/health")).json?.get("name")?.string?.trim()?.ifEmpty { null }
+
+    suspend fun settings(): AppSettings = AppSettings.from(check(backend.get("/api/settings")).json)
+
+    suspend fun models(): List<ModelInfo> = check(backend.get("/api/models")).json?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) }
+
+    suspend fun threads(): List<ChatThread> = check(backend.get("/api/threads")).json?.array.orEmpty().mapNotNull { ChatThread.from(it) }
+
+    suspend fun workspaces(): List<Workspace> =
+        check(backend.get("/api/workspaces?includeWorktrees=true")).json?.array.orEmpty().mapNotNull { Workspace.from(it) }
+
+    /** One folder on the computer and its subfolders (GET /api/fs/browse).
+     *  Null path starts at the computer's home folder. */
+    suspend fun browseFolders(path: String?, showHidden: Boolean = false): FolderListing {
+        val r = backend.get("/api/fs/browse" + query("path" to path, "showHidden" to (if (showHidden) "true" else null)))
+        // A Mac on an older Alma has no such route.
+        if (r.status == 404 && r.json?.get("code")?.string == null) throw ApiError(404, "Update Alma on your computer to create projects from here.")
+        return FolderListing.from(check(r).json) ?: throw ApiError(r.status, "Bad folder listing")
+    }
+
+    /** Make a folder on the computer a project. A folder that already is
+     *  one comes back as that project (the server answers 409 with it). */
+    suspend fun createProject(path: String, name: String): Workspace {
+        val r = backend.post("/api/workspaces", JsonValue.of("path" to path, "name" to name))
+        if (r.status == 409) r.json?.get("workspace")?.let { Workspace.from(it) }?.let { return it }
+        return Workspace.from(check(r).json) ?: throw ApiError(r.status, "Bad project payload")
+    }
+
+    suspend fun thread(id: String): Pair<ChatThread, List<ChatMessage>> {
+        val r = check(backend.get("/api/threads/$id"))
+        val json = r.json
+        val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
+        return t to json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
+    }
+
+    suspend fun createThread(title: String, model: String?, reasoningEffort: String? = null, workspaceId: String? = null): ChatThread {
+        val body = mutableMapOf<String, JsonValue>("title" to JsonValue.Str(title))
+        model?.let { body["model"] = JsonValue.Str(it) }
+        reasoningEffort?.let { body["reasoningEffort"] = JsonValue.Str(it) }
+        workspaceId?.let { body["workspaceId"] = JsonValue.Str(it) }
+        val r = check(backend.post("/api/threads", JsonValue.Obj(body)))
+        return ChatThread.from(r.json) ?: throw ApiError(r.status, "Bad thread payload")
+    }
+
+    suspend fun deleteThread(id: String) {
+        check(backend.delete("/api/threads/$id"))
+    }
+
+    suspend fun updateThread(id: String, fields: JsonValue) {
+        check(backend.put("/api/threads/$id", fields))
+    }
+
+    suspend fun skills(workspacePath: String?): List<SkillInfo> =
+        check(backend.get("/api/skills" + query("workspacePath" to workspacePath))).json?.get("skills")?.array.orEmpty().mapNotNull { SkillInfo.from(it) }
+
+    suspend fun prompts(): List<PromptInfo> = check(backend.get("/api/prompts")).json?.array.orEmpty().mapNotNull { PromptInfo.from(it) }
+
+    suspend fun referenceKinds(): List<ReferenceKindInfo> =
+        check(backend.get("/api/refs/kinds")).json?.get("kinds")?.array.orEmpty().mapNotNull { ReferenceKindInfo.from(it) }.sortedBy { it.order }
+
+    suspend fun searchReferences(query: String, kinds: List<String>, threadId: String?, workspaceId: String?, limitPerKind: Int): List<ReferenceCandidate> {
+        val path = "/api/refs/search" + query(
+            "q" to query,
+            "kinds" to (if (kinds.isEmpty()) null else kinds.joinToString(",")),
+            "threadId" to threadId,
+            "workspaceId" to workspaceId,
+            "limitPerKind" to limitPerKind.toString(),
+            "limit" to (limitPerKind * maxOf(kinds.size, 8)).toString(),
+            "timeZone" to TimeZone.getDefault().id,
+        )
+        return check(backend.get(path)).json?.get("results")?.array.orEmpty().mapNotNull { ReferenceCandidate.from(it) }
+    }
+
+    suspend fun compactThread(id: String, model: String?): CompactResult {
+        val body = if (model != null) JsonValue.of("model" to model) else JsonValue.Obj(emptyMap())
+        return CompactResult.from(check(backend.post("/api/threads/$id/compact", body)).json)
+    }
+
+    suspend fun switchVersion(messageId: String, direction: String): List<String> =
+        check(backend.post("/api/messages/$messageId/switch-version", JsonValue.of("direction" to direction))).json
+            ?.get("activePath")?.array.orEmpty().mapNotNull { it.string }
+
+    suspend fun subagentMessages(threadId: String): List<Pair<String, ChatMessage>> =
+        check(backend.get("/api/threads/$threadId/subagent-messages")).json?.array.orEmpty().mapNotNull { row ->
+            val call = row["parentToolCallId"]?.string ?: return@mapNotNull null
+            val m = ChatMessage.from(row) ?: return@mapNotNull null
+            call to m
+        }
+
+    suspend fun liveSubagents(threadId: String): List<SubagentRow> =
+        check(backend.get("/api/threads/$threadId/subagents/live")).json?.array.orEmpty().mapNotNull { snap ->
+            val call = snap["context"]?.get("parentToolCallId")?.string ?: return@mapNotNull null
+            val msg = snap["message"] ?: return@mapNotNull null
+            val id = msg["id"]?.string ?: return@mapNotNull null
+            val m = ChatMessage.from(JsonValue.of("id" to id, "threadId" to threadId, "message" to msg)) ?: return@mapNotNull null
+            SubagentRow(call, snap["context"]?.get("taskId")?.string, m)
+        }
+
+    suspend fun agentTask(id: String): SubagentTaskStatus? {
+        val r = backend.get("/api/agents/tasks/$id")
+        if (r.status == 404) return null
+        return SubagentTaskStatus.from(check(r).json?.get("task"))
+    }
+
+    suspend fun resumeAgentTask(id: String) {
+        check(backend.post("/api/agents/tasks/$id/resume", JsonValue.Obj(emptyMap())))
+    }
+
+    data class UploadedImage(val url: String, val filePath: String?)
+
+    suspend fun uploadImage(data: ByteArray, mediaType: String): UploadedImage {
+        val r = check(backend.request("POST", "/api/attachments/image", mapOf("content-type" to mediaType), data))
+        val j = r.json
+        val url = j?.get("url")?.string ?: throw ApiError(r.status, "Bad upload reply")
+        return UploadedImage(url, j["filePath"]?.string)
+    }
+
+    /** Fetch bytes for an image URL the server handed us; host-local URLs go through the backend. */
+    suspend fun imageData(url: String): ByteArray {
+        if (url.startsWith("data:")) {
+            val comma = url.indexOf(',')
+            if (comma < 0) throw ApiError(0, "Bad data URL")
+            return try {
+                java.util.Base64.getDecoder().decode(url.substring(comma + 1))
+            } catch (_: Throwable) {
+                throw ApiError(0, "Bad data URL")
+            }
+        }
+        val path = localPath(url) ?: url
+        if (path.startsWith("/")) return check(backend.get(path)).body
+        return withContext(Dispatchers.IO) { URL(url).readBytes() }
+    }
+
+    // Handoff questions
+
+    suspend fun pendingQuestions(): List<PendingQuestion> {
+        val r = backend.get("/api/handoff/user-questions")
+        if (!r.isOK) return emptyList()
+        return r.json?.array.orEmpty().mapNotNull { PendingQuestion.from(it) }
+    }
+
+    suspend fun respond(requestId: String, action: String, answers: List<QuestionAnswer>?): Boolean {
+        val response = mutableMapOf<String, JsonValue>("action" to JsonValue.Str(action))
+        answers?.let { response["answers"] = JsonValue.Arr(it.map { a -> a.json }) }
+        return backend.post("/api/handoff/user-questions", JsonValue.of("requestId" to requestId, "response" to JsonValue.Obj(response))).isOK
+    }
+
+    companion object {
+        private const val UNRESERVED = "-._~"
+
+        /** `?a=1&b=2` from pairs, skipping nulls; strict percent-encoding. */
+        fun query(vararg pairs: Pair<String, String?>): String {
+            val parts = pairs.mapNotNull { (k, v) -> v?.let { "$k=${encode(it)}" } }
+            return if (parts.isEmpty()) "" else "?" + parts.joinToString("&")
+        }
+
+        fun encode(s: String): String {
+            val sb = StringBuilder()
+            for (b in s.toByteArray(Charsets.UTF_8)) {
+                val c = (b.toInt() and 0xff)
+                val ch = c.toChar()
+                if (c < 128 && (ch.isLetterOrDigit() || ch in UNRESERVED)) sb.append(ch)
+                else sb.append('%').append("%02X".format(c))
+            }
+            return sb.toString()
+        }
+
+        /** `http://localhost:23001/api/gallery/cache/x.png` → `/api/gallery/cache/x.png` */
+        fun localPath(url: String): String? {
+            val u = try { URI(url) } catch (_: Throwable) { return null }
+            val host = u.host ?: return null
+            if (host !in listOf("localhost", "127.0.0.1", "[::1]", "::1")) return null
+            var path = u.rawPath ?: ""
+            u.rawQuery?.let { path += "?$it" }
+            return path
+        }
+    }
+}
+
+/** A folder on the computer and the folders inside it (GET /api/fs/browse). */
+data class FolderListing(val path: String, val parent: String?, val home: String, val entries: List<Entry>, val truncated: Boolean) {
+    data class Entry(val name: String, val path: String)
+
+    companion object {
+        fun from(json: JsonValue?): FolderListing? {
+            val path = json?.get("path")?.string ?: return null
+            return FolderListing(
+                path = path,
+                parent = json.get("parent")?.string,
+                home = json.get("home")?.string ?: path,
+                entries = json.get("entries")?.array.orEmpty().mapNotNull { e ->
+                    val name = e.get("name")?.string ?: return@mapNotNull null
+                    val p = e.get("path")?.string ?: return@mapNotNull null
+                    Entry(name, p)
+                },
+                truncated = json.get("truncated")?.bool ?: false,
+            )
+        }
+    }
+}

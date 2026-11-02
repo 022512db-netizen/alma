@@ -1,0 +1,326 @@
+// The pieces a live Mac picture on the phone is made of, shared by the
+// Browser tab (one page) and the Screen tab (the whole desktop): a GL
+// surface for the WebRTC track, and a touch surface that turns fingers
+// into taps, scrolls and a local pinch zoom.
+
+package me.yetone.alma.artifacts
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.view.TextureView
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.viewinterop.AndroidView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.coroutines.withTimeoutOrNull
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.Log
+import org.webrtc.EglBase
+import org.webrtc.EglRenderer
+import org.webrtc.GlRectDrawer
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
+import org.webrtc.VideoTrack
+
+// MARK: - Video surface
+
+/** A GL renderer for the Mac's video track, drawn into a TextureView so it
+ *  clips, fades and stacks like any other layer (a SurfaceView would punch
+ *  through). Reports the first drawn frame so the JPEG underneath can be
+ *  dropped without a black flash. */
+@Composable
+fun RTCVideoSurface(track: VideoTrack, onFirstFrame: () -> Unit, modifier: Modifier = Modifier) {
+    val first by rememberUpdatedState(onFirstFrame)
+    var frameSize by remember { mutableStateOf<IntSize?>(null) }
+    // `.scaleAspectFit`: the view takes the video's aspect inside the box.
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val fs = frameSize
+        AndroidView(
+            factory = { ctx -> VideoTextureView(ctx) },
+            modifier = if (fs != null && fs.width > 0 && fs.height > 0) Modifier.aspectRatio(fs.width.toFloat() / fs.height) else Modifier.fillMaxSize(),
+            update = { v ->
+                v.onFrameSize = { w, h ->
+                    if (frameSize != IntSize(w, h)) frameSize = IntSize(w, h)
+                    if (!v.reported && w > 0 && h > 0) {
+                        v.reported = true
+                        Log.view.debug("[BrowserLive] video first frame ${w}x$h")
+                        first()
+                    }
+                }
+                v.attach(track)
+            },
+            onRelease = { v -> v.detach(); v.release() },
+        )
+    }
+}
+
+/** TextureView + EglRenderer: what `RTCMTLVideoView` is on iOS. */
+private class VideoTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
+    private val renderer = EglRenderer("RTCVideoSurface")
+    private var track: VideoTrack? = null
+    private var lastW = 0
+    private var lastH = 0
+    var reported = false
+    var onFrameSize: ((Int, Int) -> Unit)? = null
+
+    init {
+        renderer.init(WebRtcEnv.egl.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        surfaceTextureListener = this
+        isOpaque = false
+    }
+
+    fun attach(t: VideoTrack) {
+        if (track === t) return
+        detach()
+        track = t
+        reported = false
+        lastW = 0
+        lastH = 0
+        try { t.addSink(this) } catch (_: Throwable) {}
+    }
+
+    fun detach() {
+        val t = track ?: return
+        try { t.removeSink(this) } catch (_: Throwable) {}
+        track = null
+    }
+
+    fun release() = renderer.release()
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (width > 0 && height > 0) renderer.setLayoutAspectRatio(width.toFloat() / height)
+    }
+
+    override fun onFrame(frame: VideoFrame) {
+        val w = frame.rotatedWidth
+        val h = frame.rotatedHeight
+        if (w != lastW || h != lastH) {
+            lastW = w
+            lastH = h
+            post { onFrameSize?.invoke(w, h) }
+        }
+        renderer.onFrame(frame)
+    }
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        renderer.createEglSurface(surface)
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        val latch = CountDownLatch(1)
+        renderer.releaseEglSurface { latch.countDown() }
+        try { latch.await(1, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+}
+
+// MARK: - Touch surface
+
+/** How far the streamed page is magnified on the phone, and where its
+ *  top-left corner sits inside the box that shows it (points, never
+ *  positive: the page always covers the box). Scale 1 with a zero offset
+ *  is the page as the Mac shows it. */
+data class PageZoom(val scale: Float = 1f, val offset: Offset = Offset.Zero)
+
+object PageTouchSurface {
+    sealed class Event {
+        data class Tap(val at: Offset) : Event()
+        /** A finger held still (the Mac screen's right-click). */
+        data class LongPress(val at: Offset) : Event()
+        data class Scroll(val at: Offset, val by: Offset) : Event()
+    }
+
+    const val maxScale = 4f
+}
+
+/** Turns finger gestures over the streamed page into page-coordinate
+ *  events, and pinches into a local zoom. A tap clicks where it landed. A
+ *  one-finger drag scrolls the page under the finger; once the page is
+ *  zoomed in, it slides the zoomed view first and scrolls the page only
+ *  when the view has reached an edge. Two fingers pinch to zoom about
+ *  their midpoint, and moving them together slides the zoomed view the
+ *  same way (at 1× they scroll the page). Every touch is consumed, so the
+ *  sheet's drag-to-dismiss never moves with a finger scrolling the page.
+ *
+ *  `size`, `pageSize`, `viewport` and the zoom are in dp (points). */
+@Composable
+fun PageTouchSurface(
+    size: Size,
+    pageSize: Size,
+    zoom: PageZoom,
+    onZoom: (PageZoom) -> Unit,
+    /** The box the zoomed page shows through, when it is allowed to grow
+     *  past the 1× box (the Mac screen fills the room as it is zoomed);
+     *  null keeps it the size of the page at 1×. */
+    viewport: Size? = null,
+    /** Report a held finger as `LongPress` (off for the browser, whose
+     *  pages have no right-click to speak of). */
+    longPress: Boolean = false,
+    onEvent: (PageTouchSurface.Event) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sizeS = rememberUpdatedState(size)
+    val pageS = rememberUpdatedState(pageSize)
+    val viewportS = rememberUpdatedState(viewport ?: size)
+    val zoomS = rememberUpdatedState(zoom)
+    val onZoomS = rememberUpdatedState(onZoom)
+    val onEventS = rememberUpdatedState(onEvent)
+    val slop = LocalViewConfiguration.current.touchSlop
+
+    Box(
+        modifier.pointerInput(longPress) {
+            val density = this.density
+            awaitEachGesture {
+                // The zoom as this gesture last set it: the parent's state
+                // only catches up on the next frame.
+                var z = zoomS.value
+                fun setZoom(n: PageZoom) {
+                    z = n
+                    onZoomS.value(n)
+                }
+                val size = sizeS.value
+                val viewport = viewportS.value
+                val pageScale = if (size.width > 0 && pageS.value.width > 0) pageS.value.width / size.width else 1f
+
+                fun pagePoint(p: Offset): Offset {
+                    val x = (p.x.coerceIn(0f, viewport.width) - z.offset.x) / z.scale
+                    val y = (p.y.coerceIn(0f, viewport.height) - z.offset.y) / z.scale
+                    return Offset(x.coerceIn(0f, max(0f, size.width)) * pageScale, y.coerceIn(0f, max(0f, size.height)) * pageScale)
+                }
+
+                fun clamp(offset: Offset, scale: Float) = Offset(
+                    min(0f, max(viewport.width - size.width * scale, offset.x)),
+                    min(0f, max(viewport.height - size.height * scale, offset.y)),
+                )
+
+                fun slide(d: Offset, p: Offset) {
+                    val wanted = z.offset + d
+                    val taken = clamp(wanted, z.scale)
+                    val left = wanted - taken
+                    if (taken != z.offset) setZoom(z.copy(offset = taken))
+                    if (abs(left.x) > 0.01f || abs(left.y) > 0.01f) {
+                        // Dragging the page down means scrolling up; a box point
+                        // is 1/scale of a page point when zoomed.
+                        onEventS.value(PageTouchSurface.Event.Scroll(pagePoint(p), Offset(-left.x / z.scale * pageScale, -left.y / z.scale * pageScale)))
+                    }
+                }
+
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                down.consume()
+                val start = down.position / density
+                var last = start
+                var moved = false
+                var pinching = false
+                var pinched = false
+                var holding = false
+                var pinchStartScale = 1f
+                var pinchStartDist = 1f
+                var pinchAnchor = Offset.Zero
+                var pinchLeftover = Offset.Zero
+
+                while (true) {
+                    val waitHold = longPress && !moved && !pinched && !holding
+                    val event = if (waitHold) {
+                        val elapsed = (currentEvent.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis) - down.uptimeMillis
+                        withTimeoutOrNull(max(1L, 450L - elapsed)) { awaitPointerEvent(PointerEventPass.Initial) }
+                    } else {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                    if (event == null) {
+                        // Held still for the long-press time.
+                        holding = true
+                        onEventS.value(PageTouchSurface.Event.LongPress(pagePoint(last)))
+                        continue
+                    }
+                    val pressed = event.changes.filter { it.pressed }
+                    event.changes.forEach { it.consume() }
+
+                    if (pressed.size >= 2) {
+                        val a = pressed[0].position / density
+                        val b = pressed[1].position / density
+                        val mid = (a + b) / 2f
+                        val dist = max(1f, hypot(a.x - b.x, a.y - b.y))
+                        if (!pinching) {
+                            pinching = true
+                            pinched = true
+                            pinchStartScale = z.scale
+                            pinchStartDist = dist
+                            pinchAnchor = Offset((mid.x - z.offset.x) / z.scale, (mid.y - z.offset.y) / z.scale)
+                            pinchLeftover = Offset.Zero
+                        } else {
+                            val scale = (pinchStartScale * dist / pinchStartDist).coerceIn(1f, PageTouchSurface.maxScale)
+                            // Keep the anchor under the midpoint: offset = mid − anchor·scale.
+                            val wanted = Offset(mid.x - pinchAnchor.x * scale, mid.y - pinchAnchor.y * scale)
+                            val taken = clamp(wanted, scale)
+                            setZoom(PageZoom(scale, taken))
+                            // Movement the view could not take (at 1×, all of
+                            // it) scrolls the page, as a growing leftover
+                            // measured since the pinch began.
+                            val left = wanted - taken
+                            val d = left - pinchLeftover
+                            pinchLeftover = left
+                            if (abs(d.x) > 0.01f || abs(d.y) > 0.01f) {
+                                onEventS.value(PageTouchSurface.Event.Scroll(pagePoint(mid), Offset(-d.x / scale * pageScale, -d.y / scale * pageScale)))
+                            }
+                        }
+                        continue
+                    }
+
+                    if (pinching) {
+                        // The pinch ended (a finger lifted).
+                        pinching = false
+                        if (z.scale < 1.03f) setZoom(PageZoom())
+                        if (z.scale > 1f) Haptics.selection()
+                    }
+
+                    if (pressed.isEmpty()) {
+                        val up = event.changes.firstOrNull()?.position?.div(density) ?: last
+                        if (!moved && !pinched && !holding) onEventS.value(PageTouchSurface.Event.Tap(pagePoint(up)))
+                        break
+                    }
+
+                    // One finger: after a pinch or a long press it is only lifting off.
+                    val p = pressed[0].position / density
+                    if (pinched || holding) { last = p; continue }
+                    if (!moved) {
+                        if ((p - start).getDistance() * density < slop) continue
+                        moved = true
+                        last = p
+                        continue
+                    }
+                    val d = p - last
+                    last = p
+                    slide(d, p)
+                }
+            }
+        },
+    )
+}

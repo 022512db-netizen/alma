@@ -1,0 +1,943 @@
+// Markdown rendering tuned for streaming: the text is split into top-level
+// blocks (paragraphs, fences, lists) and each block is its own view, so a
+// delta only re-lays-out the last block instead of the whole message.
+// Port of Markdown/MarkdownBlocks.swift. MarkdownUI → commonmark-java AST
+// rendered with Compose blocks in the same `.alma` theme; Highlightr →
+// `Highlighter` below (hljs xcode / atom-one-dark palettes).
+
+package me.yetone.alma.markdown
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.yetone.alma.design.Hairline
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.Mono
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.semibold
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.RemoteImage
+import org.commonmark.ext.autolink.AutolinkExtension
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TableBlock
+import org.commonmark.ext.gfm.tables.TableCell
+import org.commonmark.ext.gfm.tables.TableRow
+import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.task.list.items.TaskListItemMarker
+import org.commonmark.ext.task.list.items.TaskListItemsExtension
+import org.commonmark.node.BlockQuote
+import org.commonmark.node.BulletList
+import org.commonmark.node.Code
+import org.commonmark.node.Document
+import org.commonmark.node.Emphasis
+import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.HardLineBreak
+import org.commonmark.node.Heading
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.HtmlInline
+import org.commonmark.node.Image
+import org.commonmark.node.IndentedCodeBlock
+import org.commonmark.node.Link
+import org.commonmark.node.ListItem
+import org.commonmark.node.Node
+import org.commonmark.node.OrderedList
+import org.commonmark.node.Paragraph
+import org.commonmark.node.SoftLineBreak
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.ThematicBreak
+import org.commonmark.parser.Parser
+
+data class MarkdownBlock(val id: Int, val text: String, val isCode: Boolean)
+
+object MarkdownSplitter {
+    /**
+     * Split on blank lines outside fenced code. Fences stay intact even
+     * while the closing ``` has not streamed in yet.
+     */
+    fun split(text: String): List<MarkdownBlock> {
+        val blocks = mutableListOf<MarkdownBlock>()
+        val current = mutableListOf<String>()
+        var inFence = false
+        var fenceMarker = ""
+        fun flush() {
+            val joined = current.joinToString("\n").trim { it == '\n' || it == '\r' }
+            if (joined.isNotEmpty()) {
+                blocks.add(MarkdownBlock(blocks.size, joined, joined.startsWith("```") || joined.startsWith("~~~")))
+            }
+            current.clear()
+        }
+        for (line in text.split("\n")) {
+            val trimmed = line.trimStart(' ')
+            if (!inFence && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
+                flush()
+                inFence = true
+                fenceMarker = trimmed.take(3)
+                current.add(line)
+                continue
+            }
+            if (inFence) {
+                current.add(line)
+                if (trimmed.startsWith(fenceMarker) && trimmed.length >= 3 && trimmed.drop(3).all { it == ' ' || it == '`' || it == '~' } && current.size > 1) {
+                    inFence = false
+                    flush()
+                }
+                continue
+            }
+            if (line.trim { it == ' ' || it == '\t' }.isEmpty()) {
+                // Blank line ends a block unless we're inside a list/quote continuation.
+                flush()
+            } else {
+                current.add(line)
+            }
+        }
+        flush()
+        return blocks
+    }
+}
+
+/**
+ * CommonMark refuses to close a `**` run whose inner edge is punctuation
+ * and whose outer neighbour is a letter — the shape of most CJK sentences:
+ * `**…下注。**这是` renders with literal asterisks. The desktop re-emphasizes
+ * the leftovers after parsing (cjkStrongFallback.ts); before parsing the edge
+ * punctuation steps outside the markers, which makes the run flank legally.
+ * Code spans are left alone.
+ */
+object CJKStrong {
+    private val run = Regex("""\*\*([^\n*`]+?)\*\*""")
+
+    fun rescue(text: String): String {
+        if (!text.contains("**")) return text
+        // Even segments are outside code spans.
+        return text.split("`").mapIndexed { i, s -> if (i % 2 == 0) fix(s) else s }.joinToString("`")
+    }
+
+    private fun isPunct(c: Char?): Boolean {
+        if (c == null) return false
+        return when (Character.getType(c).toByte()) {
+            Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION,
+            Character.END_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION,
+            Character.OTHER_PUNCTUATION, Character.MATH_SYMBOL, Character.CURRENCY_SYMBOL,
+            Character.MODIFIER_SYMBOL, Character.OTHER_SYMBOL -> true
+            else -> false
+        }
+    }
+
+    private fun isLetter(c: Char?): Boolean = c != null && !c.isWhitespace() && !isPunct(c)
+
+    private fun fix(s: String): String {
+        if (!s.contains("**")) return s
+        val out = StringBuilder()
+        var cursor = 0
+        for (m in run.findAll(s)) {
+            var inner = m.groupValues[1]
+            val f = inner.firstOrNull()
+            val l = inner.lastOrNull()
+            if (f == null || l == null || f.isWhitespace() || l.isWhitespace()) continue
+            val before = if (m.range.first > 0) s[m.range.first - 1] else null
+            val after = if (m.range.last + 1 < s.length) s[m.range.last + 1] else null
+            var lead = ""
+            var trail = ""
+            if (isPunct(inner.lastOrNull()) && isLetter(after)) {
+                val idx = inner.indexOfLast { !isPunct(it) }
+                val cut = if (idx >= 0) idx + 1 else 0
+                trail = inner.substring(cut); inner = inner.substring(0, cut)
+            }
+            if (isPunct(inner.firstOrNull()) && isLetter(before)) {
+                val idx = inner.indexOfFirst { !isPunct(it) }
+                val cut = if (idx >= 0) idx else inner.length
+                lead = inner.substring(0, cut); inner = inner.substring(cut)
+            }
+            if ((lead.isEmpty() && trail.isEmpty()) || inner.isEmpty() || inner.first().isWhitespace() || inner.last().isWhitespace()) continue
+            out.append(s, cursor, m.range.first)
+            out.append(lead).append("**").append(inner).append("**").append(trail)
+            cursor = m.range.last + 1
+        }
+        out.append(s.substring(cursor))
+        return out.toString()
+    }
+}
+
+private val mdParser: Parser = Parser.builder()
+    .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create()))
+    .build()
+
+/**
+ * Whether markdown hosts its own text selection. A message row turns it off:
+ * on iOS a long press there opens the row's context menu, and selecting goes
+ * through its Select Text sheet; Compose selection would swallow that press.
+ */
+val LocalMarkdownSelectable = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+@Composable
+fun MarkdownText(text: String, streaming: Boolean = false) {
+    val selectable = LocalMarkdownSelectable.current
+    val blocks = MarkdownSplitter.split(text)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        blocks.forEach { block ->
+            androidx.compose.runtime.key(block.id) {
+                if (block.isCode) {
+                    CodeBlockView(block.text, streaming && block.id == blocks.size - 1)
+                } else {
+                    val doc = remember(block.text) { mdParser.parse(CJKStrong.rescue(block.text)) }
+                    // Per block, not on the stack: one selection host per block keeps long replies cheap.
+                    if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - The `.alma` theme
+
+private val textBase = 17f
+/** `.paragraph { … .lineSpacing(3) }` over `FontSize(17)`; see [trimLineSpacing]. */
+private val paragraphStyle: TextStyle get() = IosFont.body.copy(lineHeight = (textBase * 1.193f + 3f).sp)
+
+/**
+ * SwiftUI's `lineSpacing(3)` goes only between lines; a Compose line height
+ * also pads 1.5 above the first line and below the last, so every paragraph
+ * box came out 3pt taller than iOS. Take exactly that off the box (not
+ * `LineHeightStyle.Trim`, which trims to the line's font metrics: CJK
+ * fallback lines are taller than Inter's and kept most of it).
+ */
+private fun Modifier.trimLineSpacing(): Modifier = fitLines(paragraphStyle.lineHeight, 1.5.dp)
+
+/**
+ * Android grows the first and last line to fit a fallback font's extents
+ * (a CJK heading came out ~2.5pt taller than its fixed line height), while
+ * SwiftUI keeps SF's line height for every script. Clamp the box to whole
+ * lines of [lineHeight] less [trim] at each end, centred, never growing it.
+ */
+private fun Modifier.fitLines(lineHeight: TextUnit, trim: Dp = 0.dp): Modifier = this.layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val lh = lineHeight.toPx()
+    val lines = kotlin.math.floor(p.height / lh + 0.3f).toInt().coerceAtLeast(1)
+    val target = (lines * lh - 2 * trim.toPx()).roundToInt().coerceAtMost(p.height).coerceAtLeast(0)
+    layout(p.width, target) { p.place(0, -(p.height - target) / 2) }
+}
+
+private fun headingStyle(level: Int): TextStyle = when (level) {
+    1 -> sizeStyle(textBase * 1.35f).copy(fontWeight = FontWeight.SemiBold)
+    2 -> sizeStyle(textBase * 1.2f).copy(fontWeight = FontWeight.SemiBold)
+    3 -> sizeStyle(textBase * 1.05f).copy(fontWeight = FontWeight.SemiBold)
+    4 -> IosFont.body.copy(fontWeight = FontWeight.SemiBold)
+    else -> IosFont.body
+}
+private fun sizeStyle(size: Float) = IosFont.body.copy(fontSize = size.sp, lineHeight = (size * 1.193f).sp)
+
+private data class MdCtx(val depth: Int)
+
+/**
+ * Gap between two sibling blocks as MarkdownUI lays out the `.alma` theme on
+ * iOS 26. It is not one constant: measured top-to-top against the simulator
+ * with the same text, a heading sits ~16pt above a paragraph but only ~4pt
+ * above a list, and a paragraph hugs a list that follows it. Paragraph boxes
+ * are trimmed to SwiftUI's (see [trimLineSpacing]), so these are the gaps
+ * MarkdownUI itself leaves between the boxes, heading top padding included.
+ */
+private fun blockGap(prev: Node, next: Node): androidx.compose.ui.unit.Dp {
+    val list = next is BulletList || next is OrderedList
+    return when {
+        prev is ThematicBreak -> 15.7.dp
+        next is ThematicBreak -> 13.dp
+        prev is Heading -> when {
+            next is Heading -> 17.7.dp
+            // The list item's `.em(0.25)` top margin is all that's left.
+            list -> 4.2.dp
+            prev.level >= 3 -> 17.4.dp
+            else -> 16.dp
+        }
+        next is Heading -> when (next.level) { 1 -> 18.9.dp; 2 -> 17.4.dp; else -> 15.dp }
+        list -> 3.6.dp
+        else -> 8.dp
+    }
+}
+
+/** Block children with MarkdownUI's block spacing. */
+@Composable
+private fun MdChildren(parent: Node, ctx: MdCtx) {
+    Column {
+        var prev: Node? = null
+        var n = parent.firstChild
+        while (n != null) {
+            if (n !is TaskListItemMarker) {
+                val gap = if (prev != null) blockGap(prev, n)
+                    // First block: only the heading's own top padding.
+                    else if (n is Heading) when (n.level) { 1 -> 4.dp; 2 -> 2.dp; else -> 0.dp } else 0.dp
+                if (gap > 0.dp) Spacer(Modifier.height(gap))
+                MdBlock(n, ctx)
+                prev = n
+            }
+            n = n.next
+        }
+    }
+}
+
+@Composable
+private fun MdBlock(node: Node, ctx: MdCtx) {
+    when (node) {
+        is Paragraph -> MdParagraph(node)
+        is Heading -> {
+            // The theme's `.padding(.top, 4/2)` is folded into [blockGap].
+            headingStyle(node.level).let { MdInlineText(node, it, Modifier.fitLines(it.lineHeight)) }
+        }
+        is BlockQuote -> {
+            val bar = Theme.Surface.separator
+            Box(
+                Modifier.drawWithContent {
+                    drawContent()
+                    drawRect(bar, Offset.Zero, androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
+                }.padding(start = 12.dp),
+            ) {
+                CompositionLocalProvider(LocalContentColor provides Sys.secondaryLabel) { MdChildren(node, ctx) }
+            }
+        }
+        is BulletList -> MdList(node, ordered = false, start = 1, ctx)
+        is OrderedList -> MdList(node, ordered = true, start = node.markerStartNumber ?: 1, ctx)
+        is FencedCodeBlock -> {
+            val fence = (node.fenceCharacter ?: "`").repeat(3)
+            CodeBlockView("$fence${node.info ?: ""}\n${node.literal.removeSuffix("\n")}\n$fence")
+        }
+        is IndentedCodeBlock -> CodeBlockView("```\n${node.literal.removeSuffix("\n")}\n```")
+        is ThematicBreak -> Hairline(Modifier.padding(vertical = 6.dp))
+        is HtmlBlock -> Text(node.literal.trimEnd('\n'), style = paragraphStyle, color = LocalContentColor.current)
+        is TableBlock -> MdTable(node)
+        is Document -> MdChildren(node, ctx)
+        else -> if (node.firstChild != null) MdChildren(node, ctx)
+    }
+}
+
+@Composable
+private fun MdParagraph(p: Paragraph) {
+    // A paragraph of only images renders the images (MarkdownUI's image flow).
+    val images = mutableListOf<Image>()
+    var onlyImages = true
+    var c = p.firstChild
+    while (c != null) {
+        when {
+            c is Image -> images.add(c)
+            c is SoftLineBreak || c is HardLineBreak -> {}
+            c is org.commonmark.node.Text && c.literal.isBlank() -> {}
+            else -> onlyImages = false
+        }
+        c = c.next
+    }
+    if (onlyImages && images.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { images.forEach { RemoteImage(it.destination ?: "") } }
+        return
+    }
+    MdInlineText(p, paragraphStyle, Modifier.trimLineSpacing())
+}
+
+@Composable
+private fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null) {
+    val accent = Theme.accent
+    val code = Theme.Surface.code
+    // Each web link gets its site's favicon in front (WebLinks), once fetched.
+    val version = Favicons.version.intValue
+    val hosts = remember(node, version) { mutableSetOf<String>() }
+    val s = remember(node, accent, code, version) {
+        hosts.clear()
+        buildAnnotatedString { inlines(node, accent, code, hosts) }
+    }
+    LoadFavicons(hosts)
+    Text(s, modifier, color = LocalContentColor.current, style = style, textAlign = align, inlineContent = WebLinks.inlineContent(hosts, LocalDensity.current))
+}
+
+/** A link's site, for its favicon: web links only, and not one wrapped
+ *  round an image (a badge), which shows its own picture. */
+private fun Link.faviconHost(): String? {
+    var c = firstChild
+    while (c != null) {
+        if (c is Image) return null
+        c = c.next
+    }
+    return WebLinks.host(destination ?: return null)
+}
+
+private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg: Color, hosts: MutableSet<String>? = null) {
+    var n = parent.firstChild
+    while (n != null) {
+        when (n) {
+            is org.commonmark.node.Text -> append(n.literal)
+            is Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = 0.9.em, background = codeBg, letterSpacing = 0.em)) { append(n.literal) }
+            is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(n, accent, codeBg, hosts) }
+            is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(n, accent, codeBg, hosts) }
+            is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(n, accent, codeBg, hosts) }
+            is Link -> {
+                n.faviconHost()?.let { host ->
+                    hosts?.add(host)
+                    with(WebLinks) { appendFavicon(host) }
+                }
+                withLink(LinkAnnotation.Url(n.destination ?: "", TextLinkStyles(SpanStyle(color = accent)))) { inlines(n, accent, codeBg, hosts) }
+            }
+            is Image -> inlines(n, accent, codeBg, hosts)
+            is SoftLineBreak -> append(" ")
+            is HardLineBreak -> append("\n")
+            is HtmlInline -> append(n.literal)
+            else -> inlines(n, accent, codeBg, hosts)
+        }
+        n = n.next
+    }
+}
+
+@Composable
+private fun MdList(list: Node, ordered: Boolean, start: Int, ctx: MdCtx) {
+    Column {
+        var item = list.firstChild
+        var i = 0
+        while (item != null) {
+            if (item is ListItem) {
+                // `.listItem { $0.label.markdownMargin(top: .em(0.25)) }`
+                // `.markdownMargin(top: .em(0.25))`; measured 4.1pt top-to-top.
+                if (i > 0) Spacer(Modifier.height(4.1.dp))
+                MdListItem(item, ordered, start + i, ctx)
+                i++
+            }
+            item = item.next
+        }
+    }
+}
+
+@Composable
+private fun MdListItem(item: ListItem, ordered: Boolean, number: Int, ctx: MdCtx) {
+    val task = item.firstChild as? TaskListItemMarker
+    Row {
+        // MarkdownUI's marker column: 1.5em wide, trailing-aligned, on the first baseline.
+        Box(Modifier.widthIn(min = 25.5.dp).padding(end = 6.dp), contentAlignment = Alignment.TopEnd) {
+            when {
+                task != null -> Box(Modifier.padding(top = 1.5.dp)) {
+                    Sym(if (task.isChecked) "checkmark.square.fill" else "square", 17.dp, if (task.isChecked) Theme.accent else Sys.secondaryLabel)
+                }
+                ordered -> Text("$number.", Modifier.trimLineSpacing(), style = paragraphStyle.copy(fontFeatureSettings = "tnum"), color = LocalContentColor.current)
+                else -> Text(
+                    when (ctx.depth % 3) { 0 -> "•"; 1 -> "◦"; else -> "▪" },
+                    Modifier.trimLineSpacing(), style = paragraphStyle, color = LocalContentColor.current,
+                )
+            }
+        }
+        Box(Modifier.weight(1f)) { MdChildren(item, ctx.copy(depth = ctx.depth + 1)) }
+    }
+}
+
+@Composable
+private fun MdTable(table: TableBlock) {
+    val rows = mutableListOf<List<TableCell>>()
+    fun collect(n: Node) {
+        var c = n.firstChild
+        while (c != null) {
+            if (c is TableRow) {
+                val cells = mutableListOf<TableCell>()
+                var cell = c.firstChild
+                while (cell != null) { if (cell is TableCell) cells.add(cell); cell = cell.next }
+                rows.add(cells)
+            } else collect(c)
+            c = c.next
+        }
+    }
+    collect(table)
+    val cols = rows.maxOfOrNull { it.size } ?: 0
+    if (cols == 0) return
+    val sep = Theme.Surface.separator
+    val shape = RoundedCornerShape(Theme.Radius.code)
+    val rowEdges = remember { IntArray(256) }
+    var rowCount = 0
+    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Layout(
+            content = {
+                rows.forEachIndexed { r, row ->
+                    for (c in 0 until cols) {
+                        val cell = row.getOrNull(c)
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            if (cell != null) {
+                                val align = when (cell.alignment) {
+                                    TableCell.Alignment.CENTER -> TextAlign.Center
+                                    TableCell.Alignment.RIGHT -> TextAlign.End
+                                    else -> TextAlign.Start
+                                }
+                                MdInlineText(cell, IosFont.body.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal), Modifier.fillMaxWidth(), align)
+                            }
+                        }
+                    }
+                }
+            },
+            modifier = Modifier
+                .clip(shape)
+                .drawWithContent {
+                    drawContent()
+                    // `.insideHorizontalBorders`
+                    for (i in 0 until rowCount - 1) {
+                        val y = rowEdges[i].toFloat()
+                        drawLine(sep, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                    }
+                }
+                .border(1.dp, sep, shape),
+        ) { measurables, _ ->
+            val minW = 72.dp.roundToPx()
+            val widths = IntArray(cols) { minW }
+            measurables.forEachIndexed { i, m ->
+                val c = i % cols
+                widths[c] = maxOf(widths[c], m.maxIntrinsicWidth(Constraints.Infinity))
+            }
+            val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i % cols])) }
+            val heights = IntArray(rows.size)
+            placeables.forEachIndexed { i, p -> val r = i / cols; heights[r] = maxOf(heights[r], p.height) }
+            val totalW = widths.sum()
+            val totalH = heights.sum()
+            rowCount = rows.size
+            var acc = 0
+            heights.forEachIndexed { r, h -> acc += h; if (r < rowEdges.size) rowEdges[r] = acc }
+            layout(totalW, totalH) {
+                var y = 0
+                for (r in rows.indices) {
+                    var x = 0
+                    for (c in 0 until cols) {
+                        placeables[r * cols + c].placeRelative(x, y)
+                        x += widths[c]
+                    }
+                    y += heights[r]
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Code
+
+@Composable
+fun CodeBlockView(source: String, streaming: Boolean = false) {
+    var copied by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val p = remember(source) { parseFence(source) }
+    val shape = RoundedCornerShape(Theme.Radius.code)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(Theme.Surface.code)
+            .border(1.dp, Theme.Surface.separator.copy(alpha = 0.5f), shape),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .background(Theme.Surface.code.copy(alpha = 0.6f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(p.first.ifEmpty { "code" }, IosFont.caption.medium, Sys.secondaryLabel)
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(28.dp, 24.dp).pressable(scale = 1f, dim = 0.7f) {
+                    clipboard.setText(AnnotatedString(p.second))
+                    Haptics.impact(Haptics.Impact.Light)
+                    copied = true
+                    scope.launch { delay(1200); copied = false }
+                },
+                contentAlignment = Alignment.Center,
+            ) { Sym(if (copied) "checkmark" else "doc.on.doc", IosFont.caption.semibold, Sys.secondaryLabel) }
+        }
+        Hairline()
+        Box(Modifier.horizontalScroll(rememberScrollState())) {
+            Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming) }
+        }
+    }
+}
+
+private fun parseFence(source: String): Pair<String, String> {
+    val lines = source.split("\n").toMutableList()
+    val first = lines.firstOrNull() ?: return "" to ""
+    val lang = first.dropWhile { it == '`' || it == '~' || it == ' ' }.trim { it == ' ' || it == '\t' }
+    lines.removeAt(0)
+    val last = lines.lastOrNull()
+    if (last != null && last.trim { it == ' ' || it == '\t' }.all { it == '`' || it == '~' } && last.isNotEmpty()) lines.removeAt(lines.size - 1)
+    return lang to lines.joinToString("\n")
+}
+
+@Composable
+fun HighlightedCode(code: String, language: String, streaming: Boolean) {
+    if (streaming || code.length > 20_000) {
+        Text(code, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
+    } else {
+        val dark = LocalDark.current
+        val s = remember(code, language, dark) { Highlighter.attributed(code, language, dark) }
+        Text(s, style = IosFont.code, softWrap = false)
+    }
+}
+
+/**
+ * Highlightr (highlight.js) in Kotlin: a tokenizer per language family that
+ * tags hljs scopes, painted with the same two hljs themes the iOS app uses
+ * (`xcode` light, `atom-one-dark` dark). Results are cached like the Swift.
+ */
+object Highlighter {
+    private val cache = HashMap<Int, AnnotatedString>()
+
+    private enum class Scope { Comment, Quote, Keyword, Literal, BuiltIn, Type, Title, String, Number, Attr, Variable, Name, Meta, Section, Bullet, Link, Addition, Deletion, Strong, Emphasis, Code }
+
+    private class Palette(val base: Color, val styles: Map<Scope, SpanStyle>)
+
+    private val xcode = Palette(
+        Color(0xFF000000),
+        mapOf(
+            Scope.Comment to SpanStyle(color = Color(0xFF006A00)),
+            Scope.Quote to SpanStyle(color = Color(0xFF006A00)),
+            Scope.Keyword to SpanStyle(color = Color(0xFFAA0D91)),
+            Scope.Literal to SpanStyle(color = Color(0xFFAA0D91)),
+            Scope.Name to SpanStyle(color = Color(0xFF000088)),
+            Scope.Variable to SpanStyle(color = Color(0xFF3F6E74)),
+            Scope.String to SpanStyle(color = Color(0xFFC41A16)),
+            Scope.Code to SpanStyle(color = Color(0xFFC41A16)),
+            Scope.Link to SpanStyle(color = Color(0xFF0E0EFF)),
+            Scope.Title to SpanStyle(color = Color(0xFF1C00CF)),
+            Scope.Bullet to SpanStyle(color = Color(0xFF1C00CF)),
+            Scope.Number to SpanStyle(color = Color(0xFF1C00CF)),
+            Scope.Section to SpanStyle(color = Color(0xFF643820)),
+            Scope.Meta to SpanStyle(color = Color(0xFF643820)),
+            Scope.Type to SpanStyle(color = Color(0xFF5C2699)),
+            Scope.BuiltIn to SpanStyle(color = Color(0xFF5C2699)),
+            Scope.Attr to SpanStyle(color = Color(0xFF836C28)),
+            Scope.Strong to SpanStyle(fontWeight = FontWeight.Bold),
+            Scope.Emphasis to SpanStyle(fontStyle = FontStyle.Italic),
+        ),
+    )
+
+    private val atomOneDark = Palette(
+        Color(0xFFABB2BF),
+        mapOf(
+            // atom-one-dark italicises these, but iOS draws them upright (its monospaced face has no italic).
+            Scope.Comment to SpanStyle(color = Color(0xFF5C6370)),
+            Scope.Quote to SpanStyle(color = Color(0xFF5C6370)),
+            Scope.Keyword to SpanStyle(color = Color(0xFFC678DD)),
+            Scope.Section to SpanStyle(color = Color(0xFFE06C75)),
+            Scope.Name to SpanStyle(color = Color(0xFFE06C75)),
+            Scope.Deletion to SpanStyle(color = Color(0xFFE06C75)),
+            Scope.Literal to SpanStyle(color = Color(0xFF56B6C2)),
+            Scope.String to SpanStyle(color = Color(0xFF98C379)),
+            Scope.Addition to SpanStyle(color = Color(0xFF98C379)),
+            Scope.Attr to SpanStyle(color = Color(0xFFD19A66)),
+            Scope.Variable to SpanStyle(color = Color(0xFFD19A66)),
+            Scope.Number to SpanStyle(color = Color(0xFFD19A66)),
+            Scope.Type to SpanStyle(color = Color(0xFFD19A66)),
+            Scope.Bullet to SpanStyle(color = Color(0xFF61AEEE)),
+            Scope.Link to SpanStyle(color = Color(0xFF61AEEE), textDecoration = TextDecoration.Underline),
+            Scope.Meta to SpanStyle(color = Color(0xFF61AEEE)),
+            Scope.Title to SpanStyle(color = Color(0xFF61AEEE)),
+            Scope.BuiltIn to SpanStyle(color = Color(0xFFE6C07B)),
+            Scope.Strong to SpanStyle(fontWeight = FontWeight.Bold),
+            Scope.Emphasis to SpanStyle(fontStyle = FontStyle.Italic),
+        ),
+    )
+
+    @Synchronized
+    fun attributed(code: String, language: String, dark: Boolean): AnnotatedString {
+        val key = arrayOf<Any>(code, language, dark).contentHashCode()
+        cache[key]?.let { return it }
+        val pal = if (dark) atomOneDark else xcode
+        val lang = language.lowercase().substringBefore(' ').trim()
+        val spans = tokenize(code, lang)
+        val result = buildAnnotatedString {
+            withStyle(SpanStyle(color = pal.base)) {
+                append(code)
+            }
+            for ((range, scope) in spans) {
+                // A quote in a markdown sample is body text, not a comment (the Swift `liftQuotes`).
+                if (scope == Scope.Quote && isMarkdown(lang)) continue
+                val st = pal.styles[scope] ?: continue
+                addStyle(st, range.first, range.last + 1)
+            }
+        }
+        if (cache.size > 200) cache.clear()
+        cache[key] = result
+        return result
+    }
+
+    private fun isMarkdown(l: String) = l == "markdown" || l == "md" || l == "mdx"
+
+    // MARK: Languages
+
+    private enum class Family { CLike, Python, Shell, Ruby, Sql, Json, Yaml, Markup, Css, Markdown, Diff, Toml, Plain }
+
+    private fun family(l: String): Family = when (l) {
+        "" -> Family.CLike
+        "py", "python", "python3", "gyp" -> Family.Python
+        "sh", "bash", "shell", "zsh", "console", "shellsession", "fish", "dockerfile", "docker", "makefile", "make", "powershell", "ps1" -> Family.Shell
+        "rb", "ruby", "gemspec", "podspec", "rake" -> Family.Ruby
+        "sql", "pgsql", "postgres", "mysql", "sqlite" -> Family.Sql
+        "json", "jsonc", "json5" -> Family.Json
+        "yaml", "yml" -> Family.Yaml
+        "html", "xml", "svg", "xhtml", "plist", "vue", "svelte", "jsx-html", "xaml" -> Family.Markup
+        "css", "scss", "sass", "less" -> Family.Css
+        "markdown", "md", "mdx" -> Family.Markdown
+        "diff", "patch" -> Family.Diff
+        "toml", "ini", "cfg", "conf", "properties", "editorconfig" -> Family.Toml
+        "text", "txt", "plaintext", "plain", "log" -> Family.Plain
+        else -> Family.CLike
+    }
+
+    private val keywords: Map<String, Set<String>> = mapOf(
+        "js" to setOf("var", "let", "const", "function", "return", "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "new", "delete", "typeof", "instanceof", "in", "of", "class", "extends", "super", "this", "import", "export", "from", "as", "async", "await", "yield", "try", "catch", "finally", "throw", "static", "get", "set", "void", "with", "debugger", "interface", "type", "enum", "implements", "private", "protected", "public", "readonly", "declare", "namespace", "abstract", "keyof", "satisfies", "module"),
+        "swift" to setOf("func", "let", "var", "if", "else", "guard", "return", "for", "in", "while", "repeat", "switch", "case", "default", "break", "continue", "fallthrough", "struct", "class", "enum", "protocol", "extension", "import", "init", "deinit", "self", "Self", "super", "static", "private", "fileprivate", "public", "internal", "open", "final", "override", "mutating", "throws", "throw", "rethrows", "try", "catch", "do", "defer", "async", "await", "actor", "some", "any", "where", "as", "is", "typealias", "associatedtype", "inout", "lazy", "weak", "unowned", "convenience", "required", "subscript", "operator", "nonisolated", "isolated", "sending", "consuming", "borrowing"),
+        "kotlin" to setOf("fun", "val", "var", "if", "else", "when", "return", "for", "in", "while", "do", "class", "object", "interface", "enum", "sealed", "data", "inline", "value", "import", "package", "private", "public", "internal", "protected", "override", "open", "abstract", "final", "companion", "this", "super", "is", "as", "try", "catch", "finally", "throw", "suspend", "by", "get", "set", "init", "constructor", "typealias", "lateinit", "const", "operator", "infix", "reified", "out", "where", "break", "continue", "annotation", "vararg", "crossinline", "noinline"),
+        "java" to setOf("public", "private", "protected", "static", "final", "class", "interface", "enum", "extends", "implements", "new", "return", "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "try", "catch", "finally", "throw", "throws", "import", "package", "this", "super", "void", "int", "long", "short", "byte", "char", "boolean", "float", "double", "abstract", "synchronized", "volatile", "transient", "native", "instanceof", "var", "record", "sealed", "permits", "yield"),
+        "go" to setOf("func", "var", "const", "type", "struct", "interface", "map", "chan", "package", "import", "return", "if", "else", "for", "range", "switch", "case", "default", "break", "continue", "go", "defer", "select", "fallthrough", "goto"),
+        "rust" to setOf("fn", "let", "mut", "const", "static", "struct", "enum", "trait", "impl", "for", "in", "while", "loop", "if", "else", "match", "return", "break", "continue", "use", "mod", "pub", "crate", "self", "Self", "super", "as", "where", "move", "ref", "type", "unsafe", "async", "await", "dyn", "extern"),
+        "c" to setOf("auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "class", "namespace", "template", "typename", "public", "private", "protected", "virtual", "override", "new", "delete", "this", "using", "try", "catch", "throw", "constexpr", "auto", "bool", "nullptr", "operator", "friend", "explicit", "noexcept", "static_cast", "dynamic_cast", "reinterpret_cast", "const_cast", "@interface", "@implementation", "@end", "@property", "self", "id"),
+        "cs" to setOf("using", "namespace", "class", "struct", "interface", "enum", "public", "private", "protected", "internal", "static", "readonly", "const", "void", "int", "string", "bool", "var", "new", "return", "if", "else", "for", "foreach", "in", "while", "do", "switch", "case", "default", "break", "continue", "try", "catch", "finally", "throw", "async", "await", "override", "virtual", "abstract", "sealed", "this", "base", "get", "set", "record", "is", "as", "out", "ref"),
+        "php" to setOf("function", "return", "if", "else", "elseif", "foreach", "for", "while", "do", "switch", "case", "default", "break", "continue", "class", "interface", "trait", "extends", "implements", "new", "public", "private", "protected", "static", "echo", "use", "namespace", "try", "catch", "finally", "throw", "fn", "match", "as", "require", "include", "const"),
+        "dart" to setOf("void", "var", "final", "const", "class", "extends", "implements", "with", "mixin", "import", "return", "if", "else", "for", "in", "while", "do", "switch", "case", "default", "break", "continue", "new", "this", "super", "async", "await", "yield", "try", "catch", "finally", "throw", "late", "required", "static", "enum", "typedef", "get", "set"),
+        "python" to setOf("def", "class", "return", "if", "elif", "else", "for", "in", "while", "break", "continue", "pass", "import", "from", "as", "with", "try", "except", "finally", "raise", "lambda", "yield", "global", "nonlocal", "assert", "del", "not", "and", "or", "is", "async", "await", "match", "case"),
+        "shell" to setOf("if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until", "case", "esac", "function", "return", "select", "time", "local", "export", "readonly", "declare", "unset", "FROM", "RUN", "CMD", "COPY", "ADD", "ENV", "ARG", "WORKDIR", "EXPOSE", "ENTRYPOINT", "USER", "VOLUME", "LABEL"),
+        "ruby" to setOf("def", "class", "module", "end", "if", "elsif", "else", "unless", "case", "when", "while", "until", "for", "in", "do", "begin", "rescue", "ensure", "raise", "return", "yield", "self", "super", "require", "require_relative", "include", "extend", "attr_accessor", "attr_reader", "attr_writer", "then", "and", "or", "not", "lambda", "proc"),
+        "sql" to setOf("select", "from", "where", "insert", "into", "values", "update", "set", "delete", "create", "table", "drop", "alter", "add", "column", "index", "primary", "key", "foreign", "references", "join", "inner", "left", "right", "outer", "on", "as", "and", "or", "not", "null", "is", "in", "like", "group", "by", "order", "having", "limit", "offset", "distinct", "union", "all", "case", "when", "then", "else", "end", "default", "unique", "exists", "with", "returning", "begin", "commit", "rollback", "transaction", "view", "trigger", "if", "asc", "desc", "integer", "text", "real", "blob", "varchar", "int", "boolean"),
+    )
+
+    private val literals = setOf("true", "false", "null", "nil", "None", "True", "False", "undefined", "NaN", "Infinity", "NULL", "YES", "NO", "iota")
+    private val builtIns = setOf(
+        "console", "window", "document", "Math", "JSON", "Promise", "Object", "Array", "String", "Number", "Boolean", "Error", "Map", "Set", "require", "module", "process",
+        "print", "len", "range", "str", "int", "float", "list", "dict", "set", "tuple", "open", "super", "isinstance", "enumerate", "zip", "map", "filter", "sorted", "type", "object",
+        "println", "printf", "fmt", "make", "append", "cap", "panic", "recover", "copy", "close", "new",
+        "echo", "cd", "ls", "cat", "grep", "sed", "awk", "rm", "mkdir", "cp", "mv", "curl", "git", "npm", "pnpm", "yarn", "node", "sudo", "source", "exit", "set", "read", "test", "chmod", "brew", "pip", "python", "go", "cargo", "docker", "kubectl", "ssh",
+        "Int", "Double", "Float", "Bool", "Character", "Any", "Unit", "Long", "Void", "Optional", "Result", "Vec", "Option", "Box", "Some", "Ok", "Err", "usize", "isize", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "str", "char", "byte", "rune", "error", "uint", "int64", "int32", "float64", "string", "bool", "number", "boolean", "unknown", "never",
+    )
+
+    private fun keywordSet(l: String, fam: Family): Set<String> = when (fam) {
+        Family.Python -> keywords.getValue("python")
+        Family.Shell -> keywords.getValue("shell")
+        Family.Ruby -> keywords.getValue("ruby")
+        Family.Sql -> keywords.getValue("sql")
+        else -> when (l) {
+            "js", "javascript", "jsx", "ts", "typescript", "tsx", "mjs", "cjs", "node" -> keywords.getValue("js")
+            "swift" -> keywords.getValue("swift")
+            "kotlin", "kt", "kts" -> keywords.getValue("kotlin")
+            "java", "groovy", "scala" -> keywords.getValue("java")
+            "go", "golang" -> keywords.getValue("go")
+            "rust", "rs" -> keywords.getValue("rust")
+            "c", "h", "cpp", "c++", "cc", "hpp", "cxx", "objc", "objective-c", "objectivec", "m", "mm", "zig" -> keywords.getValue("c")
+            "cs", "csharp", "c#" -> keywords.getValue("cs")
+            "php" -> keywords.getValue("php")
+            "dart" -> keywords.getValue("dart")
+            // Auto-detect stand-in: the union of the common C-family keywords.
+            else -> keywords.getValue("js") + keywords.getValue("swift") + keywords.getValue("kotlin") + keywords.getValue("go") + keywords.getValue("rust") + keywords.getValue("java")
+        }
+    }
+
+    private val defKeywords = setOf("func", "fun", "fn", "def", "function", "class", "struct", "enum", "interface", "protocol", "trait", "type", "object", "extension", "impl", "module")
+
+    private fun tokenize(code: String, l: String): List<Pair<IntRange, Scope>> {
+        val fam = family(l)
+        val out = mutableListOf<Pair<IntRange, Scope>>()
+        when (fam) {
+            Family.Plain -> {}
+            Family.Markdown -> markdown(code, out)
+            Family.Diff -> diff(code, out)
+            Family.Markup -> markup(code, out)
+            else -> generic(code, l, fam, out)
+        }
+        return out
+    }
+
+    private fun lineRegex(p: String) = Regex(p, RegexOption.MULTILINE)
+
+    private val mdRules: List<Pair<Regex, Scope>> = listOf(
+        lineRegex("""^```[\s\S]*?^```""") to Scope.Code,
+        lineRegex("""^#{1,6}[ \t].*$""") to Scope.Section,
+        lineRegex("""^.+\n(=+|-+)[ \t]*$""") to Scope.Section,
+        lineRegex("""^[ \t]*>.*$""") to Scope.Quote,
+        lineRegex("""^[ \t]*([-*+]|\d+\.)(?=[ \t])""") to Scope.Bullet,
+        Regex("""`[^`\n]+`""") to Scope.Code,
+        Regex("""\*\*[^*\n]+\*\*|__[^_\n]+__""") to Scope.Strong,
+        Regex("""(?<![*\w])\*[^*\n]+\*(?!\*)|(?<![_\w])_[^_\n]+_(?!_)""") to Scope.Emphasis,
+        Regex("""!?\[[^\]\n]*\]\([^)\n]*\)""") to Scope.Link,
+    )
+
+    private fun markdown(code: String, out: MutableList<Pair<IntRange, Scope>>) {
+        val taken = BooleanArray(code.length)
+        for ((re, scope) in mdRules) {
+            for (m in re.findAll(code)) {
+                val r = m.range
+                if (r.isEmpty() || (r.first until r.last + 1).any { taken[it] }) continue
+                for (i in r) taken[i] = true
+                out.add(r to scope)
+            }
+        }
+    }
+
+    private fun diff(code: String, out: MutableList<Pair<IntRange, Scope>>) {
+        var start = 0
+        for (line in code.split("\n")) {
+            val r = start until start + line.length
+            when {
+                line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") || line.startsWith("index ") -> out.add(r to Scope.Meta)
+                line.startsWith("@@") -> out.add(r to Scope.Meta)
+                line.startsWith("+") || line.startsWith(">") -> out.add(r to Scope.Addition)
+                line.startsWith("-") || line.startsWith("<") -> out.add(r to Scope.Deletion)
+            }
+            start += line.length + 1
+        }
+    }
+
+    private val markupRe = Regex("""(<!--[\s\S]*?-->)|(<!\w[^>]*>)|(</?)([\w:.-]+)((?:\s+[\w:.@-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(/?>)?""")
+    private val attrRe = Regex("""([\w:.@-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?""")
+
+    private fun markup(code: String, out: MutableList<Pair<IntRange, Scope>>) {
+        for (m in markupRe.findAll(code)) {
+            val g = m.groups
+            when {
+                g[1] != null -> out.add(g[1]!!.range to Scope.Comment)
+                g[2] != null -> out.add(g[2]!!.range to Scope.Meta)
+                else -> {
+                    g[4]?.let { out.add(it.range to Scope.Name) }
+                    g[5]?.let { attrs ->
+                        for (a in attrRe.findAll(attrs.value)) {
+                            val base = attrs.range.first
+                            a.groups[1]?.let { out.add((it.range.first + base..it.range.last + base) to Scope.Attr) }
+                            a.groups[2]?.let { out.add((it.range.first + base..it.range.last + base) to Scope.String) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun generic(code: String, l: String, fam: Family, out: MutableList<Pair<IntRange, Scope>>) {
+        val parts = mutableListOf<String>()
+        // 1 comment
+        val comment = when (fam) {
+            Family.Python, Family.Shell, Family.Ruby, Family.Yaml -> """#[^\n]*"""
+            // hljs `ini` (which also covers toml): `;` and `#` both start a comment.
+            Family.Toml -> """[;#][^\n]*"""
+            Family.Sql -> """--[^\n]*|/\*[\s\S]*?\*/"""
+            Family.Json -> """//[^\n]*|/\*[\s\S]*?\*/"""
+            Family.Css -> """/\*[\s\S]*?\*/"""
+            else -> if (l == "php") """//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/""" else """//[^\n]*|/\*[\s\S]*?\*/"""
+        }
+        parts.add("($comment)")
+        // 2 string
+        val string = when (fam) {
+            Family.Python -> "\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|[rbfuRBFU]{0,2}\"(?:\\\\.|[^\"\\\\\\n])*\"|[rbfuRBFU]{0,2}'(?:\\\\.|[^'\\\\\\n])*'"
+            Family.Shell, Family.Ruby -> "\"(?:\\\\.|[^\"\\\\])*\"|'[^']*'|`[^`]*`"
+            Family.Sql, Family.Css, Family.Yaml, Family.Toml, Family.Json -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+            else -> when (l) {
+                "rust", "rs" -> "\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\\\n])'"
+                "go", "golang", "js", "javascript", "jsx", "ts", "typescript", "tsx", "mjs", "cjs", "node", "" -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`(?:\\\\.|[^`\\\\])*`"
+                "swift", "kotlin", "kt", "kts" -> "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+                else -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+            }
+        }
+        parts.add("($string)")
+        // 3 number
+        parts.add("""(#[0-9a-fA-F]{3,8}\b|\b0[xX][0-9a-fA-F_]+\b|\b0[bB][01_]+\b|\b\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?[a-zA-Z%]*\b)""")
+        // 4 variable / meta
+        parts.add(
+            when (fam) {
+                Family.Shell, Family.Ruby -> """(\$\{[^}\n]*\}|\$[\w@#?*!$-]+|@{1,2}\w+)"""
+                Family.Python -> """(@[\w.]+)"""
+                Family.Css -> """(@[\w-]+|![\w]+|\$[\w-]+)"""
+                Family.Toml -> """(^\s*\[[^\]\n]*\])"""
+                else -> if (l == "php") """(\$\w+)""" else """(@\w+|#\s*(?:include|define|import|if|ifdef|ifndef|endif|else|pragma|elif|undef)\b[^\n]*)"""
+            },
+        )
+        // 5 identifier
+        parts.add("""([A-Za-z_][\w$]*)""")
+        val re = Regex(parts.joinToString("|"), RegexOption.MULTILINE)
+        val kw = when (fam) { Family.Json, Family.Yaml, Family.Toml, Family.Css -> emptySet(); else -> keywordSet(l, fam) }
+        val caseInsensitive = fam == Family.Sql
+        var lastWord = ""
+        for (m in re.findAll(code)) {
+            val g = m.groups
+            when {
+                g[1] != null -> out.add(m.range to Scope.Comment)
+                g[2] != null -> {
+                    // A JSON/YAML key: a string followed by a colon.
+                    val after = code.drop(m.range.last + 1).trimStart(' ', '\t').firstOrNull()
+                    out.add(m.range to if ((fam == Family.Json || fam == Family.Yaml) && after == ':') Scope.Attr else Scope.String)
+                }
+                g[3] != null -> out.add(m.range to Scope.Number)
+                g[4] != null -> out.add(m.range to if (fam == Family.Toml) Scope.Section else if (fam == Family.Shell || fam == Family.Ruby || l == "php") Scope.Variable else Scope.Meta)
+                g[5] != null -> {
+                    val w = m.value
+                    val next = code.getOrNull(m.range.last + 1)
+                    val nextNonSpace = code.drop(m.range.last + 1).trimStart(' ', '\t').firstOrNull()
+                    val scope = when {
+                        (fam == Family.Yaml || fam == Family.Toml) && (nextNonSpace == ':' || nextNonSpace == '=') -> Scope.Attr
+                        fam == Family.Css && nextNonSpace == ':' -> Scope.Attr
+                        fam == Family.Css -> null
+                        w in literals -> Scope.Literal
+                        (if (caseInsensitive) w.lowercase() in kw else w in kw) -> Scope.Keyword
+                        lastWord in defKeywords -> Scope.Title
+                        w in builtIns -> Scope.BuiltIn
+                        fam == Family.Shell -> null
+                        next == '(' -> null
+                        w.first().isUpperCase() && w.length > 1 && w.any { it.isLowerCase() } -> Scope.Type
+                        else -> null
+                    }
+                    if (scope != null) out.add(m.range to scope)
+                    lastWord = w
+                    continue
+                }
+            }
+            lastWord = ""
+        }
+    }
+}

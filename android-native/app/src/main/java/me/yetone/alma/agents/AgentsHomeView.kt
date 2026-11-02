@@ -1,0 +1,991 @@
+// The coding agents running in herdr on the Mac: who needs you, then every
+// tab by workspace. Reached from the threads list; its pages ride on the
+// same navigation path, so a notification can open one directly.
+// Port of Agents/AgentsHomeView.swift.
+
+package me.yetone.alma.agents
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.*
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
+
+/** The agents home, or (with `workspaceID`) the page a space opens. */
+@Composable
+fun AgentsHomeView(workspaceID: String? = null) {
+    val app = LocalApp.current ?: return
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    var renaming by remember { mutableStateOf<HerdrTab?>(null) }
+    var newLabel by remember { mutableStateOf("") }
+    var closing by remember { mutableStateOf<HerdrTab?>(null) }
+    /** The workspace a new Claude tab is starting in. */
+    var starting by remember { mutableStateOf<String?>(null) }
+    var startError by remember { mutableStateOf<String?>(null) }
+    /** The one workspace shown, or empty for all of them. */
+    var selected by remember { mutableStateOf(Defaults.string("agents.workspace") ?: "") }
+    var chatSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortChats"))) }
+    var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
+    var creatingWorkspace by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    val simulators = rememberSimulatorLaunch()
+    /** "chats" or "spaces" while that sort picker is open. */
+    var newTabMenu by remember { mutableStateOf(false) }
+    /** The agent whose workspace list is open, when no workspace is shown. */
+    var spaceMenu by remember { mutableStateOf(false) }
+
+    fun select(id: String) {
+        selected = id
+        Defaults.set("agents.workspace", id)
+    }
+
+    val agents = app.agents
+    val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
+
+    /** The chosen workspace while it still exists. */
+    fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspaces.firstOrNull { it.id == (workspaceID ?: selected) }
+    fun shown(s: HerdrSnapshot): List<HerdrWorkspace> = current(s)?.let { listOf(it) } ?: s.workspaces(spaceSort)
+
+    // Questions first, then finished agents. A Done agent that's been
+    // opened has left (01929877).
+    val needsYou = agents?.needsYou ?: snapshot.needsYou
+    val mine = needsYou.filter { pane -> current(snapshot)?.let { it.id == pane.workspaceID } ?: true }
+    val urgent = mine.filter { it.agentStatus == AgentStatus.Blocked } + mine.filter { it.agentStatus == AgentStatus.Done }
+
+    // `.sensoryFeedback(.warning)` when an agent newly needs you.
+    var lastNeeds by remember { mutableStateOf(needsYou.map { it.id }.toSet()) }
+    LaunchedEffect(needsYou.map { it.id }) {
+        val now = needsYou.map { it.id }.toSet()
+        if (!lastNeeds.containsAll(now)) Haptics.notify(Haptics.Notify.Warning)
+        lastNeeds = now
+    }
+
+    /** Starts the agent in a new tab, in the folder of the workspace's
+     *  first tab, then opens it as soon as the Mac reports the pane. */
+    fun start(agent: AgentKind, ws: HerdrWorkspace) {
+        val model = app.agents ?: return
+        if (starting != null) return
+        val cwd = snapshot.tabs(ws).firstOrNull()?.let { snapshot.panes(it).firstOrNull()?.cwd }
+        Haptics.impact(Haptics.Impact.Light)
+        starting = ws.id
+        scope.launch {
+            try {
+                val pane = model.newAgentTab(ws, cwd, agent)
+                if (pane != null) nav?.push(AgentRoute.pane(pane))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                startError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+            } finally {
+                starting = null
+            }
+        }
+    }
+
+    fun route(tab: HerdrTab): String {
+        val panes = snapshot.panes(tab)
+        val only = panes.singleOrNull()
+        return if (only != null) AgentRoute.pane(only.id) else AgentRoute.tab(tab.id)
+    }
+
+    val titleText = current(snapshot)?.label ?: "Agents"
+    val menuShown = workspaceID == null && snapshot.workspaces.size > 1
+
+    AgentListPage(
+        title = titleText,
+        onRefresh = { agents?.kick() },
+        // A phone's `.grouped` list: the chats sit on the page, no card.
+        sectionFill = false,
+        // The title switches the space, so one far along the bar is a tap away.
+        titleContent = {
+            Box {
+                Row(
+                    Modifier.then(if (menuShown) Modifier.pressable { spaceMenu = true } else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    me.yetone.alma.app.RouteTitle(app, titleText, chevron = menuShown, mark = me.yetone.alma.R.drawable.herdr_mark)
+                }
+                IosMenu(
+                    spaceMenu, { spaceMenu = false },
+                    buildList {
+                        val currentID = current(snapshot)?.id ?: ""
+                        add(MenuItem("All", checked = currentID == "") { select("") })
+                        for (ws in snapshot.workspaces(spaceSort)) {
+                            val waiting = snapshot.panes.count { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }
+                            add(
+                                MenuItem(
+                                    ws.label,
+                                    checked = currentID == ws.id,
+                                    subtitle = if (waiting == 0) null else if (waiting == 1) "Needs input" else "$waiting need input",
+                                ) { select(ws.id) },
+                            )
+                        }
+                    },
+                    offset = DpOffset(0.dp, 40.dp),
+                    alignment = Alignment.TopCenter,
+                )
+            }
+        },
+        trailing = {
+            if (editing) {
+                NavTextButton("Done") { editing = false }
+            } else {
+                // Two toolbar items share one glass capsule, glyphs in the
+                // accent (iOS draws bare-menu toolbar items tinted).
+                NavButtonGroup {
+                // The indexes and the rarer action live here, out of the
+                // way of the conversations.
+                Box {
+                    NavGroupIcon("ellipsis", contentDescription = "More", tint = Theme.accent, width = 44.dp) { moreMenu = true }
+                    IosMenu(
+                        moreMenu, { moreMenu = false },
+                        buildList {
+                            if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
+                                add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
+                                add(MenuItem("All Agents · ${snapshot.panes.count { it.agent != null }}", "sparkle") { nav?.push(AgentRoute.ALL_AGENTS) })
+                                add(MenuItem.Divider)
+                            }
+                            add(
+                                MenuItem(
+                                    "New Workspace", "folder.badge.plus",
+                                    enabled = agents?.connected == true && agents.herdrOnline,
+                                ) { creatingWorkspace = true },
+                            )
+                            current(snapshot)?.let { ws -> muteItem(agents, ws, scope)?.let { add(it) } }
+                            add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
+                            add(MenuItem.Divider)
+                            add(
+                                MenuItem("Reorder Chats", "line.3.horizontal", enabled = snapshot.tabs.size >= 2) {
+                                    chatSort = AgentSort.Herdr
+                                    Defaults.set("agents.sortChats", AgentSort.Herdr.raw)
+                                    editing = true
+                                },
+                            )
+                            // Nested pickers, as iOS's `Menu { Picker }`.
+                            add(
+                                MenuItem(
+                                    "Sort Chats", "arrow.up.arrow.down", subtitle = chatSort.title,
+                                    children = AgentSort.entries.map { sort ->
+                                        MenuItem(sort.title, sort.icon, checked = chatSort == sort) {
+                                            chatSort = sort
+                                            Defaults.set("agents.sortChats", sort.raw)
+                                        }
+                                    },
+                                ),
+                            )
+                            if (workspaceID == null) {
+                                add(
+                                    MenuItem(
+                                        "Sort Spaces", "arrow.up.arrow.down", subtitle = spaceSort.title,
+                                        children = AgentSort.entries.map { sort ->
+                                            MenuItem(sort.title, sort.icon, checked = spaceSort == sort) {
+                                                spaceSort = sort
+                                                Defaults.set("agents.sortSpaces", sort.raw)
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                        offset = DpOffset(55.dp, 52.dp),
+                        alignment = Alignment.TopEnd,
+                    )
+                }
+                Spacer(Modifier.width(9.dp))
+                // New tab: a menu of the agents to start, in the shown
+                // workspace or one picked from them. A spinner while the Mac
+                // opens it.
+                if (starting != null) {
+                    Box(Modifier.size(width = 44.dp, height = 44.dp), contentAlignment = Alignment.Center) { Spinner() }
+                } else {
+                    val ws = current(snapshot) ?: snapshot.workspaces.singleOrNull()
+                    Box {
+                        NavGroupIcon("plus", enabled = ws != null || snapshot.workspaces.isNotEmpty(), contentDescription = "New Tab", tint = Theme.accent, width = 44.dp) { newTabMenu = true }
+                        IosMenu(
+                            newTabMenu, { newTabMenu = false },
+                            // `Section("New Tab in …")`; with no space chosen, each
+                            // agent is a nested `Menu` of the spaces.
+                            if (ws != null) {
+                                listOf(MenuItem.Header("New Tab in ${ws.label}")) +
+                                    AgentKind.entries.map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } }
+                            } else {
+                                listOf(MenuItem.Header("New Tab")) + AgentKind.entries.map { agent ->
+                                    MenuItem(
+                                        agent.title,
+                                        icon = { AgentMenuMark(agent) },
+                                        children = listOf(MenuItem.Header("Start ${agent.title} in")) +
+                                            snapshot.workspaces.map { w -> MenuItem(w.label, "folder") { start(agent, w) } },
+                                    )
+                                }
+                            },
+                            offset = DpOffset(0.dp, 52.dp),
+                            alignment = Alignment.TopEnd,
+                        )
+                    }
+                }
+                }
+            }
+        },
+        overlay = {
+            if (agents?.connected != true && snapshot.workspaces.isEmpty()) {
+                Spinner()
+            } else if (snapshot.workspaces.isEmpty() && agents?.herdrOnline == true) {
+                ContentUnavailable("No workspaces", "square.stack.3d.up.slash", "Open a folder on your computer to start an agent in it.") {
+                    ProminentButton(radius = 50.dp, height = 44.dp, onClick = { creatingWorkspace = true }) {
+                        T("New Workspace", IosFont.body.semibold, Theme.Palette.primaryForeground, Modifier.padding(horizontal = 20.dp))
+                    }
+                }
+            }
+        },
+    ) {
+        if (agents?.herdrOnline == false) {
+            item("offline") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = HomeMargin, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IosLabel("herdr isn't running on this computer", "exclamationmark.triangle.fill", IosFont.body, Sys.orange)
+                    agents?.herdrOfflineReason?.let { T(it, IosFont.footnote, Theme.Text.secondary) }
+                }
+            }
+        }
+        // The workspace bar and the Needs-you cards sit in a header, never a
+        // row, so the glass is not clipped to a cell.
+        item("header") {
+            if ((workspaceID == null && snapshot.workspaces.size > 1) || urgent.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (workspaceID == null && snapshot.workspaces.size > 1) {
+                        WorkspaceBar(snapshot, selected, spaceSort, agents?.muted ?: emptySet(), { ws -> muteItem(agents, ws, scope) }) { select(it) }
+                    }
+                    if (urgent.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            T("Needs You", IosFont.footnote.semibold, Theme.Text.secondary, Modifier.padding(horizontal = HomeMargin))
+                            // Separate glass, not one container.
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = HomeMargin, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                urgent.forEach { pane ->
+                                    key(pane.id) {
+                                        NeedsYouCard(snapshot, pane, Modifier.jelly { nav?.push(AgentRoute.pane(pane.id)) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (ws in shown(snapshot)) {
+            item("ws-" + ws.id) {
+                val tabs = snapshot.tabs(ws, chatSort)
+                // A lone workspace is already the title; its chats still get
+                // a label on a phone to part them from the cards above.
+                val lone = current(snapshot) != null
+                HomeSection(header = if (lone) "Chats" else ws.label, modifier = Modifier.animateItem()) {
+                    if (editing && chatSort == AgentSort.Herdr) {
+                        // Drag to reorder, in herdr's own order only.
+                        AgentReorderRows(tabs, { it.id }, onMove = { from, offset ->
+                            val model = app.agents ?: return@AgentReorderRows
+                            Haptics.impact(Haptics.Impact.Light)
+                            scope.launch { runCatching { model.move(tabs[from], offset) } }
+                        }) { tab -> TabRow(snapshot, tab, agents?.isMuted(tab) == true) }
+                    } else {
+                        tabs.forEachIndexed { i, tab ->
+                            key(tab.id) {
+                                TabListRow(
+                                    tab, snapshot,
+                                    separator = i < tabs.lastIndex || starting == ws.id,
+                                    muted = agents?.isMuted(tab) == true,
+                                    open = { nav?.push(route(tab)) },
+                                    rename = { newLabel = tab.label; renaming = tab },
+                                    close = { closing = tab },
+                                    mute = muteItem(agents, tab, scope),
+                                )
+                            }
+                        }
+                    }
+                    AnimatedVisibility(
+                        starting == ws.id,
+                        enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappyOffset) { -it / 8 },
+                        exit = fadeOut(Motion.snappy()),
+                    ) { StartingRow() }
+                }
+            }
+        }
+    }
+
+    if (creatingWorkspace && agents != null) {
+        NewWorkspaceSheet(agents, folders(snapshot), onDismiss = { creatingWorkspace = false }) { ws, pane ->
+            select(ws ?: selected)
+            if (pane != null) nav?.push(AgentRoute.pane(pane))
+        }
+    }
+    // The close alert for a headless run: ALMA_DEV_CLOSE=1 (as the iOS screenshot build).
+    LaunchedEffect(Unit) {
+        if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_CLOSE") != null) {
+            kotlinx.coroutines.delay(6000)
+            closing = agents?.snapshot?.tabs?.firstOrNull()
+        }
+    }
+    TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
+    SimulatorLauncher(simulators, devHook = workspaceID == null)
+}
+
+/** A tab's row: swipe for rename and close, long press for the same. No
+ *  destructive role on the swipe: the alert answers it. */
+@Composable
+private fun TabListRow(
+    tab: HerdrTab,
+    snapshot: HerdrSnapshot,
+    separator: Boolean,
+    muted: Boolean,
+    open: () -> Unit,
+    rename: () -> Unit,
+    close: () -> Unit,
+    mute: MenuItem?,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        SwipeRow(
+            leading = listOf(SwipeAction("Rename", "pencil", Sys.gray, rename)),
+            trailing = listOf(SwipeAction("Close", "xmark", Sys.red, close)),
+        ) {
+            // The page's own colour, so a swipe slides the row over its buttons.
+            Box(Modifier.background(Theme.Surface.background)) {
+                IosRow(
+                    onClick = open, onLongClick = { Haptics.impact(Haptics.Impact.Light); menu = true },
+                    separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 15.dp),
+                ) {
+                    TabRow(snapshot, tab, muted)
+                    Spacer(Modifier.width(8.dp))
+                    Disclosure()
+                }
+                if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
+            }
+        }
+        IosMenu(
+            menu, { menu = false },
+            listOfNotNull(
+                MenuItem("Rename", "pencil", action = rename),
+                mute,
+                MenuItem("Close Tab", "xmark", destructive = true, action = close),
+            ),
+            offset = DpOffset(20.dp, 56.dp),
+        )
+    }
+}
+
+/** The rename, close and start-failure dialogs of the agents list. */
+@Composable
+private fun TabDialogs(
+    agents: AgentsModel?,
+    renaming: HerdrTab?,
+    setRenaming: (HerdrTab?) -> Unit,
+    newLabel: String,
+    setNewLabel: (String) -> Unit,
+    closing: HerdrTab?,
+    setClosing: (HerdrTab?) -> Unit,
+    startError: String?,
+    setStartError: (String?) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    // A tab closed on the Mac meanwhile has nothing left to ask about.
+    val ids = agents?.snapshot?.tabs?.map { it.id }
+    LaunchedEffect(ids) {
+        if (ids == null) return@LaunchedEffect
+        if (closing != null && closing.id !in ids) setClosing(null)
+        if (renaming != null && renaming.id !in ids) setRenaming(null)
+    }
+    if (startError != null) {
+        IosAlert(
+            "Couldn't start the agent", startError,
+            listOf(AlertButton("OK", AlertButton.Role.Cancel)),
+            onDismiss = { setStartError(null) },
+        )
+    }
+    if (renaming != null) {
+        RenameTabSheet(
+            renaming, sessionTitles(renaming, agents?.snapshot ?: HerdrSnapshot.empty), newLabel, setNewLabel,
+            onDismiss = { setRenaming(null) },
+        ) { name -> scope.launch { runCatching { agents?.rename(renaming, name) } } }
+    }
+    // An alert, not a confirmation sheet, so a running agent redrawing the
+    // row cannot take it away.
+    if (closing != null) {
+        IosAlert(
+            "Close “${closing.displayName}”?",
+            "Everything running in this tab on your computer stops.",
+            listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Close Tab", AlertButton.Role.Destructive) { scope.launch { runCatching { agents?.close(closing) } } },
+            ),
+            onDismiss = { setClosing(null) },
+        )
+    }
+}
+
+@Composable
+private fun RowScope.TabRow(snapshot: HerdrSnapshot, tab: HerdrTab, muted: Boolean = false) {
+    val panes = snapshot.panes(tab)
+    val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                T(tab.displayName, IosFont.body, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
+                if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                AgentGlyph(lead?.agent, Sys.secondaryLabel)
+                T(tabSubtitle(tab, lead, panes.size), IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
+            }
+        }
+        StatusTransition(if (lead?.agent != null) tab.agentStatus else null)
+    }
+}
+
+private fun tabSubtitle(tab: HerdrTab, pane: HerdrPane?, count: Int): String {
+    val parts = mutableListOf<String>()
+    val turn = pane?.turnTitle
+    val title = pane?.title
+    if (!turn.isNullOrEmpty() && turn != tab.label) parts.add(turn)
+    else if (pane != null && !title.isNullOrEmpty() && title != tab.label && !pane.titleIsAgentName) parts.add(title)
+    pane?.shortCwd?.let { parts.add(it) }
+    if (count > 1) parts.add("$count panes")
+    return parts.joinToString(" · ")
+}
+
+/** One tap to show a single workspace. A dot marks one with an agent
+ *  waiting on you. */
+@Composable
+private fun WorkspaceBar(
+    snapshot: HerdrSnapshot,
+    selected: String,
+    spaceSort: AgentSort,
+    muted: Set<String>,
+    menu: (HerdrWorkspace) -> MenuItem?,
+    select: (String) -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val positions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
+    var barWidth by remember { mutableIntStateOf(0) }
+
+    fun center(id: String): Int? {
+        val (x, w) = positions[id] ?: return null
+        return (x + w / 2 - barWidth / 2).coerceIn(0, scroll.maxValue)
+    }
+    // A space chosen from the title comes into view on the bar.
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, positions[selected], barWidth) {
+        val target = center(selected) ?: return@LaunchedEffect
+        if (appeared) scroll.animateScrollTo(target, Motion.snappy()) else scroll.scrollTo(target)
+        appeared = true
+    }
+
+    Row(
+        Modifier.fillMaxWidth()
+            .onGloballyPositioned { barWidth = it.size.width }
+            .horizontalScroll(scroll)
+            .padding(horizontal = HomeMargin, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        @Composable
+        fun chip(title: String, id: String, waiting: Boolean, item: MenuItem? = null) {
+            val on = selected == id
+            var shown by remember { mutableStateOf(false) }
+            Box {
+            Row(
+                Modifier
+                    .onGloballyPositioned {
+                        positions[id] = it.positionInParent().x.toInt() + with(density) { HomeMargin.roundToPx() } to it.size.width
+                    }
+                    // Glass, the selected one tinted with the text colour.
+                    .floatingChrome(CircleShape, tint = if (on) Theme.Text.primary else null)
+                    .pressable(onLongClick = if (item == null) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) {
+                        Haptics.selection()
+                        select(id)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (waiting) AgentStatusDot(AgentStatus.Blocked)
+                T(
+                    title,
+                    if (on) IosFont.subheadline.semibold else IosFont.subheadline,
+                    if (on) Theme.Surface.background else Theme.Text.primary,
+                    maxLines = 1,
+                )
+                if (id in muted) Sym("bell.slash", IosFont.caption2, if (on) Theme.Surface.background else Theme.Text.secondary)
+            }
+            if (item != null) IosMenu(shown, { shown = false }, listOf(item), offset = DpOffset(0.dp, 44.dp))
+            }
+        }
+        chip("All", "", false)
+        for (ws in snapshot.workspaces(spaceSort)) {
+            key(ws.id) {
+                chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeedsYouCard(snapshot: HerdrSnapshot, pane: HerdrPane, modifier: Modifier = Modifier) {
+    Column(
+        modifier.size(156.dp, 92.dp)
+            // Glass and nothing else: no fill, rim or shadow of our own. A
+            // card-sized glass over the page reads (35,38,43) dark and 251
+            // light on iOS 26 — a shade off the chips' (30,33,38) and 253.
+            .floatingChrome(
+                RoundedCornerShape(18.dp),
+                tint = if (me.yetone.alma.design.LocalDark.current) androidx.compose.ui.graphics.Color(0xFF23262B) else androidx.compose.ui.graphics.Color(0xFFFAFAFA),
+            )
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AgentStatusDot(pane.agentStatus)
+            T(if (pane.agentStatus == AgentStatus.Blocked) "Needs input" else pane.agentStatus.label, IosFont.caption, Theme.Text.secondary)
+        }
+        T(snapshot.name(pane), IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.weight(1f))
+        // What the agent was doing (its latest turn, named by the Mac), else where it is.
+        val turn = pane.turnTitle
+        val detail = if (!turn.isNullOrEmpty() && turn != snapshot.name(pane)) turn else snapshot.workspace(pane.workspaceID)?.label ?: ""
+        T(detail, IosFont.caption2, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A row that opens another list: a quiet tile, a title and how many. */
+@Composable
+fun RowScope.ListLinkRow(title: String, symbol: String, count: Int) {
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ListLinkTile(symbol)
+        T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+        T("$count", IosFont.body.copy(fontFeatureSettings = "tnum"), Sys.secondaryLabel)
+    }
+}
+
+/** The quiet tile at the head of a list row. */
+@Composable
+fun ListLinkTile(symbol: String) {
+    Box(
+        Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(Theme.Surface.composer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Sym(symbol, 15.dp, Theme.Text.secondary)
+    }
+}
+
+/** The trailing edge of a row: a quiet word for an agent waiting on you, a
+ *  spinner while it works, a dot when it finished. */
+@Composable
+fun StatusAccessory(status: AgentStatus) {
+    when (status) {
+        AgentStatus.Blocked -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            AgentStatusDot(status)
+            T("Needs input", IosFont.subheadline, Theme.Text.secondary)
+        }
+        // ProgressView in a List row takes the app tint (measured (86,153,207) dark).
+        AgentStatus.Working -> Spinner(SpinnerSize.small, color = Theme.accent)
+        AgentStatus.Done -> AgentStatusDot(status)
+        AgentStatus.Idle, AgentStatus.Unknown -> {}
+    }
+}
+
+/** The panes of a tab with more than one. */
+@Composable
+fun AgentTabView(tabID: String) {
+    val app = LocalApp.current ?: return
+    val nav = LocalNav.current
+    val snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty
+    val tab = snapshot.tab(tabID)
+    val panes = tab?.let { snapshot.panes(it) } ?: emptyList()
+    AgentListPage(
+        title = tab?.displayName ?: "Tab",
+        onRefresh = { app.agents?.kick() },
+        overlay = {
+            if (tab == null && app.agents?.connected == true) ContentUnavailable("Tab closed", "rectangle.slash")
+        },
+    ) {
+        if (panes.isNotEmpty()) {
+            item("panes") {
+                IosSection {
+                    panes.forEachIndexed { i, pane ->
+                        key(pane.id) {
+                            IosRow(onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < panes.lastIndex) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            AgentGlyph(pane.agent, Theme.Text.secondary, 10.dp)
+                                            T(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                                        }
+                                    }
+                                    if (pane.agent != null) StatusAccessory(pane.agentStatus)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Disclosure()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Where a new tab will appear, while the Mac opens it. */
+@Composable
+private fun StartingRow() {
+    val t = rememberInfiniteTransition(label = "starting")
+    val alpha by t.animateFloat(1f, 0.5f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = HomeMargin, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f).graphicsLayer { this.alpha = alpha }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T("Starting…", IosFont.body.medium, Theme.Text.primary)
+            T("Opening a tab on your computer", IosFont.caption, Theme.Text.secondary)
+        }
+        Spinner(SpinnerSize.small)
+    }
+}
+
+/** Folders the Mac's panes are in, most used first: where a new
+ *  workspace most likely belongs. */
+private fun folders(snapshot: HerdrSnapshot): List<String> {
+    val counts = HashMap<String, Int>()
+    for (pane in snapshot.panes) {
+        val cwd = pane.cwd
+        if (!cwd.isNullOrEmpty()) counts[cwd] = (counts[cwd] ?: 0) + 1
+    }
+    return counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
+}
+
+private val homePrefix = Regex("^/Users/[^/]+")
+
+/** A new herdr workspace: a name, a folder on the Mac, and whether Claude
+ *  starts in it right away. */
+@Composable
+private fun NewWorkspaceSheet(
+    agents: AgentsModel,
+    folders: List<String>,
+    onDismiss: () -> Unit,
+    /** The new workspace (to show it) and its pane (to open it). */
+    done: (String?, String?) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var folder by remember { mutableStateOf("") }
+    var agent by remember { mutableStateOf<AgentKind?>(AgentKind.Claude) }
+    var creating by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val nameFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { nameFocus.requestFocus() } }
+
+    /** The folder's last component, the name herdr would show anyway. */
+    val defaultName = folder.trim().let { if (it.isEmpty()) "" else lastPathComponent(it) }
+
+    fun create() {
+        val label = name.trim()
+        val cwd = folder.trim()
+        creating = true
+        error = null
+        scope.launch {
+            try {
+                val before = agents.snapshot.workspaces.map { it.id }.toSet()
+                val pane = agents.newWorkspace(label.ifEmpty { null }, cwd.ifEmpty { null }, agent)
+                val ws = pane?.let { agents.snapshot.pane(it)?.workspaceID } ?: agents.snapshot.workspaces.firstOrNull { it.id !in before }?.id
+                Haptics.notify(Haptics.Notify.Success)
+                onDismiss()
+                done(ws, if (agent != null) pane else null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Haptics.notify(Haptics.Notify.Error)
+                error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+            } finally {
+                creating = false
+            }
+        }
+    }
+
+    // `.presentationDetents([.medium, .large])`, `.interactiveDismissDisabled(creating)`
+    IosSheet({ if (!creating) onDismiss() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+        NavBar(
+            title = { NavTitle("New Workspace") },
+            leading = { NavTextButton("Cancel", enabled = !creating) { onDismiss() } },
+            trailing = {
+                if (creating) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }
+                else NavTextButton("Create", weight = androidx.compose.ui.text.font.FontWeight.SemiBold) { create() }
+            },
+        )
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
+            IosSection(footer = "A folder on your computer. Leave it empty for your home folder.") {
+                IosRow {
+                    FormField(name, { name = it }, defaultName.ifEmpty { "Name" }, Modifier.focusRequester(nameFocus), ImeAction.Done)
+                }
+                IosRow(separator = false) {
+                    FormField(folder, { folder = it }, "~/projects/app", monospaced = true)
+                }
+            }
+            if (folders.isNotEmpty()) {
+                IosSection(header = "Recent Folders") {
+                    val shown = folders.take(8)
+                    shown.forEachIndexed { i, f ->
+                        IosRow(
+                            onClick = {
+                                Haptics.selection()
+                                folder = f
+                            },
+                            separator = i < shown.lastIndex,
+                        ) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Sym("folder", IosFont.body, Theme.accent)
+                                T(f.replace(homePrefix, "~"), IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                            }
+                            AnimatedVisibility(
+                                folder == f,
+                                enter = scaleIn(Motion.snappy()) + fadeIn(Motion.snappy()),
+                                exit = scaleOut(Motion.snappy()) + fadeOut(Motion.snappy()),
+                            ) { Sym("checkmark", IosFont.body, Theme.accent) }
+                        }
+                    }
+                }
+            }
+            IosSection {
+                var picker by remember { mutableStateOf(false) }
+                Box {
+                    IosRow(onClick = { picker = true }, separator = false) {
+                        T("Start", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+                        T(agent?.title ?: "Nothing", IosFont.body, Sys.secondaryLabel)
+                        Spacer(Modifier.width(6.dp))
+                        Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+                    }
+                    IosMenu(
+                        picker, { picker = false },
+                        listOf(MenuItem("Nothing", checked = agent == null) { agent = null }) +
+                            AgentKind.entries.map { k -> MenuItem(k.title, checked = agent == k, icon = { AgentMenuMark(k) }) { agent = k } },
+                        offset = DpOffset((-12).dp, 48.dp),
+                        alignment = Alignment.TopEnd,
+                    )
+                }
+            }
+            error?.let { e ->
+                IosSection {
+                    IosRow(separator = false) { T(e, IosFont.body, Theme.Text.destructive) }
+                }
+            }
+        }
+    }
+}
+
+/** A `Form` text field: the row's whole width, a grey prompt. */
+@Composable
+private fun RowScope.FormField(
+    value: String,
+    onChange: (String) -> Unit,
+    prompt: String,
+    modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Default,
+    monospaced: Boolean = false,
+) {
+    val style = (if (monospaced) IosFont.body.monospaced else IosFont.body).copy(color = Theme.Text.primary)
+    BasicTextField(
+        value, onChange, modifier.weight(1f),
+        textStyle = style,
+        singleLine = true,
+        cursorBrush = SolidColor(Theme.accent),
+        keyboardOptions = KeyboardOptions(
+            capitalization = if (monospaced) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
+            autoCorrectEnabled = !monospaced,
+            imeAction = imeAction,
+        ),
+        keyboardActions = KeyboardActions.Default,
+        decorationBox = { inner ->
+            Box {
+                if (value.isEmpty()) T(prompt, style, Sys.tertiaryLabel, maxLines = 1)
+                inner()
+            }
+        },
+    )
+}
+
+// MARK: - The phone's `.grouped` list
+
+/** Where a `.grouped` List's headers and rows start on a phone: the list's
+ *  own margin. The space bar's chips and the Needs You cards start here too
+ *  (5f61966f), in line with "Chats" and the rows. */
+private val HomeMargin = 20.dp
+/** Above and below the header of chips and cards: chips centre 60pt
+ *  under the title, 52pt from the cards' bottom to the next header
+ *  (measured on the latest iOS). */
+private val HomeHeaderTop = 8.dp
+private val HomeHeaderBottom = 24.dp
+
+/** A `.grouped` Section with `.listSectionSeparator(.hidden)`: a footnote
+ *  header and rows straight on the page, no card (deb79d54). */
+@Composable
+private fun HomeSection(header: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth()) {
+        if (header != null) {
+            T(header, IosFont.footnote.semibold, Theme.Text.secondary, Modifier.padding(start = HomeMargin, end = HomeMargin, top = 17.dp, bottom = 10.dp), maxLines = 1)
+        }
+        content()
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+/** A `.grouped` row's separator: from the text's edge to the screen's. */
+@Composable
+private fun HomeSeparator(modifier: Modifier = Modifier) =
+    ListSeparator(modifier.padding(start = HomeMargin))
+
+/** Stops or restarts notifications from a space's agents; nothing on a
+ *  computer whose Alma can't (2bdb622a). */
+private fun muteItem(agents: AgentsModel?, ws: HerdrWorkspace, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
+    val muted = agents?.muted ?: return null
+    val on = ws.id in muted
+    return MenuItem(if (on) "Unmute ${ws.label}" else "Mute ${ws.label}", if (on) "bell" else "bell.slash") {
+        Haptics.selection()
+        scope.launch {
+            try { agents.setMuted(ws, !on) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { Haptics.notify(Haptics.Notify.Error) }
+        }
+    }
+}
+
+/** The same for one tab, on a computer whose Alma mutes tabs (4777e36a). */
+private fun muteItem(agents: AgentsModel?, tab: HerdrTab, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
+    val muted = agents?.mutedTabs ?: return null
+    val on = tab.id in muted
+    return MenuItem(if (on) "Unmute Tab" else "Mute Tab", if (on) "bell" else "bell.slash") {
+        Haptics.selection()
+        scope.launch {
+            try { agents.setMuted(tab, !on) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { Haptics.notify(Haptics.Notify.Error) }
+        }
+    }
+}
+
+/** What the tab's agents named their sessions, the lead pane first: the
+ *  names the rename sheet offers. */
+private fun sessionTitles(tab: HerdrTab, snapshot: HerdrSnapshot): List<String> {
+    val panes = snapshot.panes(tab)
+    val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
+    val seen = HashSet<String>()
+    return (listOfNotNull(lead) + panes).mapNotNull { pane ->
+        val title = pane.title?.trim()
+        if (title.isNullOrEmpty() || pane.titleIsAgentName || title == tab.label || !seen.add(title)) null else title
+    }
+}
+
+/** Rename a tab: type a name, or take one of the session titles in a tap
+ *  (2827e4d2). `.presentationDetents([.medium])`. */
+@Composable
+private fun RenameTabSheet(
+    tab: HerdrTab,
+    titles: List<String>,
+    label: String,
+    setLabel: (String) -> Unit,
+    onDismiss: () -> Unit,
+    rename: (String) -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val trimmed = label.trim()
+    fun save(name: String) {
+        Haptics.selection()
+        rename(name)
+        onDismiss()
+    }
+    fun submit() {
+        if (trimmed.isEmpty() || trimmed == tab.label) return
+        save(trimmed)
+    }
+    IosSheet(onDismiss, background = Theme.Surface.grouped, medium = true) {
+        NavBar(
+            title = { NavTitle("Rename Tab") },
+            leading = { NavTextButton("Cancel") { onDismiss() } },
+            trailing = {
+                NavTextButton("Rename", enabled = trimmed.isNotEmpty() && trimmed != tab.label, weight = androidx.compose.ui.text.font.FontWeight.SemiBold) { submit() }
+            },
+        )
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
+            IosSection {
+                IosRow(separator = false) {
+                    val style = IosFont.body.copy(color = Theme.Text.primary)
+                    BasicTextField(
+                        label, setLabel, Modifier.weight(1f).focusRequester(focus),
+                        textStyle = style,
+                        singleLine = true,
+                        cursorBrush = SolidColor(Theme.accent),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        decorationBox = { inner ->
+                            Box {
+                                if (label.isEmpty()) T(tab.displayName, style, Sys.tertiaryLabel, maxLines = 1)
+                                inner()
+                            }
+                        },
+                    )
+                }
+            }
+            if (titles.isNotEmpty()) {
+                IosSection(header = "Session Title") {
+                    val shown = titles.take(3)
+                    shown.forEachIndexed { i, title ->
+                        IosRow(onClick = { save(title) }, separator = i < shown.lastIndex, separatorInset = 52.dp) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Sym("text.cursor", IosFont.body, Theme.accent)
+                                T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,70 @@
+// What the Agents tab last saw of a Mac, kept on disk so a cold start
+// shows the list and the open chat at once while the link comes up.
+// Only a stand-in: the first live snapshot or page replaces it.
+// Port of Agents/AgentCache.swift.
+
+package me.yetone.alma.agents
+
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Platform
+import java.io.File
+import java.util.concurrent.Executors
+
+class AgentCache(val dir: File) {
+    fun snapshot(): JsonValue? = read("snapshot.json")
+    fun save(snapshot: JsonValue) = write(snapshot, "snapshot.json")
+
+    /** Finished panes the user has opened, so they stay out of Needs You
+     *  after the app is closed. */
+    fun readDone(): Set<String> = (read("read-done.json")?.array ?: emptyList()).mapNotNull { it.string }.toSet()
+    fun save(readDone: Set<String>) = write(JsonValue.Arr(readDone.sorted().map { JsonValue.Str(it) }), "read-done.json")
+
+    fun chat(pane: String): JsonValue? = read(chatFile(pane))
+    fun save(chat: JsonValue, pane: String) = write(chat, chatFile(pane))
+
+    /** Chats of panes that are gone. */
+    fun prune(keeping: Set<String>) {
+        val keep = keeping.map { chatFile(it) }.toSet()
+        io.execute {
+            dir.listFiles()?.forEach { f -> if (f.name.startsWith("chat-") && f.name !in keep) f.delete() }
+        }
+    }
+
+    private fun read(name: String): JsonValue? = runCatching {
+        val f = File(dir, name)
+        if (f.exists()) JsonValue.parse(f.readBytes()) else null
+    }.getOrNull()
+
+    private fun write(value: JsonValue, name: String) {
+        val data = value.encoded()
+        io.execute {
+            runCatching {
+                dir.mkdirs()
+                // Atomic: a half-written file must never be read back.
+                val tmp = File(dir, "$name.tmp")
+                tmp.writeBytes(data)
+                tmp.renameTo(File(dir, name))
+            }
+        }
+    }
+
+    companion object {
+        private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "agent-cache").apply { isDaemon = true } }
+
+        private fun safe(s: String): String = s.map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+
+        fun chatFile(pane: String): String = "chat-" + safe(pane) + ".json"
+
+        /** One folder per paired Mac. */
+        fun forPairing(pairing: String?): AgentCache? {
+            if (pairing == null) return null
+            val base = runCatching { Platform.context.cacheDir }.getOrNull() ?: return null
+            return AgentCache(File(File(base, "agents"), safe(pairing)))
+        }
+
+        /** The cache of the Mac the app is connected to: what a chat page
+         *  starts from before the Mac answers. */
+        @Volatile
+        var current: AgentCache? = null
+    }
+}

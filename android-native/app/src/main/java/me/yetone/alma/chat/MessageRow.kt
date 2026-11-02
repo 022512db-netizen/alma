@@ -1,0 +1,1570 @@
+// One message in the transcript: the user's bubble (with the cards the
+// composer wrapped around it), the assistant's reply grouped into text,
+// thinking, tool rows, widgets and images, and the compaction seam.
+// Port of Chat/MessageRow.swift.
+
+package me.yetone.alma.chat
+
+import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.design.iosBottomInset
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.method.LinkMovementMethod
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.URLSpan
+import android.text.util.Linkify
+import android.util.TypedValue
+import android.widget.TextView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import me.yetone.alma.BuildConfig
+import me.yetone.alma.R
+import me.yetone.alma.artifacts.FileKind
+import me.yetone.alma.artifacts.WorkspaceRoute
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.IosSheet
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.NavBar
+import me.yetone.alma.design.NavTextButton
+import me.yetone.alma.design.NavTitle
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.SpinnerSize
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.bold
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.monospaced
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.pressableRow
+import me.yetone.alma.design.semibold
+import me.yetone.alma.markdown.LocalMarkdownSelectable
+import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.RemoteImage
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** `.monospacedDigit()`. */
+private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureSettings = "tnum")
+
+@Composable
+fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean) {
+    if (message.metadata.isCompactionSummary) {
+        // Model-facing context; the indicator row is the reader's view of it.
+        return
+    } else if (message.metadata.isCompactionIndicator) {
+        CompactionRow(message)
+    } else {
+        when (message.role) {
+            MessageRole.User -> UserRow(message, generating)
+            MessageRole.Assistant -> AssistantRow(message, streaming = isLast && generating, generating = generating)
+            MessageRole.System -> {}
+        }
+    }
+}
+
+// MARK: - Compaction
+
+/**
+ * Where the conversation was folded: a quiet seam across the thread,
+ * the summary on tap. Mirrors the desktop's CompactionDivider.
+ */
+@Composable
+private fun CompactionRow(message: ChatMessage) {
+    var showSummary by remember { mutableStateOf(false) }
+    val meta = message.metadata
+    val detail = run {
+        val bits = mutableListOf<String>()
+        meta.compactedMessageCount?.let { n -> if (n > 0) bits.add(if (n == 1) "1 message" else "$n messages") }
+        val o = meta.originalTokens
+        val c = meta.compactedTokens
+        if (o != null && c != null && o > c) bits.add("${compactionTokens(o - c)} saved")
+        bits.joinToString(" · ")
+    }
+
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompactionSeam(Modifier.weight(1f))
+        CompositionLocalProvider(LocalContentColor provides Theme.Text.secondary) {
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(Theme.Surface.code)
+                    .pressable(enabled = meta.compactionSummary != null, scale = 1f, dim = 0.5f) {
+                        if (meta.compactionSummary == null) return@pressable
+                        Haptics.selection()
+                        showSummary = true
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Sym("rectangle.compress.vertical", IosFont.caption.medium)
+                T("Context compacted", IosFont.caption.semibold, maxLines = 1)
+                if (detail.isNotEmpty()) T(detail, IosFont.caption, Theme.Text.tertiary, maxLines = 1)
+            }
+        }
+        CompactionSeam(Modifier.weight(1f))
+    }
+    if (showSummary) {
+        CompactionSummarySheet(meta.compactionSummary ?: "", detail) { showSummary = false }
+    }
+}
+
+@Composable
+private fun CompactionSeam(modifier: Modifier) {
+    Box(modifier.height(1.dp).background(Theme.Surface.separator))
+}
+
+/** 3,882,723 → "3.9M tokens"; 1,657 → "1.7K tokens". */
+internal fun compactionTokens(n: Int): String {
+    val s = when {
+        n >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0).replace(".0M", "M")
+        n >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", n / 1_000.0).replace(".0K", "K")
+        else -> "$n"
+    }
+    return "$s tokens"
+}
+
+@Composable
+private fun CompactionSummarySheet(summary: String, detail: String, onDismiss: () -> Unit) {
+    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
+        NavBar(
+            title = {
+                if (detail.isNotEmpty()) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        T("Compacted context", IosFont.headline, Sys.label, maxLines = 1)
+                        T(detail, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                    }
+                } else {
+                    NavTitle("Compacted context")
+                }
+            },
+            leading = { NavTextButton("Done") { onDismiss() } },
+        )
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = Theme.Spacing.gutter, vertical = 12.dp)
+                .iosBottomSafeArea(),
+        ) {
+            MarkdownText(summary)
+        }
+    }
+}
+
+// MARK: - User
+
+@Composable
+private fun UserRow(message: ChatMessage, generating: Boolean) {
+    val thread = LocalThread.current
+    var selecting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val files = message.parts.filter { it.kind == PartKind.File }
+    val parsed = remember(message.plainText) { MessageText.parse(message.plainText) }
+
+    val menuItems = buildList {
+        if (thread != null && !generating && !message.isOptimistic) {
+            add(MenuItem("Edit", "pencil") {
+                Haptics.selection()
+                thread.beginEdit(message)
+            })
+            add(MenuItem("Retry", "arrow.clockwise") {
+                Haptics.impact(Haptics.Impact.Light)
+                scope.launch { thread.retryAfterUser(message.id) }
+            })
+            add(MenuItem.Divider)
+        }
+        addAll(MessageMenu(parsed.plain) { selecting = true })
+    }
+
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).longPressMenu { menu = true },
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.End,
+    ) {
+        // `Spacer(minLength: 48)`: the bubble may take what is left after
+        // 48pt, no more. (A weighted Spacer is measured last and gets
+        // nothing, so a long message ran edge to edge.)
+        Spacer(Modifier.width(48.dp))
+        Column(
+            Modifier.weight(1f, fill = false).alpha(if (message.isOptimistic) 0.7f else 1f),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            files.filter { (it.mediaType ?: "").startsWith("image/") }.forEach { p ->
+                androidx.compose.runtime.key(p.id) { RemoteImage(p.url ?: "", maxHeight = 220.dp) }
+            }
+            files.filter { !(it.mediaType ?: "").startsWith("image/") }.forEach { p ->
+                androidx.compose.runtime.key(p.id) { FileChip(p.filename ?: "file", p.mediaType ?: "") }
+            }
+            parsed.quote?.let { QuoteCard(it) }
+            parsed.notes.forEach { note -> androidx.compose.runtime.key(note.id) { NoteCard(note) } }
+            parsed.imageEdit?.let { ImageEditCard(it) }
+            if (parsed.pickedElements.isNotEmpty()) PickedElementsCard(parsed.pickedElements)
+            if (parsed.plain.isNotEmpty() && parsed.imageEdit == null) {
+                T(
+                    mentionText(parsed.segments),
+                    IosFont.message,
+                    Theme.Bubble.userText,
+                    Modifier
+                        .clip(RoundedCornerShape(Theme.Radius.bubble))
+                        .background(Theme.Bubble.user)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
+            if ((message.metadata.versionCount ?: 1) > 1) {
+                VersionPager(message, locked = generating)
+            }
+        }
+    }
+    if (menu) {
+        MessageContextMenu(menuItems, alignEnd = true, onDismiss = { menu = false }) {
+            MessagePreview(parsed.plain, user = true)
+        }
+    }
+    if (selecting) SelectTextSheet(parsed.plain) { selecting = false }
+}
+
+@Composable
+private fun T(text: AnnotatedString, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Text(text, modifier, color = color, style = style)
+}
+
+/** The typed text with `@[label](alma://…)` mentions set as `@label`. */
+private fun mentionText(segments: List<MessageText.Segment>): AnnotatedString = buildAnnotatedString {
+    for (seg in segments) {
+        when (seg) {
+            is MessageText.Segment.Text -> append(seg.text)
+            is MessageText.Segment.Ref -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("@" + seg.label) }
+        }
+    }
+}
+
+/**
+ * A hidden block the composer or server put in the message (a system
+ * reminder, a picked element): one quiet line, the body on tap.
+ */
+@Composable
+private fun NoteCard(note: MessageText.Note) {
+    var open by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(if (open) 90f else 0f, Motion.snappy(), label = "note-chevron")
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(Theme.Radius.code))
+            .background(Theme.Surface.code),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides Theme.Text.secondary) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .pressable(scale = 1f, dim = 0.5f) {
+                        Haptics.selection()
+                        open = !open
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Sym(note.symbol, IosFont.caption.medium)
+                T(note.label, IosFont.caption.semibold, maxLines = 1)
+                // The summary takes all the free width (a second weighted
+                // Spacer would halve it and truncate early).
+                Box(Modifier.weight(1f)) {
+                    if (!open) T(note.summary, IosFont.caption, Theme.Text.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Sym("chevron.right", IosFont.caption2.semibold, Theme.Text.tertiary, Modifier.rotate(rotation))
+            }
+        }
+        AnimatedVisibility(open, enter = fadeIn(Motion.snappy()) + expandVertically(Motion.snappy()), exit = fadeOut(Motion.snappy()) + shrinkVertically(Motion.snappy())) {
+            Column {
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Theme.Surface.separator))
+                Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer {
+                        T(note.content, IosFont.caption.monospaced, Theme.Text.secondary, Modifier.fillMaxWidth().padding(12.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The header shared by the request cards: a tinted glyph square and a title. */
+@Composable
+private fun RequestCardHeader(symbol: String, title: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(Theme.accent.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) { Sym(symbol, IosFont.caption.semibold, Theme.accent) }
+        T(title, IosFont.subheadline.medium, Theme.Text.primary)
+    }
+}
+
+/**
+ * Numbered marks drawn on an image (or a diagram) and what to change at
+ * each: the marks' own colours, so they read against the picture above.
+ */
+@Composable
+private fun ImageEditCard(edit: MessageText.ImageEdit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(Theme.Radius.code))
+            .background(Theme.Surface.code)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RequestCardHeader("paintbrush.pointed", if (edit.isDiagram) "Edit diagram" else "Edit image")
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            edit.regions.forEach { r ->
+                androidx.compose.runtime.key(r.id) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.Top) {
+                        val c = hexColor(r.colorHex) ?: Theme.accent
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
+                            T("${r.index}", IosFont.caption2.bold, if (c.isLight) Color.Black.copy(alpha = 0.85f) else Color.White)
+                        }
+                        SelectionContainer {
+                            T(r.label.ifEmpty { "Edit this area" }, IosFont.subheadline, Theme.Text.primary)
+                        }
+                    }
+                }
+            }
+        }
+        edit.note?.let { note ->
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Theme.Surface.separator))
+            SelectionContainer { T(note, IosFont.caption, Theme.Text.secondary) }
+        }
+    }
+}
+
+/** Elements picked in the preview, each with the change asked of it. */
+@Composable
+private fun PickedElementsCard(elements: List<MessageText.PickedElement>) {
+    val multi = elements.size > 1
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(Theme.Radius.code))
+            .background(Theme.Surface.code)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RequestCardHeader("square.dashed", if (multi) "${elements.size} element edits" else "Element edit")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            elements.forEach { el ->
+                androidx.compose.runtime.key(el.id) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.Top) {
+                        if (multi) {
+                            Box(Modifier.size(20.dp).clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                                T("${el.id + 1}", IosFont.caption2.semibold, Theme.accent)
+                            }
+                        }
+                        val sh = el.thumbnail
+                        if (!sh.isNullOrEmpty()) {
+                            Box(Modifier.size(64.dp, 44.dp).clip(RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                                RemoteImage(sh, maxHeight = 44.dp)
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                T(
+                                    el.label, IosFont.caption.monospaced.medium, Theme.Text.primary,
+                                    Modifier.weight(1f, fill = false)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Theme.Palette.border.copy(alpha = 0.5f))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                el.source?.let { T(it, IosFont.caption2.monospaced, Theme.Text.tertiary, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                el.box?.let { T(it, IosFont.caption2.monospaced, Theme.Text.tertiary) }
+                            }
+                            val n = el.change
+                            if (!n.isNullOrEmpty()) SelectionContainer { T(n, IosFont.subheadline, Theme.Text.primary) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** `Color(hex:)`: `#rrggbb` (or `#rgb`); null for anything else. */
+fun hexColor(hex: String): Color? {
+    var h = hex.trim()
+    if (h.startsWith("#")) h = h.drop(1)
+    if (h.length == 3) h = h.map { "$it$it" }.joinToString("")
+    if (h.length != 6) return null
+    val v = h.toLongOrNull(16) ?: return null
+    return Color(
+        red = ((v shr 16) and 0xff) / 255f,
+        green = ((v shr 8) and 0xff) / 255f,
+        blue = (v and 0xff) / 255f,
+    )
+}
+
+/** Whether black text reads better on it than white. */
+val Color.isLight: Boolean get() = 0.299 * red + 0.587 * green + 0.114 * blue > 0.63
+
+/** Lines quoted from a file, sent ahead of the question about them. */
+@Composable
+private fun QuoteCard(quote: MessageText.Quote) {
+    val lines = if (quote.startLine == quote.endLine) "L${quote.startLine}" else "L${quote.startLine}-${quote.endLine}"
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(Theme.Radius.code))
+            .background(Theme.Surface.code),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides Theme.Text.secondary) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Sym("text.quote", IosFont.caption.medium)
+                Box(Modifier.weight(1f)) {
+                    T(quote.filePath.substringAfterLast('/'), IosFont.caption.semibold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+                T(lines, IosFont.caption2.tabular, Theme.Text.tertiary)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Theme.Surface.separator))
+        SelectionContainer {
+            T(quote.content, IosFont.caption.monospaced, Theme.Text.primary, Modifier.fillMaxWidth().padding(12.dp), maxLines = 12, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A document the user sent along: icon, name, and what kind of thing it is. */
+@Composable
+private fun FileChip(name: String, mediaType: String) {
+    Row(
+        Modifier.widthIn(max = 240.dp)
+            .clip(RoundedCornerShape(Theme.Radius.chip))
+            .background(Theme.Surface.code)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym(FileKind.of(name, isDirectory = false).symbol, IosFont.body, Theme.accent)
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            T(name, IosFont.subheadline.medium, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            T(fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel)
+        }
+    }
+}
+
+internal fun fileKindLabel(name: String, mediaType: String): String {
+    val base = name.substringAfterLast('/')
+    val ext = if (base.contains('.') && !base.startsWith('.')) base.substringAfterLast('.').uppercase() else ""
+    if (ext.isNotEmpty()) return ext
+    return mediaType.split('/').lastOrNull { true }?.takeIf { it.isNotEmpty() }?.uppercase() ?: "File"
+}
+
+// MARK: - Versions
+
+/**
+ * ‹ 1/2 › under a message that has sibling versions (retries and edits).
+ * Stays in the layout while a turn is running (merely locked): removing it
+ * and putting it back would move everything around it just as the reply
+ * finishes, which reads as the conversation jumping under the composer.
+ */
+@Composable
+fun VersionPager(message: ChatMessage, locked: Boolean = false, modifier: Modifier = Modifier) {
+    val thread = LocalThread.current
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val index = (message.metadata.versionIndex ?: 0) + 1
+    val count = message.metadata.versionCount ?: 1
+    val opacity by animateFloatAsState(if (locked) 0.45f else 1f, Motion.snappy(), label = "pager-lock")
+
+    @Composable
+    fun arrow(symbol: String, enabled: Boolean, direction: String) {
+        val active = enabled && !busy && !locked
+        Box(
+            Modifier.size(28.dp).pressable(enabled = active, scale = 1f, dim = 0.5f) {
+                if (thread == null || busy || locked) return@pressable
+                Haptics.selection()
+                busy = true
+                scope.launch {
+                    try { thread.switchVersion(message.id, direction) } finally { busy = false }
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Sym(symbol, IosFont.caption2.bold, if (enabled) Theme.Text.secondary else Theme.Text.tertiary)
+        }
+    }
+
+    Row(
+        modifier.alpha(opacity).clearAndSetSemantics { contentDescription = "Version $index of $count" },
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        arrow("chevron.left", index > 1, "prev")
+        AnimatedContent(
+            index,
+            transitionSpec = {
+                val up = targetState > initialState
+                (slideInVertically(Motion.snappyOffset) { if (up) it else -it } + fadeIn(Motion.snappy())) togetherWith
+                    (slideOutVertically(Motion.snappyOffset) { if (up) -it else it } + fadeOut(Motion.snappy()))
+            },
+            label = "pager-index",
+        ) { i ->
+            T("$i/$count", IosFont.caption.tabular, Sys.secondaryLabel)
+        }
+        arrow("chevron.right", index < count, "next")
+    }
+}
+
+// MARK: - Assistant
+
+private sealed class Group {
+    data class Text(val p: Part) : Group()
+    data class Reasoning(val ps: List<Part>) : Group()
+    data class Tools(val ps: List<Part>) : Group()
+    data class Image(val p: Part) : Group()
+    data class Question(val p: Part) : Group()
+    data class Completion(val p: Part) : Group()
+    data class Widget(val p: Part, val html: String) : Group()
+
+    val id: String
+        get() = when (this) {
+            is Widget -> "w${p.toolCallId ?: p.index.toString()}"
+            is Text -> "p${p.index}"
+            is Image -> "p${p.index}"
+            is Completion -> "p${p.index}"
+            is Question -> "q${p.toolCallId ?: p.index.toString()}"
+            is Reasoning -> "r${ps.firstOrNull()?.index ?: 0}"
+            is Tools -> "t${ps.firstOrNull()?.index ?: 0}"
+        }
+}
+
+/** Adjacent reasoning parts fold into one row; adjacent tools into one stack. */
+private fun groupedParts(message: ChatMessage): List<Group> {
+    val out = mutableListOf<Group>()
+    for (p in message.parts) {
+        when {
+            p.kind == PartKind.Text && p.text.isNotEmpty() -> out.add(Group.Text(p))
+            p.kind == PartKind.Reasoning -> {
+                val last = out.lastOrNull()
+                if (last is Group.Reasoning) out[out.size - 1] = Group.Reasoning(last.ps + p) else out.add(Group.Reasoning(listOf(p)))
+            }
+            p.kind == PartKind.Tool && p.isQuestion -> out.add(Group.Question(p))
+            p.kind == PartKind.Tool && p.widgetHTML != null -> out.add(Group.Widget(p, p.widgetHTML!!))
+            p.kind == PartKind.Tool && p.isCompletion -> {
+                // AttemptCompletion carries the turn's final answer (Gemini
+                // delivers it this way): it is the reply, not a tool row.
+                if (p.completionResult != null) out.add(Group.Completion(p))
+            }
+            p.kind == PartKind.Tool -> {
+                val last = out.lastOrNull()
+                if (last is Group.Tools) out[out.size - 1] = Group.Tools(last.ps + p) else out.add(Group.Tools(listOf(p)))
+            }
+            p.kind == PartKind.File && (p.mediaType ?: "").startsWith("image/") -> out.add(Group.Image(p))
+            else -> {}
+        }
+    }
+    return out
+}
+
+/**
+ * Where the reply itself begins: the first text after the last
+ * thinking or tool row. A tapped notification lands here, so the
+ * reader starts at the answer, not at the work that led to it.
+ */
+private fun answerStart(groups: List<Group>): String? {
+    val lastWork = groups.indexOfLast { it is Group.Reasoning || it is Group.Tools }
+    val from = if (lastWork >= 0) lastWork + 1 else 0
+    return groups.drop(from).firstOrNull { it is Group.Text || it is Group.Completion }?.id
+}
+
+@Composable
+private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: Boolean) {
+    val thread = LocalThread.current
+    var selecting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val menuItems = buildList {
+        if (thread != null && !generating) {
+            add(MenuItem("Retry", "arrow.clockwise") {
+                Haptics.impact(Haptics.Impact.Light)
+                scope.launch { thread.retry(message.id) }
+            })
+            add(MenuItem.Divider)
+        }
+        addAll(MessageMenu(message.plainText) { selecting = true })
+    }
+
+    CompositionLocalProvider(LocalMarkdownSelectable provides false) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).longPressMenu { menu = true },
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val groups = groupedParts(message)
+            val answer = answerStart(groups)
+            groups.forEach { group ->
+                androidx.compose.runtime.key(group.id) {
+                    // A marker, not the row's key: the row keeps its
+                    // identity when a later tool call moves the answer on.
+                    Box(if (group.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
+                        GroupView(message, group, streaming, isLast = group.id == groups.lastOrNull()?.id)
+                    }
+                }
+            }
+            if (streaming && message.parts.isEmpty()) {
+                ThinkingIndicator()
+            }
+            if ((message.metadata.versionCount ?: 1) > 1) {
+                VersionPager(message, locked = generating, modifier = Modifier.offset(x = (-8).dp))
+            }
+        }
+    }
+    if (menu) {
+        MessageContextMenu(menuItems, alignEnd = false, onDismiss = { menu = false }) {
+            MessagePreview(message.plainText, user = false)
+        }
+    }
+    if (selecting) SelectTextSheet(message.plainText) { selecting = false }
+}
+
+@Composable
+private fun GroupView(message: ChatMessage, group: Group, streaming: Boolean, isLast: Boolean) {
+    when (group) {
+        is Group.Text -> MarkdownText(MessageText.stripToolPlaceholderLines(group.p.text), streaming && group.p.state == "streaming")
+        is Group.Reasoning -> {
+            val stamped = group.ps.mapNotNull { it.reasoningDuration }
+            // Some providers (DeepSeek through OpenAI-compatible proxies) close
+            // and reopen a reasoning part per chunk, so between chunks the
+            // last part reads "done" and the label flipped Thinking…/Thought.
+            // While the reply streams, the reasoning group nothing has followed
+            // yet is the one still thinking.
+            ReasoningRow(
+                group.ps,
+                streaming = streaming && isLast,
+                duration = if (stamped.isEmpty()) message.metadata.reasoningDuration else stamped.sum(),
+            )
+        }
+        is Group.Tools -> ToolGroupRow(group.ps.map { it.withThread(message.threadId) })
+        is Group.Widget -> WidgetView(group.p, group.html)
+        is Group.Completion -> MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")
+        is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
+        is Group.Image -> RemoteImage(group.p.url ?: "")
+    }
+}
+
+// MARK: - Context menu
+
+/** Copy, Select Text, Share: the shared tail of every message's menu. */
+@Composable
+fun MessageMenu(text: String, onSelect: (() -> Unit)? = null): List<MenuItem> {
+    val context = LocalContext.current
+    return buildList {
+        add(MenuItem("Copy", "doc.on.doc") {
+            copyToClipboard(context, text)
+            Haptics.impact(Haptics.Impact.Light)
+        })
+        if (onSelect != null && text.isNotEmpty()) {
+            add(MenuItem("Select Text", "character.cursor.ibeam") { onSelect() })
+        }
+        add(MenuItem("Share", "square.and.arrow.up") {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        })
+    }
+}
+
+internal fun copyToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cm.setPrimaryClip(ClipData.newPlainText(null, text))
+}
+
+/**
+ * A long press anywhere on the row (`.contextMenu`). It does not take taps
+ * from the buttons inside; once it fires, the rest of the touch is swallowed
+ * so the button under the finger does not also act.
+ */
+internal fun Modifier.longPressMenu(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val slop = viewConfiguration.touchSlop
+        var ended = false
+        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val ev = awaitPointerEvent()
+                val c = ev.changes.firstOrNull { it.id == down.id }
+                if (c == null || !c.pressed || c.isConsumed || (c.position - down.position).getDistance() > slop) {
+                    ended = true
+                    return@withTimeoutOrNull
+                }
+            }
+        }
+        if (ended) return@awaitEachGesture
+        Haptics.impact(Haptics.Impact.Medium)
+        onLongPress()
+        // Swallow the rest of this touch before the children see it.
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            ev.changes.forEach { it.consume() }
+            if (ev.changes.none { it.pressed }) break
+        }
+    }
+}
+
+/**
+ * The lifted message over a dimmed thread with the menu under it — what
+ * `.contextMenu(menuItems:preview:)` shows.
+ */
+@Composable
+internal fun MessageContextMenu(items: List<MenuItem>, alignEnd: Boolean, onDismiss: () -> Unit, preview: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        val dim by animateFloatAsState(if (shown) 0.35f else 0f, tween(200), label = "menu-dim")
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = dim))
+                .clickable(remember { MutableInteractionSource() }, null) { onDismiss() },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedVisibility(
+                shown,
+                enter = fadeIn(tween(150)) + scaleIn(Motion.spring(0.35, 0.8), initialScale = 0.92f),
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.clip(RoundedCornerShape(18.dp))) { preview() }
+                    ContextMenuPanel(items, onDismiss)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextMenuPanel(items: List<MenuItem>, onDismiss: () -> Unit) {
+    val dark = LocalDark.current
+    Column(
+        Modifier.width(250.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.98f) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
+            .clickable(remember { MutableInteractionSource() }, null) {}
+            .padding(vertical = 8.dp),
+    ) {
+        items.forEach { item ->
+            if (item === MenuItem.Divider) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).height(0.5.dp).background(Sys.separator))
+            } else {
+                val color = when {
+                    !item.enabled -> Sys.tertiaryLabel
+                    item.destructive -> Sys.red
+                    else -> Sys.label
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .pressableRow(item.enabled) { onDismiss(); item.action() }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(30.dp)) { item.symbol?.let { Sym(it, 16.dp, color) } }
+                    T(item.title, IosFont.body, color, Modifier.weight(1f), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * What a long press lifts: the message at reading size, cut off with a
+ * fade when it runs long. Lifting the row itself shrank a long answer
+ * (tool calls and all) into an unreadable thumbnail.
+ */
+@Composable
+fun MessagePreview(text: String, user: Boolean) {
+    val maxHeight = 380.dp
+    val fill = if (user) Theme.Bubble.user else Theme.Surface.background
+    val width = min(LocalConfiguration.current.screenWidthDp - 32, 560).dp
+    var tall by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .layout { m, c ->
+                val p = m.measure(c.copy(maxHeight = Constraints.Infinity))
+                val cap = maxHeight.roundToPx()
+                tall = p.height > cap
+                val h = min(p.height, cap)
+                layout(p.width, h) { p.place(0, 0) }
+            }
+            .clipToBounds()
+            .background(fill)
+            .drawWithContent {
+                drawContent()
+                // Only a message past the cap fades out, saying there is more.
+                if (tall) {
+                    val fade = 56.dp.toPx()
+                    drawRect(
+                        Brush.verticalGradient(listOf(fill.copy(alpha = 0f), fill), startY = size.height - fade, endY = size.height),
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fade),
+                        size = androidx.compose.ui.geometry.Size(size.width, fade),
+                    )
+                }
+            },
+    ) {
+        if (user) {
+            // A short message keeps its bubble width; a long one wraps.
+            T(text, IosFont.message, Theme.Bubble.userText, Modifier.widthIn(max = width).padding(horizontal = 14.dp, vertical = 9.dp))
+        } else {
+            Box(Modifier.width(width).padding(16.dp)) {
+                CompositionLocalProvider(LocalMarkdownSelectable provides false) {
+                    MarkdownText(MessageText.stripToolPlaceholderLines(text))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Select Text
+
+/** The message as plain selectable text: drag the handles to copy any part. */
+@Composable
+fun SelectTextSheet(text: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    IosSheet(onDismiss, background = Theme.Surface.background) {
+        NavBar(
+            title = { NavTitle("Select Text") },
+            leading = {
+                NavTextButton("Copy All") {
+                    copyToClipboard(context, text)
+                    Haptics.impact(Haptics.Impact.Light)
+                    onDismiss()
+                }
+            },
+            trailing = { NavTextButton("Done") { onDismiss() } },
+        )
+        SelectableText(text, Modifier.fillMaxWidth().weight(1f))
+    }
+}
+
+@Composable
+private fun SelectableText(text: String, modifier: Modifier) {
+    val label = Sys.label.toArgb()
+    val link = Theme.accent.toArgb()
+    AndroidView(
+        factory = { ctx ->
+            TextView(ctx).apply {
+                setTextIsSelectable(true)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                typeface = runCatching { ResourcesCompat.getFont(ctx, R.font.inter_regular) }.getOrNull() ?: Typeface.DEFAULT
+                val d = ctx.resources.displayMetrics.density
+                setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (32 * d).toInt())
+                setLineSpacing(3 * d, 1f)
+                autoLinkMask = 0
+                movementMethod = LinkMovementMethod.getInstance()
+                isVerticalScrollBarEnabled = true
+            }
+        },
+        update = { view ->
+            view.setTextColor(label)
+            view.setLinkTextColor(link)
+            if (view.tag != text) {
+                view.tag = text
+                val styled = SelectableTextStyle.styled(text, view.context)
+                Linkify.addLinks(styled, Linkify.WEB_URLS)
+                view.setText(styled, TextView.BufferType.SPANNABLE)
+            }
+        },
+        modifier = modifier.verticalScroll(rememberScrollState()),
+    )
+}
+
+/**
+ * Markdown read as text: headings bold, emphasis and code set in their
+ * faces, the markup characters gone. What is copied is what is seen.
+ */
+internal object SelectableTextStyle {
+    private val heading = Regex("""^(#{1,6})\s+(.*)$""")
+    /** `code`, **strong**, __strong__, *em*, _em_, [text](url) — inline only, whitespace kept. */
+    private val inlineToken = Regex("""`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)""")
+
+    fun styled(markdown: String, context: Context): SpannableStringBuilder {
+        val bodySp = 17f
+        val out = SpannableStringBuilder()
+        var inFence = false
+        for (raw in markdown.split("\n")) {
+            val trimmed = raw.trim(' ', '\t')
+            if (trimmed.startsWith("```")) { inFence = !inFence; continue }
+            // Paragraph spacing already parts the blocks; a blank line on top doubles it.
+            if (trimmed.isEmpty() && !inFence) continue
+            if (out.isNotEmpty()) out.append("\n")
+            val start = out.length
+            if (inFence) {
+                out.append(raw)
+                out.setSpan(TypefaceSpan("monospace"), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(AbsoluteSizeSpan((bodySp * 0.92f).roundToInt(), true), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else {
+                val m = heading.find(trimmed)
+                if (m != null) {
+                    val level = m.groupValues[1].length
+                    inlineMd(m.groupValues[2], out, bodySp)
+                    val size = bodySp + max(0, 4 - level) * 2
+                    out.setSpan(AbsoluteSizeSpan(size.roundToInt(), true), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else {
+                    inlineMd(raw, out, bodySp)
+                }
+            }
+            // Paragraph spacing 10 after each line.
+            out.setSpan(ParagraphGap(context), start, out.length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+        }
+        return out
+    }
+
+    /** `NSParagraphStyle.paragraphSpacing = 10` on the line's last row. */
+    private class ParagraphGap(context: Context) : android.text.style.LineHeightSpan {
+        private val gap = (10 * context.resources.displayMetrics.density).roundToInt()
+        override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: android.graphics.Paint.FontMetricsInt) {
+            val spanEnd = (text as? Spanned)?.getSpanEnd(this) ?: return
+            if (end >= spanEnd) { fm.descent += gap; fm.bottom += gap }
+        }
+    }
+
+    private fun inlineMd(text: String, out: SpannableStringBuilder, bodySp: Float) {
+        var i = 0
+        for (m in inlineToken.findAll(text)) {
+            out.append(text, i, m.range.first)
+            val s = out.length
+            val g = m.groups
+            when {
+                g[1] != null -> {
+                    out.append(g[1]!!.value)
+                    out.setSpan(TypefaceSpan("monospace"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    out.setSpan(AbsoluteSizeSpan((bodySp * 0.92f).roundToInt(), true), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                g[2] != null || g[3] != null -> {
+                    inlineMd((g[2] ?: g[3])!!.value, out, bodySp)
+                    out.setSpan(StyleSpan(Typeface.BOLD), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                g[4] != null || g[5] != null -> {
+                    inlineMd((g[4] ?: g[5])!!.value, out, bodySp)
+                    out.setSpan(StyleSpan(Typeface.ITALIC), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                g[6] != null -> {
+                    inlineMd(g[6]!!.value, out, bodySp)
+                    out.setSpan(URLSpan(g[7]!!.value), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            i = m.range.last + 1
+        }
+        out.append(text, i, text.length)
+    }
+}
+
+// MARK: - Reasoning
+
+@Composable
+fun ReasoningRow(parts: List<Part>, streaming: Boolean, duration: Double?) {
+    var expanded by remember { mutableStateOf(DevFlags.expandAll) }
+    val label = when {
+        streaming -> "Thinking…"
+        duration != null && duration > 0 -> "Thought for ${ReasoningText.format(duration)}"
+        else -> "Thought"
+    }
+    val spec = Motion.spring<Float>(0.22, 1.0)
+    val rotation by animateFloatAsState(if (expanded) 90f else 0f, spec, label = "reasoning-chevron")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.pressable(scale = 1f, dim = 0.5f) {
+                expanded = !expanded
+                Haptics.selection()
+            },
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(label, IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.shimmer(streaming))
+            Sym("chevron.right", IosFont.caption2.semibold, Sys.tertiaryLabel, Modifier.rotate(rotation))
+        }
+        AnimatedVisibility(
+            expanded,
+            enter = fadeIn(Motion.spring(0.22, 1.0)) + expandVertically(Motion.spring(0.22, 1.0)),
+            exit = fadeOut(Motion.spring(0.22, 1.0)) + shrinkVertically(Motion.spring(0.22, 1.0)),
+        ) {
+            val bar = Theme.Surface.separator
+            Box(
+                Modifier.drawWithContent {
+                    drawContent()
+                    drawRect(bar, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
+                }.padding(start = 12.dp),
+            ) {
+                T(ReasoningText.joined(parts.map { it.text }), IosFont.subheadline, Sys.secondaryLabel)
+            }
+        }
+    }
+}
+
+object ReasoningText {
+    /**
+     * Mirrors the desktop `joinReasoningParts`: summary parts are whole
+     * paragraphs and keep a blank line between them, but some OpenAI-compatible
+     * proxies open a new reasoning part per streamed token, so a short
+     * single-line fragment on either side of a seam is glued back verbatim.
+     */
+    fun joined(texts: List<String>): String {
+        val fragmentMax = 32
+        fun isFragment(t: String) = t.length <= fragmentMax && !t.contains("\n")
+        fun opensParagraph(t: String): Boolean {
+            val s = t.trimStart()
+            return s.startsWith("**") || s.startsWith("#")
+        }
+        val out = StringBuilder()
+        var prev: String? = null
+        for (text in texts) {
+            if (text.isEmpty()) continue
+            val p = prev
+            if (p != null) {
+                if (out.endsWith("\n") || text.startsWith("\n") || (!opensParagraph(text) && (isFragment(p) || isFragment(text)))) {
+                    out.append(text)
+                } else {
+                    out.append("\n\n").append(text)
+                }
+            } else {
+                out.setLength(0)
+                out.append(text)
+            }
+            prev = text
+        }
+        return out.toString()
+    }
+
+    fun format(seconds: Double): String =
+        if (seconds < 60) "${Math.round(seconds)}s" else "${(seconds / 60).toInt()}m ${(seconds % 60).toInt()}s"
+}
+
+// MARK: - Tools
+
+@Composable
+fun ToolGroupRow(parts: List<Part>) {
+    var selected by remember { mutableStateOf<Part?>(null) }
+    var autoOpened by remember { mutableStateOf(false) }
+    val thread = LocalThread.current
+    val workspace = thread?.workspace
+
+    /**
+     * A finished Write/Edit whose file the panel knows about opens its
+     * diff there instead of the raw tool sheet.
+     */
+    fun changesRoute(p: Part): WorkspaceRoute? {
+        if ((p.toolName ?: "") !in listOf("Write", "Edit", "MultiEdit") || p.state != "output-available") return null
+        val path = p.input["file_path"]?.string ?: p.input["path"]?.string ?: return null
+        if (workspace == null || !workspace.hasWrites(path)) return null
+        return WorkspaceRoute.Changes(path)
+    }
+
+    fun open(p: Part) {
+        Haptics.selection()
+        val route = changesRoute(p)
+        if (route != null && workspace != null) workspace.openRequest = route else selected = p
+    }
+
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Theme.Surface.code)) {
+        parts.forEach { p ->
+            androidx.compose.runtime.key(p.id) {
+                Box(Modifier.pressableRow { open(p) }) { ToolLine(p) }
+                if (p.id != parts.lastOrNull()?.id) {
+                    Box(Modifier.fillMaxWidth().padding(start = 30.dp).height(0.5.dp).background(Sys.separator))
+                }
+            }
+        }
+    }
+    selected?.let { p ->
+        // A delegated agent opens on its own work, not the Task call's JSON.
+        val threadId = p.threadIdHint ?: thread?.threadId
+        if (SubagentCall.isSubagent(p) && threadId != null) {
+            SubagentSheet(p, threadId) { selected = null }
+        } else {
+            ToolDetailSheet(p) { selected = null }
+        }
+    }
+    LaunchedEffect(if (BuildConfig.DEBUG) DevFlags.toolAutoOpenEpoch.intValue else 0) {
+        if (BuildConfig.DEBUG) {
+            val first = parts.firstOrNull()
+            // iOS presents only the first group's sheet (a second .sheet is
+            // refused while one is up); here each would stack its own window.
+            if (DevFlags.openFirstTool && !autoOpened && first != null && DevFlags.claimToolAutoOpen()) { autoOpened = true; selected = first }
+        }
+    }
+    // A group the list scrolled away takes its sheet with it: hand the
+    // launch open on to one still on screen.
+    DisposableEffect(Unit) { onDispose { if (autoOpened) DevFlags.releaseToolAutoOpen() } }
+}
+
+/**
+ * The one-line reading of a tool call, mirroring the desktop terse row
+ * (rowForToolPart in activity-segment.tsx): a verb, the thing it acted
+ * on, and for edits the added/removed line counts. "Ran List the
+ * workspace" and "Used skill academy-guide" instead of "Bash ls -la" and
+ * a bare "Skill".
+ */
+data class ToolRowLabel(
+    var verb: String,
+    var `object`: String,
+    /** The object is code-ish (a command, path, pattern, url): set in mono. */
+    var mono: Boolean = false,
+    var plus: Int? = null,
+    var minus: Int? = null,
+) {
+    companion object {
+        fun lines(s: String?): Int? {
+            if (s.isNullOrEmpty()) return null
+            return s.split("\n").size
+        }
+
+        /** Up to three trailing path segments, like the desktop shortenPath. */
+        fun shortenPath(raw: String): String {
+            val segs = raw.split("/").filter { it.isNotEmpty() }
+            if (segs.size <= 3) return segs.joinToString("/")
+            return segs.takeLast(3).joinToString("/")
+        }
+
+        fun from(part: Part): ToolRowLabel {
+            val name = part.toolName ?: "tool"
+            // ACP providers nest the real arguments under `args`.
+            val input = if (part.input["args"]?.obj != null) part.input["args"]!! else part.input
+            fun str(k: String): String? {
+                val v = input[k]?.string?.trim() ?: return null
+                return v.ifEmpty { null }
+            }
+            fun path(vararg keys: String): String {
+                for (k in keys) str(k)?.let { return shortenPath(it) }
+                return ""
+            }
+            return when (name) {
+                "Read" -> ToolRowLabel("Read", path("file_path", "path"), mono = true)
+                "Glob" -> ToolRowLabel("Globbed", str("pattern") ?: "", mono = true)
+                "Grep" -> ToolRowLabel("Searched", str("pattern") ?: "", mono = true)
+                "WebSearch" -> ToolRowLabel("Searched web", str("query") ?: "")
+                "WebFetch" -> ToolRowLabel("Fetched", str("url") ?: "", mono = true)
+                "Edit" -> ToolRowLabel("Edited", path("file_path", "path"), mono = true, plus = lines(str("new_string")), minus = lines(str("old_string")))
+                "MultiEdit" -> {
+                    var plus = 0
+                    var minus = 0
+                    for (e in input["edits"]?.array ?: emptyList()) {
+                        plus += lines(e["new_string"]?.string) ?: 0
+                        minus += lines(e["old_string"]?.string) ?: 0
+                    }
+                    ToolRowLabel("Edited", path("file_path", "path"), mono = true, plus = if (plus > 0) plus else null, minus = if (minus > 0) minus else null)
+                }
+                "Write" -> ToolRowLabel("Wrote", path("file_path", "path"), mono = true, plus = lines(str("content")))
+                "NotebookEdit" -> ToolRowLabel("Edited", path("file_path", "notebook_path"), mono = true)
+                "Bash" -> {
+                    val d = str("description")
+                    if (d != null) ToolRowLabel("Ran", d) else ToolRowLabel("Ran", (str("command") ?: "").take(80), mono = true)
+                }
+                "run_script" -> ToolRowLabel("Ran", str("description") ?: "code script")
+                "BashOutput" -> ToolRowLabel("Checked", "shell output")
+                "TaskOutput" -> {
+                    val id = str("task_id") ?: str("taskId") ?: ""
+                    ToolRowLabel("Checked", if (id.isEmpty()) "task" else "task ${id.take(9)}", mono = id.isNotEmpty())
+                }
+                "KillShell" -> ToolRowLabel("Killed", "shell")
+                "Skill" -> ToolRowLabel("Used skill", str("skill") ?: str("name") ?: "")
+                "TodoWrite" -> ToolRowLabel("Updated", "todos")
+                "Task", "Agent" -> ToolRowLabel("Delegated", str("description") ?: str("prompt") ?: "")
+                else -> {
+                    // Unknown tools read as their name, plus the first short string
+                    // argument as the object — the desktop's generic fallback.
+                    val verb = name.replace(Regex("[_-]+"), " ")
+                    var obj = ""
+                    input.obj?.let { o ->
+                        for (k in o.keys.sorted()) {
+                            val v = o[k]?.string
+                            if (!v.isNullOrEmpty() && v.length < 200) { obj = v; break }
+                        }
+                    }
+                    ToolRowLabel(verb, obj)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ToolLine(part: Part) {
+    val icon = when (part.toolName ?: "") {
+        "Bash", "run_script", "BashOutput", "KillShell" -> "terminal"
+        "Read" -> "doc.text"
+        "Write", "Edit", "MultiEdit", "NotebookEdit" -> "pencil"
+        "Grep", "Glob", "WebSearch" -> "magnifyingglass"
+        "WebFetch" -> "globe"
+        "Task", "Agent", "TaskOutput" -> "person.2"
+        "TodoWrite" -> "checklist"
+        "Skill" -> "book.closed"
+        else -> "wrench"
+    }
+    val status: Pair<String, Color>? = when (part.state) {
+        "output-error" -> "xmark.circle.fill" to Theme.Text.destructive
+        "output-available" -> "checkmark.circle.fill" to Sys.secondaryLabel
+        "approval-requested" -> "hand.raised.fill" to Sys.orange
+        else -> null
+    }
+    val label = ToolRowLabel.from(part)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { Sym(icon, IosFont.footnote, Sys.secondaryLabel) }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(label.verb, IosFont.subheadline.medium, Sys.label, maxLines = 1)
+            if (label.`object`.isNotEmpty()) {
+                T(
+                    label.`object`,
+                    if (label.mono) IosFont.subheadline.monospaced else IosFont.subheadline,
+                    Sys.secondaryLabel,
+                    Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = if (label.mono) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
+                )
+            }
+            if (label.plus != null || label.minus != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    label.plus?.let { T("+$it", IosFont.caption.tabular, Theme.accent) }
+                    label.minus?.let { T("-$it", IosFont.caption.tabular, Theme.Text.destructive) }
+                }
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        if (status != null) {
+            Sym(status.first, IosFont.footnote, status.second)
+        } else {
+            Spinner(SpinnerSize.mini)
+        }
+    }
+}
+
+/** Shell-style outputs ({stdout, stderr, exitCode}) read as a terminal transcript; anything else falls back to JSON. */
+private data class ShellResult(
+    val stdout: String,
+    val stderr: String,
+    val exitCode: Int?,
+    val durationMs: Double?,
+    val timedOut: Boolean,
+)
+
+private fun shellResult(part: Part): ShellResult? {
+    val so = part.streamingOutput
+    if (so != null && part.output.isNull) return ShellResult(so.stdout, so.stderr, null, null, false)
+    val o = part.output.obj ?: return null
+    if (o["stdout"] == null && o["stderr"] == null) return null
+    return ShellResult(
+        stdout = o["stdout"]?.string ?: "",
+        stderr = o["stderr"]?.string ?: "",
+        exitCode = o["exitCode"]?.int,
+        durationMs = o["durationMs"]?.double,
+        timedOut = o["timedOut"]?.bool ?: false,
+    )
+}
+
+@Composable
+fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
+    val shell = shellResult(part)
+    val outputText: String = run {
+        part.output.string?.let { return@run it }
+        if (part.output.isNull) return@run ""
+        // A tool that returns a document (WebFetch's `markdown`) reads as that
+        // document. Pretty JSON put it on one escaped line tens of thousands of
+        // characters wide, which drew nothing (Discord report: an empty Output).
+        part.output.obj?.let { o ->
+            for (key in listOf("markdown", "content", "text", "output", "result")) {
+                val v = o[key]?.string
+                if (!v.isNullOrEmpty()) return@run v
+            }
+        }
+        part.output.prettyText
+    }
+    // The one input that matters gets the code box; the rest are a quiet key/value list.
+    // ACP providers nest the real arguments under `args`.
+    val input: JsonValue = if (part.input["args"]?.obj != null) part.input["args"]!! else part.input
+    val primaryInput: Pair<String, String>? = run {
+        for (key in listOf("command", "code", "content", "new_string", "query", "pattern", "prompt", "url", "file_path", "path")) {
+            val v = input[key]?.string
+            if (!v.isNullOrEmpty()) return@run key to v
+        }
+        null
+    }
+    val label = ToolRowLabel.from(part)
+    val secondaryInputs: List<Pair<String, String>> = run {
+        val o = input.obj ?: return@run emptyList()
+        val headline = label.`object`
+        o.keys.sorted().mapNotNull { k ->
+            if (k == primaryInput?.first) return@mapNotNull null
+            val v = o[k]!!
+            // Already shown as the sheet's headline (Bash description, skill name…).
+            if (v.string?.trim() == headline) return@mapNotNull null
+            val text = v.string ?: (if (v.isNull) "" else v.prettyText)
+            if (text.isEmpty()) null else k to text
+        }
+    }
+
+    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
+        NavBar(
+            title = { NavTitle(label.verb) },
+            trailing = { NavTextButton("Done") { onDismiss() } },
+        )
+        SelectionContainer {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Theme.Spacing.gutter).iosBottomSafeArea(),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                // The row's reading ("Show working tree status…") leads the
+                // sheet unless it is literally the primary input shown below.
+                if (label.`object`.isNotEmpty() && label.`object` != primaryInput?.second?.trim()) {
+                    T(label.`object`, if (label.mono) IosFont.body.monospaced else IosFont.body.medium, Sys.label)
+                }
+                ToolStatusLine(part, shell)
+                part.errorText?.let { T(it, IosFont.callout, Theme.Text.destructive) }
+                if (primaryInput != null) {
+                    CodeSection(primaryInput.first.replace("_", " ").split(" ").joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }, primaryInput.second)
+                } else if (!input.isNull && input.obj == null) {
+                    CodeSection("Input", input.string ?: input.prettyText)
+                }
+                if (secondaryInputs.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        secondaryInputs.forEach { (k, v) ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                T(k, IosFont.caption.semibold, Sys.secondaryLabel, Modifier.width(96.dp).padding(top = 3.dp))
+                                T(v, IosFont.callout, Sys.label)
+                            }
+                        }
+                    }
+                }
+                if (shell != null) {
+                    if (shell.stdout.isNotEmpty()) CodeSection("Output", shell.stdout)
+                    if (shell.stderr.isNotEmpty()) CodeSection("Errors", shell.stderr, tint = Theme.Text.destructive)
+                    if (shell.stdout.isEmpty() && shell.stderr.isEmpty() && part.state == "output-available") {
+                        T("No output", IosFont.callout, Sys.tertiaryLabel)
+                    }
+                } else {
+                    CodeSection("Output", outputText)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolStatusLine(part: Part, sh: ShellResult?) {
+    CompositionLocalProvider(LocalContentColor provides Sys.secondaryLabel) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val style = IosFont.subheadline
+            when (part.state) {
+                "output-error" -> {
+                    Sym("xmark.circle.fill", style, Theme.Text.destructive)
+                    T("Failed", style)
+                }
+                "output-available" -> {
+                    val code = sh?.exitCode
+                    if (code != null && code != 0) {
+                        Sym("exclamationmark.circle.fill", style, Sys.orange)
+                        T(if (sh.timedOut) "Timed out" else "Exit $code", style)
+                    } else {
+                        Sym("checkmark.circle.fill", style, Theme.accent)
+                        T("Done", style)
+                    }
+                }
+                "approval-requested" -> {
+                    Sym("hand.raised.fill", style, Sys.orange)
+                    T("Waiting for approval on your computer", style)
+                }
+                else -> {
+                    Spinner(SpinnerSize.small)
+                    T("Running", style)
+                }
+            }
+            sh?.durationMs?.let { ms ->
+                T("·", style, Sys.tertiaryLabel)
+                T(if (ms < 1000) "${ms.toInt()} ms" else String.format(java.util.Locale.US, "%.1f s", ms / 1000), style)
+            }
+        }
+    }
+}
+
+/**
+ * One row per line, long lines continued on further rows. A single text
+ * holding a long output grew past what the renderer will draw and the box
+ * came up empty (same failure as `SourceView`).
+ */
+private fun codeRows(text: String): List<String> {
+    val wrap = 160
+    val body = if (text.length > 40_000) text.take(40_000) + "\n…" else text
+    val rows = mutableListOf<String>()
+    for (line in body.split("\n")) {
+        var rest = line
+        do {
+            val piece = rest.take(wrap)
+            rows.add(piece.ifEmpty { " " })
+            rest = rest.drop(piece.length)
+        } while (rest.isNotEmpty())
+    }
+    return rows
+}
+
+@Composable
+private fun CodeSection(title: String, text: String, tint: Color? = null) {
+    if (text.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        T(title, IosFont.caption.semibold, Sys.secondaryLabel)
+        val rows = remember(text) { codeRows(text) }
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(Theme.Radius.code))
+                .background(Theme.Surface.code)
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                val color = tint ?: Sys.label
+                rows.forEach { row -> T(row, IosFont.code, color, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun T(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, maxLines: Int, overflow: TextOverflow, softWrap: Boolean) {
+    androidx.compose.material3.Text(text, color = color, style = style, maxLines = maxLines, overflow = overflow, softWrap = softWrap)
+}
+
+// MARK: - Shimmer
+
+/**
+ * A highlight that sweeps across the text, like the desktop's
+ * `.shimmer-text`. The band moves inside the text's own frame and the text
+ * masks it there.
+ */
+fun Modifier.shimmer(active: Boolean): Modifier = composed {
+    val reduceMotion = LocalReduceMotion.current
+    if (!active || reduceMotion) return@composed this
+    /** Seconds per sweep, the desktop's `shimmerTextSweep` period. */
+    val period = 2000
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val phase by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Restart), label = "shimmer-phase")
+    val highlight = Sys.label.copy(alpha = 0.75f)
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val band = max(size.width * 0.4f, 32.dp.toPx())
+            // Fully off the leading edge to fully off the trailing one.
+            val x = -band + phase * (size.width + band)
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, highlight, Color.Transparent), startX = x, endX = x + band),
+                blendMode = BlendMode.SrcAtop,
+            )
+        }
+}

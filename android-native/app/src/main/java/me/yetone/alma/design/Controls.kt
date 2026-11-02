@@ -1,0 +1,206 @@
+// More iOS controls: the segmented Picker, the navigation-bar search
+// field, swipe actions on list rows and the toolbar's grouped glass pill.
+
+package me.yetone.alma.design
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** `Picker(...).pickerStyle(.segmented)` on iOS 26: a capsule track, the selection a raised pill. */
+@Composable
+fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    // A selection outside the options (the thread's "medium" against a
+    // model offering low/high/max) shows no segment selected, as on iOS.
+    val index = options.indexOf(selection)
+    var width by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val segment = with(density) { ((width - 4.dp.roundToPx()).coerceAtLeast(0) / options.size.coerceAtLeast(1)).toDp() }
+    val x by animateDpAsState(segment * index.coerceAtLeast(0), Motion.snappy(), label = "seg")
+    val dark = LocalDark.current
+    Box(
+        modifier.fillMaxWidth().height(31.dp).clip(CircleShape).background(Sys.tertiaryFill)
+            .onSizeChanged { width = it.width }.padding(2.dp),
+    ) {
+        if (index >= 0) Box(
+            Modifier.offset(x = x).width(segment).fillMaxHeight()
+                .shadow(if (dark) 0.dp else 3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.12f))
+                .clip(CircleShape).background(if (dark) Color(0xFF6F717B) else Color.White),
+        )
+        Row(Modifier.fillMaxSize()) {
+            options.forEachIndexed { i, o ->
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clickable(remember { MutableInteractionSource() }, null) { if (i != index) onSelect(o) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T(label(o), IosFont.footnote.copy(fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Medium), Sys.label, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** `.searchable(placement: .navigationBarDrawer(displayMode: .always))`. */
+@Composable
+fun SearchField(query: String, onChange: (String) -> Unit, prompt: String = "Search", modifier: Modifier = Modifier, height: Dp = 44.dp) {
+    var focused by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    // The search bar is navigation-bar chrome: the bar's lighter glass.
+    CompositionLocalProvider(LocalToolbarGlass provides true) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).height(height).floatingChrome(CircleShape).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Sym("magnifyingglass", 15.dp, if (LocalDark.current) Color(0xFFF4F5F5) else Sys.label)
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) T(prompt, IosFont.body, if (LocalDark.current) Color(0xFFAAACB0) else Color(0xFF727272), maxLines = 1) // glass vibrancy shifts the placeholder (measured both modes)
+                BasicTextField(
+                    query, onChange, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                    singleLine = true, textStyle = IosFont.body.copy(color = Sys.label),
+                    cursorBrush = SolidColor(Theme.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(Modifier.clickable(remember { MutableInteractionSource() }, null) { onChange("") }) {
+                    Sym("xmark.circle.fill", 15.dp, Sys.tertiaryLabel)
+                }
+            }
+        }
+        if (focused) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(height).floatingChrome(CircleShape).pressable { onChange(""); focus.clearFocus() }, contentAlignment = Alignment.Center) {
+                Sym("xmark", 16.dp, Sys.label)
+            }
+        }
+    }
+    }
+}
+
+class SwipeAction(val title: String, val symbol: String, val color: Color, val action: () -> Unit)
+
+/**
+ * `.swipeActions`: drag a row sideways to reveal buttons; a long trailing
+ * drag (allowsFullSwipe) fires the first trailing action.
+ */
+@Composable
+fun SwipeRow(
+    leading: List<SwipeAction> = emptyList(),
+    trailing: List<SwipeAction> = emptyList(),
+    fullSwipe: Boolean = true,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val button = with(density) { 74.dp.toPx() }
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var width by remember { mutableIntStateOf(1) }
+    val maxLead = button * leading.size
+    val maxTrail = button * trailing.size
+    fun settle(v: Float) = scope.launch {
+        val o = offset.value
+        val target = when {
+            o < 0 && fullSwipe && trailing.isNotEmpty() && -o > width * 0.6f -> {
+                offset.animateTo(-width.toFloat(), Motion.snappy()); trailing.first().action(); 0f
+            }
+            o < -maxTrail / 2 || (o < 0 && v < -800) -> -maxTrail
+            o > maxLead / 2 || (o > 0 && v > 800) -> maxLead
+            else -> 0f
+        }
+        offset.animateTo(target, Motion.snappy())
+    }
+    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width }.clip(RoundedCornerShape(0.dp))) {
+        val o = offset.value
+        if (o > 0) Row(Modifier.matchParentSize()) {
+            leading.forEach { a ->
+                Box(Modifier.width(with(density) { (o / leading.size).toDp() }).fillMaxHeight().background(a.color)
+                    .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
+                    SwipeLabel(a)
+                }
+            }
+        }
+        if (o < 0) Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
+            trailing.forEach { a ->
+                Box(Modifier.width(with(density) { (-o / trailing.size).toDp() }).fillMaxHeight().background(a.color)
+                    .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
+                    SwipeLabel(a)
+                }
+            }
+        }
+        Box(
+            Modifier.offset { IntOffset(o.roundToInt(), 0) }
+                .draggable(
+                    rememberDraggableState { d ->
+                        scope.launch {
+                            val next = (offset.value + d).coerceIn(if (trailing.isEmpty()) 0f else -width.toFloat(), if (leading.isEmpty()) 0f else maxLead * 1.4f)
+                            offset.snapTo(next)
+                        }
+                    },
+                    Orientation.Horizontal,
+                    onDragStopped = { v -> settle(v) },
+                ),
+        ) { content() }
+    }
+}
+
+@Composable
+private fun SwipeLabel(a: SwipeAction) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Sym(a.symbol, 17.dp, Color.White)
+        T(a.title, IosFont.caption.semibold, Color.White, maxLines = 1)
+    }
+}
+
+/** iOS 26 groups adjacent toolbar buttons into one glass capsule. */
+@Composable
+fun NavButtonGroup(content: @Composable RowScope.() -> Unit) {
+    // Measured on iOS 26: glyphs ~57pt apart, a two-item capsule ~107pt wide.
+    Row(Modifier.height(44.dp).floatingChrome(CircleShape), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+}
+
+/** One symbol inside a NavButtonGroup. */
+@Composable
+fun NavGroupIcon(symbol: String, enabled: Boolean = true, contentDescription: String? = null, onLongClick: (() -> Unit)? = null, badge: Color? = null, tint: Color = Theme.Text.primary, width: Dp = 52.dp, onClick: () -> Unit) {
+    Box(Modifier.size(width = width, height = 44.dp).pressable(enabled, onLongClick = onLongClick) { onClick() }, contentAlignment = Alignment.Center) {
+        Box {
+            Sym(symbol, toolbarSymbolSize(symbol), if (enabled) tint else Sys.tertiaryLabel, contentDescription = contentDescription)
+            if (badge != null) Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp).size(7.dp).clip(CircleShape).background(badge))
+        }
+    }
+}
+

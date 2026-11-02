@@ -1,0 +1,455 @@
+// A thread's subagents: what each one was asked, what it is doing or did
+// (its own transcript, tool by tool), and a way to start an interrupted one
+// again. Mirrors the desktop's Task card (task-tool.tsx) and its "Resume as
+// new run". Port of Chat/SubagentViews.swift.
+//
+// `SubagentTaskStatus` lives in ComposerModels.kt and `SubagentCall` (with its
+// input fields) in ThreadModel.kt; the rest of the Swift struct is below.
+
+package me.yetone.alma.chat
+
+import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.design.iosBottomInset
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.ContentUnavailable
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.IosRow
+import me.yetone.alma.design.IosSection
+import me.yetone.alma.design.IosSheet
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.NavBar
+import me.yetone.alma.design.NavCircleButton
+import me.yetone.alma.design.NavTextButton
+import me.yetone.alma.design.NavTitle
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.SpinnerSize
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.groupedBackground
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.semibold
+import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.support.Haptics
+
+// MARK: - SubagentCall (the rest of the Swift struct)
+
+/** The task's status when the call returned: a background agent returns at once, still running. */
+val SubagentCall.snapshotStatus: String? get() = part.output["status"]?.string
+val SubagentCall.finished: Boolean get() = part.state == "output-available" || part.state == "output-error"
+
+val SubagentCall.result: String?
+    get() {
+        val r: String? = part.output.string
+            ?: part.output.array?.let { blocks ->
+                // ACP (Claude Code) results are content blocks.
+                blocks.mapNotNull { it["text"]?.string ?: it["content"]?.get("text")?.string }.joinToString("\n")
+            }
+            ?: part.output["result"]?.string ?: part.output["output"]?.string
+        if (r == null || r.trim().isEmpty() || r == "Task is still running..." ||
+            r == "Agent started in background. Use TaskOutput to check results."
+        ) return null
+        return r
+    }
+
+val SubagentCall.error: String? get() = part.output["error"]?.string ?: part.errorText
+
+/** Killed with the app: the desktop's isTaskInterruptedByAppRestart. */
+val SubagentCall.interrupted: Boolean
+    get() = (part.state == "output-error" && part.errorText == "Interrupted (app restarted)") ||
+        part.output["error"]?.string == "Process terminated on app restart"
+
+// MARK: - Model
+
+class SubagentModel(val threadId: String, val toolCallId: String) {
+    var transcript by mutableStateOf<ChatMessage?>(null); private set
+    /** A live snapshot is current: the agent is streaming now. */
+    var live by mutableStateOf(false); private set
+    var liveTaskId by mutableStateOf<String?>(null); private set
+    var task by mutableStateOf<SubagentTaskStatus?>(null); private set
+    var loaded by mutableStateOf(false); private set
+    var resuming by mutableStateOf(false); private set
+    var resumeError by mutableStateOf<String?>(null); private set
+
+    fun running(call: SubagentCall, generating: Boolean): Boolean {
+        task?.let { return it.isRunning }
+        if (live) return true
+        val s = call.snapshotStatus
+        if (s != null && s in SubagentTaskStatus.RUNNING) return true
+        return !call.finished && generating
+    }
+
+    /**
+     * Keep the transcript current while the agent runs; one read once it
+     * has finished. `current` gives the Task call as the thread has it now.
+     */
+    suspend fun run(api: AlmaApi, current: () -> Pair<SubagentCall, Boolean>) {
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val (call, generating) = current()
+            val snapshot = try { api.liveSubagents(threadId).firstOrNull { it.toolCallId == toolCallId } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+            if (snapshot != null) {
+                transcript = snapshot.message
+                liveTaskId = snapshot.taskId ?: liveTaskId
+            } else if (live || !loaded || !running(call, generating)) {
+                // Just finished, first look, or the last read: the stored row.
+                val stored = try { api.subagentMessages(threadId).lastOrNull { it.first == toolCallId } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+                if (stored != null) transcript = stored.second
+            }
+            live = snapshot != null
+            val id = liveTaskId ?: call.taskId
+            if (id != null && (!call.finished || call.snapshotStatus?.let { it in SubagentTaskStatus.RUNNING } == true || task?.isRunning == true)) {
+                task = try { api.agentTask(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+            }
+            loaded = true
+            if (!(running(call, generating) || resuming)) return
+            delay(1500)
+        }
+    }
+
+    suspend fun resume(api: AlmaApi, taskId: String) {
+        resuming = true
+        resumeError = null
+        try {
+            api.resumeAgentTask(taskId)
+            Haptics.notify(Haptics.Notify.Success)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            resuming = false
+            throw e
+        } catch (e: Throwable) {
+            resumeError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+            Haptics.notify(Haptics.Notify.Error)
+        }
+        // The resumed run streams into the same call; the next poll picks it up.
+        delay(2000)
+        resuming = false
+    }
+}
+
+/** `.padding(.horizontal, -x)`: widen the child past its parent's insets. */
+internal fun Modifier.outsetHorizontal(x: Dp): Modifier = layout { measurable, constraints ->
+    val extra = (x * 2).roundToPx()
+    val c = if (constraints.hasBoundedWidth) constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra) else constraints
+    val p = measurable.measure(c)
+    val w = (p.width - extra).coerceAtLeast(0)
+    layout(w, p.height) { p.placeRelative(-x.roundToPx(), 0) }
+}
+
+// MARK: - Detail
+
+/** The navigation title of a subagent's page. */
+internal fun subagentTitle(part: Part): String = SubagentCall(part).agentType ?: "Subagent"
+
+@Composable
+fun SubagentDetailView(part: Part, threadId: String) {
+    val app = LocalApp.current
+    val thread = LocalThread.current
+    var model by remember { mutableStateOf<SubagentModel?>(null) }
+    var showPrompt by remember { mutableStateOf(false) }
+    var runToken by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    // The call as the thread has it now (the sheet opened on a copy).
+    val call = SubagentCall(part.toolCallId?.let { thread?.part(it) } ?: part)
+    val generating = thread?.isGenerating ?: false
+    val running = model?.running(call, generating) ?: (!call.finished && generating)
+    val currentState: State<Pair<SubagentCall, Boolean>> = rememberUpdatedState(call to generating)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Theme.Spacing.gutter).iosBottomSafeArea(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SelectionContainer { T(call.description, IosFont.title3.semibold, Theme.Text.primary) }
+            SubagentStatusLine(call, running, model)
+        }
+        val resumeId = model?.liveTaskId ?: call.taskId
+        if (call.interrupted && !running && resumeId != null) {
+            ResumeCard(resumeId, model, onResume = {
+                Haptics.impact(Haptics.Impact.Light)
+                val api = app?.api
+                val m = model
+                if (api != null && m != null) scope.launch {
+                    m.resume(api, resumeId)
+                    runToken += 1
+                }
+            })
+        }
+        val prompt = call.prompt
+        if (!prompt.isNullOrEmpty()) {
+            Column {
+                val rot by animateFloatAsState(if (showPrompt) 90f else 0f, Motion.snappy(), label = "disclosure")
+                Row(
+                    Modifier.fillMaxWidth().pressable(scale = 1f, dim = 0.7f) { showPrompt = !showPrompt },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    T("Prompt", IosFont.subheadline.medium, Theme.Text.primary, Modifier.weight(1f))
+                    Sym("chevron.right", IosFont.subheadline.semibold, Theme.Text.secondary, Modifier.rotate(rot))
+                }
+                if (showPrompt) {
+                    SelectionContainer {
+                        T(prompt, IosFont.callout, Theme.Text.primary, Modifier.fillMaxWidth().padding(top = 6.dp))
+                    }
+                }
+            }
+        }
+        SubagentTranscript(call, running, model)
+        val e = model?.task?.error ?: call.error
+        if (e != null && !running && !call.interrupted) {
+            SelectionContainer { T(e, IosFont.callout, Theme.Text.destructive) }
+        }
+    }
+
+    LaunchedEffect(runToken) {
+        val api = app?.api ?: return@LaunchedEffect
+        val id = part.toolCallId ?: return@LaunchedEffect
+        val m = model ?: SubagentModel(threadId, id)
+        model = m
+        m.run(api) { currentState.value }
+    }
+    // The parent turn picked the agent up again (a resume, a steer): start polling once more.
+    var wasRunning by remember { mutableStateOf(running) }
+    LaunchedEffect(running) {
+        if (running && !wasRunning) runToken += 1
+        wasRunning = running
+    }
+}
+
+@Composable
+private fun SubagentStatusLine(call: SubagentCall, running: Boolean, model: SubagentModel?) {
+    val style = IosFont.subheadline
+    val color = Theme.Text.secondary
+    Row(Modifier.animateContentSize(Motion.snappy()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        when {
+            running -> {
+                Spinner(SpinnerSize.mini)
+                T(if (model?.live == true) "Working" else "Running", style, color)
+            }
+            call.interrupted -> {
+                Sym("pause.circle.fill", style, color)
+                T("Interrupted", style, color)
+            }
+            call.part.state == "output-error" || model?.task?.status == "failed" -> {
+                Sym("xmark.circle.fill", style, Theme.Text.destructive)
+                T("Failed", style, color)
+            }
+            call.finished -> {
+                Sym("checkmark.circle.fill", style, color)
+                T("Done", style, color)
+            }
+            else -> {
+                Sym("stop.circle", style, color)
+                T("Stopped", style, color)
+            }
+        }
+        val n = model?.transcript?.parts?.count { it.isTool }
+        if (n != null && n > 0) {
+            T("·", style, Sys.tertiaryLabel)
+            T(if (n == 1) "1 tool call" else "$n tool calls", style, color)
+        }
+        call.model?.let { m ->
+            T("·", style, Sys.tertiaryLabel)
+            T(m, style, color, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ResumeCard(taskId: String, model: SubagentModel?, onResume: () -> Unit) {
+    val app = LocalApp.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        T(
+            "The computer quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat.",
+            IosFont.callout, Theme.Text.secondary,
+        )
+        val resuming = model?.resuming == true
+        val enabled = !resuming && app?.status?.isOnline == true
+        Row(
+            Modifier.alpha(if (enabled) 1f else 0.5f)
+                .floatingChrome(CircleShape)
+                .pressable(enabled) { onResume() }
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (resuming) Spinner(SpinnerSize.mini) else Sym("arrow.clockwise", IosFont.subheadline.semibold, Theme.Text.primary)
+            T(if (resuming) "Resuming…" else "Resume", IosFont.subheadline.semibold, Theme.Text.primary)
+        }
+        model?.resumeError?.let { T(it, IosFont.footnote, Theme.Text.destructive) }
+    }
+}
+
+@Composable
+private fun SubagentTranscript(call: SubagentCall, running: Boolean, model: SubagentModel?) {
+    val t = model?.transcript
+    if (t != null && t.parts.isNotEmpty()) {
+        // The agent's own turn, drawn like any reply. Not the thread's
+        // message: no retry, and its tool rows open their own sheets.
+        CompositionLocalProvider(LocalThread provides null) {
+            Box(Modifier.outsetHorizontal(Theme.Spacing.gutter)) {
+                MessageRow(t, isLast = true, generating = running && model.live)
+            }
+        }
+        val r = model.task?.result ?: call.result
+        if (!running && r != null && !t.plainText.contains(r.take(200))) SubagentResultSection(r)
+    } else if (model?.loaded != true || running) {
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spinner(SpinnerSize.small)
+            T(if (model?.loaded == true) "Starting…" else "Loading…", IosFont.callout, Theme.Text.secondary)
+        }
+    } else {
+        val r = model.task?.result ?: call.result
+        if (r != null) SubagentResultSection(r)
+        else if (call.error == null) T("No transcript", IosFont.callout, Sys.tertiaryLabel)
+    }
+}
+
+@Composable
+private fun SubagentResultSection(text: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T("Result", IosFont.caption.semibold, Theme.Text.secondary)
+        MarkdownText(text)
+    }
+}
+
+// MARK: - Sheets
+
+/** One subagent, from tapping its Task row. */
+@Composable
+fun SubagentSheet(part: Part, threadId: String, onDismiss: () -> Unit) {
+    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true) {
+        NavBar(
+            title = { NavTitle(subagentTitle(part)) },
+            trailing = { NavTextButton("Done") { onDismiss() } },
+        )
+        SubagentDetailView(part, threadId)
+    }
+}
+
+/** Every subagent the chat has started, newest first. */
+@Composable
+fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
+    val thread = LocalThread.current
+    var path by remember { mutableStateOf<String?>(null) }
+    val calls = (thread?.subagentCalls ?: emptyList()).reversed()
+
+    if (me.yetone.alma.BuildConfig.DEBUG) LaunchedEffect(Unit) {
+        // After the chat has loaded its messages.
+        kotlinx.coroutines.delay(2000)
+        if (me.yetone.alma.support.DevFlags.subagents == "detail" && path == null) path = (thread?.subagentCalls ?: emptyList()).lastOrNull()?.id
+    }
+    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = groupedBackground) {
+        androidx.activity.compose.BackHandler(enabled = path != null) { path = null }
+        AnimatedContent(
+            path,
+            transitionSpec = {
+                if (targetState != null) slideInHorizontally(Motion.settle()) { it } togetherWith slideOutHorizontally(Motion.settle()) { -it / 3 }
+                else slideInHorizontally(Motion.settle()) { -it / 3 } togetherWith slideOutHorizontally(Motion.settle()) { it }
+            },
+            label = "subagents-nav",
+        ) { id ->
+            val p = id?.let { i -> calls.firstOrNull { it.id == i } }
+            Column(Modifier.fillMaxWidth()) {
+                if (p != null) {
+                    NavBar(
+                        title = { NavTitle(subagentTitle(p)) },
+                        // iOS: the list's Done belongs to the list; a pushed page has only Back.
+                        leading = { NavCircleButton("chevron.left", "Back") { path = null } },
+                    )
+                    SubagentDetailView(p, threadId)
+                } else {
+                    NavBar(
+                        title = { NavTitle("Subagents") },
+                        trailing = { NavTextButton("Done") { onDismiss() } },
+                    )
+                    if (calls.isEmpty()) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 80.dp), contentAlignment = Alignment.Center) {
+                            ContentUnavailable("No Subagents", "person.2", "Agents this chat delegates to show up here.")
+                        }
+                    } else {
+                        // A header-less insetGrouped List leaves ~35pt above its first
+                        // section (measured: the card's top 66pt under the title's
+                        // centre), and a two-line row is 67.5pt (11pt insets).
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 38.dp).iosBottomSafeArea()) {
+                            IosSection {
+                                calls.forEachIndexed { i, c ->
+                                    IosRow(onClick = { path = c.id }, separator = i < calls.size - 1, separatorInset = 54.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)) {
+                                        Box(Modifier.weight(1f)) { SubagentRow(SubagentCall(c), thread?.isGenerating ?: false) }
+                                        me.yetone.alma.design.Disclosure()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubagentRow(call: SubagentCall, generating: Boolean) {
+    Row(Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+            val style = IosFont.body
+            val color = Theme.Text.secondary
+            when {
+                (!call.finished && generating) || call.snapshotStatus?.let { it in SubagentTaskStatus.RUNNING } == true -> Spinner(SpinnerSize.small)
+                call.interrupted -> Sym("pause.circle", style, color)
+                call.part.state == "output-error" -> Sym("xmark.circle", style, Theme.Text.destructive)
+                call.finished -> Sym("checkmark.circle", style, color)
+                else -> Sym("stop.circle", style, color)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T(call.description, IosFont.body, maxLines = 2)
+            val sub = listOfNotNull(call.agentType, if (call.interrupted) "Interrupted" else null).firstOrNull()
+            if (sub != null) T(sub, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+        }
+    }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "282755482710",
+    "project_id": "alma-1ea26",
+    "storage_bucket": "alma-1ea26.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:282755482710:android:304037aea29d5a3f34a7f7",
+        "android_client_info": {
+          "package_name": "me.yetone.alma"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAgFiVtZZ7sGKgdjXVyVPIPeGZTBBcEHdI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,199 @@
+// LAN-direct: when the phone shares a network with the Mac, the tunnel skips
+// the relay and dials the Mac's own E2E WebSocket (ws://host:port/__alma_e2e__).
+// Same handshake, same frames; the pairing code still authenticates. Port of
+// Relay/LanDirect.swift.
+
+package me.yetone.alma.relay
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Platform
+import java.net.InetSocketAddress
+import java.net.URI
+import java.util.concurrent.atomic.AtomicLong
+
+/** Which road the tunnel is on. */
+enum class TunnelRoute { Direct, Relay }
+
+/** Where the Mac's LAN server listens: `<hostname>.local` first, then its private IPv4s. */
+data class LanCandidates(val port: Int, val hosts: List<String>) {
+    fun url(host: String): URI? = try {
+        val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+        URI("ws://$h:$port/__alma_e2e__")
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun toJson(): JsonValue = JsonValue.of("port" to port, "hosts" to hosts)
+
+    companion object {
+        /** The body of GET /__alma_lan__: an object, or `null` when there's no LAN server. */
+        fun from(json: JsonValue?): LanCandidates? {
+            val port = json?.get("port")?.int ?: return null
+            if (port !in 1..65535) return null
+            val hosts = json["hosts"]?.array?.mapNotNull { it.string }?.filter { it.isNotEmpty() } ?: return null
+            if (hosts.isEmpty()) return null
+            return LanCandidates(port, hosts)
+        }
+    }
+}
+
+/** The last candidates each pairing's Mac reported, keyed by a hash of its routing token. */
+object LanCandidateStore {
+    private fun key(code: String): String {
+        val digest = RelayCrypto.sha256(RelayCrypto.routingToken(code).toByteArray())
+        return "relay.lan." + digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    fun load(code: String): LanCandidates? = LanCandidates.from(Defaults.json(key(code)))
+
+    fun save(c: LanCandidates?, code: String) = Defaults.setJson(key(code), c?.toJson())
+}
+
+/** The phone's current network, as far as LAN-direct cares. */
+data class NetworkSnapshot(val local: Boolean, val key: String, val network: Network?) {
+    override fun equals(other: Any?): Boolean = other is NetworkSnapshot && other.local == local && other.key == key
+    override fun hashCode(): Int = key.hashCode() * 31 + local.hashCode()
+    override fun toString(): String = "${if (local) "local" else "not local"} [$key]"
+
+    companion object {
+        val offline = NetworkSnapshot(false, "offline", null)
+
+        /** [lanUnderVpn]: a VPN app (Surge, Clash, a WireGuard tunnel) is the
+         *  default network, but Wi-Fi or Ethernet is up under it. The phone is
+         *  still on the LAN, so it counts as local; the probe keeps cellular
+         *  out either way (iOS d6ff4843). */
+        fun of(network: Network?, caps: NetworkCapabilities?, props: LinkProperties?, lanUnderVpn: Boolean = false): NetworkSnapshot {
+            if (network == null || caps == null) return offline
+            val local = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                (lanUnderVpn && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+            val iface = props?.interfaceName
+            val gateways = props?.routes?.filter { it.hasGateway() }?.map { it.gateway?.hostAddress ?: "" }?.sorted() ?: emptyList()
+            val key = (listOfNotNull(if (local) iface else null) + "gw" + gateways).joinToString(",")
+            return NetworkSnapshot(local, key, network)
+        }
+    }
+}
+
+/** The default network, readable from anywhere, with changes going to one handler. */
+class NetworkWatch {
+    private val cm = Platform.context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    @Volatile var current: NetworkSnapshot? = null
+        private set
+    @Volatile private var handler: ((NetworkSnapshot) -> Unit)? = null
+    private var caps: NetworkCapabilities? = null
+    private var props: LinkProperties? = null
+    private var network: Network? = null
+
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: Network) = synchronized(this@NetworkWatch) {
+            network = n; caps = cm.getNetworkCapabilities(n); props = cm.getLinkProperties(n); publish()
+        }
+        override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) = synchronized(this@NetworkWatch) {
+            network = n; caps = c; publish()
+        }
+        override fun onLinkPropertiesChanged(n: Network, lp: LinkProperties) = synchronized(this@NetworkWatch) {
+            network = n; props = lp; publish()
+        }
+        override fun onLost(n: Network) = synchronized(this@NetworkWatch) {
+            if (network == n) { network = null; caps = null; props = null }
+            publish()
+        }
+    }
+
+    init {
+        runCatching { cm.registerDefaultNetworkCallback(callback) }
+    }
+
+    private fun publish() {
+        val s = NetworkSnapshot.of(network, caps, props, lanUnderVpn())
+        val changed = current != s || current?.network != s.network
+        current = s
+        if (changed) handler?.invoke(s)
+    }
+
+    /** A VPN is the default network and a Wi-Fi or Ethernet network is up under it. */
+    private fun lanUnderVpn(): Boolean {
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return false
+        @Suppress("DEPRECATION")
+        return runCatching {
+            cm.allNetworks.any { n ->
+                val c = cm.getNetworkCapabilities(n) ?: return@any false
+                !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            }
+        }.getOrDefault(false)
+    }
+
+    fun onChange(h: (NetworkSnapshot) -> Unit) {
+        handler = h
+    }
+
+    suspend fun current(waitingUpToMs: Long): NetworkSnapshot? {
+        val deadline = System.currentTimeMillis() + waitingUpToMs
+        while (System.currentTimeMillis() < deadline) {
+            current?.let { return it }
+            delay(20)
+        }
+        return current
+    }
+
+    fun close() = runCatching { cm.unregisterNetworkCallback(callback) }
+}
+
+object LanProbe {
+    /** The first candidate host that accepts a TCP connection within `timeoutMs`,
+     *  all tried at once, over the local network only (never cellular). */
+    suspend fun firstReachable(c: LanCandidates, network: Network?, timeoutMs: Long): String? {
+        if (network == null) return null
+        val winner = CompletableDeferred<String?>()
+        return withTimeoutOrNull(timeoutMs) {
+            coroutineScope {
+                val jobs = c.hosts.map { host ->
+                    launch(Dispatchers.IO) {
+                        if (reachable(host, c.port, network, timeoutMs)) winner.complete(host)
+                    }
+                }
+                launch {
+                    jobs.forEach { it.join() }
+                    winner.complete(null)
+                }
+                val r = winner.await()
+                coroutineContext.cancelChildren()
+                r
+            }
+        }
+    }
+
+    private suspend fun reachable(host: String, port: Int, network: Network, timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
+        try {
+            network.socketFactory.createSocket().use { s ->
+                val addr = network.getAllByName(host).firstOrNull() ?: return@withContext false
+                s.connect(InetSocketAddress(addr, port), timeoutMs.toInt())
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+}
+
+/** A window during which a tunnel close is the tunnel changing roads on purpose. */
+class RouteSwitchMarker {
+    private val until = AtomicLong(0)
+    fun mark(forMs: Long) = until.set(System.currentTimeMillis() + forMs)
+    val active: Boolean get() = System.currentTimeMillis() < until.get()
+}

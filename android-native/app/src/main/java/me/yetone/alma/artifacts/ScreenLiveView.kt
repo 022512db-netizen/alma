@@ -1,0 +1,677 @@
+// The Screen tab of the workspace sheet: the Mac's desktop, live, with
+// the phone driving it. A thin status line on top, the picture in the
+// middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
+// view locally), and a keyboard bar at the bottom: a row of keys the
+// software keyboard lacks, then a field whose keys go straight to
+// whatever has focus.
+
+package me.yetone.alma.artifacts
+
+import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.design.iosBottomInset
+import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.ClipboardManager as ComposeClipboard
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import me.yetone.alma.design.BorderedButton
+import me.yetone.alma.design.IosMenu
+import me.yetone.alma.design.IosSheet
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.NavBar
+import me.yetone.alma.design.NavTextButton
+import me.yetone.alma.design.NavTitle
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.ContentUnavailable
+import me.yetone.alma.design.FullScreenCover
+import me.yetone.alma.design.Hairline
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.Spinner
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.semibold
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+@Composable
+fun ScreenLiveView(live: ScreenLiveModel) {
+    var zoom by remember { mutableStateOf(PageZoom()) }
+    /** The same screen filling the phone, free to turn with it. */
+    var fullScreen by remember { mutableStateOf(false) }
+    /** Tap the status line: codec, frame rate and path instead of just the rate. */
+    var linkDetail by remember { mutableStateOf(false) }
+
+    DisposableEffect(live) {
+        live.retain()
+        onDispose { live.release() }
+    }
+    LaunchedEffect(live) {
+        if (DevFlags.dictationSample && !DevFlags.screenFull) {
+            delay(2500)
+            live.dictation.startSample()
+        }
+    }
+    LaunchedEffect(live) {
+        if (DevFlags.clipboardSample) {
+            delay(3000)
+            live.debugReceive(JsonValue.of("type" to "clipboard", "text" to "Copied on the Mac, now on the phone"))
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // MARK: Status
+        ScreenStatusLine(
+            live = live,
+            linkDetail = linkDetail,
+            onToggleDetail = { linkDetail = !linkDetail },
+            zoomed = zoom.scale > 1,
+            onResetZoom = { zoom = PageZoom() },
+            onFullScreen = { fullScreen = true },
+        )
+        Hairline(color = Theme.Surface.separator)
+        Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped)) {
+            ScreenContent(live, zoom, { zoom = it })
+        }
+        if (live.bound) ScreenKeyboardBar(live)
+    }
+
+    FullScreenCover(visible = fullScreen, onDismiss = { fullScreen = false }) {
+        ScreenFullView(live) { fullScreen = false }
+    }
+}
+
+/** What the status line says: the link, its trouble, or the clipboard notice. */
+internal fun screenStatusText(live: ScreenLiveModel, linkDetail: Boolean, notice: Boolean): String {
+    if (!live.connected) return live.lastError ?: "Connecting…"
+    if (!live.bound) return live.lastError ?: "No display"
+    if (notice) return "Copied from the computer"
+    return live.pictureStatus(linkDetail)
+}
+
+@Composable
+private fun ScreenStatusLine(
+    live: ScreenLiveModel,
+    linkDetail: Boolean,
+    onToggleDetail: () -> Unit,
+    zoomed: Boolean,
+    onResetZoom: () -> Unit,
+    onFullScreen: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(36.dp).background(Theme.Surface.background)
+            .padding(horizontal = Theme.Spacing.gutter),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Theme.accent else Theme.Text.tertiary))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            ScreenStatusText(live, linkDetail, onToggleDetail, primaryOnNotice = true)
+        }
+        if (live.displays.size > 1) ScreenDisplayMenu(live)
+        if (zoomed) {
+            Box(
+                Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                    Haptics.selection()
+                    onResetZoom()
+                },
+            ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
+        }
+        if (live.hasPicture) {
+            Box(
+                Modifier.size(28.dp)
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        Haptics.selection()
+                        onFullScreen()
+                    }
+                    .semanticsLabel("Full screen"),
+                contentAlignment = Alignment.Center,
+            ) { Sym("arrow.up.left.and.arrow.down.right", IosFont.footnote.medium, Theme.Text.primary) }
+        }
+    }
+}
+
+/** The status words, cross-fading when the clipboard notice comes and goes;
+ *  a tap shows the link's detail. */
+@Composable
+internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onToggleDetail: () -> Unit, primaryOnNotice: Boolean) {
+    Crossfade(targetState = live.clipboardNotice, animationSpec = Motion.snappy(), label = "status") { notice ->
+        T(
+            screenStatusText(live, linkDetail, notice),
+            IosFont.footnote,
+            if (notice && primaryOnNotice) Theme.Text.primary else Theme.Text.secondary,
+            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = live.link != null) {
+                Haptics.selection()
+                onToggleDetail()
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+/** The picture, or why there is none. */
+@Composable
+internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+    val err = live.lastError
+    when {
+        !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("Couldn't reach the computer", "wifi.exclamationmark", err) {
+                BorderedButton("Try Again") { live.reconnect() }
+            }
+        }
+        live.connected && !live.bound && err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("Screen unavailable", "display.trianglebadge.exclamationmark", err)
+        }
+        // Streaming began but no picture came: say why, not spin.
+        live.connected && !live.hasPicture && err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("No picture yet", "display.trianglebadge.exclamationmark", err) {
+                BorderedButton("Try Again") { live.reconnect() }
+            }
+        }
+        live.hasPicture -> {
+            LaunchedEffect(Unit) {
+                // seedZoom
+                if (DevFlags.browserZoom > 1 && zoom.scale == 1f) {
+                    onZoom(PageZoom(DevFlags.browserZoom.toFloat(), Offset.Zero))
+                }
+            }
+            ScreenStage(live, zoom, onZoom)
+        }
+        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+    }
+}
+
+// MARK: - Display picker
+
+/** Which of the computer's monitors to show, when it has more than one:
+ *  an inline picker, each monitor's name over its size. */
+@Composable
+fun ScreenDisplayMenu(live: ScreenLiveModel, side: Dp = 28.dp, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val selected = live.displayId ?: live.displays.firstOrNull { it.primary }?.id ?: -1
+    Box(modifier) {
+        Box(
+            Modifier.size(side)
+                .clickable(remember { MutableInteractionSource() }, null) { open = true }
+                .semanticsLabel("Display"),
+            contentAlignment = Alignment.Center,
+        ) { Sym("display.2", IosFont.footnote.medium, Theme.Text.primary) }
+        IosMenu(
+            open, { open = false },
+            live.displays.map { d ->
+                MenuItem(
+                    d.name,
+                    checked = d.id == selected,
+                    subtitle = if (d.width > 0) "${d.width} × ${d.height}" else null,
+                ) {
+                    Haptics.selection()
+                    live.choose(d.id)
+                }
+            },
+            offset = DpOffset(0.dp, side + 6.dp),
+            alignment = Alignment.TopEnd,
+        )
+    }
+}
+
+// MARK: - Computer sheet
+
+/** The computer's desktop in a sheet of its own: from the button beside
+ *  Settings on the chats list, and from an agent pane's menu. */
+@Composable
+fun ComputerSheet(live: ScreenLiveModel, done: () -> Unit) {
+    IosSheet(onDismiss = done) {
+        Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+            NavBar(
+                title = { NavTitle("Computer") },
+                trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { done() } },
+            )
+            Box(Modifier.weight(1f)) { ScreenLiveView(live) }
+        }
+    }
+}
+
+// MARK: - Keyboard bar
+
+private data class ScreenKey(val label: String, val symbol: String?, val key: String)
+
+private val screenKeys = listOf(
+    ScreenKey("esc", null, "Escape"),
+    ScreenKey("tab", null, "Tab"),
+    ScreenKey("", "arrow.up", "up"),
+    ScreenKey("", "arrow.down", "down"),
+    ScreenKey("", "arrow.left", "left"),
+    ScreenKey("", "arrow.right", "right"),
+    ScreenKey("⌘ space", null, "cmd+space"),
+    ScreenKey("⌘ tab", null, "cmd+tab"),
+    ScreenKey("⌘ C", null, "cmd+c"),
+    ScreenKey("⌘ V", null, "cmd+v"),
+    ScreenKey("⌘ Z", null, "cmd+z"),
+    ScreenKey("⌘ W", null, "cmd+w"),
+)
+
+/** A row of keys the software keyboard lacks, then a field whose keys go
+ *  straight to whatever has focus on the computer. Shared by the Screen tab
+ *  and the full-screen page. */
+@Composable
+fun ScreenKeyboardBar(live: ScreenLiveModel) {
+    val focus = LocalFocusManager.current
+    val dictating = live.dictation.state != Dictation.State.Idle
+
+    LaunchedEffect(live.dictation.isActive) {
+        if (live.dictation.isActive) focus.clearFocus()
+    }
+
+    // `.safeAreaInset(edge: .bottom)`: the bar sits above the home indicator,
+    // its background running down under it.
+    Column(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea()) {
+        Hairline(color = Theme.Surface.separator)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 8.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ScreenPasteButton(live)
+            for (k in screenKeys) {
+                Box(
+                    Modifier.pressable {
+                        Haptics.selection()
+                        live.key(k.key)
+                    }
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Theme.Surface.composer)
+                        // `.frame(minWidth: 34).padding(.horizontal, 8)`: the
+                        // minimum is the label's, so a key is at least 50 wide.
+                        .padding(horizontal = 8.dp)
+                        .defaultMinSize(minWidth = 34.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (k.symbol != null) Sym(k.symbol, IosFont.footnote.medium, Theme.Text.primary)
+                    else T(k.label, IosFont.footnote.medium, Theme.Text.primary, maxLines = 1)
+                }
+            }
+        }
+
+        // While dictating, the words take the row the field had.
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val rowAlpha by animateFloatAsState(if (dictating) 0f else 1f, Motion.snappy(), label = "row")
+            Row(
+                Modifier.fillMaxWidth().alpha(rowAlpha)
+                    .then(if (dictating) Modifier.blockTouches() else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NavGlyph("delete.left") {
+                    Haptics.selection()
+                    live.key("Backspace")
+                }
+                LiveTypingField(
+                    onType = { live.type(it) },
+                    onKey = { live.key(it) },
+                    onPaste = { live.pastePhoneClipboard() },
+                    modifier = Modifier.weight(1f).height(36.dp).clip(CircleShape).background(Theme.Surface.composer)
+                        .padding(horizontal = 12.dp),
+                )
+                ScreenMicButton(live)
+                NavGlyph("return") {
+                    Haptics.selection()
+                    live.key("Enter")
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = dictating,
+                enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.96f),
+                exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.96f),
+            ) {
+                DictationPill(live.dictation, onSend = { live.type(it) })
+            }
+        }
+    }
+}
+
+/**
+ * The keyboard's way onto the computer: each character goes over as it is
+ * typed, with nothing to send. Only text an input method is still composing
+ * (pinyin, kana) stays here, so it is picked on the phone and goes over once
+ * chosen. Delete on an empty field is the computer's Backspace, and Return
+ * its Enter. A paste (the selection menu's, or Ctrl/⌘V on a hardware
+ * keyboard) is the phone's clipboard pasted there, whole, not typed out key
+ * by key.
+ */
+@Composable
+fun LiveTypingField(
+    onType: (String) -> Unit,
+    onKey: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onPaste: (() -> Boolean)? = null,
+) {
+    var value by remember { mutableStateOf(TextFieldValue("")) }
+    val style = IosFont.subheadline
+
+    /** Whatever the field holds once nothing is being composed has been
+     *  typed: it goes over, and the field empties again. */
+    fun flush(next: TextFieldValue) {
+        if (next.composition != null || next.text.isEmpty()) { value = next; return }
+        value = TextFieldValue("")
+        onType(next.text)
+    }
+
+    // The selection menu's Paste reads the clipboard through this: hand it
+    // to the computer's paste instead, and give the field nothing to insert
+    // (`UITextField.paste(_:)` overridden on iOS).
+    val system = LocalClipboardManager.current
+    val clipboard = remember(system, onPaste) {
+        if (onPaste == null) system else object : ComposeClipboard by system {
+            override fun getText(): AnnotatedString? = if (onPaste()) null else system.getText()
+        }
+    }
+
+    CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+    BasicTextField(
+        value = value,
+        onValueChange = { flush(it) },
+        modifier = modifier.onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when {
+                e.key == Key.Backspace && value.text.isEmpty() -> { onKey("Backspace"); true }
+                (e.key == Key.Enter || e.key == Key.NumPadEnter) && value.composition == null -> {
+                    flush(value)
+                    onKey("Enter")
+                    true
+                }
+                e.key == Key.V && (e.isCtrlPressed || e.isMetaPressed) && onPaste != null -> onPaste()
+                else -> false
+            }
+        },
+        singleLine = true,
+        textStyle = style.copy(color = Theme.Text.primary),
+        cursorBrush = SolidColor(Theme.accent),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Default,
+        ),
+        keyboardActions = KeyboardActions(onAny = {
+            flush(value)
+            onKey("Enter")
+        }),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+                if (value.text.isEmpty()) T("Type on the computer", style, Sys.tertiaryLabel, maxLines = 1)
+                inner()
+            }
+        },
+    )
+    }
+}
+
+/** `.allowsHitTesting(false)`: every touch on this subtree is swallowed
+ *  before its children see it. */
+private fun Modifier.blockTouches(): Modifier = this.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            e.changes.forEach { it.consume() }
+        }
+    }
+}
+
+// MARK: - Stage
+
+/** The desktop picture at the display's aspect, zoomable, taking touches.
+ *  With `interactive` off it is only a picture (the floating thumbnail). */
+@Composable
+fun ScreenStage(
+    live: ScreenLiveModel,
+    zoom: PageZoom,
+    onZoom: (PageZoom) -> Unit,
+    interactive: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val size = live.displaySize
+    val frame = live.frame
+    val aspect = if (size.width > 0 && size.height > 0) size.width / size.height
+    else frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
+
+    if (interactive) {
+        // The stage owns the whole room. At 1× the picture sits in the
+        // middle of it, letterboxed to the Mac's shape; as it is zoomed the
+        // box it shows through grows with it, up to the room, so a phone
+        // held upright stops looking at a strip of a magnified desktop and
+        // sees as much of it as the screen can hold.
+        BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val room = Size(maxWidth.value, maxHeight.value)
+            val fit = screenStageFit(aspect, room)
+            val viewport = Size(min(room.width, fit.width * zoom.scale), min(room.height, fit.height * zoom.scale))
+
+            // The room changed shape (the phone turned): a zoom measured in
+            // the old one no longer lines up.
+            var seenRoom by remember { mutableStateOf(room) }
+            LaunchedEffect(room) {
+                if (room != seenRoom) {
+                    seenRoom = room
+                    if (zoom.scale != 1f) onZoom(PageZoom())
+                }
+            }
+
+            // Top-leading, never centred: the layers are as big as the
+            // magnified page, and centring them in the box would hide half
+            // the overflow above the top with no way to drag it down.
+            Box(
+                Modifier.size(viewport.width.dp, viewport.height.dp).clipToBounds().background(Color.Black),
+            ) {
+                Box(Modifier.placedLayer(fit.width * zoom.scale, fit.height * zoom.scale, zoom.offset)) {
+                    ScreenLayers(live)
+                }
+                PageTouchSurface(
+                    size = fit,
+                    pageSize = live.displaySize,
+                    zoom = zoom,
+                    onZoom = onZoom,
+                    viewport = viewport,
+                    longPress = true,
+                    onEvent = { event ->
+                        when (event) {
+                            is PageTouchSurface.Event.Tap -> {
+                                Haptics.impact(Haptics.Impact.Light)
+                                live.click(event.at)
+                            }
+                            is PageTouchSurface.Event.LongPress -> {
+                                Haptics.impact(Haptics.Impact.Medium)
+                                live.rightClick(event.at)
+                            }
+                            is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
+                        }
+                    },
+                    // The touch view covers the box, not the magnified page:
+                    // its origin is the box's, so finger and picture agree.
+                    modifier = Modifier.size(viewport.width.dp, viewport.height.dp),
+                )
+            }
+        }
+    } else {
+        Box(modifier.fillMaxWidth().aspectRatio(aspect).clipToBounds().background(Color.Black)) {
+            ScreenLayers(live)
+        }
+    }
+}
+
+/** The picture at 1×: as wide as the room allows, or as tall (dp). */
+internal fun screenStageFit(aspect: Float, room: Size): Size {
+    if (room.width <= 0 || room.height <= 0) return Size.Zero
+    if (room.width / room.height > aspect) return Size(room.height * aspect, room.height)
+    return Size(room.width, room.width / aspect)
+}
+
+/** A child of an exact size (dp) at an offset (dp) from the parent's
+ *  top-left corner, free of the parent's constraints. */
+private fun Modifier.placedLayer(width: Float, height: Float, offset: Offset): Modifier = this.layout { measurable, constraints ->
+    val p = measurable.measure(Constraints.fixed(maxOf(0, (width * density).roundToInt()), maxOf(0, (height * density).roundToInt())))
+    layout(constraints.minWidth, constraints.minHeight) {
+        p.place((offset.x * density).roundToInt(), (offset.y * density).roundToInt())
+    }
+}
+
+@Composable
+private fun ScreenLayers(live: ScreenLiveModel) {
+    Box(Modifier.fillMaxSize()) {
+        val frame = live.frame
+        if (frame != null && !live.rtcActive) {
+            Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        }
+        live.videoTrack?.let { track ->
+            RTCVideoSurface(track, { live.videoReady = true }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+        }
+    }
+}
+
+// MARK: - Buttons
+
+/** The phone's clipboard, pasted on the Mac. Sits first in the key row:
+ *  the one key the Mac's keyboard cannot offer. Whether there is anything
+ *  to paste is known without reading the clipboard (no system notice). */
+@Composable
+fun ScreenPasteButton(live: ScreenLiveModel) {
+    var hasText by remember { mutableStateOf(Pasteboard.hasStrings) }
+    DisposableEffect(Unit) {
+        val l = ClipboardManager.OnPrimaryClipChangedListener { hasText = Pasteboard.hasStrings }
+        Pasteboard.addListener(l)
+        onDispose { Pasteboard.removeListener(l) }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) hasText = Pasteboard.hasStrings }
+        lifecycle.addObserver(o)
+        onDispose { lifecycle.removeObserver(o) }
+    }
+    Row(
+        Modifier.alpha(if (hasText) 1f else 0.45f)
+            .pressable(enabled = live.bound && hasText) {
+                Haptics.impact(Haptics.Impact.Light)
+                live.pastePhoneClipboard()
+            }
+            .semanticsLabel("Paste this device's clipboard on the computer")
+            .height(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Theme.accent.copy(alpha = 0.12f))
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Sym("doc.on.clipboard", IosFont.footnote.medium, Theme.accent)
+        T("Paste", IosFont.footnote.medium, Theme.accent, maxLines = 1)
+    }
+}
+
+/** The microphone: tap to start dictating. Lit while listening.
+ *  `prominent` sits it on the full-screen page's dark chrome. */
+@Composable
+fun ScreenMicButton(live: ScreenLiveModel, prominent: Boolean = false, modifier: Modifier = Modifier) {
+    val start = rememberDictationStarter(live.dictation)
+    val active = live.dictation.isActive
+    val side = if (prominent) 30.dp else 36.dp
+    Box(
+        // Disabled while dictating, which iOS shows at half strength (the
+        // accent mic.fill measured at 50% over the glass).
+        modifier.size(side).alpha(if (!live.bound) 0.4f else if (active) 0.5f else 1f)
+            .clickable(remember { MutableInteractionSource() }, null, enabled = live.bound && !active) {
+                Haptics.impact(Haptics.Impact.Light)
+                if (DevFlags.dictationSample) { live.dictation.startSample(); return@clickable }
+                start()
+            }
+            .semanticsLabel("Dictate"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Sym(
+            if (active) "mic.fill" else "mic",
+            if (prominent) IosFont.footnote.semibold else IosFont.body.medium,
+            if (active) Theme.accent else Theme.Text.primary,
+        )
+    }
+}

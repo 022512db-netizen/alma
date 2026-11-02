@@ -1,0 +1,169 @@
+// Port of src/lib/deltaAccumulator.ts (via Chat/DeltaAccumulator.swift):
+// applies message_delta batches in seq order, buffers gaps, and keeps the
+// streamed message ahead of the lagging DB snapshots message_updated carries.
+
+package me.yetone.alma.chat
+
+import me.yetone.alma.support.JsonValue
+
+class MessageDelta private constructor(val type: String, val seq: Int, val json: JsonValue) {
+    companion object {
+        fun from(json: JsonValue): MessageDelta? {
+            val type = json["type"]?.string ?: return null
+            return MessageDelta(type, json["seq"]?.int ?: 0, json)
+        }
+    }
+}
+
+class DeltaAccumulator(message: ChatMessage) {
+    var message: ChatMessage = message
+        private set
+    private var lastSeq = 0
+    private val pending = HashMap<Int, MessageDelta>()
+    private val orphanStreaming = HashMap<String, MutableList<MessageDelta>>()
+
+    private val parts: MutableList<Part> = message.parts.toMutableList()
+
+    private fun commit() { message = message.copy(parts = parts.toList()) }
+
+    /** Apply a batch; returns true when the message changed. */
+    fun apply(deltas: List<MessageDelta>): Boolean {
+        var changed = false
+        for (d in deltas.sortedBy { it.seq }) {
+            if (d.type == "tool_output_streaming") {
+                changed = applyOne(d) || changed
+                continue
+            }
+            if (lastSeq > 0 && d.seq <= lastSeq) continue
+            if (lastSeq > 0 && d.seq > lastSeq + 1) { pending[d.seq] = d; continue }
+            changed = applyOne(d) || changed
+            lastSeq = d.seq
+            while (true) {
+                val next = pending.remove(lastSeq + 1) ?: break
+                changed = applyOne(next) || changed
+                lastSeq = next.seq
+            }
+        }
+        if (changed) commit()
+        return changed
+    }
+
+    private fun resolveIndex(d: MessageDelta): Int? {
+        val idx = d.json["partIndex"]?.int ?: -1
+        if (idx >= 0 && idx < parts.size) return idx
+        val callId = d.json["toolCallId"]?.string ?: return null
+        return parts.indexOfFirst { it.toolCallId == callId }.takeIf { it >= 0 }
+    }
+
+    private fun applyOne(d: MessageDelta): Boolean {
+        when (d.type) {
+            "text_append" -> {
+                val idx = d.json["partIndex"]?.int ?: -1
+                if (idx < 0 || idx >= parts.size) return false
+                val p = parts[idx]
+                if (p.kind != PartKind.Text && p.kind != PartKind.Reasoning) return false
+                parts[idx] = p.copy(text = p.text + (d.json["text"]?.string ?: ""), state = "streaming")
+                return true
+            }
+            "text_done" -> {
+                val idx = resolveIndex(d) ?: return false
+                parts[idx] = parts[idx].copy(state = "done")
+                return true
+            }
+            "part_add" -> {
+                val pj = d.json["part"] ?: return false
+                val p = Part.from(pj, parts.size)
+                parts.add(p)
+                val callId = p.toolCallId
+                if (callId != null) orphanStreaming.remove(callId)?.forEach { applyOne(it) }
+                return true
+            }
+            "part_update" -> {
+                val idx = resolveIndex(d) ?: return false
+                val updates = d.json["updates"] ?: return false
+                val old = parts[idx]
+                var p = Part.from(old.raw.merging(updates), idx)
+                if (updates["input"] == null) p = p.copy(input = old.input)
+                if (updates["output"] == null) p = p.copy(output = old.output)
+                if (updates["state"] == null) p = p.copy(state = old.state)
+                if (updates["errorText"] == null) p = p.copy(errorText = old.errorText)
+                parts[idx] = p.copy(streamingOutput = old.streamingOutput)
+                return true
+            }
+            "tool_input_append" -> {
+                val idx = resolveIndex(d) ?: return false
+                val key = d.json["inputKey"]?.string ?: return false
+                val text = d.json["text"]?.string ?: ""
+                val obj = (parts[idx].input.obj ?: emptyMap()).toMutableMap()
+                obj[key] = JsonValue.Str((obj[key]?.string ?: "") + text)
+                parts[idx] = parts[idx].copy(input = JsonValue.Obj(obj))
+                return true
+            }
+            "tool_output_set" -> {
+                val idx = resolveIndex(d) ?: return false
+                var p = parts[idx]
+                d.json["output"]?.let { p = p.copy(output = it) }
+                d.json["state"]?.string?.let { p = p.copy(state = it) }
+                d.json["errorText"]?.string?.let { p = p.copy(errorText = it) }
+                val input = d.json["input"]
+                if (input?.obj != null) p = p.copy(input = p.input.merging(input))
+                parts[idx] = p
+                return true
+            }
+            "tool_output_streaming" -> {
+                val stream = d.json["stream"] ?: return false
+                val idx = resolveIndex(d)
+                if (idx == null) {
+                    d.json["toolCallId"]?.string?.let { orphanStreaming.getOrPut(it) { mutableListOf() }.add(d) }
+                    return false
+                }
+                var so = parts[idx].streamingOutput ?: StreamingOutput()
+                stream["stdout"]?.string?.let { so = so.copy(stdout = tail(so.stdout + it)) }
+                stream["stderr"]?.string?.let { so = so.copy(stderr = tail(so.stderr + it)) }
+                parts[idx] = parts[idx].copy(streamingOutput = so)
+                return true
+            }
+            "metadata_update" -> {
+                val m = d.json["metadata"] ?: return false
+                message = message.copy(metadata = message.metadata.merge(m))
+                return true
+            }
+        }
+        return false
+    }
+
+    /** message_updated / message_sync: merge when ahead, replace when the snapshot is ahead. */
+    fun reconcile(snapshot: ChatMessage, authoritative: Boolean) {
+        val accText = parts.sumOf { it.text.length }
+        val snapText = snapshot.parts.sumOf { it.text.length }
+        val ahead = lastSeq > 0 && accText >= snapText && parts.size >= snapshot.parts.size
+        if (ahead && !authoritative) {
+            message = message.copy(metadata = message.metadata.merge(snapshot.metadata.raw))
+            for (sp in snapshot.parts) {
+                if (!sp.isTool || sp.toolCallId == null) continue
+                val idx = parts.indexOfFirst { it.toolCallId == sp.toolCallId }
+                if (idx < 0) continue
+                var p = parts[idx]
+                if (p.state != sp.state) p = p.copy(state = sp.state, output = sp.output, errorText = sp.errorText)
+                parts[idx] = p.copy(input = p.input.merging(sp.input))
+            }
+            if (snapshot.parts.size > parts.size) {
+                for (sp in snapshot.parts.drop(parts.size)) parts.add(sp.copy(index = parts.size))
+            }
+            commit()
+        } else {
+            val next = snapshot.parts.map { np ->
+                val old = parts.firstOrNull { it.toolCallId != null && it.toolCallId == np.toolCallId }
+                if (old != null) np.copy(streamingOutput = old.streamingOutput) else np
+            }
+            parts.clear()
+            parts.addAll(next)
+            message = snapshot.copy(parts = next)
+        }
+    }
+
+    companion object {
+        const val MAX_STREAMING_TAIL = 100_000
+        private fun tail(s: String) = if (s.length > MAX_STREAMING_TAIL) s.takeLast(MAX_STREAMING_TAIL) else s
+    }
+}

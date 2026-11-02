@@ -1,0 +1,264 @@
+// The computer's screen filling the phone: the one page that turns with it. A
+// desktop is wider than it is tall, so the phone on its side shows it at
+// about twice the size the portrait tab can. Black all round, the picture
+// in the middle, a thin bar on top (close, status, rotate, mic, keyboard
+// toggle) and the keyboard bar below when wanted: on by default upright,
+// off on the side, where it would take a third of the height.
+
+package me.yetone.alma.artifacts
+
+import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.design.iosBottomInset
+import android.content.res.Configuration
+import android.view.View
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.delay
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.semibold
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.OrientationLock
+
+@Composable
+fun ScreenFullView(live: ScreenLiveModel, onClose: () -> Unit) {
+    // `.preferredColorScheme(.dark)`
+    CompositionLocalProvider(LocalDark provides true) {
+        ScreenFullBody(live, onClose)
+    }
+}
+
+@Composable
+private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var zoom by remember { mutableStateOf(PageZoom()) }
+    /** null = the default for the orientation (see `showsKeys`). */
+    var keysShown by remember { mutableStateOf<Boolean?>(null) }
+    /** Tap the status pill: codec, frame rate and path instead of just the rate. */
+    var linkDetail by remember { mutableStateOf(false) }
+    val showsKeys = keysShown ?: !landscape
+    val dictating = live.dictation.state != Dictation.State.Idle
+
+    DisposableEffect(live) {
+        live.retain()
+        OrientationLock.allow(OrientationLock.Mask.AllButUpsideDown)
+        onDispose {
+            live.release()
+            // Fallback for a dismissal that did not come through close().
+            OrientationLock.allow(OrientationLock.Mask.Portrait)
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (DevFlags.screenLandscape) {
+            delay(1200)
+            OrientationLock.request(OrientationLock.Mask.LandscapeRight)
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (DevFlags.dictationSample) {
+            delay(2500)
+            live.dictation.startSample()
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (DevFlags.clipboardSample) {
+            delay(3000)
+            live.debugReceive(JsonValue.of("type" to "clipboard", "text" to "Copied on the Mac, now on the phone"))
+        }
+    }
+    StatusBarHidden(landscape)
+
+    /** The rotate button, for a phone with its rotation lock on (it never
+     *  turns by itself then). Sideways pins landscape until it is pressed
+     *  again; upright hands the choice back to the phone. */
+    fun turn() {
+        Haptics.selection()
+        if (OrientationLock.isSideways) {
+            OrientationLock.allow(OrientationLock.Mask.AllButUpsideDown)
+            OrientationLock.request(OrientationLock.Mask.Portrait)
+        } else {
+            OrientationLock.allow(OrientationLock.Mask.Landscape)
+            OrientationLock.request(OrientationLock.Mask.LandscapeRight)
+        }
+    }
+
+    /** Narrow the orientation before the cover goes, not after. */
+    fun close() {
+        Haptics.selection()
+        OrientationLock.allow(OrientationLock.Mask.Portrait)
+        onClose()
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        // MARK: Top bar
+        Row(
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = Theme.Spacing.gutter, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChromeCircle("xmark", "Close") { close() }
+
+            Spacer(Modifier.weight(1f))
+
+            Row(
+                Modifier.widthIn(max = 520.dp).height(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Theme.accent else Theme.Text.tertiary))
+                Box(Modifier.weight(1f, fill = false)) {
+                    ScreenStatusText(live, linkDetail, { linkDetail = !linkDetail }, primaryOnNotice = false)
+                }
+                if (zoom.scale > 1) {
+                    Box(
+                        Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                            Haptics.selection()
+                            zoom = PageZoom()
+                        },
+                    ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            if (live.displays.size > 1) {
+                ScreenDisplayMenu(live, side = 30.dp, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
+            }
+
+            ChromeCircle(
+                if (landscape) "rectangle.portrait.rotate" else "rectangle.landscape.rotate",
+                if (landscape) "Turn upright" else "Turn sideways",
+            ) { turn() }
+
+            ScreenMicButton(live, prominent = true, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
+
+            ChromeCircle(
+                if (showsKeys) "keyboard.chevron.compact.down" else "keyboard",
+                if (showsKeys) "Hide keys" else "Show keys",
+                enabled = live.bound,
+            ) {
+                Haptics.selection()
+                keysShown = !showsKeys
+            }
+        }
+
+        // MARK: Picture
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        ) {
+            ScreenContent(live, zoom) { zoom = it }
+            if (live.bound && !showsKeys) {
+                // Keys hidden (landscape): the words float over the picture.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = dictating,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappyOffset) { it },
+                    exit = fadeOut(Motion.snappy()) + slideOutVertically(Motion.snappyOffset) { it },
+                ) {
+                    DictationPill(
+                        live.dictation,
+                        onSend = { live.type(it) },
+                        prominent = true,
+                        modifier = Modifier.padding(horizontal = Theme.Spacing.gutter).padding(bottom = 8.dp)
+                            .floatingChrome(CircleShape),
+                    )
+                }
+            }
+        }
+
+        if (live.bound && showsKeys) {
+            Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
+            Box(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea())
+        } else {
+            Box(Modifier.iosBottomSafeArea())
+        }
+    }
+}
+
+/** Glass over the page's black backdrop: neutral (19,19,19) on iOS 26,
+ *  not the bluish (30,33,38) it reads over the chat. */
+private val OverBlackGlass = androidx.compose.ui.graphics.Color(0xFF131313)
+
+/** A 30pt glass circle holding one glyph (close, rotate, keys). */
+@Composable
+private fun ChromeCircle(symbol: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.size(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+            .clickable(remember { MutableInteractionSource() }, null, enabled = enabled, onClick = onClick)
+            .semanticsLabel(label),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.alpha(if (enabled) 1f else 0.4f)) {
+            Sym(symbol, IosFont.footnote.semibold, Theme.Text.primary)
+        }
+    }
+}
+
+/** `.statusBarHidden(_:)` for the cover's own window. */
+@Composable
+private fun StatusBarHidden(hidden: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(hidden, view) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+            ?: (generateSequence(view as View?) { it.parent as? View }.mapNotNull { (it.parent as? DialogWindowProvider)?.window }.firstOrNull())
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (hidden) controller?.hide(WindowInsetsCompat.Type.statusBars())
+        else controller?.show(WindowInsetsCompat.Type.statusBars())
+        onDispose { controller?.show(WindowInsetsCompat.Type.statusBars()) }
+    }
+}

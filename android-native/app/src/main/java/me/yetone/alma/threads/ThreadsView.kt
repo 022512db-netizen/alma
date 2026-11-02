@@ -1,0 +1,633 @@
+// Root screen: the thread list. Search, swipe actions, a new-chat button
+// and a quiet connection line under the title. Port of Threads/ThreadsView.swift.
+
+package me.yetone.alma.threads
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.agents.AgentRoute
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.RouteBadge
+import me.yetone.alma.app.RouteTitle
+import me.yetone.alma.artifacts.ScreenLiveModel
+import me.yetone.alma.artifacts.ScreenLiveView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.ChatView
+import me.yetone.alma.chat.ComposerReferences
+import me.yetone.alma.design.*
+import me.yetone.alma.settings.SettingsView
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
+
+enum class ThreadsLayout(val label: String) { Recents("Recents"), Projects("Projects") }
+
+private val gutter = Theme.Spacing.gutter
+private val iconColumn = 24.dp
+private val iconSpacing = 12.dp
+private val cardGap = 12.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ThreadsView(app: AppModel) {
+    val path = rememberNavPath()
+    // Two columns in a window of regular width (a tablet, an open foldable):
+    // the list beside the open page, as on an iPad.
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    var query by remember { mutableStateOf("") }
+    var showSettings by remember { mutableStateOf(false) }
+    var reordering by remember { mutableStateOf(false) }
+    var creatingProject by remember { mutableStateOf(false) }
+    // The computer's screen, in a sheet (3777afab: Control Computer beside Settings).
+    var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
+    LaunchedEffect(Unit) {
+        when (DevFlags.env("ALMA_DEV_SCREEN")) {
+            "settings", "addmac", "voiceinput" -> showSettings = true
+            "projectorder" -> reordering = true
+            "newproject" -> creatingProject = true
+            "agents" -> path.push(AgentRoute.HOME)
+        }
+        // ALMA_DEV_AGENTS: start on the herdr list (iOS's name for it).
+        if (path.isEmpty && DevFlags.env("ALMA_DEV_AGENTS") != null) path.push(AgentRoute.HOME)
+        DevFlags.env("ALMA_DEV_PANE")?.takeIf { it.isNotEmpty() }?.let { path.push(AgentRoute.HOME); path.push(AgentRoute.pane(it)) }
+        // `direct` / `relay` pin the road glyph (RouteTitle.kt), not a page.
+        DevFlags.env("ALMA_DEV_ROUTE")?.takeIf { it.isNotEmpty() && it != "direct" && it != "relay" }?.let { path.push(AgentRoute.HOME); path.push(it) }
+    }
+    var rename by remember { mutableStateOf(RenameDraft()) }
+    var layout by remember {
+        // Dev: ALMA_DEV_LAYOUT=projects|recents opens on that tab without touching the saved choice.
+        val dev = DevFlags.env("ALMA_DEV_LAYOUT")
+        mutableStateOf(if ((dev ?: Defaults.string("threads.layout")) == "projects") ThreadsLayout.Projects else ThreadsLayout.Recents)
+    }
+    var collapsed by remember { mutableStateOf(Defaults.stringList("threads.collapsedProjects")?.toSet() ?: emptySet()) }
+    var refreshing by remember { mutableStateOf(false) }
+    var newMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    fun openRequestedThread() {
+        val id = app.requestedThreadId ?: return
+        app.requestedThreadId = null
+        showSettings = false
+        val overAgents = id.startsWith(AgentRoute.PANE_PREFIX) || id == AgentRoute.SPACES || id == AgentRoute.ALL_AGENTS
+        val target = if (overAgents) listOf(AgentRoute.HOME, id) else listOf(id)
+        if (path.ids != target) path.set(target)
+    }
+    LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
+
+    val projects = ThreadGrouping.ordered(app.projectWorkspaces, app.projectOrder, { it.id }, { it.displayName })
+    val searching = query.isNotBlank()
+    val filtered = run {
+        val q = query.trim()
+        if (q.isEmpty()) app.threads else app.threads.filter { t ->
+            t.displayTitle.contains(q, ignoreCase = true) || (app.workspace(t)?.displayName?.contains(q, ignoreCase = true) ?: false)
+        }
+    }
+    // Starred chats lead their own project (568790d2), counting a star still on its way.
+    val groups = ThreadGrouping.groups(filtered, app.workspaces, app.projectOrder) { app.isFavorited(it) }
+    val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
+    val showsGroups = layout == ThreadsLayout.Projects && groups.any { it.isProject }
+    fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
+
+    fun setCollapsed(id: String, on: Boolean) {
+        Haptics.selection()
+        collapsed = if (on) collapsed + id else collapsed - id
+        Defaults.setStringList("threads.collapsedProjects", collapsed.sorted())
+    }
+
+    fun newChat(workspaceId: String?) {
+        Haptics.impact(Haptics.Impact.Light)
+        // The draft replaces whatever was open, as iOS's `path = [draft]`.
+        path.set(listOf(app.newDraftThread(workspaceId)))
+    }
+
+    fun copyReference(t: ChatThread) {
+        val label = ComposerReferences.sanitizeLabel(t.title.ifEmpty { "Untitled" })
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("reference", "@[$label](alma://thread/${t.id})"))
+        Haptics.selection()
+    }
+
+    val actions = RowActions(
+        app = app,
+        // Beside the list a pick opens that page alone, like iOS's sidebar selection.
+        open = { if (wide) path.set(listOf(it.id)) else path.push(it.id) },
+        rename = { rename = RenameDraft.begin(it.id, it.title) },
+        copyReference = ::copyReference,
+    )
+
+    val listColumn: @Composable () -> Unit = {
+            // In a sidebar the panel behind is the background (iOS's sidebar glass).
+            val sidebar = LocalInSidebar.current
+            Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(Theme.Surface.background))) {
+                val pull = rememberPullToRefreshState()
+                Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.statusBarsPadding().height(54.dp))
+                    // Chrome above the list: search, the layout switch and, while refreshing, the spinner.
+                    SearchField(query, { query = it }, modifier = Modifier.padding(horizontal = gutter).padding(top = 5.5.dp, bottom = 16.dp))
+                    if (app.threadsLoaded && app.threads.isNotEmpty()) {
+                        SegmentedPicker(
+                            ThreadsLayout.entries, layout, { it.label },
+                            { layout = it; Haptics.selection(); Defaults.set("threads.layout", if (it == ThreadsLayout.Projects) "projects" else "recents") },
+                            Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp),
+                        )
+                    }
+                    AnimatedVisibility(refreshing, enter = fadeIn(), exit = fadeOut()) {
+                        Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                            Spinner(SpinnerSize.small, Theme.Text.secondary)
+                        }
+                    }
+                    PullToRefreshBox(
+                        isRefreshing = false,
+                        onRefresh = {
+                            if (!refreshing) {
+                                Haptics.impact(Haptics.Impact.Light)
+                                refreshing = true
+                                scope.launch {
+                                    val started = System.currentTimeMillis()
+                                    app.refreshThreads()
+                                    val remaining = 700 - (System.currentTimeMillis() - started)
+                                    if (remaining > 0) delay(remaining)
+                                    refreshing = false
+                                }
+                            }
+                        },
+                        state = pull,
+                        indicator = {},
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        val listState = rememberLazyListState()
+                        LazyColumn(
+                            Modifier.fillMaxSize().glassSource(),
+                            state = listState,
+                            contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + iosBottomInset),
+                        ) {
+                            when {
+                                !app.threadsLoaded -> items(6) { ThreadRowSkeleton() }
+                                filtered.isEmpty() -> item {
+                                    ContentUnavailable(
+                                        if (query.isEmpty()) "No chats yet" else "No results",
+                                        if (query.isEmpty()) "bubble.left.and.text.bubble.right" else "magnifyingglass",
+                                        if (query.isEmpty()) "Start one below." else "Try another search.",
+                                        Modifier.padding(top = 120.dp),
+                                    )
+                                }
+                                showsGroups -> {
+                                    if (pinned.isNotEmpty()) {
+                                        card("pinned") {
+                                            GroupHeader("Pinned", "star.fill", Sys.orange, null, null)
+                                        }
+                                        cardRows("pinned", pinned, true, actions)
+                                        cardEnd("pinned")
+                                    }
+                                    groups.forEach { g ->
+                                        val folded = isFolded(g)
+                                        card(g.id) {
+                                            var menu by remember { mutableStateOf(false) }
+                                            Box {
+                                                Box(Modifier.pressableRow(onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true }) { setCollapsed(g.id, !folded) }) {
+                                                    GroupHeader(
+                                                        g.title, if (g.isProject) "folder.fill" else "tray.fill",
+                                                        if (g.isProject) Theme.accent else Theme.Text.secondary,
+                                                        g.threads.size, folded,
+                                                    )
+                                                }
+                                                IosMenu(menu, { menu = false }, buildList {
+                                                    if (g.isProject && app.status.isOnline) add(MenuItem("New Chat in ${g.title}", "square.and.pencil") { newChat(g.id) })
+                                                    add(MenuItem(if (folded) "Expand" else "Collapse", if (folded) "chevron.down" else "chevron.up") { setCollapsed(g.id, !folded) })
+                                                    if (g.isProject && projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
+                                                    if (g.isProject && app.status.isOnline) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
+                                                }, offset = androidx.compose.ui.unit.DpOffset(16.dp, 48.dp))
+                                            }
+                                        }
+                                        if (!folded) cardRows(g.id, g.threads, false, actions)
+                                        cardEnd(g.id)
+                                    }
+                                    // The last card: make a folder on the computer a project.
+                                    if (!searching && app.status.isOnline) {
+                                        card("new-project") {
+                                            Box(Modifier.pressableRow { creatingProject = true }) {
+                                                GroupHeader("New Project…", "folder.badge.plus", Theme.Text.secondary, null, null)
+                                            }
+                                        }
+                                        cardEnd("new-project")
+                                    }
+                                }
+                                else -> items(filtered, key = { it.id }) { t ->
+                                    ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == filtered.firstOrNull()?.id, actions)
+                                }
+                            }
+                        }
+                    }
+                }
+                // The navigation bar: settings, the title with its route glyph, agents and new chat.
+                NavBar(
+                    // A sidebar's bar has no room for the title beside its buttons.
+                    title = if (sidebar) null else ({ RouteTitle(app, "Alma") }),
+                    modifier = if (sidebar) Modifier else Modifier.background(Theme.Surface.background),
+                    // Settings and the computer's screen share one glass group, as on iOS.
+                    leading = {
+                        NavButtonGroup {
+                            NavGroupIcon("gearshape", contentDescription = "Settings") { showSettings = true }
+                            ToolbarButton(enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
+                                Haptics.selection()
+                                desktop = ScreenLiveModel(app)
+                            }) { tint ->
+                                RouteBadge(app) { Sym("display", toolbarSymbolSize("display"), tint) }
+                            }
+                        }
+                    },
+                    trailing = {
+                        NavButtonGroup {
+                            if (app.agents?.available == true) {
+                                // The herdr ram (herdr.dev logo), cut to a circle (9a6ee64f).
+                                ToolbarButton(contentDescription = "Agents", onClick = { path.set(listOf(AgentRoute.HOME)) }) { tint ->
+                                    Box {
+                                        androidx.compose.foundation.Image(
+                                            androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), "Agents",
+                                            Modifier.size(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
+                                        )
+                                        if (app.agents?.anyBlocked == true) {
+                                            Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp).size(7.dp).clip(CircleShape).background(Sys.orange))
+                                        }
+                                    }
+                                }
+                            }
+                            // Tap: a new chat. Hold: a new chat in a project, or a new project.
+                            Box {
+                                NavGroupIcon("square.and.pencil", enabled = app.status.isOnline, contentDescription = "New Chat",
+                                    onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
+                                IosMenu(newMenu, { newMenu = false },
+                                    projects.map { ws -> MenuItem(ws.displayName, "folder") { newChat(ws.id) } } +
+                                        listOfNotNull(if (projects.isNotEmpty()) MenuItem.Divider else null) +
+                                        MenuItem("New Project…", "folder.badge.plus") { creatingProject = true },
+                                    alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.DpOffset(0.dp, 48.dp))
+                            }
+                        }
+                    },
+                )
+            }
+    }
+    val page: @Composable (String) -> Unit = { id ->
+        if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
+        else ChatView(app, app.threadModel(id))
+    }
+
+    if (wide) SplitHome(app, path, listColumn, page) else NavStack(path, root = listColumn, page = page)
+
+    if (showSettings) SettingsView(app) { showSettings = false }
+    if (reordering) ProjectOrderView(app) { reordering = false }
+    if (creatingProject) {
+        // The new project opens as a new chat in it, and shows in the list.
+        NewProjectSheet(app, onDismiss = { creatingProject = false }) { ws -> newChat(ws.id) }
+    }
+    desktop?.let { d -> ComputerSheet(d) { desktop = null } }
+    RenameThreadSheet(app, rename) { rename = it }
+}
+
+/** What a row's long-press menu and swipes do. */
+private class RowActions(
+    val app: AppModel,
+    val open: (ChatThread) -> Unit,
+    val rename: (ChatThread) -> Unit,
+    val copyReference: (ChatThread) -> Unit,
+)
+
+private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+
+/** A group card's first item (its title row), rounded on top. */
+private fun LazyListScope.card(id: String, content: @Composable () -> Unit) {
+    item(key = "card-head-$id") {
+        Box(
+            Modifier.padding(horizontal = gutter).fillMaxWidth().clip(cardShapeTop).background(Theme.Surface.card)
+                .padding(horizontal = gutter),
+        ) { content() }
+    }
+}
+
+private fun LazyListScope.cardRows(id: String, threads: List<ChatThread>, showProject: Boolean, actions: RowActions) {
+    items(threads, key = { "card-$id-${it.id}" }) { t ->
+        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
+            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions)
+        }
+    }
+}
+
+/** Closes a card: rounded bottom, then the gap to the next. */
+private fun LazyListScope.cardEnd(id: String) {
+    item(key = "card-end-$id") {
+        Column {
+            Box(Modifier.padding(horizontal = gutter).fillMaxWidth().height(0.dp).clip(cardShapeBottom))
+            Box(Modifier.padding(horizontal = gutter).fillMaxWidth().height(14.dp).clip(cardShapeBottom).background(Theme.Surface.card))
+            Spacer(Modifier.height(cardGap))
+        }
+    }
+}
+
+@Composable
+private fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, first: Boolean, a: RowActions) {
+    var menu by remember { mutableStateOf(false) }
+    val app = a.app
+    val start: Dp = if (inCard) gutter + iconColumn + iconSpacing else gutter
+    Box {
+        SwipeRow(
+            leading = listOf(SwipeAction(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star", Sys.orange) {
+                Haptics.selection(); app.scope.launch { app.toggleFavorite(t) }
+            }),
+            trailing = listOf(SwipeAction("Delete", "trash", Sys.red) {
+                Haptics.impact(Haptics.Impact.Medium); app.scope.launch { app.deleteThread(t.id) }
+            }),
+        ) {
+            // A sidebar row: no disclosure, no rule, and the open page's row filled.
+            val sidebar = LocalInSidebar.current && !inCard
+            val selected = LocalSidebarSelection.current == t.id
+            Box(
+                when {
+                    sidebar && selected -> Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill)
+                    sidebar -> Modifier
+                    else -> Modifier.background(if (inCard) Theme.Surface.card else Theme.Surface.background)
+                },
+            ) {
+                IosRow(
+                    onClick = { a.open(t) },
+                    onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true },
+                    separator = false,
+                    contentPadding = PaddingValues(start = start, end = gutter, top = 9.dp, bottom = 9.dp),
+                ) {
+                    Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id]) }
+                    if (!sidebar) {
+                        Spacer(Modifier.width(12.dp))
+                        DisclosureChevron()
+                    }
+                }
+                if (!first && !sidebar) ListSeparator(Modifier.padding(start = start, end = gutter).align(Alignment.TopStart))
+            }
+        }
+        IosMenu(menu, { menu = false }, listOf(
+            MenuItem("Rename", "pencil", enabled = app.status.isOnline) { a.rename(t) },
+            MenuItem("Copy Reference", "at") { a.copyReference(t) },
+            MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
+            MenuItem.Divider,
+            MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },
+        ), offset = androidx.compose.ui.unit.DpOffset(16.dp, 64.dp))
+    }
+}
+
+/** A group card's title row: a glyph, the name, how many chats it holds, and a disclosure. */
+@Composable
+fun GroupHeader(title: String, symbol: String, tint: Color, count: Int?, collapsed: Boolean?) {
+    val angle by animateFloatAsState(if (collapsed == true) 0f else 90f, Motion.snappy(), label = "disclosure")
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing)) {
+        Box(Modifier.width(iconColumn), contentAlignment = Alignment.Center) { ThreadSym(symbol, IosFont.body, tint) }
+        // `Spacer(minLength: 8)`: the title takes the free width (and truncates);
+        // two weighted children would split it and strand the count mid-row.
+        Box(Modifier.weight(1f)) { T(title, IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Spacer(Modifier.width(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (count != null) T(java.text.NumberFormat.getIntegerInstance().format(count), IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+            if (collapsed != null) Box(Modifier.width(14.dp).rotate(angle), contentAlignment = Alignment.Center) {
+                Sym("chevron.right", IosFont.footnote.semibold, Theme.Text.tertiary)
+            }
+        }
+    }
+}
+
+@Composable
+fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A star on its way to the Mac is outlined until it lands (2c4d750b).
+            when {
+                favoritePending == true -> Sym("star", IosFont.caption2, Sys.orange)
+                favoritePending == null && thread.isFavorited -> Sym("star.fill", IosFont.caption2, Sys.orange)
+            }
+            T(thread.displayTitle, IosFont.body.medium, Theme.Text.primary, maxLines = 1)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val secondary = Sys.secondaryLabel
+            if (project != null) {
+                T(project, IosFont.subheadline, secondary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                T("·", IosFont.subheadline, secondary)
+            }
+            if (thread.isGenerating) {
+                GeneratingDot()
+                T("Working…", IosFont.subheadline, Theme.accent, maxLines = 1)
+            } else {
+                T(relative(thread.updatedAt.toEpochMilli()), IosFont.subheadline, secondary, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * `Text(date, format: .relative(presentation: .named))`, as Foundation does
+ * it: the largest non-zero calendar component between now and the date
+ * (year, month, week, day, hour, minute, second), rounded to the nearest
+ * whole unit, formatted by ICU with its
+ * named forms ("yesterday", "last month", "now").
+ */
+fun relative(ms: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val now = java.time.ZonedDateTime.now(zone)
+    val date = java.time.Instant.ofEpochMilli(ms).atZone(zone)
+    val units = listOf(
+        java.time.temporal.ChronoUnit.YEARS to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.YEAR,
+        java.time.temporal.ChronoUnit.MONTHS to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.MONTH,
+        java.time.temporal.ChronoUnit.WEEKS to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.WEEK,
+        java.time.temporal.ChronoUnit.DAYS to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.DAY,
+        java.time.temporal.ChronoUnit.HOURS to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.HOUR,
+        java.time.temporal.ChronoUnit.MINUTES to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.MINUTE,
+    )
+    val fmt = android.icu.text.RelativeDateTimeFormatter.getInstance(java.util.Locale.getDefault())
+    // The value of `date` in one unit. Day-or-larger units count calendar
+    // days, as Foundation does: 4 days 11 hours back across 5 midnights
+    // reads "5 days ago". The value is rounded to the nearest whole unit
+    // (7 months 22 days reads "8 months ago").
+    fun value(chrono: java.time.temporal.ChronoUnit): Long {
+        val (a, b) = if (chrono.duration >= java.time.temporal.ChronoUnit.DAYS.duration)
+            now.truncatedTo(java.time.temporal.ChronoUnit.DAYS) to date.truncatedTo(java.time.temporal.ChronoUnit.DAYS)
+        else now to date
+        var n = chrono.between(a, b)
+        if (n == 0L) n = if (date.isBefore(now)) -1L else 1L
+        val step = if (n > 0) 1L else -1L
+        val at = a.plus(n, chrono)
+        val next = a.plus(n + step, chrono)
+        val rest = java.time.Duration.between(at, b).abs()
+        if (rest.multipliedBy(2) >= java.time.Duration.between(at, next).abs()) n += step
+        return n
+    }
+    for ((i, pair) in units.withIndex()) {
+        val (chrono, unit) = pair
+        // The unit is picked from the elapsed wall-clock time (22h50m reads
+        // "23 hours ago")...
+        if (chrono.between(now, date) == 0L) continue
+        val n = value(chrono)
+        // ...but a value that rounds into the next unit up moves there:
+        // 24h32m back over the DST fall-back night (23h32m on the clock)
+        // rounds to 25 hours, which crosses a day, so it reads "yesterday",
+        // while 24h29m still reads "24 hours ago".
+        if (i > 0) {
+            val (bigger, biggerUnit) = units[i - 1]
+            if (bigger.between(now, now.plus(n, chrono)) != 0L) return fmt.format(value(bigger).toDouble(), biggerUnit)
+        }
+        return fmt.format(n.toDouble(), unit)
+    }
+    return fmt.format(java.time.temporal.ChronoUnit.SECONDS.between(now, date).toDouble(), android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.SECOND)
+}
+
+@Composable
+fun ThreadRowSkeleton() {
+    Column(Modifier.padding(horizontal = gutter, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(200.dp, 14.dp).clip(RoundedCornerShape(4.dp)).background(Theme.Surface.code))
+        Box(Modifier.size(90.dp, 11.dp).clip(RoundedCornerShape(4.dp)).background(Theme.Surface.code))
+    }
+}
+
+@Composable
+fun GeneratingDot() {
+    val t = rememberInfiniteTransition(label = "dot")
+    val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot-a")
+    Box(Modifier.size(7.dp).background(Theme.accent.copy(alpha = a), CircleShape))
+}
+
+
+/** A NavGroupIcon whose glyph is drawn by the caller (a badge over it, or an image). */
+@Composable
+private fun ToolbarButton(
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+    onClick: () -> Unit,
+    content: @Composable (Color) -> Unit,
+) {
+    Box(
+        Modifier.size(width = 52.dp, height = 44.dp).pressable(enabled) { onClick() }
+            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { content(if (enabled) Theme.Text.primary else Sys.tertiaryLabel) }
+}
+
+/** The computer's screen from the chats list: `ComputerSheet`, titled "Computer" with Done. */
+@Composable
+private fun ComputerSheet(live: ScreenLiveModel, done: () -> Unit) {
+    IosSheet(done) {
+        // Nothing scrolls under this bar: iOS draws its glass flat.
+        val sheetGlass = LocalSheetGlass.current
+        CompositionLocalProvider(LocalSheetGlass provides sheetGlass?.copy(flat = true)) {
+            NavBar(title = { NavTitle("Computer") }, trailing = { NavTextButton("Done") { done() } })
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) { ScreenLiveView(live = live) }
+    }
+}
+
+/**
+ * The iPad's NavigationSplitView: the list (or, over the agents, their own
+ * list) in a column of its own, the open page beside it with the pages
+ * stacked over that one. `path` stays the phone's: `[page, …]`, or
+ * `[agents, page, …]`.
+ */
+@Composable
+private fun SplitHome(app: AppModel, path: NavPath, list: @Composable () -> Unit, page: @Composable (String) -> Unit) {
+    val inAgents = path.ids.firstOrNull() == AgentRoute.HOME
+    val keep = if (inAgents) 2 else 1
+    val open = path.ids.getOrNull(keep - 1)
+    androidx.activity.compose.BackHandler(enabled = inAgents && path.ids.size == 1) { path.set(emptyList()) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+        val listWidth = if (maxWidth < 820.dp) maxOf(260.dp, maxWidth * 0.4f) else 340.dp
+        Row(Modifier.fillMaxSize()) {
+            // iPadOS 26's sidebar: a panel inset from the window's edges.
+            Box(
+                Modifier.width(listWidth).fillMaxHeight()
+                    // From just under the window's top (the pages inside keep
+                    // their own room for the status bar) to just above its foot.
+                    .navigationBarsPadding()
+                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+                    .shadow(6.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Theme.Surface.grouped),
+            ) {
+                if (inAgents) {
+                    val sidebar = remember(path) { SidebarPath(path, listOf(AgentRoute.HOME)) { path.set(emptyList()) } }
+                    CompositionLocalProvider(LocalNav provides sidebar) { AgentRoute.Page(app, AgentRoute.HOME) }
+                } else {
+                    val sidebar = remember(path) { SidebarPath(path, emptyList()) {} }
+                    CompositionLocalProvider(LocalNav provides sidebar, LocalSidebarSelection provides open, LocalInSidebar provides true) { list() }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (open != null) {
+                    key(open) {
+                        val detail = remember(path, keep) { SubPath(path, keep) }
+                        NavStack(detail, root = { page(open) }, page = page)
+                    }
+                } else if (inAgents) {
+                    NothingOpen("No agent open", null, "Pick a chat on the left.")
+                } else {
+                    NothingOpen("No chat open", "bubble.left.and.text.bubble.right", "Pick a chat, or start a new one.")
+                }
+            }
+        }
+    }
+}
+
+/** The row open beside the list, highlighted in it (null on a phone). */
+private val LocalSidebarSelection = staticCompositionLocalOf<String?> { null }
+/** The list stands in an iPad-style sidebar panel. */
+private val LocalInSidebar = staticCompositionLocalOf { false }
+
+/** ContentUnavailableView: the empty page column. */
+@Composable
+private fun NothingOpen(title: String, symbol: String?, description: String) {
+    Box(Modifier.fillMaxSize().background(Theme.Surface.background), contentAlignment = Alignment.Center) {
+        if (symbol != null) {
+            ContentUnavailable(title, symbol, description)
+        } else {
+            // The herdr mark stands where a symbol would.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), null, Modifier.size(48.dp),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Sys.secondaryLabel),
+                )
+                Spacer(Modifier.height(12.dp))
+                ContentUnavailable(title, null, description)
+            }
+        }
+    }
+}
