@@ -224,7 +224,8 @@ private fun SettingsRoot(
             }
 
             IosSection(header = "Appearance") {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                // iOS: a 61pt row, the control's top 15pt in (equal-size shots).
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
                     SegmentedPicker(
                         listOf("system", "light", "dark"), Appearance.raw,
                         { when (it) { "light" -> "Light"; "dark" -> "Dark"; else -> "System" } },

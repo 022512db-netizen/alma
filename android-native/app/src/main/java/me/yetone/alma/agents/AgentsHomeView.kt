@@ -401,7 +401,8 @@ private fun TabListRow(
             Box(Modifier.background(Theme.Surface.background)) {
                 IosRow(
                     onClick = open, onLongClick = { Haptics.impact(Haptics.Impact.Light); menu = true },
-                    separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 15.dp),
+                    // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
+                    separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 13.7.dp, bottom = 15.dp),
                 ) {
                     TabRow(snapshot, tab, muted)
                     Spacer(Modifier.width(8.dp))
@@ -476,7 +477,8 @@ private fun RowScope.TabRow(snapshot: HerdrSnapshot, tab: HerdrTab, muted: Boole
     val panes = snapshot.panes(tab)
     val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // SF's lines sit 1.3pt tighter than Inter's: the subtitle's ink is 20.3pt under the title's on iOS.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 T(tab.displayName, IosFont.body, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
                 if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary)
