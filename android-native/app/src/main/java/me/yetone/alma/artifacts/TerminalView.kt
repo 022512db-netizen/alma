@@ -133,6 +133,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import me.yetone.alma.design.iosBottomSafeArea
 
 @Composable
 fun TerminalTabView(ws: WorkspaceModel) {
@@ -140,14 +141,14 @@ fun TerminalTabView(ws: WorkspaceModel) {
     LaunchedEffect(ws.workspaceId) { ws.loadTerminals() }
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
         when {
-            ws.workspaceMissing || ws.workspaceId == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ws.workspaceMissing || ws.workspaceId == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
                 ContentUnavailable(
                     "No project", "folder.badge.questionmark",
                     "This chat isn't in a project, so there is nowhere to open a terminal.",
                 )
             }
-            !ws.terminalsLoaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
-            ws.terminals.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            !ws.terminalsLoaded -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
+            ws.terminals.isEmpty() -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
                 ContentUnavailable("No terminals", "terminal", "Open one here and it opens on your computer too, in this project.") {
                     // Measured on iOS 26: a 113x28pt capsule, its 15pt regular
                     // label in the root foreground (#1A1A1A), not white.

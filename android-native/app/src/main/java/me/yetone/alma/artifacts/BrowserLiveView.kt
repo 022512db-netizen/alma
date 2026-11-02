@@ -81,6 +81,7 @@ import me.yetone.alma.design.medium
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import kotlin.math.roundToInt
+import me.yetone.alma.design.iosBottomSafeArea
 
 @Composable
 fun BrowserLiveView(ws: WorkspaceModel) {
@@ -242,24 +243,24 @@ fun BrowserLiveView(ws: WorkspaceModel) {
 private fun BrowserContent(ws: WorkspaceModel, live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
-        !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("Couldn't reach the computer", "wifi.exclamationmark", err) {
                 BorderedButton("Try Again") { live.connect(ws.threadId) }
             }
         }
-        !live.bound && live.activeTabIsBlank -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        !live.bound && live.activeTabIsBlank -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("New Tab", "plus.square", "Enter an address above to open it in this tab on your computer.")
         }
         // The tab exists on the Mac but its page is still mounting.
-        !live.bound && live.activeTab != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
-        !live.bound -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        !live.bound && live.activeTab != null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
+        !live.bound -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable(
                 "Browser is closed", "safari",
                 "Enter an address above to open it in Alma's browser on your computer, or wait for Alma to browse.",
             )
         }
         live.frame != null || live.videoTrack != null -> BrowserPage(live, zoom, onZoom)
-        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+        else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
 }
 

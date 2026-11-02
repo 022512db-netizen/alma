@@ -67,7 +67,7 @@ fun FileChangesView(ws: WorkspaceModel, filePath: String) {
         },
     ) {
         if (group == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
                 ContentUnavailable("No changes", "pencil.slash")
             }
             return@WorkspacePage

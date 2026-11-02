@@ -235,16 +235,16 @@ internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onTogg
 internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
-        !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("Couldn't reach the computer", "wifi.exclamationmark", err) {
                 BorderedButton("Try Again") { live.reconnect() }
             }
         }
-        live.connected && !live.bound && err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        live.connected && !live.bound && err != null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("Screen unavailable", "display.trianglebadge.exclamationmark", err)
         }
         // Streaming began but no picture came: say why, not spin.
-        live.connected && !live.hasPicture && err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        live.connected && !live.hasPicture && err != null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("No picture yet", "display.trianglebadge.exclamationmark", err) {
                 BorderedButton("Try Again") { live.reconnect() }
             }
@@ -258,7 +258,7 @@ internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZ
             }
             ScreenStage(live, zoom, onZoom)
         }
-        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+        else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
 }
 
