@@ -70,6 +70,8 @@ const MB = 1 << 20;
 const NEWLINE = 0x0a;
 /** How much of the file's end `pendingQueue` replays; queued messages are taken in within seconds or minutes. */
 const QUEUE_TAIL = 512 * 1024;
+/** How much of the file's end `agentSettings` reads: a few turns hold the latest reply. */
+const SETTINGS_TAIL = 2 * MB;
 
 /**
  * Reads one Claude Code session file. Files grow to hundreds of megabytes, so
@@ -158,6 +160,25 @@ export class HerdrTranscript {
             fs.closeSync(fd);
         }
         return replayQueue(buf);
+    }
+
+    /** The model and effort the session runs on now, read from the end of the file (see `readAgentSettings`). */
+    agentSettings(tail = SETTINGS_TAIL): HerdrAgentSettings {
+        if (this.format !== 'claude') return { model: null, effort: null };
+        const fd = fs.openSync(this.path, 'r');
+        let buf: Buffer;
+        try {
+            const size = fs.fstatSync(fd).size;
+            const start = Math.max(0, size - tail);
+            buf = readAt(fd, start, size - start);
+            if (start > 0) {
+                const i = buf.indexOf(NEWLINE);
+                buf = i < 0 ? Buffer.alloc(0) : buf.subarray(i + 1);
+            }
+        } finally {
+            fs.closeSync(fd);
+        }
+        return readAgentSettings(buf);
     }
 
     /**
@@ -691,6 +712,50 @@ export function replayQueue(buf: Buffer): HerdrQueuedMessage[] {
             id: crypto.createHash('sha1').update(q.time).update('\0').update(q.content).digest('hex').slice(0, 16),
             text: q.content.replace(RE_SYSTEM_REMINDER, '').trim(),
         }));
+}
+
+/** What a Claude Code session runs on, for the phone's model and effort picker; null when the file doesn't say. */
+export interface HerdrAgentSettings {
+    /** A model ID from the latest reply ("claude-opus-5-5"), or the name `/model` set since ("Opus 5.5"). */
+    model: string | null;
+    /** The level `/effort` set last ("high"). */
+    effort: string | null;
+}
+
+const RE_SET_MODEL = /<local-command-stdout>Set model to `([^`]+)`/;
+const RE_SET_EFFORT = /<local-command-stdout>Set effort level to ([A-Za-z]+)/;
+
+/**
+ * Walks the lines from the newest: the latest main-chain reply names the
+ * model unless a `/model` came after it, and the latest `/effort` names the
+ * effort. Only lines that can hold either are parsed.
+ */
+export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
+    let model: string | null = null;
+    let effort: string | null = null;
+    let end = buf.length;
+    while (end > 0 && (model === null || effort === null)) {
+        const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
+        const line = buf.subarray(start, end).toString('utf8');
+        end = start > 0 ? start - 1 : 0;
+        if (!line.includes('<local-command-stdout>') && !line.includes('"type":"assistant"')) continue;
+        let e: { type?: string; isSidechain?: boolean; message?: { model?: unknown; content?: unknown } };
+        try {
+            e = JSON.parse(line);
+        } catch {
+            continue; // still being written
+        }
+        if (e.isSidechain) continue;
+        if (e.type === 'assistant') {
+            const m = e.message?.model;
+            if (model === null && typeof m === 'string' && m && !m.startsWith('<')) model = m;
+        } else if (e.type === 'user' && typeof e.message?.content === 'string') {
+            const text = e.message.content;
+            if (model === null) model = RE_SET_MODEL.exec(text)?.[1] ?? null;
+            if (effort === null) effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
+        }
+    }
+    return { model, effort };
 }
 
 const RE_LEADING_TAG = /^\s*<([a-z][a-z0-9_-]*)[\s>]/;

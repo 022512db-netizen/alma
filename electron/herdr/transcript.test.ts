@@ -290,3 +290,24 @@ describe('background subagents', () => {
         expect(bg.tool!.done).toBe(true);
     });
 });
+
+describe('agentSettings', () => {
+    const reply = (model: string, sidechain = false) =>
+        JSON.stringify({ type: 'assistant', isSidechain: sidechain, message: { model, content: [{ type: 'text', text: 'ok' }] } });
+    const stdout = (text: string) => JSON.stringify({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${text}</local-command-stdout>` } });
+
+    it('is the latest reply, and the latest /effort', () => {
+        const { transcript } = writeTranscript(stdout('Set effort level to High: deeper reasoning'), reply('claude-sonnet-5-5'), reply('claude-opus-5-5'), reply('claude-haiku-5-5', true));
+        expect(transcript.agentSettings()).toEqual({ model: 'claude-opus-5-5', effort: 'high' });
+    });
+
+    it('takes a /model made since the last reply', () => {
+        const { transcript } = writeTranscript(reply('claude-opus-5-5'), stdout('Set model to `Fable 5.1` and saved as your default for new sessions'), reply('<synthetic>'));
+        expect(transcript.agentSettings()).toEqual({ model: 'Fable 5.1', effort: null });
+    });
+
+    it('is nothing for a session that has not answered', () => {
+        const { transcript } = writeTranscript(JSON.stringify({ type: 'user', message: { role: 'user', content: 'Set model to `Opus` please' } }));
+        expect(transcript.agentSettings()).toEqual({ model: null, effort: null });
+    });
+});

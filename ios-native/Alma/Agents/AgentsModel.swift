@@ -548,6 +548,8 @@ final class AgentChatModel {
     private(set) var appendCount = 0
     /// Sent while the agent works, not taken in yet.
     private(set) var queued: [HerdrQueuedMessage] = []
+    /// The model and effort the session runs on; empty for other agents.
+    private(set) var settings = HerdrAgentSettings()
     /// Sent from the phone and shown at once, before the transcript or the
     /// queue has it: a slow tunnel must not make a sent message look lost.
     private(set) var sending: [HerdrChatItem] = []
@@ -661,6 +663,7 @@ final class AgentChatModel {
                 end = max(end, page.end)
             }
             setQueued(HerdrQueuedMessage.list(json?["queued"]))
+            settings = HerdrAgentSettings(json?["settings"])
             phase = .ready
             cache?.save(chat: raw, pane: paneID)
         } catch {
@@ -687,6 +690,8 @@ final class AgentChatModel {
                 if !fresh.isEmpty { appendCount += 1 }
             case "queued":
                 setQueued(HerdrQueuedMessage.list(j["queued"]))
+            case "settings":
+                settings = HerdrAgentSettings(j["settings"])
             case "session_changed":
                 return true
             default:

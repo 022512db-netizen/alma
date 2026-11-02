@@ -600,7 +600,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
-            res.json({ session_id: found.sessionId, page, queued });
+            res.json({ session_id: found.sessionId, page, queued, settings: found.transcript.agentSettings() });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }
@@ -888,15 +888,23 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     // Messages typed while the agent works wait in Claude Code's queue; the
     // file only changes when one is added or taken, so it is replayed then.
     let queued = '';
+    let settings = '';
     let queueChecked = -1;
     const sendQueue = () => {
         if (queueChecked === offset) return;
         queueChecked = offset;
         try {
             const next = JSON.stringify(transcript.pendingQueue());
-            if (next === queued) return;
-            queued = next;
-            send({ type: 'queued', queued: JSON.parse(next) });
+            if (next !== queued) {
+                queued = next;
+                send({ type: 'queued', queued: JSON.parse(next) });
+            }
+            // A reply or a /model or /effort changes what the picker shows.
+            const now = JSON.stringify(transcript.agentSettings());
+            if (now !== settings) {
+                settings = now;
+                send({ type: 'settings', settings: JSON.parse(now) });
+            }
         } catch {
             /* the next change retries */
         }

@@ -1456,6 +1456,9 @@ private struct AgentComposer: View {
                 }
                 .glassButton(.circle, tint: showKeys ? Theme.accent : nil)
                 .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
+                if pane.agent == "claude", let chat {
+                    settingsMenu(chat.settings)
+                }
                 if dictation.state != .idle {
                     // Speaking: the words gather here, then go into the
                     // field to read over and send.
@@ -1698,6 +1701,57 @@ private struct AgentComposer: View {
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !paths.isEmpty { message = (paths + [message]).filter { !$0.isEmpty }.joined(separator: " ") }
         send(message)
+    }
+
+    /// Claude Code's `/model` and `/effort`, a tap away instead of typed in
+    /// the terminal. The checks follow the transcript, so they move once
+    /// Claude has taken the command.
+    private func settingsMenu(_ settings: HerdrAgentSettings) -> some View {
+        Menu {
+            Picker(selection: Binding(get: { settings.family }, set: { $0.map { pick("/model \($0)") } })) {
+                ForEach(HerdrAgentSettings.models, id: \.alias) { Text($0.name).tag(Optional($0.alias)) }
+            } label: {
+                Text("Model")
+            }
+            .pickerStyle(.inline)
+            Picker(selection: Binding(get: { settings.effort }, set: { $0.map { pick("/effort \($0)") } })) {
+                ForEach(HerdrAgentSettings.efforts, id: \.level) { Text($0.name).tag(Optional($0.level)) }
+            } label: {
+                Text("Effort")
+            }
+            .pickerStyle(.inline)
+            if let name = settings.modelName {
+                Section { Text([name, settings.effort.map { "\($0) effort" }].compactMap { $0 }.joined(separator: " · ")) }
+            }
+        } label: {
+            Image(systemName: "brain")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+        }
+        .floatingChrome(Circle())
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Model and effort")
+        .accessibilityValue(settings.modelName ?? "")
+    }
+
+    /// Sends a command without touching what is being typed.
+    private func pick(_ command: String) {
+        Haptics.selection()
+        error = nil
+        let shown = chat?.send(command)
+        onSent(command)
+        Task {
+            do {
+                try await agents.prompt(pane, command)
+                if let shown { chat?.sent(shown) }
+            } catch {
+                if let shown { chat?.unsend(shown) }
+                Haptics.notify(.error)
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     /// Sent at once: the field clears and the message shows in the chat

@@ -295,6 +295,42 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
     static func list(_ j: JSONValue?) -> [HerdrQueuedMessage] { (j?.array ?? []).compactMap(HerdrQueuedMessage.init) }
 }
 
+/// What a Claude Code session runs on, as the Mac reads it from the
+/// transcript (`readAgentSettings` in electron/herdr/transcript.ts).
+struct HerdrAgentSettings: Equatable, Sendable {
+    /// A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5").
+    var model: String?
+    var effort: String?
+
+    init(model: String? = nil, effort: String? = nil) {
+        self.model = model
+        self.effort = effort
+    }
+
+    init(_ j: JSONValue?) {
+        model = j?["model"]?.string
+        effort = j?["effort"]?.string
+    }
+
+    /// The aliases Claude Code's `/model` takes, and the levels `/effort` takes.
+    static let models: [(alias: String, name: String)] = [("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+    static let efforts: [(level: String, name: String)] = [("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max"), ("auto", "Auto")]
+
+    /// The alias of the family the model belongs to, if it is one of `models`.
+    var family: String? {
+        guard let m = model?.lowercased() else { return nil }
+        return Self.models.first { m.contains($0.alias) }?.alias
+    }
+
+    /// "claude-opus-5-5" reads "Opus 5.5"; a name, or another provider's ID, stays as it is.
+    var modelName: String? {
+        guard let model else { return nil }
+        guard let m = model.wholeMatch(of: /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?/) else { return model }
+        let version = [String(m.output.2), m.output.3.map(String.init)].compactMap { $0 }.joined(separator: ".")
+        return "\(m.output.1.capitalized) \(version)" + (m.output.4 == nil ? "" : " (1M)")
+    }
+}
+
 struct HerdrChatPage: Sendable {
     var items: [HerdrChatItem]
     var start: Int64
