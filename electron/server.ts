@@ -354,6 +354,7 @@ import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
+import { noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
 import { cancelPrompt as cancelSignInPrompt, completeCallback as completeSignInCallback, listPrompts as listSignInPrompts } from './plugins/remoteSignIn';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -16201,6 +16202,59 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /**
+     * Every enabled `providerId:modelId` on this computer, in the order
+     * GET /api/models lists them (DB providers, then plugin providers).
+     */
+    private async listEnabledModelStrings(): Promise<string[]> {
+        const out: string[] = [];
+        try {
+            for (const provider of databaseService.getAllProviders()) {
+                if (!provider.enabled) continue;
+                for (const m of (provider.models || []) as unknown[]) {
+                    const id = typeof m === 'string' ? m : (m as { id?: unknown } | null)?.id;
+                    if (typeof id === 'string' && id) out.push(`${provider.id}:${id}`);
+                }
+            }
+        } catch (err) {
+            console.warn('[Models] listing enabled DB provider models failed:', err);
+        }
+        try {
+            for (const info of await providerRegistry.getAllProvidersInfo()) {
+                if (!info.isAuthenticated && info.authType !== 'none') continue;
+                for (const id of this.getPluginProviderEnabledModels(info.id)) out.push(`${info.id}:${id}`);
+            }
+        } catch (err) {
+            console.warn('[Models] listing plugin provider models failed:', err);
+        }
+        return out;
+    }
+
+    /**
+     * The model for a turn nobody picked one for (team channel, background
+     * resume): thread → chat.defaultModel → recent threads → first enabled
+     * model. See automated-turn-model.ts. Undefined = no model on this computer.
+     */
+    private async resolveAutomatedTurnModel(threadId: string, logTag: string): Promise<string | undefined> {
+        let defaultModel: string | undefined;
+        try {
+            const settingsRow = databaseService.getSettings();
+            defaultModel = settingsRow ? JSON.parse(settingsRow.settingsData)?.chat?.defaultModel : undefined;
+        } catch {
+            /* ignore */
+        }
+        const pick = await pickAutomatedTurnModel({
+            threadModel: databaseService.getThreadById(threadId)?.model,
+            defaultModel,
+            recentThreadModels: () => databaseService.getRecentThreadModels(threadId),
+            enabledModels: () => this.listEnabledModelStrings(),
+            resolveUnprefixed: id => this.resolveUnprefixedModel(id),
+            isAllowed: m => checkModelAgainstBoundary(threadId, m) === null,
+        });
+        if (pick && pick.source !== 'thread') console.log(`[${logTag}] thread ${threadId} has no usable model; using ${pick.model} (${pick.source})`);
+        return pick?.model;
+    }
+
+    /**
      * Resolve an unprefixed model ID (e.g. "claude-opus-4-6") to "providerId:modelId"
      * by finding a matching enabled provider in the database.
      */
@@ -18181,16 +18235,7 @@ ${memoryList}`;
         recent.push(now);
         this.bgResumeRecent.set(threadId, recent);
 
-        const thread = databaseService.getThreadById(threadId);
-        let model = thread?.model;
-        if (!model) {
-            try {
-                const settingsRow = databaseService.getSettings();
-                model = settingsRow ? JSON.parse(settingsRow.settingsData)?.chat?.defaultModel : undefined;
-            } catch {
-                /* ignore */
-            }
-        }
+        const model = await this.resolveAutomatedTurnModel(threadId, 'BGResume');
         if (!model) {
             console.warn(`[BGResume] no model resolvable for thread ${threadId}; cannot resume`);
             return;
@@ -31954,18 +31999,14 @@ ${result.logs}
             const core = new TeamCore({
                 appendMessage: appendTeamMessage,
                 generate: async (threadId, message, metadata) => {
-                    let model = databaseService.getThreadById(threadId)?.model;
-                    if (!model) {
-                        const settingsRow = databaseService.getSettings();
-                        const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                        model = settings?.chat?.defaultModel;
-                    }
-                    if (model && !model.includes(':')) model = this.resolveUnprefixedModel(model) || model;
+                    // Channel threads are created without a model and most people never
+                    // set chat.defaultModel — fall back to what this computer actually has.
+                    const model = await this.resolveAutomatedTurnModel(threadId, 'Team');
                     if (!model) {
                         // Members only see what lands in the channel: keep their message
-                        // and say why nothing answers, instead of failing in the host log.
+                        // and say why nothing answers — naming the computer that has to fix it.
                         appendTeamMessage(threadId, message, metadata);
-                        this.persistGenerationFailureNoticeForAutomatedTurn(threadId, 'team', 'No model configured for the team channel');
+                        this.persistGenerationFailureNoticeForAutomatedTurn(threadId, 'team', noTeamModelNotice(macDisplayName()));
                         return;
                     }
                     const author = metadata.teamAuthor as { name?: string } | undefined;

@@ -3393,6 +3393,30 @@ export class DatabaseService {
         );
     }
 
+    /**
+     * Distinct models of the most recently updated threads, newest first —
+     * excluding `excludeThreadId`, prompt-app threads and team channels (which
+     * have no model of their own). Feeds the model fallback for turns nobody
+     * picked a model for (see automated-turn-model.ts).
+     */
+    getRecentThreadModels(excludeThreadId: string | null, limit = 5): string[] {
+        if (!this.sqlite) return [];
+        try {
+            const rows = this.sqlite
+                .prepare(
+                    `SELECT model, MAX(updated_at) AS last_used FROM chat_threads
+                     WHERE model IS NOT NULL AND model != '' AND id != ? AND prompt_app_id IS NULL
+                       AND COALESCE(CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.teamChannel') END, 0) != 1
+                     GROUP BY model ORDER BY last_used DESC LIMIT ?`
+                )
+                .all(excludeThreadId ?? '', limit) as Array<{ model: string }>;
+            return rows.map(r => r.model);
+        } catch (err) {
+            console.warn('[DB] getRecentThreadModels failed:', err);
+            return [];
+        }
+    }
+
     getThreadById(id: string): ChatThread | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
