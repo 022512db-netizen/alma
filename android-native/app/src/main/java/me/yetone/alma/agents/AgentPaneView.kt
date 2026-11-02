@@ -1696,7 +1696,7 @@ private fun SuggestionChip(suggestion: String, sending: Boolean, onEdit: () -> U
                 .semantics(mergeDescendants = true) { contentDescription = "Send suggestion: $suggestion" }
                 .padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Sym("sparkles", IosFont.subheadline, Theme.accent)
             T(suggestion, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
