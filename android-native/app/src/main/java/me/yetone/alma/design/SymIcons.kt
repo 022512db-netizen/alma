@@ -113,6 +113,17 @@ internal object SymIcons {
     // SF doc.questionmark: a plain rounded page (no folded corner), a "?"
     // over two text lines. Traced from the iOS 26 render.
     val FileQuestion: ImageVector by lazy { icon("doc-questionmark") { s("M7.7 2.76L16.3 2.76A2.62 2.62 0 0 1 18.93 5.38L18.93 18.62A2.62 2.62 0 0 1 16.3 21.24L7.7 21.24A2.62 2.62 0 0 1 5.07 18.62L5.07 5.38A2.62 2.62 0 0 1 7.7 2.76ZM10.32 7.49A1.68 1.68 0 0 1 13.68 7.49C13.68 8.64 12 8.85 12 10M12 11.74L12 11.74M8.75 14.31L15.25 14.31M8.75 17.04L11.58 17.04") } }
+    // SF person.2: two heads over two domed shoulders, the back one cut off
+    // where the front one starts. Traced from the iOS 26 toolbar render
+    // (30pt wide at the toolbar size); SF's stroke there reads ~1.4pt.
+    val Person2: ImageVector by lazy {
+        icon("person-2") {
+            addPath(
+                addPathNodes("M6.62 5.62A2.92 2.92 0 1 0 6.62 11.46A2.92 2.92 0 1 0 6.62 5.62ZM16.23 5.23A3.08 3.08 0 1 0 16.23 11.39A3.08 3.08 0 1 0 16.23 5.23ZM10.35 18.54L22.5 18.54Q23 18.54 23 18.04A6.575 4.35 0 0 0 9.85 18.04Q9.85 18.54 10.35 18.54ZM8.15 18.54L1.5 18.54Q1 18.54 1 18.04A4.85 4.35 0 0 1 8.92 14.67"),
+                stroke = Ink, strokeLineWidth = 1.1f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }
     /** The toolbar back chevron: iOS draws it a weight heavier than body glyphs. */
     val ChevronLeftBold: ImageVector by lazy {
         icon("chevron-left-bold") { addPath(addPathNodes("M15 18L9 12L15 6"), stroke = Ink, strokeLineWidth = 1.75f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }

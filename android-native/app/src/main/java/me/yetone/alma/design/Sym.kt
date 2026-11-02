@@ -66,7 +66,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "rectangle.slash" -> SymIcons.RectangleSlash
     "photo.on.rectangle" -> SymIcons.Images
     "photo" -> SymIcons.Image
-    "person.2" -> SymIcons.Users
+    "person.2" -> SymIcons.Person2
     "person.circle" -> SymIcons.CircleUserRound
     "line.3.horizontal" -> SymIcons.Menu
     "ellipsis" -> SymIcons.Ellipsis
@@ -203,6 +203,8 @@ fun toolbarSymbolSize(name: String): Dp = when {
     // The back chevron reads 10.7×18.3pt on iOS; Lucide's is a third smaller.
     name == "chevron.left" || name == "chevron.right" -> 25.dp
     name == "chevron.left.forwardslash.chevron.right" -> 24.7.dp
+    // SF person.2 is wide: 30pt across in a toolbar.
+    name == "person.2" -> 23.4.dp
     else -> 19.dp
 }
 
