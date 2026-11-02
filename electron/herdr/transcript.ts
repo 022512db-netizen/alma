@@ -722,7 +722,8 @@ export interface HerdrAgentSettings {
     effort: string | null;
 }
 
-const RE_SET_MODEL = /<local-command-stdout>Set model to `([^`]+)`/;
+// Older Claude Code printed "Set model to opus (claude-opus-4-6)", without backticks.
+const RE_SET_MODEL = /<local-command-stdout>Set model to (?:`([^`]+)`|([^\s<]+))/;
 const RE_SET_EFFORT = /<local-command-stdout>Set effort level to ([A-Za-z]+)/;
 
 /**
@@ -751,7 +752,10 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
             if (model === null && typeof m === 'string' && m && !m.startsWith('<')) model = m;
         } else if (e.type === 'user' && typeof e.message?.content === 'string') {
             const text = e.message.content;
-            if (model === null) model = RE_SET_MODEL.exec(text)?.[1] ?? null;
+            if (model === null) {
+                const m = RE_SET_MODEL.exec(text);
+                model = m ? (m[1] ?? m[2]) : null;
+            }
             if (effort === null) effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
         }
     }

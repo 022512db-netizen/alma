@@ -722,6 +722,13 @@ final class AgentChatModel {
         for q in list where !known.contains(q.id) { arrived(AgentQueuedStack.display(q.text)) }
     }
 
+    /// What a `/model` or `/effort` just sent will make it, until the
+    /// transcript says so itself.
+    func assume(model: String? = nil, effort: String? = nil) {
+        if let model { settings.model = model }
+        if let effort { settings.effort = effort }
+    }
+
     /// Shows `text` as sent. Returns its id for `sent` or `unsend`.
     func send(_ text: String) -> String {
         let item = HerdrChatItem(sending: text)

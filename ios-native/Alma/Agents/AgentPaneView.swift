@@ -1712,20 +1712,28 @@ private struct AgentComposer: View {
     /// Claude has taken the command.
     private func settingsMenu(_ settings: HerdrAgentSettings) -> some View {
         Menu {
-            Picker(selection: Binding(get: { settings.family }, set: { $0.map { pick("/model \($0)") } })) {
-                ForEach(HerdrAgentSettings.models, id: \.alias) { Text($0.name).tag(Optional($0.alias)) }
-            } label: {
-                Text("Model")
+            Section(["Model", settings.modelName].compactMap { $0 }.joined(separator: " · ")) {
+                ForEach(HerdrAgentSettings.models, id: \.alias) { m in
+                    Button {
+                        pick("/model \(m.alias)")
+                        chat?.assume(model: m.name)
+                    } label: {
+                        if settings.family == m.alias { Label(m.name, systemImage: "checkmark") } else { Text(m.name) }
+                    }
+                }
             }
-            .pickerStyle(.inline)
-            Picker(selection: Binding(get: { settings.effort }, set: { $0.map { pick("/effort \($0)") } })) {
-                ForEach(HerdrAgentSettings.efforts, id: \.level) { Text($0.name).tag(Optional($0.level)) }
-            } label: {
-                Text("Effort")
+            Section("Effort") {
+                ForEach(HerdrAgentSettings.efforts, id: \.level) { e in
+                    Button {
+                        pick("/effort \(e.level)")
+                        chat?.assume(effort: e.level)
+                    } label: {
+                        if settings.effort == e.level { Label(e.name, systemImage: "checkmark") } else { Text(e.name) }
+                    }
+                }
             }
-            .pickerStyle(.inline)
-            if let name = settings.modelName {
-                Section { Text([name, settings.effort.map { "\($0) effort" }].compactMap { $0 }.joined(separator: " · ")) }
+            if !settings.known {
+                Section { Text("Update Alma on the computer to see which is in use") }
             }
         } label: {
             Image(systemName: "brain")
@@ -1734,6 +1742,7 @@ private struct AgentComposer: View {
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }
+        .menuOrder(.fixed)
         .floatingChrome(Circle())
         .buttonStyle(.pressable)
         .accessibilityLabel("Model and effort")

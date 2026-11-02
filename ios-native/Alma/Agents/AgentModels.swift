@@ -301,6 +301,8 @@ struct HerdrAgentSettings: Equatable, Sendable {
     /// A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5").
     var model: String?
     var effort: String?
+    /// Whether the Mac reads them at all: one older than 0.4.383 doesn't.
+    var known = false
 
     init(model: String? = nil, effort: String? = nil) {
         self.model = model
@@ -310,6 +312,7 @@ struct HerdrAgentSettings: Equatable, Sendable {
     init(_ j: JSONValue?) {
         model = j?["model"]?.string
         effort = j?["effort"]?.string
+        known = j != nil
     }
 
     /// The aliases Claude Code's `/model` takes, and the levels `/effort` takes.

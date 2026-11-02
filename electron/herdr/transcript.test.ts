@@ -306,6 +306,11 @@ describe('agentSettings', () => {
         expect(transcript.agentSettings()).toEqual({ model: 'Fable 5.1', effort: null });
     });
 
+    it("reads an older Claude Code's /model, which had no backticks", () => {
+        const { transcript } = writeTranscript(reply('claude-opus-5-5'), stdout('Set model to opus (claude-opus-4-6)'));
+        expect(transcript.agentSettings().model).toBe('opus');
+    });
+
     it('is nothing for a session that has not answered', () => {
         const { transcript } = writeTranscript(JSON.stringify({ type: 'user', message: { role: 'user', content: 'Set model to `Opus` please' } }));
         expect(transcript.agentSettings()).toEqual({ model: null, effort: null });
