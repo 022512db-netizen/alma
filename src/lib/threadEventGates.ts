@@ -108,6 +108,7 @@ export function shouldApplyStreamingMessageUpdate(input: {
     const hasImportantMetadata = Boolean(
         metadata?.usage ||
             metadata?.turnEndReason ||
+            metadata?.stopped ||
             metadata?._stuckStateFixed ||
             (metadata?.snapshotId !== undefined && metadata.snapshotId !== previousSnapshotId) ||
             metadata?.usedMemories?.length ||

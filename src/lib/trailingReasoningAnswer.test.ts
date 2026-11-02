@@ -38,4 +38,19 @@ describe('promoteTrailingReasoningToAnswer', () => {
         const parts = [{ type: 'text', text: 'checking now' }, tool, { type: 'reasoning', text: 'final answer' }];
         expect(promoteTrailingReasoningToAnswer(parts)[2]).toEqual({ type: 'text', text: 'final answer' });
     });
+
+    it('keeps a turn stopped mid-thinking as thinking (stop must not dump thoughts into the reply)', () => {
+        // Stopped while the model was still thinking: the server settles the
+        // streaming reasoning to state 'done' and marks the row stopped. Its
+        // reasoning is unfinished thinking, never the answer.
+        const thinkingOnly = [{ type: 'step-start' }, { type: 'reasoning', text: 'Let me think about the user question...', state: 'done' }];
+        expect(promoteTrailingReasoningToAnswer(thinkingOnly, { stopped: true })).toBe(thinkingOnly);
+        const afterTool = [{ type: 'text', text: 'checking now' }, tool, { type: 'reasoning', text: 'so the next step is', state: 'done' }];
+        expect(promoteTrailingReasoningToAnswer(afterTool, { stopped: true })).toBe(afterTool);
+        // A completed turn of the same shape is still promoted (Gemini answer-as-thought).
+        expect(promoteTrailingReasoningToAnswer(thinkingOnly, { stopped: false })[1]).toEqual({
+            type: 'text',
+            text: 'Let me think about the user question...',
+        });
+    });
 });

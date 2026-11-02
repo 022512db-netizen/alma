@@ -87,6 +87,10 @@ describe('shouldApplyStreamingMessageUpdate (PM-034 #1: a parts-growth update mu
         expect(shouldApplyStreamingMessageUpdate(base)).toBe(false);
     });
 
+    it('applies the stop mark so a stopped turn is not rendered from unmarked accumulated state', () => {
+        expect(shouldApplyStreamingMessageUpdate({ ...base, metadata: { stopped: true } })).toBe(true);
+    });
+
     it('applies when the part COUNT grows — the detached-permission-card bug', () => {
         // A permission_request arriving before its tool_call adds a NEW tool part
         // with no metadata change. Skipping this update left the permission card

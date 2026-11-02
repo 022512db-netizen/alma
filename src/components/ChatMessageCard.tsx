@@ -2244,6 +2244,8 @@ const ChatMessageContent = memo(function ChatMessageContent({
         return mergeEndResources(message.metadata?.endResources, derived);
     }, [isStreaming, message.message, message.metadata?.endResources, workspacePath]);
 
+    // A turn cut off by Stop ends in unfinished thinking, not an answer.
+    const stopped = message.metadata?.stopped === true;
     // Memoize grouped parts to avoid recalculating on every render
     // Use cleaned text parts when artifacts are present to avoid duplicate rendering
     const groupedParts = useMemo(() => {
@@ -2275,11 +2277,11 @@ const ChatMessageContent = memo(function ChatMessageContent({
                 parts.push(...cleanedTextParts);
             }
 
-            return groupPartsForRendering(isStreaming ? parts : promoteTrailingReasoningToAnswer(parts));
+            return groupPartsForRendering(isStreaming ? parts : promoteTrailingReasoningToAnswer(parts, { stopped }));
         }
 
-        return groupPartsForRendering(isStreaming ? originalParts : promoteTrailingReasoningToAnswer(originalParts));
-    }, [message.message.parts, cleanedTextParts, isStreaming]);
+        return groupPartsForRendering(isStreaming ? originalParts : promoteTrailingReasoningToAnswer(originalParts, { stopped }));
+    }, [message.message.parts, cleanedTextParts, isStreaming, stopped]);
 
     // While a subagent card is the live thing, the activity orb yields (never
     // two "in progress" cues stacked on top of each other).

@@ -21,8 +21,14 @@ function hasText(part: Part): boolean {
  * call, that reasoning becomes a text part. A turn that does have answer text
  * is left alone. Call this only for finished turns: while streaming, trailing
  * reasoning is still thinking.
+ *
+ * A turn the user stopped mid-thinking also ends in reasoning with no text, but
+ * that reasoning is unfinished thinking, not an answer. Promoting it dumped the
+ * thoughts into the reply (Discord: ferock4669). The server marks such rows
+ * `metadata.stopped`; pass it as `opts.stopped` and they are left alone.
  */
-export function promoteTrailingReasoningToAnswer<T>(parts: T[]): T[] {
+export function promoteTrailingReasoningToAnswer<T>(parts: T[], opts?: { stopped?: boolean }): T[] {
+    if (opts?.stopped) return parts;
     let last = -1;
     for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i] as Part;

@@ -190,6 +190,10 @@ export interface ChatMessageMetadata {
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;
     turnEndReason?: string; // Why the LLM turn ended (e.g. "stop", "length", "error", "abort", etc.)
+    // Set on an assistant row whose turn was cut off by Stop (or another abort).
+    // Its trailing reasoning is unfinished thinking, never an answer, so the
+    // renderer must not promote it to reply text (src/lib/trailingReasoningAnswer.ts).
+    stopped?: boolean;
     // Snapshot ID for file rollback - created before assistant message generation
     snapshotId?: string;
     // Versioning/UI metadata (computed when reading)

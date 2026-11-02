@@ -16775,9 +16775,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             for (const target of targets) {
                 const source = liveSubagent.get(target.id) ?? target.message;
                 const stoppedParts = this.markPartsStopped(source.parts as UIPart[] | undefined, 'Generation stopped');
-                if (!stoppedParts) continue;
-                const updatedMessage = { ...source, parts: stoppedParts };
-                const result = databaseService.updateMessageContent(target.id, updatedMessage as any);
+                // Tag the cut-off assistant row so the renderer never mistakes its
+                // unfinished trailing thinking for the answer (trailingReasoningAnswer.ts).
+                const needsStoppedMark = source.role === 'assistant' && target.metadata?.stopped !== true;
+                if (!stoppedParts && !needsStoppedMark) continue;
+                if (needsStoppedMark) databaseService.updateMessageMetadata(target.id, { stopped: true });
+                const result = stoppedParts
+                    ? databaseService.updateMessageContent(target.id, { ...source, parts: stoppedParts } as any)
+                    : databaseService.getMessageById(target.id);
                 if (result) {
                     const resultForBroadcast = this.extractAndPersistImages(result);
                     this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(resultForBroadcast));
@@ -23248,10 +23253,13 @@ Never:
                                 this.markPartsStopped(latestStreamedMessage.parts as UIPart[] | undefined, 'Generation stopped') ??
                                 (latestStreamedMessage.parts as UIPart[]);
                             const settled = { ...latestStreamedMessage, parts: settledParts } as UIMessage;
-                            const [persisted] = databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(settled)), {
+                            const [inserted] = databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(settled)), {
                                 ...insertOptions,
                                 skipFtsIndex: true,
                             });
+                            // Same stop mark as stopGeneration's settle: this row's
+                            // trailing reasoning is cut-off thinking, not an answer.
+                            const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, { stopped: true }) ?? inserted) : inserted;
                             if (persisted) {
                                 this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
                             }
