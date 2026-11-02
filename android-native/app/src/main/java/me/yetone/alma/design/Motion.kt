@@ -139,7 +139,7 @@ fun Modifier.glassSource(): Modifier = composed {
 /**
  * Dark glass inside a sheet, where there is nothing to blur. Measured on
  * iOS 26: at the large detent it lifts the sheet's colour, (33,37,43) to
- * (37,42,50) and (40,44,52) to (42,47,57), with a top rim; at the floating
+ * (37,42,50) and (40,44,52) to (42,47,57), with a full 1pt rim; at the floating
  * medium detent it is a flat (31,33,37) with no rim.
  */
 data class SheetGlass(
@@ -180,7 +180,9 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     if (sheet != null) {
         val fill = if (sheet.flat) Color(0xFF1F2125) else androidx.compose.ui.graphics.lerp(sheet.background, Color(0xFF303744), 0.28f)
         return@composed this.clip(shape).background(fill).then(
-            if (!sheet.flat) Modifier.border(1.dp, Brush.verticalGradient(0f to Color(0xFF414E5E), 0.12f to Color.Transparent), shape)
+            // A full 1pt rim: measured on the Settings sheet's Done, peaking
+            // (69,81,100) top, (65,78,94) bottom, (64,75,93) at the sides.
+            if (!sheet.flat) Modifier.border(1.dp, Color(0xFF434F60), shape)
             else Modifier,
         )
     }
