@@ -264,7 +264,10 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                                     .padding(horizontal = Theme.Spacing.gutter)
-                                    .padding(top = 12.dp, bottom = 12.dp + iosBottomInset),
+                                    // `.padding(.vertical, 12)` under a bar whose scroll
+                                    // inset ends 4.5pt lower than ours (measured: the
+                                    // first heading 90.7pt under the sheet's top edge).
+                                    .padding(top = 16.5.dp, bottom = 12.dp + iosBottomInset),
                             ) { MarkdownText(c.content) }
                         } else {
                             SourceView(c.content, c.language, c.truncated)

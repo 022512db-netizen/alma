@@ -713,6 +713,7 @@ fun ChatView(app: AppModel, model: ThreadModel) {
             ) { ComposerView(model) }
 
             NavBar(
+                principal = true,
                 title = {
                     // ChatGPT-style: the title is the model switch; hold for the chat itself.
                     Box {

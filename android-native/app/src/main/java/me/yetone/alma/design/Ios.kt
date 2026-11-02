@@ -341,6 +341,10 @@ fun NavBar(
     /** `.scrollEdgeEffectStyle(.hard, for: .top)` (chat, agent conversation):
      *  a firm line at the bar's bottom instead of a fade. */
     hardEdge: Boolean = false,
+    /** A `ToolbarItem(placement: .principal)` title (chat, agent pane): off
+     *  centre it sits in the middle of the room between the sides. A plain
+     *  `navigationTitle` sits flush after the back button instead. */
+    principal: Boolean = false,
 ) {
     val bar = @Composable { m: Modifier ->
         Box(
@@ -353,6 +357,7 @@ fun NavBar(
                 leading = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = leading) } },
                 title = { Box { title?.invoke() } },
                 trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
+                principal = principal,
             )
         }
     }
@@ -441,7 +446,7 @@ private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float, base: Color):
  * ellipsis before the trailing group).
  */
 @Composable
-private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit) {
+private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean) {
     androidx.compose.ui.layout.Layout(
         contents = listOf(leading, title, trailing),
         modifier = Modifier.fillMaxSize(),
@@ -463,10 +468,12 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         layout(w, h) {
             l.place(0, (h - l.height) / 2)
             r.place(w - r.width, (h - r.height) / 2)
-            // Off-centre it sits in the middle of the room between the sides
-            // (measured in a chat: centre at (back + group) / 2), which is
-            // flush after the back button only once it truncates.
-            t.place(if (centred) (w - t.width) / 2 else lw + (room - t.width) / 2, (h - t.height) / 2)
+            // Off-centre a principal item sits in the middle of the room
+            // between the sides (measured in a chat: centre at (back +
+            // group) / 2); a plain title sits flush after the back button
+            // (measured: a file preview's name beside its three actions).
+            val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; else -> lw }
+            t.place(x, (h - t.height) / 2)
         }
     }
 }

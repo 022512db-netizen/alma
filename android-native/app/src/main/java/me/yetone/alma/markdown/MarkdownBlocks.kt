@@ -473,8 +473,10 @@ private fun MdList(list: Node, ordered: Boolean, start: Int, ctx: MdCtx) {
 private fun MdListItem(item: ListItem, ordered: Boolean, number: Int, ctx: MdCtx) {
     val task = item.firstChild as? TaskListItemMarker
     Row {
-        // MarkdownUI's marker column: 1.5em wide, trailing-aligned, on the first baseline.
-        Box(Modifier.widthIn(min = 25.5.dp).padding(end = 6.dp), contentAlignment = Alignment.TopEnd) {
+        // MarkdownUI's marker column: 1.5em wide, trailing-aligned, on the
+        // first baseline, then 0.5em to the text (measured: bullet ends 25pt
+        // in, text starts 35pt in). The width includes the gap.
+        Box(Modifier.widthIn(min = 34.dp).padding(end = 8.5.dp), contentAlignment = Alignment.TopEnd) {
             when {
                 task != null -> Box(Modifier.padding(top = 1.5.dp)) {
                     Sym(if (task.isChecked) "checkmark.square.fill" else "square", 17.dp, if (task.isChecked) Theme.accent else Sys.secondaryLabel)

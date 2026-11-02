@@ -167,6 +167,7 @@ fun AgentPaneView(paneID: String) {
                 }
             }
             NavBar(
+                principal = true,
                 title = {
                     // Centred between the back button and the two on the
                     // right, and no wider than the room between them (150).

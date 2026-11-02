@@ -237,6 +237,7 @@ internal fun compactionTokens(n: Int): String {
 private fun CompactionSummarySheet(summary: String, detail: String, onDismiss: () -> Unit) {
     IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
         NavBar(
+            principal = true,
             title = {
                 if (detail.isNotEmpty()) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
