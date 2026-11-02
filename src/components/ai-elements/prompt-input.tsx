@@ -52,66 +52,47 @@ import {
 import { getLocalFilePath } from '@/lib/localFilePath';
 import { openFileReferenceLive } from '@/lib/fileReference';
 import { exceedsAttachmentLimit } from './attachment-size';
+import { planImageSlices } from './image-slices';
 import { useFavoriteModels } from '@/hooks/useFavoriteModels';
 import { pickFavoriteModels } from '@/lib/modelUtils';
 
 /**
- * Compress an image File via canvas (max 1024x1024, JPEG q=0.8) and upload the
- * resulting binary to the local gallery_cache via /api/attachments/image. Returns
- * the HTTP URL the renderer can drop straight into FileUIPart.url. We deliberately
- * skip canvas.toDataURL so a multi-MB base64 string is never created on the
+ * Compress an image File via canvas (JPEG q=0.8; see planImageSlices for the
+ * size, and for why a long image becomes several slices) and upload each
+ * resulting binary to the local gallery_cache via /api/attachments/image.
+ * Returns, in order, the HTTP URL the renderer can drop straight into
+ * FileUIPart.url and the File to attach it as. We deliberately skip
+ * canvas.toDataURL so a multi-MB base64 string is never created on the
  * renderer side — it was the dominant source of jank in image-heavy threads.
  */
-const compressAndUploadImage = (file: File, maxWidth = 1024, maxHeight = 1024, quality = 0.8): Promise<string> => {
-    return new Promise((resolve, reject) => {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        const img = new Image();
-        const objectUrl = URL.createObjectURL(file);
-
-        img.onload = () => {
-            try {
-                let { width, height } = img;
-                if (width > maxWidth) {
-                    height = (height * maxWidth) / width;
-                    width = maxWidth;
-                }
-                if (height > maxHeight) {
-                    width = (width * maxHeight) / height;
-                    height = maxHeight;
-                }
-                canvas.width = width;
-                canvas.height = height;
-                ctx?.drawImage(img, 0, 0, width, height);
-
-                canvas.toBlob(
-                    async blob => {
-                        URL.revokeObjectURL(objectUrl);
-                        if (!blob) {
-                            reject(new Error('canvas.toBlob returned null'));
-                            return;
-                        }
-                        try {
-                            const { url } = await apiClient.uploadAttachmentImage(blob);
-                            resolve(url);
-                        } catch (err) {
-                            reject(err);
-                        }
-                    },
-                    'image/jpeg',
-                    quality
-                );
-            } catch (err) {
-                URL.revokeObjectURL(objectUrl);
-                reject(err);
-            }
-        };
-        img.onerror = () => {
-            URL.revokeObjectURL(objectUrl);
-            reject(new Error('Failed to load image for compression'));
-        };
-        img.src = objectUrl;
-    });
+const compressAndUploadImage = async (file: File, quality = 0.8): Promise<{ url: string; file: File }[]> => {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error('Failed to load image for compression'));
+            image.src = objectUrl;
+        });
+        const slices = planImageSlices(img.naturalWidth || img.width, img.naturalHeight || img.height);
+        if (slices.length === 0) throw new Error('Image has no size');
+        const base = file.name.replace(/\.[^.]+$/, '') || 'image';
+        const out: { url: string; file: File }[] = [];
+        for (const [i, slice] of slices.entries()) {
+            const canvas = document.createElement('canvas');
+            canvas.width = slice.width;
+            canvas.height = slice.height;
+            canvas.getContext('2d')?.drawImage(img, slice.sx, slice.sy, slice.sw, slice.sh, 0, 0, slice.width, slice.height);
+            const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+            if (!blob) throw new Error('canvas.toBlob returned null');
+            const { url } = await apiClient.uploadAttachmentImage(blob);
+            // One slice keeps the original File; a long image's parts are named in order.
+            out.push({ url, file: slices.length === 1 ? file : new File([blob], `${base} (${i + 1} of ${slices.length}).jpg`, { type: 'image/jpeg' }) });
+        }
+        return out;
+    } finally {
+        URL.revokeObjectURL(objectUrl);
+    }
 };
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement> & {
@@ -140,8 +121,7 @@ export const PromptInput = ({ className, onFileDrop, accept: _accept = '*/*', ma
                 if (file.type.startsWith('image/')) {
                     // Compress + upload to gallery_cache; we receive back an HTTP URL
                     // and never hold the base64 string in renderer memory.
-                    const url = await compressAndUploadImage(file);
-                    onFileDrop?.(file, url, 'image/jpeg');
+                    for (const part of await compressAndUploadImage(file)) onFileDrop?.(part.file, part.url, 'image/jpeg');
                 } else if (filePath) {
                     // For non-image files with a file path (Electron), only send the filepath
                     onFileDrop?.(file, undefined, mediaType, filePath);
@@ -899,8 +879,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     const file = item.getAsFile();
                     if (file) {
                         try {
-                            const url = await compressAndUploadImage(file);
-                            onImagePaste(file, url);
+                            for (const part of await compressAndUploadImage(file)) onImagePaste(part.file, part.url);
                         } catch (err) {
                             console.error('Failed to upload pasted image:', err);
                         }
@@ -2066,8 +2045,7 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
             if (file.type.startsWith('image/')) {
                 // Compress + upload; the returned URL points at gallery_cache, so
                 // FileUIPart.url is a small HTTP string instead of a multi-MB blob.
-                const uploadedUrl = await compressAndUploadImage(file);
-                onFileSelect?.(file, uploadedUrl, 'image/jpeg');
+                for (const part of await compressAndUploadImage(file)) onFileSelect?.(part.file, part.url, 'image/jpeg');
             } else if (filePath) {
                 // For non-image files with a file path (Electron), only send the filepath
                 onFileSelect?.(file, undefined, mediaType, filePath);
