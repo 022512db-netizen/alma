@@ -23,7 +23,7 @@ What relay.alma.now sets on top of the defaults:
 
 - `LOCATION_HINT=apac`: tunnels live in Asia-Pacific, near the phones.
 - `RELAY_TOKEN_SECRET`: the community-account gate (below).
-- APNs and TURN, for phone notifications and the live browser view.
+- APNs, FCM and TURN, for iPhone and Android notifications and the live browser view.
 
 ## Community-account gate
 
