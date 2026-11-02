@@ -254,17 +254,34 @@ enum TopChrome {
         let middle = inset.left + (window.bounds.width - inset.left - inset.right) / 2
         // Centred under the title where there is one; the title is placed
         // between the bar's items, not at the middle of the window.
-        return (max(0, f.maxY - inset.top), title.map { ($0.midX - middle).rounded() } ?? 0)
+        // Never far from the middle: the note is wide and must stay on screen.
+        let limit = window.bounds.width / 8
+        return (max(0, f.maxY - inset.top), title.map { min(limit, max(-limit, ($0.midX - middle).rounded())) } ?? 0)
     }
 
+    /// The title's frame, or nil when none is found. Only a label near the
+    /// bar's middle counts, and never one inside a bar button: a SwiftUI
+    /// title is not a UILabel, and the first label in the bar was then a
+    /// button's, which sent the note off the left edge.
     private static func titleFrame(in bar: UINavigationBar, window: UIWindow) -> CGRect? {
-        func find(_ v: UIView) -> UIView? {
-            if !v.isHidden, v.bounds.width > 0,
-               v is UILabel || String(describing: type(of: v)).contains("TitleControl") { return v }
-            for s in v.subviews { if let hit = find(s) { return hit } }
-            return nil
+        let barFrame = bar.convert(bar.bounds, to: window)
+        var best: CGRect?
+        func walk(_ v: UIView) {
+            guard !v.isHidden, v.alpha > 0.01 else { return }
+            if v is UIControl, !String(describing: type(of: v)).contains("TitleControl") { return }
+            if v.bounds.width > 0,
+               v is UILabel || String(describing: type(of: v)).contains("TitleControl") {
+                let f = v.convert(v.bounds, to: window)
+                if abs(f.midX - barFrame.midX) < barFrame.width / 6,
+                   abs(f.midX - barFrame.midX) < abs((best?.midX ?? .infinity) - barFrame.midX) {
+                    best = f
+                }
+                return
+            }
+            v.subviews.forEach(walk)
         }
-        return find(bar).map { $0.convert($0.bounds, to: window) }
+        walk(bar)
+        return best
     }
 }
 
