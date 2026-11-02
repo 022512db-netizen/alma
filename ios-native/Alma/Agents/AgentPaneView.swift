@@ -99,8 +99,12 @@ struct AgentPaneView: View {
                     if toggles {
                         ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
                     }
+                    // An iPhone Duo's inner display has no status bar row:
+                    // the clock and icons share the bar's row, and with every
+                    // tool out too the title found no room and was dropped.
+                    // There they wait under More, as on a phone.
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        tools(agents, pane, roomy: sizeClass == .regular)
+                        tools(agents, pane, roomy: sizeClass == .regular && !OrientationLock.isDuo)
                     }
                 }
             }
@@ -261,7 +265,7 @@ extension AgentPaneView {
         // the gap between them. With the bar along the side (iPhone Duo)
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
-        .frame(maxWidth: rail ? 560 : sizeClass == .regular ? 320 : 150)
+        .frame(maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 240 : 320) : 150)
     }
 }
 
