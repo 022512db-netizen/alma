@@ -767,6 +767,7 @@ fun ChatView(app: AppModel, model: ThreadModel) {
                     }
                 },
                 scrollEdge = Theme.Surface.background,
+                hardEdge = true,
             )
         }
 

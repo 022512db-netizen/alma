@@ -337,6 +337,9 @@ fun NavBar(
     background: Color? = null,
     /** The page colour content washes out to under the bar (iOS 26 scroll edge). */
     scrollEdge: Color? = null,
+    /** `.scrollEdgeEffectStyle(.hard, for: .top)` (chat, agent conversation):
+     *  a firm line at the bar's bottom instead of a fade. */
+    hardEdge: Boolean = false,
 ) {
     val bar = @Composable { m: Modifier ->
         Box(
@@ -369,6 +372,20 @@ fun NavBar(
         }
         val spill = with(d) { NAV_EDGE_SPILL.toPx() }
         val h = barPx + spill
+        if (hardEdge) {
+            // iOS's hard edge, measured in a chat and an agent pane: a cut
+            // 22.6pt under the buttons' centre (4.4 above a 54pt bar's
+            // bottom), with what scrolls above it blurred and showing at
+            // ~30% through the wash rather than hidden.
+            val cut = barPx - with(d) { 4.4.dp.toPx() }
+            Box(
+                Modifier.fillMaxWidth().height(with(d) { cut.toDp() })
+                    .navEdgeBlur(1f, cut)
+                    .drawBehind { drawRect(scrollEdge.copy(alpha = 0.68f)) },
+            )
+            bar(Modifier.fillMaxWidth())
+            return@Box
+        }
         fun at(dp: Float) = (barPx + with(d) { dp.dp.toPx() }) / h
         val blurEnd = at(-4f)
         Box(
