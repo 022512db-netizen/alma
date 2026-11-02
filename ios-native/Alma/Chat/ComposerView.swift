@@ -21,6 +21,8 @@ struct ComposerView: View {
     @State private var attachError: String?
     @State private var dropTargeted = false
     @FocusState private var focused: Bool
+    /// A hardware Return just ran: a lost focus until then is put back.
+    @State private var holdFocusUntil = Date.distantPast
 
     // `/` and `@` (see ComposerPickers.swift)
     @State private var trigger: ComposerTrigger?
@@ -129,6 +131,10 @@ struct ComposerView: View {
                     // and the cursor were gone.
                     .onKeyPress(.return, phases: .down) { press in
                         guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
+                        // iPadOS 27 ends editing a beat after the commit
+                        // (pseudoyu: the word lands, the cursor doesn't);
+                        // FocusState hears of it and takes it back.
+                        holdFocusUntil = Date().addingTimeInterval(0.6)
                         if TextComposition.isComposing {
                             TextComposition.commitComposition()
                             return .handled
@@ -213,6 +219,9 @@ struct ComposerView: View {
                 text = plain
                 focused = true
             }
+        }
+        .onChange(of: focused) { _, now in
+            if !now, Date() < holdFocusUntil { focused = true }
         }
         #if DEBUG
         .onChange(of: focused) { _, now in NotificationCenter.default.post(name: .almaDevComposerFocus, object: now) }
@@ -711,7 +720,7 @@ struct CameraPicker: UIViewControllerRepresentable {
             // Typed back over itself, so the bound text hears of the word.
             input.replace(range, withText: word)
         }
-        DispatchQueue.main.async { if !field.isFirstResponder { field.becomeFirstResponder() } }
+        refocus(field)
     }
 
     /// Break the line at the cursor.
@@ -721,7 +730,18 @@ struct CameraPicker: UIViewControllerRepresentable {
     /// key press is handled; put the cursor back once it has.
     static func keepEditing() {
         guard let field = firstResponder else { return }
-        DispatchQueue.main.async { if !field.isFirstResponder { field.becomeFirstResponder() } }
+        refocus(field)
+    }
+
+    /// The field may let go on the next turn of the run loop or a little
+    /// later (the input method finishing its own Return); look again over
+    /// the next few tenths of a second.
+    private static func refocus(_ field: UIResponder) {
+        for delay in [0.0, 0.05, 0.15, 0.3, 0.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if (field as? UIView)?.window != nil, !field.isFirstResponder { field.becomeFirstResponder() }
+            }
+        }
     }
 
     fileprivate static func report(_ responder: UIResponder) { found = responder }
