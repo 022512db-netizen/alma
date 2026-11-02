@@ -172,8 +172,10 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
                         // `.font(.footnote.monospaced())`, truncating at the head. iOS allows
                         // two lines; Compose only head-truncates a single line.
                         T(
-                            display(l.path, l.home), IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Sys.secondaryLabel,
-                            Modifier.padding(start = 32.dp, end = 32.dp, top = 8.5.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.StartEllipsis,
+                            // A section header's colour (measured (219,222,227) dark), its
+                            // glyphs 18.6pt above the card.
+                            display(l.path, l.home), IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Theme.Text.primary,
+                            Modifier.padding(start = 32.dp, end = 32.dp, top = 6.5.dp, bottom = 10.dp), maxLines = 1, overflow = TextOverflow.StartEllipsis,
                         )
                         IosSection(footer = if (l.truncated) "Only the first ${l.entries.size} folders are shown." else null) {
                             if (l.entries.isEmpty()) {
