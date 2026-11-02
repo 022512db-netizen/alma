@@ -5002,6 +5002,18 @@
             "recap": "Recap",
             "teammateMessage": "Message from @{{name}}",
             "thinking": "Thinking",
+            "event": {
+                "command": "Background command",
+                "agent": "Agent",
+                "monitor": "Monitor",
+                "task": "Task",
+                "completed": "completed",
+                "finished": "finished",
+                "exit": "exited with code {{code}}",
+                "failed": "failed",
+                "waiting": "waiting on its background work",
+                "stopped": "stopped"
+            },
             "toBottom": "Scroll to bottom"
         },
         "composer": {

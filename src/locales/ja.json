@@ -4867,6 +4867,18 @@
             "recap": "振り返り",
             "teammateMessage": "@{{name}} からのメッセージ",
             "thinking": "思考",
+            "event": {
+                "command": "バックグラウンドコマンド",
+                "agent": "エージェント",
+                "monitor": "モニター",
+                "task": "タスク",
+                "completed": "完了",
+                "finished": "完了",
+                "exit": "終了コード {{code}}",
+                "failed": "失敗",
+                "waiting": "自身のバックグラウンド処理を待機中",
+                "stopped": "停止"
+            },
             "toBottom": "一番下へ"
         },
         "composer": {

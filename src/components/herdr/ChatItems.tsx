@@ -12,10 +12,12 @@ import {
     CircleCheck,
     CircleDot,
     Clock,
+    Dot,
     FilePen,
     FileText,
     History,
     Globe,
+    Hourglass,
     ListChecks,
     Loader2,
     MessageSquare,
@@ -23,9 +25,11 @@ import {
     Pencil,
     Puzzle,
     Search,
+    Square,
     SquareTerminal,
     Users,
     Wrench,
+    X,
     type LucideIcon,
 } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
@@ -39,7 +43,18 @@ import { cn } from '@/lib/utils';
 import { splitLinks } from '@/lib/linkLabel';
 import { AnnotateContext } from '@/lib/herdr/annotate';
 import type { HerdrBackend } from '@/lib/herdr/backend';
-import { firstString, imagePathsIn, mediaPath, parseChatPage, type HerdrChatItem, type HerdrQueuedMessage, type HerdrToolCall } from '@/lib/herdr/models';
+import {
+    firstString,
+    imagePathsIn,
+    mediaPath,
+    noticeEvent,
+    parseChatPage,
+    type HerdrChatItem,
+    type HerdrQueuedMessage,
+    type HerdrToolCall,
+    type NoticeEvent,
+    type NoticeEventState,
+} from '@/lib/herdr/models';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -169,20 +184,93 @@ function ThinkingView({ text }: { text: string }) {
     );
 }
 
-function NoticeView({ text }: { text: string }) {
+/**
+ * Something the chat notes in passing. Word of work the agent set going
+ * (`Agent "w36" finished`) is an event line with its state, opening to what
+ * the job printed; a short note such as "Interrupted" divides the chat; a
+ * long one is set off at the side, folded past four lines.
+ */
+function NoticeView({ text, tool }: { text: string; tool: HerdrToolCall | null }) {
     const [open, setOpen] = useState(false);
-    // The clamp sits on the inner span: on the padded box it clips at the
+    const body = text.trim();
+    const event = noticeEvent(body);
+    if (event) return <NoticeEventView event={event} tool={tool} />;
+    if (body.length <= 80 && !body.includes('\n')) {
+        return (
+            <div className="flex items-center gap-3 py-0.5 text-[11.5px] text-muted-foreground/80">
+                <span className="h-px flex-1 bg-gradient-to-r from-transparent to-border" />
+                <span className="max-w-[70%] select-text truncate">{body}</span>
+                <span className="h-px flex-1 bg-gradient-to-l from-transparent to-border" />
+            </div>
+        );
+    }
+    // The clamp sits on the inner span: on a padded box it clips at the
     // padding edge, so half of the fifth line shows under the ellipsis.
     return (
-        <div className="flex justify-center">
+        <button
+            type="button"
+            onClick={() => setOpen(o => !o)}
+            aria-expanded={open}
+            className="w-full cursor-default border-l-2 border-border/80 pl-3 text-left text-[12.5px] leading-relaxed text-muted-foreground"
+        >
+            <span className={cn('select-text whitespace-pre-wrap break-words', !open && 'line-clamp-4')}>{body}</span>
+        </button>
+    );
+}
+
+const EVENT_MARK: Record<NoticeEventState, { Icon: LucideIcon; tone: string }> = {
+    done: { Icon: Check, tone: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400' },
+    failed: { Icon: X, tone: 'bg-destructive/12 text-destructive' },
+    waiting: { Icon: Hourglass, tone: 'bg-amber-500/12 text-amber-600 dark:text-amber-400' },
+    stopped: { Icon: Square, tone: 'bg-muted text-muted-foreground' },
+    other: { Icon: Dot, tone: 'bg-muted text-muted-foreground' },
+};
+
+function NoticeEventView({ event, tool }: { event: NoticeEvent; tool: HerdrToolCall | null }) {
+    const { t } = useI18n();
+    const [open, setOpen] = useState(false);
+    const { Icon, tone } = EVENT_MARK[event.state];
+    const opens = !!tool && (!!tool.result || Object.keys(tool.input).length > 0);
+    let state: string;
+    if (event.state === 'failed' && event.exitCode !== null) state = t('herdr.chat.event.exit', { code: event.exitCode });
+    else if (event.state === 'done') state = t(event.subject === 'command' ? 'herdr.chat.event.completed' : 'herdr.chat.event.finished');
+    else if (event.state === 'other') state = event.rest;
+    else state = t(`herdr.chat.event.${event.state}`);
+    return (
+        <div className="flex min-w-0 flex-col">
             <button
                 type="button"
-                onClick={() => setOpen(o => !o)}
-                aria-expanded={open}
-                className="max-w-[80%] cursor-default rounded-lg bg-muted/60 px-2.5 py-1.5 text-center text-[11.5px] text-muted-foreground"
+                onClick={() => opens && setOpen(o => !o)}
+                aria-expanded={opens ? open : undefined}
+                className={cn('group flex w-fit max-w-full min-w-0 items-center gap-2 py-0.5 text-left text-[12.5px]', !opens && 'cursor-default')}
             >
-                <span className={cn('select-text whitespace-pre-wrap break-words', !open && 'line-clamp-4')}>{text.trim()}</span>
+                <span className={cn('grid size-4 shrink-0 place-items-center rounded-full', tone)}>
+                    <Icon
+                        className={event.state === 'other' ? 'size-4' : 'size-2.5'}
+                        strokeWidth={event.state === 'stopped' ? 0 : 3}
+                        fill={event.state === 'stopped' ? 'currentColor' : 'none'}
+                    />
+                </span>
+                <span className="shrink-0 text-muted-foreground">{t(`herdr.chat.event.${event.subject}`)}</span>
+                <span className="min-w-0 select-text truncate font-medium text-foreground/85">{event.name}</span>
+                <span className={cn('shrink-0', event.state === 'failed' ? 'text-destructive/90' : 'text-muted-foreground/80')}>{state}</span>
+                {opens && (
+                    <ChevronRight
+                        className={cn(
+                            'size-3 shrink-0 text-muted-foreground/50 transition-[transform,color] duration-200 ease-out group-hover:text-muted-foreground',
+                            open && 'rotate-90'
+                        )}
+                        strokeWidth={2.5}
+                    />
+                )}
             </button>
+            {tool && (
+                <Reveal open={open} className="pt-1.5 pl-6">
+                    <div className="rounded-[10px] border border-border/70 bg-muted/35 p-3">
+                        <ToolDetail tool={tool} />
+                    </div>
+                </Reveal>
+            )}
         </div>
     );
 }
@@ -436,7 +524,7 @@ export const ChatItemView = memo(function ChatItemView({
         case 'notice':
             if (item.command === 'input') return <CommandBubble text={item.text ?? ''} onTerminal={item.onTerminal} onShowScreen={onShowScreen} />;
             if (item.command === 'output') return <CommandOutput text={item.text ?? ''} />;
-            return <NoticeView text={item.text ?? ''} />;
+            return <NoticeView text={item.text ?? ''} tool={item.tool} />;
         case 'recap':
             return <RecapView text={item.text ?? ''} />;
         case 'teammate':

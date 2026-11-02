@@ -503,6 +503,45 @@ export function mediaPath(ref: string): string {
     return `/api/herdr/file?path=${encodeURIComponent(ref)}`;
 }
 
+export type NoticeEventState = 'done' | 'failed' | 'waiting' | 'stopped' | 'other';
+
+/** A notice Claude Code writes about work it set going: `Agent "w36" finished`, `Background command "e2e" completed (exit code 0)`. */
+export interface NoticeEvent {
+    subject: 'command' | 'agent' | 'monitor' | 'task';
+    name: string;
+    state: NoticeEventState;
+    /** A command's exit code, when the notice gives one. */
+    exitCode: number | null;
+    /** What the notice said after the name, for a state it doesn't name in a word we know. */
+    rest: string;
+}
+
+const NOTICE_SUBJECTS: Record<string, NoticeEvent['subject']> = {
+    'background command': 'command',
+    command: 'command',
+    agent: 'agent',
+    subagent: 'agent',
+    monitor: 'monitor',
+    task: 'task',
+    'background task': 'task',
+    workflow: 'task',
+};
+
+export function noticeEvent(text: string): NoticeEvent | null {
+    const m = /^\s*(background command|background task|command|subagent|agent|monitor|task|workflow)\s+"([^"\n]+)"\s+([^\n]+?)\s*$/i.exec(text);
+    if (!m) return null;
+    const rest = m[3].replace(/\.$/, '');
+    const code = /exit code (-?\d+)/i.exec(rest);
+    const exitCode = code ? Number(code[1]) : null;
+    let state: NoticeEventState = 'other';
+    if (exitCode !== null) state = exitCode === 0 ? 'done' : 'failed';
+    else if (/\b(fail|error|crash)/i.test(rest)) state = 'failed';
+    else if (/\bwaiting\b/i.test(rest)) state = 'waiting';
+    else if (/\b(stopped|killed|cancel+ed|interrupted|timed out)\b/i.test(rest)) state = 'stopped';
+    else if (/^(has )?(finished|completed|succeeded|done)\b/i.test(rest)) state = 'done';
+    return { subject: NOTICE_SUBJECTS[m[1].toLowerCase()], name: m[2].trim(), state, exitCode, rest };
+}
+
 /**
  * Absolute image paths mentioned in a piece of text, for showing screenshots an agent talks about.
  * A path may follow any punctuation ("全开：/tmp/a.png") but not a word or another path, and "//"

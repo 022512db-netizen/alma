@@ -1,7 +1,17 @@
 // A pane's latest turn, as the sidebar shows it under the tab's title.
 
 import { describe, expect, it } from 'vitest';
-import { claudeLocalCommand, commandCount, imagePathsIn, latestTask, parseChatItem, parseSnapshot, withCommandEchoes, type HerdrPane } from './models';
+import {
+    claudeLocalCommand,
+    commandCount,
+    imagePathsIn,
+    latestTask,
+    noticeEvent,
+    parseChatItem,
+    parseSnapshot,
+    withCommandEchoes,
+    type HerdrPane,
+} from './models';
 
 const snapshot = (extra: Record<string, unknown>) =>
     parseSnapshot({
@@ -86,5 +96,31 @@ describe('slash commands Claude Code runs itself (Discord: lazyeo)', () => {
         expect(commandCount([item('x', 'user', '/statusline on')], [], 'status')).toBe(0);
         // Sent into an empty chat, it leads.
         expect(withCommandEchoes([], [], [{ ...echo, afterID: null }]).map(i => i.id)).toEqual(['local-command:1']);
+    });
+});
+
+describe('noticeEvent', () => {
+    it('reads what Claude Code says about the work it set going', () => {
+        expect(noticeEvent('Background command "Run e2e for the fixes on mac1" completed (exit code 0)')).toMatchObject({
+            subject: 'command',
+            name: 'Run e2e for the fixes on mac1',
+            state: 'done',
+            exitCode: 0,
+        });
+        expect(noticeEvent('Background command "vet" failed with exit code 2')).toMatchObject({ state: 'failed', exitCode: 2 });
+        expect(noticeEvent('Agent "w36 task card sticky + tools" finished')).toMatchObject({
+            subject: 'agent',
+            name: 'w36 task card sticky + tools',
+            state: 'done',
+        });
+        expect(noticeEvent('Agent "w38 launch reveal + palette" is waiting on its own background work')).toMatchObject({ state: 'waiting' });
+        expect(noticeEvent('Agent "w40" was stopped')).toMatchObject({ state: 'stopped' });
+        expect(noticeEvent('Monitor "deploy" fired: build green')).toMatchObject({ subject: 'monitor', state: 'other', rest: 'fired: build green' });
+    });
+
+    it('leaves other notices alone', () => {
+        expect(noticeEvent('Interrupted')).toBeNull();
+        expect(noticeEvent('Context compacted')).toBeNull();
+        expect(noticeEvent('Agent "a" finished\nand more')).toBeNull();
     });
 });

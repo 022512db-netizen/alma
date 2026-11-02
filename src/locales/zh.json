@@ -4985,6 +4985,18 @@
             "recap": "回顾",
             "teammateMessage": "来自 @{{name}} 的消息",
             "thinking": "思考",
+            "event": {
+                "command": "后台命令",
+                "agent": "子代理",
+                "monitor": "监视器",
+                "task": "任务",
+                "completed": "已完成",
+                "finished": "已完成",
+                "exit": "退出码 {{code}}",
+                "failed": "失败",
+                "waiting": "在等它自己的后台任务",
+                "stopped": "已停止"
+            },
             "toBottom": "滚动到底部"
         },
         "composer": {
