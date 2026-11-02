@@ -152,7 +152,7 @@ private fun SettingsRoot(
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
             Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
-                .padding(top = 11.dp + 54.dp + 8.dp).iosBottomSafeArea(),
+                .padding(top = 11.dp + 54.dp + 5.7.dp).iosBottomSafeArea(),
         ) {
             IosSection(
                 header = if (pairings.size > 1) "Your Devices" else "Your Device",

@@ -550,7 +550,8 @@ fun IosSection(
             // secondaryLabel; 16pt pitch, and the next header follows closer.
             T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
         }
-        Spacer(Modifier.height(if (footer != null) 7.5.dp else 20.dp))
+        // Measured in Settings: card to card is 58pt across a header on iOS 26.
+        Spacer(Modifier.height(if (footer != null) 7.5.dp else 18.2.dp))
     }
 }
 
