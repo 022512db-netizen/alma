@@ -380,13 +380,15 @@ export function ChatView({
                                 >
                                     <Button
                                         type="button"
-                                        variant="outline"
+                                        variant="ghost"
                                         size="icon-sm"
                                         onClick={toBottom}
                                         aria-label={t('herdr.chat.toBottom')}
-                                        className="rounded-full bg-background shadow-md transition-transform duration-150 ease-out active:scale-[0.92]"
+                                        // Opaque glass: the outline variant's dark fill is see-through, so the
+                                        // transcript showed through it and hover turned it accent green.
+                                        className="rounded-full bg-popover/90 text-muted-foreground shadow-[0_2px_10px_rgba(0,0,0,0.12)] ring-1 ring-border/70 backdrop-blur-md transition-[transform,color,background-color] duration-150 ease-out hover:bg-popover hover:text-foreground active:scale-[0.92] dark:bg-muted/90 dark:text-foreground/75 dark:shadow-[0_2px_12px_rgba(0,0,0,0.45)] dark:ring-input/70 dark:hover:bg-muted dark:hover:text-foreground"
                                     >
-                                        <ArrowDown className="size-4" />
+                                        <ArrowDown className="size-[15px]" strokeWidth={2.25} />
                                     </Button>
                                 </motion.div>
                             )}
