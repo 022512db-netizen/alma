@@ -820,53 +820,62 @@ struct StatusAccessory: View {
     }
 }
 
-/// Stars circling a core, the inner ones faster, each trailing an arc.
+/// A drop of ink that buds off droplets and takes them back, each on its
+/// own unhurried rhythm, so it never quite repeats.
 struct AgentWorkingIndicator: View {
     var size: CGFloat = 18
+    /// A fixed moment instead of the clock, for rendering stills.
+    var time: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // radius, angular speed (rad/s) and star radius, in an 18-point box
-    private static let stars: [(r: Double, w: Double, s: Double)] = [
-        (2.2, 3.4, 0.9), (3.6, 2.5, 0.8), (5.0, 1.9, 0.75), (6.4, 1.45, 0.7), (7.6, 1.15, 0.6),
+    // phase, drift speed, bud rhythm and size of each droplet; the rhythms
+    // share no common period
+    private static let droplets: [(phase: Double, drift: Double, bud: Double, r: Double)] = [
+        (0.0, 0.37, 0.55, 1.7), (2.3, -0.29, 0.43, 1.35), (4.1, 0.47, 0.71, 1.05),
     ]
 
     var body: some View {
-        TimelineView(.animation) { context in
-            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * (reduceMotion ? 0.3 : 1)
-            Canvas { ctx, box in Self.draw(&ctx, box, t) }
+        if let time {
+            canvas(time)
+        } else {
+            TimelineView(.animation) { context in
+                canvas(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * (reduceMotion ? 0.35 : 1))
+            }
         }
-        .frame(width: size, height: size)
-        .accessibilityLabel("Working")
+    }
+
+    private func canvas(_ t: Double) -> some View {
+        Canvas { ctx, box in Self.draw(&ctx, box, t) }
+            .frame(width: size, height: size)
+            .accessibilityLabel("Working")
     }
 
     private static func draw(_ ctx: inout GraphicsContext, _ box: CGSize, _ t: Double) {
         let u = box.width / 18
         let c = CGPoint(x: box.width / 2, y: box.height / 2)
-        let trail = GraphicsContext.Shading.color(Theme.Text.secondary)
-        let star = GraphicsContext.Shading.color(Theme.Text.primary)
-        func disc(_ p: CGPoint, _ r: Double) -> Path {
-            Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        func disc(_ x: Double, _ y: Double, _ r: Double) -> Path {
+            Path(ellipseIn: CGRect(x: c.x + (x - r) * u, y: c.y + (y - r) * u, width: 2 * r * u, height: 2 * r * u))
         }
-        for (i, s) in stars.enumerated() {
-            let a = t * s.w + Double(i) * 2.1
-            let tail = 0.9 + 0.25 * Double(i)
-            let n = 14
-            for k in stride(from: n, to: 0, by: -1) {
-                let f = 1 - Double(k) / Double(n)
-                let from = a - tail * Double(k) / Double(n)
-                let to = a - tail * Double(k - 1) / Double(n)
-                var arc = Path()
-                arc.addArc(center: c, radius: s.r * u, startAngle: .radians(from), endAngle: .radians(to), clockwise: false)
-                var g = ctx
-                g.opacity = f * f * 0.9
-                g.stroke(arc, with: trail, style: StrokeStyle(lineWidth: u * s.s * (0.3 + f) * 1.2, lineCap: .butt))
+        // Blur, then cut at half alpha, so nearby discs flow into one
+        // surface; the last soft blur keeps that edge from stepping.
+        ctx.addFilter(.blur(radius: 0.22 * u))
+        ctx.addFilter(.alphaThreshold(min: 0.5, color: Theme.Text.secondary))
+        ctx.addFilter(.blur(radius: 1.0 * u))
+        ctx.drawLayer { layer in
+            let white = GraphicsContext.Shading.color(.white)
+            let mx = 0.8 * sin(0.47 * t), my = 0.7 * sin(0.61 * t + 1)
+            layer.fill(disc(mx, my, 2.6 + 0.25 * sin(0.9 * t)), with: white)
+            for d in droplets {
+                // Lingers at either end: sits inside the drop, then pulls a
+                // neck out, pinches off, drifts, and is drawn back.
+                let s = 0.5 + 0.5 * sin(d.bud * t + d.phase)
+                let out = s * s * (3 - 2 * s)
+                let reach = 1.5 + 4.6 * out * (0.88 + 0.12 * sin(0.29 * t + d.phase))
+                let a = d.phase + d.drift * t + 0.7 * sin(0.37 * t + d.phase)
+                let r = d.r * (1 - 0.2 * out)
+                layer.fill(disc(mx + cos(a) * reach, my + sin(a) * reach, r), with: white)
             }
-            let p = CGPoint(x: c.x + cos(a) * s.r * u, y: c.y + sin(a) * s.r * u)
-            ctx.fill(disc(p, s.s * u), with: star)
         }
-        var core = ctx
-        core.opacity = 0.7
-        core.fill(disc(c, 0.9 * u), with: star)
     }
 }
 
