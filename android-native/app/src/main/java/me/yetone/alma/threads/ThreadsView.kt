@@ -78,7 +78,7 @@ fun ThreadsView(app: AppModel) {
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
-            "settings", "addmac", "voiceinput" -> showSettings = true
+            "settings", "addmac", "voiceinput", "termfont", "scheme", "connlog" -> showSettings = true
             "projectorder" -> reordering = true
             "newproject" -> creatingProject = true
             "agents" -> path.push(AgentRoute.HOME)

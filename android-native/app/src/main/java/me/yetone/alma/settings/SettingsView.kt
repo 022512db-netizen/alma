@@ -68,7 +68,14 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
 
     LaunchedEffect(Unit) { app.refreshNotificationStatus() }
     // Dev: open straight onto Settings → Voice Input.
-    LaunchedEffect(Unit) { if (DevFlags.env("ALMA_DEV_SCREEN") == "voiceinput") path.push(SettingsPage.VOICE) }
+    LaunchedEffect(Unit) {
+        when (DevFlags.env("ALMA_DEV_SCREEN")) {
+            "voiceinput" -> path.push(SettingsPage.VOICE)
+            "termfont" -> path.push(SettingsPage.FONT)
+            "scheme" -> path.push(SettingsPage.SCHEME)
+            "connlog" -> path.push(SettingsPage.LOG)
+        }
+    }
     // Coming back from the system's notification settings.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { PushCenter.refresh() }
 
@@ -340,8 +347,11 @@ private fun SettingsPageScaffold(title: String, content: @Composable ColumnScope
         Column(
             Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
                 .padding(top = 11.dp + 54.dp + 8.dp).iosBottomSafeArea(),
-            content = content,
-        )
+        ) {
+            // A header-less first section sits lower on iOS (measured 32pt), as in VoiceInputSettings.
+            Spacer(Modifier.height(32.dp))
+            content()
+        }
         NavBar(
             title = { NavTitle(title) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
