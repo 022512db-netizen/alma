@@ -106,8 +106,11 @@ private fun DevMessageSurfaces(screen: String) {
             // The Mac path the simulator reads, else the same name pushed to the emulator.
             val text = path?.let { p -> listOf(File(p), File("/data/local/tmp", File(p).name)).firstNotNullOfOrNull { runCatching { it.readText() }.getOrNull() } }
             if (path != null && text != null) {
-                Column(Modifier.fillMaxSize()) {
+                // RootView wraps this in a NavigationStack, whose page paints the system
+                // background (black in dark) over Theme.Surface, and whose inline bar is taller.
+                Column(Modifier.fillMaxSize().background(Sys.systemBackground)) {
                     NavBar(title = { NavTitle(File(path).name) }, modifier = Modifier.statusBarsPadding())
+                    Spacer(Modifier.height(6.dp))
                     SourceView(text, "ini")
                 }
             }

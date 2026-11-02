@@ -57,6 +57,7 @@ import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.BorderedButton
 import me.yetone.alma.design.ContentUnavailable
+import me.yetone.alma.design.UnavailableActionButton
 import me.yetone.alma.design.Disclosure
 import me.yetone.alma.design.FullScreenCover
 import me.yetone.alma.design.IosMenu
@@ -305,7 +306,7 @@ private fun AgentFilePreview(model: AgentFilesModel, path: String) {
                 loading && c == null && img == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
                 err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't open", "doc.questionmark", err) {
-                        BorderedButton("Try Again") { scope.launch { load() } }
+                        UnavailableActionButton("Try Again") { scope.launch { load() } }
                     }
                 }
                 img != null -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

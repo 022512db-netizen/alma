@@ -931,6 +931,18 @@ fun BorderedButton(
     ) { T(text, IosFont.subheadline.medium, label) }
 }
 
+/**
+ * A bare `Button("…")` in ContentUnavailableView's actions: no fill, 15pt, the
+ * view's inherited foreground. Measured on iOS: its cap top sits 38pt below the
+ * description's, 2pt closer than the 20pt actions spacer leaves.
+ */
+@Composable
+fun UnavailableActionButton(text: String, onClick: () -> Unit) {
+    Box(Modifier.offset(y = (-2).dp).pressable { onClick() }) {
+        T(text, IosFont.subheadline.copy(lineHeight = 20.sp), Theme.Text.primary)
+    }
+}
+
 /** `Label(title, systemImage:)`: symbol then text, 8pt apart. */
 @Composable
 fun IosLabel(text: String, symbol: String, style: TextStyle = IosFont.body, color: Color = Color.Unspecified) {
