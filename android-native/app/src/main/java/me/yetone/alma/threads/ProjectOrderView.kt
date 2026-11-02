@@ -49,7 +49,8 @@ fun ProjectOrderView(app: AppModel, onDismiss: () -> Unit) {
             }
             IosSection {
                 IosRow(onClick = if (followsMac) null else ({ Haptics.selection(); app.updatePhoneProjectOrder(null) }), separator = false) {
-                    T("Restore Computer Order", IosFont.body, if (followsMac) Sys.tertiaryLabel else Theme.accent)
+                    // A disabled List button reads secondaryLabel on iOS (measured 140 over white), not tertiary.
+                    T("Restore Computer Order", IosFont.body, if (followsMac) Sys.secondaryLabel else Theme.accent)
                 }
             }
         }
