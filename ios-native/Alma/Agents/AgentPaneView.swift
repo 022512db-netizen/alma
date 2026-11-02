@@ -1712,24 +1712,23 @@ private struct AgentComposer: View {
     /// Claude has taken the command.
     private func settingsMenu(_ settings: HerdrAgentSettings) -> some View {
         Menu {
+            // Toggles, not buttons with a Label on the chosen one: a menu
+            // keeps one checkmark column for toggles, so every name starts
+            // at the same edge whether it is chosen or not.
             Section("Model") {
                 ForEach(HerdrAgentSettings.models, id: \.alias) { m in
-                    Button {
+                    Toggle(settings.family == m.alias ? (settings.modelName ?? m.name) : m.name, isOn: Binding(get: { settings.family == m.alias }, set: { _ in
                         pick("/model \(m.alias)")
                         chat?.assume(model: m.name)
-                    } label: {
-                        if settings.family == m.alias { Label(settings.modelName ?? m.name, systemImage: "checkmark") } else { Text(m.name) }
-                    }
+                    }))
                 }
             }
             Section("Effort") {
                 ForEach(HerdrAgentSettings.efforts, id: \.level) { e in
-                    Button {
+                    Toggle(e.name, isOn: Binding(get: { settings.effort == e.level }, set: { _ in
                         pick("/effort \(e.level)")
                         chat?.assume(effort: e.level)
-                    } label: {
-                        if settings.effort == e.level { Label(e.name, systemImage: "checkmark") } else { Text(e.name) }
-                    }
+                    }))
                 }
             }
             if !settings.known {
