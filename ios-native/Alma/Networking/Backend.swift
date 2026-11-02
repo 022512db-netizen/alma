@@ -43,11 +43,13 @@ extension Backend {
 
 final class DirectBackend: Backend, @unchecked Sendable {
     let base: URL
+    let identity: BackendIdentity?
     private let session: URLSession
     var displayName: String { base.host ?? base.absoluteString }
     var isEncrypted: Bool { base.scheme == "https" }
 
-    init(base: URL) {
+    init(base: URL, identity: BackendIdentity? = nil) {
+        self.identity = identity
         var comps = URLComponents(url: base, resolvingAgainstBaseURL: false)!
         comps.path = comps.path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
         self.base = comps.url ?? base
@@ -61,7 +63,7 @@ final class DirectBackend: Backend, @unchecked Sendable {
     private func makeRequest(_ method: String, _ path: String, headers: [String: String], body: Data?) -> URLRequest {
         var req = URLRequest(url: URL(string: base.absoluteString + path)!)
         req.httpMethod = method
-        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        for (k, v) in identity?.headers(headers) ?? headers { req.setValue(v, forHTTPHeaderField: k) }
         req.httpBody = body
         return req
     }
@@ -71,7 +73,9 @@ final class DirectBackend: Backend, @unchecked Sendable {
         let http = resp as? HTTPURLResponse
         var h: [String: String] = [:]
         for (k, v) in http?.allHeaderFields ?? [:] { h[String(describing: k).lowercased()] = String(describing: v) }
-        return HTTPResponse(status: http?.statusCode ?? 0, headers: h, body: data)
+        let response = HTTPResponse(status: http?.statusCode ?? 0, headers: h, body: data)
+        identity?.inspect(response)
+        return response
     }
 
     func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
@@ -149,23 +153,27 @@ final class DirectSocket: BackendSocket, @unchecked Sendable {
 final class RelayBackend: Backend, @unchecked Sendable {
     let tunnel: RelayTunnel
     let host: String
+    let identity: BackendIdentity?
     var displayName: String { host }
     var isEncrypted: Bool { true }
 
-    init(origin: URL, code: String) {
+    init(origin: URL, code: String, identity: BackendIdentity? = nil) {
+        self.identity = identity
         tunnel = RelayTunnel(origin: origin, code: code)
         host = origin.host ?? origin.absoluteString
     }
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
-        let (head, stream) = try await tunnel.request(method: method, path: path, headers: headers, body: body)
+        let (head, stream) = try await tunnel.request(method: method, path: path, headers: identity?.headers(headers) ?? headers, body: body)
         var data = Data()
         for try await chunk in stream { data.append(chunk) }
-        return HTTPResponse(status: head.status, headers: head.headers, body: data)
+        let response = HTTPResponse(status: head.status, headers: head.headers, body: data)
+        identity?.inspect(response)
+        return response
     }
 
     func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
-        try await tunnel.request(method: method, path: path, headers: headers, body: body)
+        try await tunnel.request(method: method, path: path, headers: identity?.headers(headers) ?? headers, body: body)
     }
 
     func socket(path: String) async throws -> any BackendSocket {

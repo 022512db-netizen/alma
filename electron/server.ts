@@ -76,7 +76,7 @@ import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImage
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
-import { MobilePushService } from './mobile-push';
+import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService } from './mobile-push';
 import { handleHerdrSocket, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
 import { handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
@@ -3185,6 +3185,8 @@ export class APIServer {
     /** Same E2E tunnel as the relay, served on the LAN so a phone on the same Wi-Fi can skip the relay. */
     private lanDirect: LanDirectServer | null = null;
     private mobilePresence: MobileClientPresence;
+    /** Phone WebSockets, closed when a phone is removed so the removed one learns at once. */
+    private phoneSockets = new Set<WebSocket>();
     /** Second tunnel: relay → team host port, so members outside the LAN can join. */
     private teamRelay: MobileRelayClient | null = null;
     private teamRelayAppliedConfig: string | null = null;
@@ -3956,6 +3958,14 @@ export class APIServer {
             if (isPhoneRequest(req.headers)) this.mobilePresence.touch();
             next();
         });
+        // A phone removed in Settings → Remote Access is refused outright; the
+        // app forgets this pairing when it sees `device_revoked`.
+        this.app.use((req, res, next) => {
+            if (mobilePush?.isRevoked(req.headers[MOBILE_DEVICE_HEADER])) {
+                return res.status(403).json({ error: 'device_revoked' });
+            }
+            next();
+        });
         // Privacy-safe latency breadcrumbs for freeze reports. Only the static
         // API family/action and byte counts are retained — never ids, query
         // strings, URLs, request bodies, response bodies, or file names.
@@ -4282,15 +4292,39 @@ export class APIServer {
                     environment: req.body?.environment,
                     deviceName: req.body?.deviceName,
                     appVersion: req.body?.appVersion,
+                    deviceId: req.body?.deviceId ?? req.headers[MOBILE_DEVICE_HEADER],
                 });
                 console.info('[MobilePush] Device registered', { environment: device.environment, appVersion: device.appVersion });
                 res.json({ ok: true, environment: device.environment, pushCapable: this.mobileRelay?.getStatus().state === 'connected' });
             } catch (error) {
+                if (error instanceof MobileDeviceRevokedError) return res.status(403).json({ error: 'device_revoked' });
                 res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
             }
         });
         this.app.delete('/api/mobile/push-devices/:token', (req, res) => {
             res.json({ ok: true, removed: mobilePush?.unregisterDevice(req.params.token) ?? false });
+        });
+        // Settings → Remote Access → remove a paired phone. Only the desktop
+        // itself may do this: a phone reaches this server through the relay or
+        // the LAN with its own headers, and must not unpair another phone.
+        this.app.delete('/api/mobile-relay/phones/:id', (req, res) => {
+            if (isPhoneRequest(req.headers) || req.headers[MOBILE_DEVICE_HEADER]) {
+                return res.status(403).json({ error: 'Only this computer can remove a paired phone' });
+            }
+            if (!mobilePush) return res.status(503).json({ error: 'Push service not ready' });
+            const result = mobilePush.revokePairedPhone(String(req.params.id));
+            if (!result.removed) return res.status(404).json({ error: 'No such phone' });
+            console.info('[MobilePush] Paired phone removed', { revocable: result.revocable });
+            // Drop every phone socket: the others redial in a second, and the
+            // removed one is refused on its next request and forgets us.
+            for (const ws of this.phoneSockets) {
+                try {
+                    ws.close(4001, 'phone removed');
+                } catch {
+                    /* already closing */
+                }
+            }
+            res.json({ ok: true, revocable: result.revocable, status: this.getMobileRelayPublicStatus() });
         });
         this.app.post('/api/mobile-relay/enable', async (req, res) => {
             try {
@@ -15636,6 +15670,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.wss.on('connection', (ws, req) => {
             const url = new URL(req.url || '', `http://${req.headers.host}`);
             const path = url.pathname;
+            if (mobilePush?.isRevoked(req.headers[MOBILE_DEVICE_HEADER])) {
+                ws.close(4403, 'device_revoked');
+                return;
+            }
+            if (isPhoneRequest(req.headers)) {
+                this.phoneSockets.add(ws);
+                ws.once('close', () => this.phoneSockets.delete(ws));
+            }
             if (handleHerdrSocket(ws, url)) return;
             if (handleHerdrRemoteSocket(ws, url)) return;
 
@@ -31902,12 +31944,7 @@ ${result.logs}
     private getPairedPhonesStatus(relay: { activeTunnels: number; lastPhoneActivityAt: number | null }) {
         const now = Date.now();
         const presence = this.mobilePresence.snapshot();
-        const devices = (mobilePush?.listDevices() ?? []).map(d => ({
-            name: d.deviceName ?? null,
-            appVersion: d.appVersion ?? null,
-            platform: d.platform,
-            lastSeenAt: Date.parse(d.updatedAt) || null,
-        }));
+        const devices = mobilePush?.listPairedPhones() ?? [];
         const seen = [presence.lastSeenAt, relay.lastPhoneActivityAt, ...devices.map(d => d.lastSeenAt)].filter(
             (t): t is number => typeof t === 'number' && t > 0
         );

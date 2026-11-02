@@ -74,6 +74,7 @@ export { referencesApiClient } from './referencesApiClient';
 export { threadBriefApiClient } from './threadBriefApiClient';
 export type { ThreadBriefConfig, ThreadBrief, ProjectSuggestion, ProjectDraft, DraftThread } from './threadBriefApiClient';
 export { secretsApiClient, type SecretMeta } from './secretsApiClient';
+export { mobileRelayApiClient } from './mobileRelayApiClient';
 export type {
     ReferenceKindInfo,
     ReferenceRelated,

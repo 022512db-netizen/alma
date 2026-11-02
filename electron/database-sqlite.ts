@@ -1512,6 +1512,35 @@ export class DatabaseService {
                 updated_at TEXT NOT NULL
             )
         `);
+        // Migration: the phone's own stable id. Rows were keyed by APNs token
+        // alone, so a reinstall or a debug/TestFlight switch (new token) left
+        // the old row behind and Settings listed one phone twice. When the
+        // column is first added, merge those legacy duplicates once: rows
+        // under the same name keep only the most recently seen.
+        try {
+            this.sqlite.exec('ALTER TABLE mobile_push_devices ADD COLUMN device_id TEXT');
+            this.sqlite.exec(`
+                DELETE FROM mobile_push_devices
+                WHERE device_name IS NOT NULL
+                  AND EXISTS (
+                    SELECT 1 FROM mobile_push_devices newer
+                    WHERE newer.device_name = mobile_push_devices.device_name
+                      AND newer.platform = mobile_push_devices.platform
+                      AND (newer.updated_at > mobile_push_devices.updated_at
+                        OR (newer.updated_at = mobile_push_devices.updated_at AND newer.token > mobile_push_devices.token))
+                  )
+            `);
+        } catch {}
+        // Phones removed from Settings → Remote Access. `key` is
+        // `device:<id>` (that phone is refused on every request) or
+        // `token:<apns token>` (an old build: its token may not re-register).
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS mobile_revoked_devices (
+                key TEXT PRIMARY KEY,
+                device_name TEXT,
+                revoked_at TEXT NOT NULL
+            )
+        `);
 
         // Computer Use: per-app approval gate. Matches Codex's
         // computer_use_mcp_app_approval_requested flow — the first time
@@ -3433,11 +3462,14 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
         const rows = this.sqlite
-            .prepare('SELECT token, platform, environment, device_name, app_version, created_at, updated_at FROM mobile_push_devices ORDER BY created_at')
+            .prepare(
+                'SELECT token, platform, environment, device_id, device_name, app_version, created_at, updated_at FROM mobile_push_devices ORDER BY created_at'
+            )
             .all() as Array<{
             token: string;
             platform: string;
             environment: string;
+            device_id: string | null;
             device_name: string | null;
             app_version: string | null;
             created_at: string;
@@ -3447,6 +3479,7 @@ export class DatabaseService {
             token: r.token,
             platform: 'ios',
             environment: r.environment === 'development' ? 'development' : 'production',
+            deviceId: r.device_id,
             deviceName: r.device_name,
             appVersion: r.app_version,
             createdAt: r.created_at,
@@ -3460,12 +3493,13 @@ export class DatabaseService {
         }
         this.sqlite
             .prepare(
-                `INSERT INTO mobile_push_devices (token, platform, environment, device_name, app_version, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                `INSERT INTO mobile_push_devices (token, platform, environment, device_id, device_name, app_version, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(token) DO UPDATE SET platform = excluded.platform, environment = excluded.environment,
-                   device_name = excluded.device_name, app_version = excluded.app_version, updated_at = excluded.updated_at`
+                   device_id = excluded.device_id, device_name = excluded.device_name, app_version = excluded.app_version,
+                   created_at = excluded.created_at, updated_at = excluded.updated_at`
             )
-            .run(device.token, device.platform, device.environment, device.deviceName, device.appVersion, device.createdAt, device.updatedAt);
+            .run(device.token, device.platform, device.environment, device.deviceId, device.deviceName, device.appVersion, device.createdAt, device.updatedAt);
     }
 
     deleteMobilePushDevice(token: string): void {
@@ -3473,6 +3507,22 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
         this.sqlite.prepare('DELETE FROM mobile_push_devices WHERE token = ?').run(token);
+    }
+
+    listRevokedMobileDevices(): string[] {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return (this.sqlite.prepare('SELECT key FROM mobile_revoked_devices').all() as Array<{ key: string }>).map(r => r.key);
+    }
+
+    addRevokedMobileDevice(key: string, deviceName: string | null): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.sqlite
+            .prepare('INSERT OR REPLACE INTO mobile_revoked_devices (key, device_name, revoked_at) VALUES (?, ?, ?)')
+            .run(key, deviceName, new Date().toISOString());
     }
 
     setThreadSidebarPin(id: string, slot: number | null): { thread: ChatThread; replacedThreadId: string | null } | undefined {

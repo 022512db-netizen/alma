@@ -181,6 +181,16 @@ final class AppModel {
         }
     }
 
+    /// The Mac removed this phone in its Settings and refuses it now. Forget
+    /// that pairing, and the id it knew us by: scanning its code again
+    /// pairs afresh rather than being refused again.
+    private func removedByMac(_ id: String) {
+        guard let p = pairings.first(where: { $0.id == id }) else { return }
+        Log.app.info("this phone was removed by the Mac; forgetting the pairing")
+        DeviceIdentity.forget(p.link)
+        forget(id)
+    }
+
     /// Everything that belongs to the Mac being left.
     private func resetMacState() {
         pushCapable = nil
@@ -199,9 +209,13 @@ final class AppModel {
     func connect() {
         guard let pairing else { return }
         if backend != nil { return }
+        let pairingId = pairing.id
+        let identity = BackendIdentity(deviceId: DeviceIdentity.id(for: pairing.link)) { [weak self] in
+            Task { @MainActor in self?.removedByMac(pairingId) }
+        }
         let b: any Backend = pairing.link.e2e
-            ? RelayBackend(origin: pairing.link.target, code: pairing.link.code)
-            : DirectBackend(base: pairing.link.target)
+            ? RelayBackend(origin: pairing.link.target, code: pairing.link.code, identity: identity)
+            : DirectBackend(base: pairing.link.target, identity: identity)
         backend = b
         route = nil
         lastRoute = nil
@@ -561,7 +575,8 @@ final class AppModel {
     /// every connection and every token change; the answer says whether a
     /// push can travel at all (relay tunnel, not LAN).
     private func registerPushDevice() {
-        guard let api, let token = pushToken else { return }
+        guard let api, let token = pushToken, let link = pairing?.link else { return }
+        let deviceId = DeviceIdentity.id(for: link)
         pushRegistrationTask?.cancel()
         pushRegistrationTask = Task { [weak self] in
             #if DEBUG
@@ -575,6 +590,7 @@ final class AppModel {
                 "environment": .string(environment),
                 "deviceName": .string(UIDevice.current.name),
                 "appVersion": .string(Bundle.main.versionString),
+                "deviceId": .string(deviceId),
             ])
             do {
                 let r = try await api.backend.post("/api/mobile/push-devices", json: body)

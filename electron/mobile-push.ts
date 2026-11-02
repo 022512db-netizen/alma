@@ -13,6 +13,8 @@
 // relay is best effort: a desktop that is not paired through a relay simply
 // has no way to reach a phone that is asleep, and says so in its status.
 
+import { createHash } from 'crypto';
+
 export type MobilePushEnvironment = 'production' | 'development';
 
 export interface MobilePushDevice {
@@ -21,6 +23,12 @@ export interface MobilePushDevice {
     platform: 'ios';
     /** Which APNs host the relay must use for this token. */
     environment: MobilePushEnvironment;
+    /**
+     * The phone's own stable id for this pairing (kept in its Keychain, so it
+     * survives a reinstall that hands out a new APNs token). Null for rows
+     * written by app builds that predate it.
+     */
+    deviceId: string | null;
     deviceName: string | null;
     appVersion: string | null;
     createdAt: string;
@@ -31,6 +39,33 @@ export interface MobilePushStore {
     listMobilePushDevices(): MobilePushDevice[];
     upsertMobilePushDevice(device: MobilePushDevice): void;
     deleteMobilePushDevice(token: string): void;
+    /** Revocation keys: `device:<deviceId>` or `token:<apns token>`. */
+    listRevokedMobileDevices(): string[];
+    addRevokedMobileDevice(key: string, deviceName: string | null): void;
+}
+
+/** Thrown by registerDevice for a phone this desktop removed. */
+export class MobileDeviceRevokedError extends Error {
+    constructor() {
+        super('device_revoked');
+        this.name = 'MobileDeviceRevokedError';
+    }
+}
+
+/** One row of Settings → Remote Access → paired phones. */
+export interface PairedPhoneRow {
+    /** Opaque handle for DELETE; never the APNs token or the phone's id itself. */
+    id: string;
+    name: string | null;
+    appVersion: string | null;
+    platform: 'ios';
+    lastSeenAt: number | null;
+    /**
+     * True when removing the row also cuts the phone off: it sends its id
+     * with every request, so the desktop can refuse them. Old app builds do
+     * not, and removing them only stops notifications.
+     */
+    revocable: boolean;
 }
 
 /** One notification as the relay forwards it to APNs. */
@@ -101,6 +136,47 @@ export function isValidDeviceToken(token: unknown): token is string {
     return typeof token === 'string' && /^[0-9a-f]{64,200}$/.test(token);
 }
 
+/** The phone's pairing id (a UUID in practice). */
+export function isValidDeviceId(id: unknown): id is string {
+    return typeof id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(id);
+}
+
+/** The header every request from a current iOS build carries. */
+export const MOBILE_DEVICE_HEADER = 'x-alma-device';
+
+function rowId(device: MobilePushDevice): string {
+    const key = device.deviceId ? `d:${device.deviceId}` : `t:${device.token}`;
+    return createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+function timeOf(device: MobilePushDevice): number {
+    return Date.parse(device.updatedAt) || 0;
+}
+
+/**
+ * The same phone can hold several rows: every reinstall, restore or switch
+ * between a debug and a TestFlight build hands it a new APNs token, and
+ * rows are keyed by token. Rows that carry a device id merge by it; legacy
+ * rows (no id) merge by name with each other. The newest row of each group
+ * survives; the rest are returned for deletion.
+ */
+export function findDuplicateDevices(devices: MobilePushDevice[]): MobilePushDevice[] {
+    const groups = new Map<string, MobilePushDevice[]>();
+    for (const d of devices) {
+        const key = d.deviceId ? `id:${d.deviceId}` : d.deviceName ? `name:${d.platform}:${d.deviceName}` : `token:${d.token}`;
+        const list = groups.get(key);
+        if (list) list.push(d);
+        else groups.set(key, [d]);
+    }
+    const stale: MobilePushDevice[] = [];
+    for (const list of groups.values()) {
+        if (list.length < 2) continue;
+        const sorted = [...list].sort((a, b) => timeOf(b) - timeOf(a));
+        stale.push(...sorted.slice(1));
+    }
+    return stale;
+}
+
 function clamp(text: string, max: number): string {
     const s = text.replace(/\s+/g, ' ').trim();
     return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
@@ -122,26 +198,108 @@ export class MobilePushService {
 
     /**
      * The phone calls this on every launch and every token rotation; the
-     * row is keyed by token so repeats are idempotent.
+     * row is keyed by token so repeats are idempotent. A phone that sends
+     * its device id replaces every older row it left behind (a reinstall
+     * or build switch rotates the token), so it shows up once.
      */
-    registerDevice(input: { token: unknown; platform?: unknown; environment?: unknown; deviceName?: unknown; appVersion?: unknown }): MobilePushDevice {
+    registerDevice(input: {
+        token: unknown;
+        platform?: unknown;
+        environment?: unknown;
+        deviceName?: unknown;
+        appVersion?: unknown;
+        deviceId?: unknown;
+    }): MobilePushDevice {
         if (!isValidDeviceToken(input.token)) throw new Error('Invalid device token');
         const token = input.token.toLowerCase();
         if (input.platform !== undefined && input.platform !== 'ios') throw new Error('Unsupported platform');
+        const deviceId = isValidDeviceId(input.deviceId) ? input.deviceId : null;
+        if (this.isRevoked(deviceId) || this.revokedKeys().has(`token:${token}`)) throw new MobileDeviceRevokedError();
         const environment: MobilePushEnvironment = input.environment === 'development' ? 'development' : 'production';
-        const existing = this.store.listMobilePushDevices().find(d => d.token === token);
+        const all = this.store.listMobilePushDevices();
+        const existing = all.find(d => d.token === token);
         const nowIso = this.now().toISOString();
+        const deviceName = typeof input.deviceName === 'string' ? clamp(input.deviceName, 80) || null : (existing?.deviceName ?? null);
+        // Rows this phone left behind: the same id under an older token, and
+        // (once, on the first registration from a build that sends an id)
+        // legacy rows under its name, written before ids existed.
+        const superseded = deviceId
+            ? all.filter(
+                  d =>
+                      d.token !== token &&
+                      (d.deviceId === deviceId || (!d.deviceId && !existing?.deviceId && deviceName !== null && d.deviceName === deviceName))
+              )
+            : [];
+        const createdAt = [existing, ...superseded]
+            .map(d => d?.createdAt)
+            .filter((c): c is string => typeof c === 'string')
+            .sort()[0];
         const device: MobilePushDevice = {
             token,
             platform: 'ios',
             environment,
-            deviceName: typeof input.deviceName === 'string' ? clamp(input.deviceName, 80) || null : (existing?.deviceName ?? null),
+            deviceId: deviceId ?? existing?.deviceId ?? null,
+            deviceName,
             appVersion: typeof input.appVersion === 'string' ? clamp(input.appVersion, 40) || null : (existing?.appVersion ?? null),
-            createdAt: existing?.createdAt ?? nowIso,
+            createdAt: createdAt ?? nowIso,
             updatedAt: nowIso,
         };
+        for (const d of superseded) this.store.deleteMobilePushDevice(d.token);
         this.store.upsertMobilePushDevice(device);
         return device;
+    }
+
+    /** One row per phone, newest first, for the Remote Access card. */
+    listPairedPhones(): PairedPhoneRow[] {
+        const all = this.store.listMobilePushDevices();
+        const stale = new Set(findDuplicateDevices(all).map(d => d.token));
+        return all
+            .filter(d => !stale.has(d.token))
+            .sort((a, b) => timeOf(b) - timeOf(a))
+            .map(d => ({
+                id: rowId(d),
+                name: d.deviceName,
+                appVersion: d.appVersion,
+                platform: d.platform,
+                lastSeenAt: timeOf(d) || null,
+                revocable: !!d.deviceId,
+            }));
+    }
+
+    /**
+     * Remove a phone from Settings. Deletes its rows (so nothing is pushed
+     * to it) and remembers it as revoked: a phone that sends its device id
+     * is refused on every later request (see isRevoked), and its token can
+     * no longer register. Returns false for an unknown id.
+     */
+    revokePairedPhone(id: string): { removed: boolean; revocable: boolean } {
+        const all = this.store.listMobilePushDevices();
+        const target = all.find(d => rowId(d) === id);
+        if (!target) return { removed: false, revocable: false };
+        // The row on screen stands for its whole duplicate group.
+        const group = all.filter(d =>
+            target.deviceId
+                ? d.deviceId === target.deviceId
+                : !d.deviceId && (d.token === target.token || (target.deviceName !== null && d.deviceName === target.deviceName))
+        );
+        for (const d of group) {
+            this.store.addRevokedMobileDevice(d.deviceId ? `device:${d.deviceId}` : `token:${d.token}`, d.deviceName);
+            this.store.deleteMobilePushDevice(d.token);
+        }
+        this.revoked = null;
+        return { removed: true, revocable: !!target.deviceId };
+    }
+
+    /** True for a device id this desktop removed. */
+    isRevoked(deviceId: unknown): boolean {
+        return isValidDeviceId(deviceId) && this.revokedKeys().has(`device:${deviceId}`);
+    }
+
+    private revoked: Set<string> | null = null;
+
+    private revokedKeys(): Set<string> {
+        if (!this.revoked) this.revoked = new Set(this.store.listRevokedMobileDevices());
+        return this.revoked;
     }
 
     unregisterDevice(token: unknown): boolean {

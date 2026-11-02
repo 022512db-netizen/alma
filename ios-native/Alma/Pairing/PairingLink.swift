@@ -174,3 +174,53 @@ enum PairingStore {
         Keychain.remove(legacyCodeKey)
     }
 }
+
+/// The phone's id for one paired Mac, sent as `x-alma-device` on every
+/// request and with the push registration. It lives in the Keychain, so a
+/// reinstall (which hands out a new APNs token) keeps it and the Mac lists
+/// this phone once. It is per Mac: no two Macs can match the phone up.
+/// When a Mac removes this phone, the id is dropped too, so scanning that
+/// Mac's code again pairs as a new phone instead of staying refused.
+enum DeviceIdentity {
+    static let header = "x-alma-device"
+
+    private static func key(_ link: PairingLink) -> String {
+        let digest = SHA256.hash(data: Data("\(link.target.absoluteString)|\(link.code)".utf8))
+        return "deviceId." + digest.map { String(format: "%02x", $0) }.joined().prefix(24)
+    }
+
+    static func id(for link: PairingLink) -> String {
+        let k = key(link)
+        if let existing = Keychain.get(k), !existing.isEmpty { return existing }
+        let fresh = UUID().uuidString.lowercased()
+        try? Keychain.set(fresh, for: k)
+        return fresh
+    }
+
+    static func forget(_ link: PairingLink) {
+        Keychain.remove(key(link))
+    }
+}
+
+/// What a backend adds to each request on behalf of this phone, and whom
+/// it tells when the Mac answers that this phone was removed.
+final class BackendIdentity: Sendable {
+    let deviceId: String
+    let onRevoked: @Sendable () -> Void
+
+    init(deviceId: String, onRevoked: @escaping @Sendable () -> Void) {
+        self.deviceId = deviceId
+        self.onRevoked = onRevoked
+    }
+
+    func headers(_ headers: [String: String]) -> [String: String] {
+        var h = headers
+        h[DeviceIdentity.header] = deviceId
+        return h
+    }
+
+    /// The Mac refuses a removed phone with 403 `{"error":"device_revoked"}`.
+    func inspect(_ r: HTTPResponse) {
+        if r.status == 403, r.json?["error"]?.string == "device_revoked" { onRevoked() }
+    }
+}

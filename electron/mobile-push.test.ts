@@ -1,16 +1,26 @@
 import { describe, it, expect } from 'vitest';
-import { MobilePushService, isValidDeviceToken, type MobilePushDevice, type MobilePushFrame } from './mobile-push';
+import {
+    MobileDeviceRevokedError,
+    MobilePushService,
+    findDuplicateDevices,
+    isValidDeviceToken,
+    type MobilePushDevice,
+    type MobilePushFrame,
+} from './mobile-push';
 
 const TOKEN_A = 'a'.repeat(64);
 const TOKEN_B = 'b'.repeat(64);
 
-function harness(opts: { connected?: boolean; pairingKey?: string } = {}) {
+function harness(opts: { connected?: boolean; pairingKey?: string; now?: () => Date } = {}) {
     const rows = new Map<string, MobilePushDevice>();
+    const revoked = new Set<string>();
     const sent: MobilePushFrame[] = [];
     const store = {
         listMobilePushDevices: () => [...rows.values()],
         upsertMobilePushDevice: (d: MobilePushDevice) => void rows.set(d.token, d),
         deleteMobilePushDevice: (t: string) => void rows.delete(t),
+        listRevokedMobileDevices: () => [...revoked],
+        addRevokedMobileDevice: (key: string) => void revoked.add(key),
     };
     const transport = {
         send: (frame: MobilePushFrame) => {
@@ -20,8 +30,8 @@ function harness(opts: { connected?: boolean; pairingKey?: string } = {}) {
         },
         pairingKey: () => opts.pairingKey ?? null,
     };
-    const service = new MobilePushService(store, transport, () => new Date('2026-09-21T10:00:00Z'));
-    return { rows, sent, service };
+    const service = new MobilePushService(store, transport, opts.now ?? (() => new Date('2026-09-21T10:00:00Z')));
+    return { rows, revoked, sent, service };
 }
 
 describe('isValidDeviceToken', () => {
@@ -128,5 +138,111 @@ describe('MobilePushService.handleResult', () => {
         service.registerDevice({ token: TOKEN_A });
         service.handleResult({ t: 'pushed', id: 'p1', unsupported: true });
         expect(rows.size).toBe(1);
+    });
+});
+
+const TOKEN_C = 'c'.repeat(64);
+const ID_1 = '11111111-1111-4111-8111-111111111111';
+const ID_2 = '22222222-2222-4222-8222-222222222222';
+
+/** A clock the test advances by one minute per registration. */
+function ticking() {
+    let t = Date.parse('2026-09-21T10:00:00Z');
+    return () => new Date((t += 60_000));
+}
+
+function legacyRow(token: string, name: string | null, updatedAt: string): MobilePushDevice {
+    return { token, platform: 'ios', environment: 'production', deviceId: null, deviceName: name, appVersion: '1.60', createdAt: updatedAt, updatedAt };
+}
+
+describe('paired phones: one row per phone', () => {
+    it('a reinstall (new APNs token, same device id) replaces the old row', () => {
+        const { rows, service } = harness({ now: ticking() });
+        const first = service.registerDevice({ token: TOKEN_A, deviceName: 'iPhone', deviceId: ID_1 });
+        service.registerDevice({ token: TOKEN_B, deviceName: 'iPhone', deviceId: ID_1, environment: 'development' });
+        expect([...rows.keys()]).toEqual([TOKEN_B]);
+        expect(rows.get(TOKEN_B)!.createdAt).toBe(first.createdAt);
+        expect(service.listPairedPhones()).toHaveLength(1);
+    });
+
+    it('the first registration with an id absorbs the legacy rows under its name', () => {
+        const { rows, service } = harness({ now: ticking() });
+        rows.set(TOKEN_A, legacyRow(TOKEN_A, 'iPhone', '2026-09-01T00:00:00.000Z'));
+        rows.set(TOKEN_C, legacyRow(TOKEN_C, 'iPad', '2026-09-01T00:00:00.000Z'));
+        service.registerDevice({ token: TOKEN_B, deviceName: 'iPhone', deviceId: ID_1 });
+        expect([...rows.keys()].sort()).toEqual([TOKEN_B, TOKEN_C]);
+        expect(rows.get(TOKEN_B)!.createdAt).toBe('2026-09-01T00:00:00.000Z');
+    });
+
+    it('two phones with ids stay two rows, even under the same name', () => {
+        const { service } = harness({ now: ticking() });
+        service.registerDevice({ token: TOKEN_A, deviceName: 'iPhone', deviceId: ID_1 });
+        service.registerDevice({ token: TOKEN_B, deviceName: 'iPhone', deviceId: ID_2 });
+        service.registerDevice({ token: TOKEN_A, deviceName: 'iPhone', deviceId: ID_1 });
+        expect(service.listPairedPhones()).toHaveLength(2);
+    });
+
+    it('lists legacy duplicates once, newest first, keeping the most recently seen', () => {
+        const { rows, service } = harness();
+        rows.set(TOKEN_A, legacyRow(TOKEN_A, 'iPhone', '2026-09-01T00:00:00.000Z'));
+        rows.set(TOKEN_B, legacyRow(TOKEN_B, 'iPhone', '2026-09-10T00:00:00.000Z'));
+        rows.set(TOKEN_C, legacyRow(TOKEN_C, 'iPad', '2026-09-05T00:00:00.000Z'));
+        expect(findDuplicateDevices([...rows.values()]).map(d => d.token)).toEqual([TOKEN_A]);
+        const list = service.listPairedPhones();
+        expect(list.map(r => [r.name, r.lastSeenAt])).toEqual([
+            ['iPhone', Date.parse('2026-09-10T00:00:00.000Z')],
+            ['iPad', Date.parse('2026-09-05T00:00:00.000Z')],
+        ]);
+        expect(list.every(r => r.revocable === false)).toBe(true);
+        // The handle never exposes the APNs token.
+        expect(list.some(r => r.id.includes('aaaa') || r.id.includes('bbbb'))).toBe(false);
+    });
+});
+
+describe('paired phones: removal revokes', () => {
+    it('removes the phone, refuses its id and its re-registration', () => {
+        const { rows, sent, service } = harness({ now: ticking() });
+        service.registerDevice({ token: TOKEN_A, deviceName: 'iPhone', deviceId: ID_1 });
+        service.registerDevice({ token: TOKEN_B, deviceName: 'iPad', deviceId: ID_2 });
+        const target = service.listPairedPhones().find(r => r.name === 'iPhone')!;
+        expect(target.revocable).toBe(true);
+
+        expect(service.revokePairedPhone(target.id)).toEqual({ removed: true, revocable: true });
+        expect([...rows.keys()]).toEqual([TOKEN_B]);
+        expect(service.isRevoked(ID_1)).toBe(true);
+        expect(service.isRevoked(ID_2)).toBe(false);
+        expect(() => service.registerDevice({ token: TOKEN_C, deviceName: 'iPhone', deviceId: ID_1 })).toThrow(MobileDeviceRevokedError);
+
+        // Notifications go only to the phone that is still paired.
+        service.notify({ threadId: 't', title: 'x', body: 'y', kind: 'reply' });
+        expect(sent.at(-1)!.notifications.map(n => n.token)).toEqual([TOKEN_B]);
+    });
+
+    it('a phone that re-pairs (fresh id) is welcome again', () => {
+        const { service } = harness({ now: ticking() });
+        service.registerDevice({ token: TOKEN_A, deviceName: 'iPhone', deviceId: ID_1 });
+        service.revokePairedPhone(service.listPairedPhones()[0].id);
+        expect(() => service.registerDevice({ token: TOKEN_A, deviceName: 'iPhone', deviceId: ID_2 })).not.toThrow();
+        expect(service.listPairedPhones()).toHaveLength(1);
+    });
+
+    it('a legacy phone loses its whole duplicate group and cannot re-register those tokens', () => {
+        const { rows, revoked, service } = harness();
+        rows.set(TOKEN_A, legacyRow(TOKEN_A, 'iPhone', '2026-09-01T00:00:00.000Z'));
+        rows.set(TOKEN_B, legacyRow(TOKEN_B, 'iPhone', '2026-09-10T00:00:00.000Z'));
+        const [row] = service.listPairedPhones();
+        expect(service.revokePairedPhone(row.id)).toEqual({ removed: true, revocable: false });
+        expect(rows.size).toBe(0);
+        expect([...revoked].sort()).toEqual([`token:${TOKEN_A}`, `token:${TOKEN_B}`]);
+        expect(() => service.registerDevice({ token: TOKEN_B, deviceName: 'iPhone' })).toThrow(MobileDeviceRevokedError);
+    });
+
+    it('an unknown id removes nothing', () => {
+        const { rows, service } = harness();
+        service.registerDevice({ token: TOKEN_A, deviceId: ID_1 });
+        expect(service.revokePairedPhone('0000000000000000')).toEqual({ removed: false, revocable: false });
+        expect(rows.size).toBe(1);
+        expect(service.isRevoked(undefined)).toBe(false);
+        expect(service.isRevoked('../etc')).toBe(false);
     });
 });

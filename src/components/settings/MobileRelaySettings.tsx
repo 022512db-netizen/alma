@@ -8,7 +8,18 @@ import { parseRemoteHandoffPairing } from '@/lib/remoteHandoff';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AppSettings, APIServerInfo } from '@/types';
-import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink, Monitor, X } from 'lucide-react';
+import { Copy, RefreshCw, Check, Loader2, Smartphone, QrCode, Power, ShieldCheck, KeyRound, ExternalLink, Monitor, X, Trash2 } from 'lucide-react';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { mobileRelayApiClient } from '@/services';
 import { useI18n, useSettings } from '@/hooks';
 
 // The official relay + the community web app that mints access tokens for it.
@@ -124,7 +135,8 @@ function DeviceNameField({ autoName }: { autoName: string | undefined }) {
 interface PairedPhonesStatus {
     connectedNow: boolean;
     lastSeenAt: number | null;
-    devices: Array<{ name: string | null; appVersion: string | null; platform: string; lastSeenAt: number | null }>;
+    /** One row per phone, newest first (the server merges duplicates). */
+    devices: Array<{ id: string; name: string | null; appVersion: string | null; platform: string; lastSeenAt: number | null; revocable: boolean }>;
 }
 
 /** "just now" / "5 minutes ago" / "yesterday" in the UI language. */
@@ -144,8 +156,26 @@ function formatLastSeen(lastSeenAt: number, language: string, justNow: string): 
     return rtf.format(-Math.round(hours / 24), 'day');
 }
 
-function PairedPhones({ phones }: { phones: PairedPhonesStatus | undefined }) {
+function PairedPhones({ phones, onChanged }: { phones: PairedPhonesStatus | undefined; onChanged: () => void }) {
     const { t, getCurrentLanguage } = useI18n();
+    const [removing, setRemoving] = useState<{ id: string; name: string; revocable: boolean } | null>(null);
+    const [removeBusy, setRemoveBusy] = useState(false);
+    const [removeError, setRemoveError] = useState<string | null>(null);
+
+    const confirmRemove = async () => {
+        if (!removing) return;
+        setRemoveBusy(true);
+        setRemoveError(null);
+        try {
+            await mobileRelayApiClient.removePairedPhone(removing.id);
+            setRemoving(null);
+            onChanged();
+        } catch (err) {
+            setRemoveError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setRemoveBusy(false);
+        }
+    };
     const language = getCurrentLanguage();
     const justNow = t('settings.mobileRelay.phones.justNow', 'just now');
     const lastSeenLabel = (lastSeenAt: number | null) =>
@@ -167,7 +197,9 @@ function PairedPhones({ phones }: { phones: PairedPhonesStatus | undefined }) {
     const rows =
         phones.devices.length > 0
             ? phones.devices.map((device, index) => ({
-                  key: `${device.name ?? 'phone'}-${index}`,
+                  key: device.id,
+                  id: device.id as string | null,
+                  revocable: device.revocable,
                   name: device.name || t('settings.mobileRelay.phones.unnamed', 'Your phone'),
                   detail: device.appVersion ? `Alma ${device.appVersion}` : null,
                   // Only one phone can hold the tunnel at a time; attribute
@@ -178,6 +210,8 @@ function PairedPhones({ phones }: { phones: PairedPhonesStatus | undefined }) {
             : [
                   {
                       key: 'phone',
+                      id: null as string | null,
+                      revocable: false,
                       name: t('settings.mobileRelay.phones.unnamed', 'Your phone'),
                       detail: null,
                       connected: phones.connectedNow,
@@ -204,8 +238,58 @@ function PairedPhones({ phones }: { phones: PairedPhonesStatus | undefined }) {
                             <span className="text-muted-foreground">{lastSeenLabel(row.lastSeenAt)}</span>
                         )}
                     </div>
+                    {row.id && (
+                        <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            className="shrink-0 text-muted-foreground hover:text-destructive"
+                            title={t('settings.mobileRelay.phones.remove', 'Remove phone')}
+                            aria-label={t('settings.mobileRelay.phones.remove', 'Remove phone')}
+                            onClick={() => {
+                                setRemoveError(null);
+                                setRemoving({ id: row.id!, name: row.name, revocable: row.revocable });
+                            }}
+                        >
+                            <Trash2 size={14} />
+                        </Button>
+                    )}
                 </div>
             ))}
+            <AlertDialog open={removing !== null} onOpenChange={open => !open && !removeBusy && setRemoving(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {t('settings.mobileRelay.phones.removeTitle', 'Remove “{{name}}”?', { name: removing?.name ?? '' })}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {removing?.revocable
+                                ? t(
+                                      'settings.mobileRelay.phones.removeDescription',
+                                      'This phone loses access to this computer and stops getting notifications from it. To use it again, scan the pairing code on this page.'
+                                  )
+                                : t(
+                                      'settings.mobileRelay.phones.removeDescriptionLegacy',
+                                      'This phone stops getting notifications from this computer. It runs an older Alma that cannot be signed out one by one: update Alma on it, or regenerate the connect code to cut off every paired phone.'
+                                  )}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    {removeError && <p className="text-left text-xs text-destructive">{removeError}</p>}
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={removeBusy}>{t('common.cancel', 'Cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            disabled={removeBusy}
+                            onClick={e => {
+                                e.preventDefault();
+                                void confirmRemove();
+                            }}
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                        >
+                            {removeBusy && <Loader2 size={14} className="mr-1.5 animate-spin" />}
+                            {t('settings.mobileRelay.phones.removeConfirm', 'Remove')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }
@@ -725,7 +809,7 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                               )}
                     </p>
                     <div className="space-y-4">
-                        <PairedPhones phones={status.phones} />
+                        <PairedPhones phones={status.phones} onChanged={() => void mutateStatus()} />
                         {status.lanFirewall && (
                             <div className="rounded-md border border-border bg-muted/50 px-3 py-2 text-left text-xs text-muted-foreground space-y-1.5">
                                 <p>

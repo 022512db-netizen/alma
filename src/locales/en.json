@@ -1377,7 +1377,12 @@
                 "unnamed": "Your phone",
                 "connectedNow": "Connected now",
                 "lastSeen": "Last seen {{when}}",
-                "justNow": "just now"
+                "justNow": "just now",
+                "remove": "Remove phone",
+                "removeTitle": "Remove “{{name}}”?",
+                "removeDescription": "This phone loses access to this computer and stops getting notifications from it. To use it again, scan the pairing code on this page.",
+                "removeDescriptionLegacy": "This phone stops getting notifications from this computer. It runs an older Alma that cannot be signed out one by one: update Alma on it, or regenerate the connect code to cut off every paired phone.",
+                "removeConfirm": "Remove"
             },
             "state": {
                 "stopped": "Off",

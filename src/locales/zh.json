@@ -1375,7 +1375,12 @@
                 "unnamed": "你的手机",
                 "connectedNow": "已连接",
                 "lastSeen": "最近连接 {{when}}",
-                "justNow": "刚刚"
+                "justNow": "刚刚",
+                "remove": "移除手机",
+                "removeTitle": "移除「{{name}}」？",
+                "removeDescription": "这台手机将无法再访问这台电脑，也不会再收到它的通知。如需再次使用，请重新扫描本页的配对码。",
+                "removeDescriptionLegacy": "这台手机将不再收到这台电脑的通知。它运行的是旧版 Alma，无法单独登出：请在手机上更新 Alma，或重新生成连接码以断开所有已配对的手机。",
+                "removeConfirm": "移除"
             },
             "state": {
                 "stopped": "未启用",
