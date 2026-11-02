@@ -1440,10 +1440,7 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         secondaryInputs.forEach { (k, v) ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // iOS hyphenates a snake_case key inside its words ("run_in_back-ground");
-                                // Android's hyphenator only sees words, so a zero-width break after each
-                                // underscore hands it "background" on its own.
-                                T(k.replace("_", "_\u200B"), IosFont.caption.semibold.copy(hyphens = androidx.compose.ui.text.style.Hyphens.Auto, lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph), Sys.secondaryLabel, Modifier.width(96.dp).padding(top = 3.dp))
+                                ToolArgKey(k)
                                 T(v, IosFont.callout, Sys.label)
                             }
                         }
@@ -1572,4 +1569,51 @@ fun Modifier.shimmer(active: Boolean): Modifier = composed {
                 blendMode = BlendMode.SrcAtop,
             )
         }
+}
+
+
+/** A tool-argument key in its 96pt column. iOS (TextKit) hyphenates a
+ *  snake_case key inside its words ("run_in_back-" / "ground"); Android's
+ *  hyphenator won't look inside a token with underscores, so the key is laid
+ *  out here: whole `word_` pieces fill a line, and the piece that overflows
+ *  is handed to the hyphenator alone to find where it may be split. */
+@Composable
+private fun ToolArgKey(key: String) {
+    val style = IosFont.caption.semibold
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val maxPx = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.roundToPx() }
+    val text = remember(key, maxPx, style) { hyphenateKey(key, style, maxPx, measurer) }
+    T(text, style, Sys.secondaryLabel, Modifier.width(96.dp).padding(top = 3.dp))
+}
+
+private fun hyphenateKey(key: String, style: androidx.compose.ui.text.TextStyle, maxPx: Int, m: androidx.compose.ui.text.TextMeasurer): String {
+    fun w(s: String) = if (s.isEmpty()) 0 else m.measure(s, style, maxLines = 1, softWrap = false).size.width
+    if (w(key) <= maxPx) return key
+    val hyphenated = style.copy(hyphens = androidx.compose.ui.text.style.Hyphens.Auto)
+    val plain = style.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None)
+    val lines = mutableListOf<String>()
+    var cur = ""
+    var pieces = Regex("[^_]+_*|_+").findAll(key).map { it.value }.toMutableList()
+    while (pieces.isNotEmpty()) {
+        val p = pieces.removeAt(0)
+        if (w(cur + p) <= maxPx) { cur += p; continue }
+        val word = p.trimEnd('_')
+        val room = maxPx - w(cur)
+        if (word.length >= 5 && room > 0) {
+            val c = androidx.compose.ui.unit.Constraints(maxWidth = room)
+            val h = m.measure(word, hyphenated, constraints = c)
+            val split = h.getLineEnd(0)
+            // A real hyphenation point, not the character break a too-narrow
+            // line falls back to, and at least two letters on each side.
+            if (h.lineCount > 1 && split in 2..word.length - 2 && split != m.measure(word, plain, constraints = c).getLineEnd(0)) {
+                lines += cur + word.substring(0, split) + "-"
+                cur = ""
+                pieces.add(0, p.substring(split))
+                continue
+            }
+        }
+        if (cur.isNotEmpty()) { lines += cur; cur = ""; pieces.add(0, p) } else { lines += p }
+    }
+    if (cur.isNotEmpty()) lines += cur
+    return lines.joinToString("\n")
 }

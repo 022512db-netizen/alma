@@ -245,8 +245,8 @@ fun Modifier.backdropGlass(shape: Shape, state: HazeState): Modifier =
         state,
         HazeStyle(
             backgroundColor = Color.Black,
-            // 0.06 read ~240 over a white page against iOS's ~250.
-            tints = listOf(HazeTint(Color.White.copy(alpha = 0.1f))),
+            // The lightbox's chrome over its black ground: iOS reads (19,19,19).
+            tints = listOf(HazeTint(Color.White.copy(alpha = 0.075f))),
             blurRadius = 16.dp,
             noiseFactor = 0f,
         ),
