@@ -205,8 +205,10 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
                 // source itself), blend over the page, not the bare tint:
                 // the agents chips came out (24,26,29) against iOS (30,33,38).
                 backgroundColor = if (dark) Theme.Surface.background else base,
-                tints = listOf(HazeTint(tint ?: base.copy(alpha = if (dark) (if (toolbar) 0.82f else 0.62f) else 0.74f))),
-                blurRadius = 22.dp,
+                tints = listOf(HazeTint(tint ?: base.copy(alpha = if (dark) (if (toolbar) 0.82f else 0.62f) else 0.55f))),
+                // Light glass on iOS 26 barely blurs: text scrolled under the
+                // working bar still reads, its strokes at ~219 over a ~250 pane.
+                blurRadius = if (dark) 22.dp else 3.dp,
                 noiseFactor = 0f,
             ),
         )
