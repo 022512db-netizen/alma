@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.support.DevFlags
@@ -431,28 +432,35 @@ fun GroupHeader(title: String, symbol: String, tint: Color, count: Int?, collaps
     }
 }
 
+/** One line each at SF's own height (1.193em), the same for every script. */
+private val RowTitle = IosFont.body.medium.pitch((17 * 1.193f).sp)
+private val RowSubtitle = IosFont.subheadline.pitch((15 * 1.193f).sp)
+
 @Composable
 fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    // iOS (equal-size shots): a 63.3pt row whatever the script, the subtitle's ink 24pt
+    // under the title's. The lines are pitched, not trimmed: a trimmed line takes the
+    // fallback font's height, so a Chinese title made its row 1.7pt taller than "New chat".
+    Column(Modifier.fillMaxWidth().padding(top = 3.1.dp, bottom = 1.4.dp), verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             // A star on its way to the Mac is outlined until it lands (2c4d750b).
             when {
                 favoritePending == true -> Sym("star", IosFont.caption2, Sys.orange)
                 favoritePending == null && thread.isFavorited -> Sym("star.fill", IosFont.caption2, Sys.orange)
             }
-            T(thread.displayTitle, IosFont.body.medium, Theme.Text.primary, maxLines = 1)
+            T(thread.displayTitle, RowTitle, Theme.Text.primary, maxLines = 1)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val secondary = Sys.secondaryLabel
             if (project != null) {
-                T(project, IosFont.subheadline, secondary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                T("·", IosFont.subheadline, secondary)
+                T(project, RowSubtitle, secondary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                T("·", RowSubtitle, secondary)
             }
             if (thread.isGenerating) {
                 GeneratingDot()
-                T("Working…", IosFont.subheadline, Theme.accent, maxLines = 1)
+                T("Working…", RowSubtitle, Theme.accent, maxLines = 1)
             } else {
-                T(relative(thread.updatedAt.toEpochMilli()), IosFont.subheadline, secondary, maxLines = 1)
+                T(relative(thread.updatedAt.toEpochMilli()), RowSubtitle, secondary, maxLines = 1)
             }
         }
     }

@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
@@ -402,7 +403,7 @@ private fun TabListRow(
                 IosRow(
                     onClick = open, onLongClick = { Haptics.impact(Haptics.Impact.Light); menu = true },
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
-                    separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 13.7.dp, bottom = 15.dp),
+                    separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
                     TabRow(snapshot, tab, muted)
                     Spacer(Modifier.width(8.dp))
@@ -477,15 +478,16 @@ private fun RowScope.TabRow(snapshot: HerdrSnapshot, tab: HerdrTab, muted: Boole
     val panes = snapshot.panes(tab)
     val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // SF's lines sit 1.3pt tighter than Inter's: the subtitle's ink is 20.3pt under the title's on iOS.
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.7.dp)) {
+        // Lines pitched at SF's height (1.193em), not trimmed to the font's: a trimmed
+        // line takes a fallback font's height, so Chinese made rows taller than Latin.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                T(tab.displayName, IosFont.body, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
+                T(tab.displayName, IosFont.body.pitch((17 * 1.193f).sp), Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
                 if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(lead?.agent, Sys.secondaryLabel)
-                T(tabSubtitle(tab, lead, panes.size), IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
+                T(tabSubtitle(tab, lead, panes.size), IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
             }
         }
         StatusTransition(if (lead?.agent != null) tab.agentStatus else null)
