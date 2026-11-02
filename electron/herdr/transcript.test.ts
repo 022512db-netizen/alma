@@ -305,7 +305,7 @@ describe('agentSettings', () => {
             reply('claude-opus-5-5'),
             reply('claude-haiku-5-5', true)
         );
-        expect(transcript.agentSettings()).toEqual({ model: 'claude-opus-5-5', effort: 'high' });
+        expect(transcript.agentSettings()).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
     });
 
     it('is the effort the latest reply ran on, unless an /effort came after it', () => {
@@ -320,7 +320,7 @@ describe('agentSettings', () => {
             stdout('Set model to `Fable 5.1` and saved as your default for new sessions'),
             reply('<synthetic>')
         );
-        expect(transcript.agentSettings()).toEqual({ model: 'Fable 5.1', effort: null });
+        expect(transcript.agentSettings()).toMatchObject({ model: 'Fable 5.1', effort: null });
     });
 
     it("reads an older Claude Code's /model, which had no backticks", () => {
@@ -330,7 +330,77 @@ describe('agentSettings', () => {
 
     it('is nothing for a session that has not answered', () => {
         const { transcript } = writeTranscript(JSON.stringify({ type: 'user', message: { role: 'user', content: 'Set model to `Opus` please' } }));
-        expect(transcript.agentSettings()).toEqual({ model: null, effort: null });
+        expect(transcript.agentSettings()).toEqual({
+            model: null,
+            effort: null,
+            cwd: null,
+            gitBranch: null,
+            permissionMode: null,
+            contextTokens: null,
+        });
+    });
+
+    const turn = (extra: Record<string, unknown>, usage?: Record<string, unknown>) =>
+        JSON.stringify({
+            type: 'assistant',
+            isSidechain: false,
+            cwd: '/Users/me/src/app',
+            gitBranch: 'main',
+            effort: 'medium',
+            ...extra,
+            message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'ok' }], ...(usage ? { usage } : {}) },
+        });
+
+    it('reads the folder, branch, permission mode and context the session is at', () => {
+        const { transcript } = writeTranscript(
+            JSON.stringify({ type: 'permission-mode', permissionMode: 'default', sessionId: 's' }),
+            turn({ cwd: '/Users/me/old', gitBranch: 'old' }, { input_tokens: 5, cache_read_input_tokens: 10, cache_creation_input_tokens: 0 }),
+            JSON.stringify({ type: 'permission-mode', permissionMode: 'plan', sessionId: 's' }),
+            turn({}, { input_tokens: 2, cache_read_input_tokens: 134849, cache_creation_input_tokens: 429, output_tokens: 132 }),
+            // A subagent's line says nothing about the session's own state.
+            turn({ isSidechain: true, cwd: '/elsewhere', gitBranch: 'side' }, { input_tokens: 9 })
+        );
+        expect(transcript.agentSettings()).toEqual({
+            model: 'claude-opus-5-5',
+            effort: 'medium',
+            cwd: '/Users/me/src/app',
+            gitBranch: 'main',
+            permissionMode: 'plan',
+            contextTokens: 135280,
+        });
+    });
+
+    it('takes the permission mode a user record carries when it is newer', () => {
+        const { transcript } = writeTranscript(
+            JSON.stringify({ type: 'permission-mode', permissionMode: 'plan', sessionId: 's' }),
+            JSON.stringify({ type: 'user', permissionMode: 'bypassPermissions', cwd: '/w', message: { role: 'user', content: 'hi' } }),
+            turn({})
+        );
+        expect(transcript.agentSettings().permissionMode).toBe('bypassPermissions');
+    });
+
+    it('has no branch outside a repository, and no context size after a compaction not yet answered', () => {
+        const { transcript } = writeTranscript(
+            turn({ gitBranch: '' }, { input_tokens: 100, cache_read_input_tokens: 50_000 }),
+            JSON.stringify({ type: 'system', subtype: 'compact_boundary', cwd: '/Users/me/src/app', gitBranch: '' })
+        );
+        const settings = transcript.agentSettings();
+        expect(settings.gitBranch).toBeNull();
+        expect(settings.cwd).toBe('/Users/me/src/app');
+        expect(settings.contextTokens).toBeNull();
+        expect(settings.model).toBe('claude-opus-5-5');
+    });
+
+    it('does not count a synthetic reply as the context size', () => {
+        const synthetic = JSON.stringify({ type: 'assistant', message: { model: '<synthetic>', content: [], usage: { input_tokens: 0 } } });
+        const { transcript } = writeTranscript(turn({}, { input_tokens: 10, cache_read_input_tokens: 990 }), synthetic);
+        expect(transcript.agentSettings().contextTokens).toBe(1000);
+    });
+
+    it('says nothing for a pi or Codex session', () => {
+        const { transcript } = writeTranscript(turn({}, { input_tokens: 10 }));
+        const codex = new HerdrTranscript(transcript.path, null, false, 'codex');
+        expect(codex.agentSettings()).toMatchObject({ model: null, cwd: null, contextTokens: null });
     });
 });
 

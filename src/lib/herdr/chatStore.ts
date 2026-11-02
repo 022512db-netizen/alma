@@ -3,7 +3,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { HerdrBackend } from './backend';
-import { parseChatItem, parseChatPage, parseQueued, type HerdrChatItem, type HerdrQueuedMessage } from './models';
+import { parseAgentSettings, parseChatItem, parseChatPage, parseQueued, type HerdrAgentSettings, type HerdrChatItem, type HerdrQueuedMessage } from './models';
 
 export type ChatPhase =
     | { kind: 'loading' }
@@ -21,6 +21,10 @@ export interface ChatState {
     appendCount: number;
     /** Sent while the agent works, not taken in yet. */
     queued: HerdrQueuedMessage[];
+    /** Model, effort, folder and the like, as the transcript says; null when the computer doesn't say. */
+    settings: HerdrAgentSettings | null;
+    /** The home folder of the computer the agent runs on, to show its folder with `~`. */
+    home: string | null;
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -30,7 +34,16 @@ const sleep = (ms: number, signal: AbortSignal) =>
     });
 
 export class ChatStore {
-    private state: ChatState = { items: [], phase: { kind: 'loading' }, loadingOlder: false, hasOlder: false, appendCount: 0, queued: [] };
+    private state: ChatState = {
+        items: [],
+        phase: { kind: 'loading' },
+        loadingOlder: false,
+        hasOlder: false,
+        appendCount: 0,
+        queued: [],
+        settings: null,
+        home: null,
+    };
     private listeners = new Set<() => void>();
     private index = new Map<string, number>();
     private startIndex = 0;
@@ -113,7 +126,7 @@ export class ChatStore {
             const r = await this.backend.get(this.chatPath(), signal);
             const code = r.json?.error?.code;
             if (typeof code === 'string') {
-                this.set({ phase: { kind: 'unavailable', code } });
+                this.set({ phase: { kind: 'unavailable', code }, settings: null });
                 return;
             }
             const page = parseChatPage(r.json?.page);
@@ -139,7 +152,14 @@ export class ChatStore {
                 if (items.length !== before) appendCount++;
                 this.end = Math.max(this.end, page.end);
             }
-            this.set({ items, appendCount, queued: parseQueued(r.json?.queued), phase: { kind: 'ready' } });
+            this.set({
+                items,
+                appendCount,
+                queued: parseQueued(r.json?.queued),
+                settings: parseAgentSettings(r.json?.settings),
+                home: typeof r.json?.home === 'string' && r.json.home ? r.json.home : null,
+                phase: { kind: 'ready' },
+            });
         } catch (e) {
             if (signal.aborted) return;
             if (this.state.items.length === 0) this.set({ phase: { kind: 'failed', message: e instanceof Error ? e.message : String(e) } });
@@ -176,6 +196,9 @@ export class ChatStore {
                     }
                     case 'queued':
                         this.set({ queued: parseQueued(j.queued) });
+                        break;
+                    case 'settings':
+                        this.set({ settings: parseAgentSettings(j.settings) });
                         break;
                     case 'session_changed':
                         changed = true;

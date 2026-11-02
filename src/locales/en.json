@@ -4986,6 +4986,28 @@
             "showScreen": "Show terminal",
             "working": "Working…"
         },
+        "info": {
+            "model": "Model: {{model}}",
+            "effort": {
+                "low": "low effort",
+                "medium": "medium effort",
+                "high": "high effort",
+                "xhigh": "extra high effort",
+                "max": "max effort",
+                "auto": "auto effort"
+            },
+            "modeTitle": "Permission mode: {{mode}}",
+            "mode": {
+                "plan": "plan mode",
+                "acceptEdits": "accept edits",
+                "bypassPermissions": "bypass permissions",
+                "auto": "auto mode",
+                "dontAsk": "don't ask"
+            },
+            "branch": "Git branch: {{branch}}",
+            "context": "{{tokens}} context",
+            "contextTitle": "Context in use: {{tokens}} tokens (as of the latest reply)"
+        },
         "chat": {
             "loadEarlier": "Load earlier messages",
             "noTranscriptYet": "The agent hasn't written anything in this session yet.",

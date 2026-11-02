@@ -648,7 +648,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
-            res.json({ session_id: found.sessionId, page, queued, settings: found.transcript.agentSettings() });
+            res.json({ session_id: found.sessionId, page, queued, settings: found.transcript.agentSettings(), home: os.homedir() });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }

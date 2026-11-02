@@ -171,7 +171,7 @@ export class HerdrTranscript {
 
     /** The model and effort the session runs on now, read from the end of the file (see `readAgentSettings`). */
     agentSettings(tail = SETTINGS_TAIL): HerdrAgentSettings {
-        if (this.format !== 'claude') return { model: null, effort: null };
+        if (this.format !== 'claude') return { ...NO_AGENT_SETTINGS };
         const fd = fs.openSync(this.path, 'r');
         let buf: Buffer;
         try {
@@ -818,50 +818,102 @@ export function replayQueue(buf: Buffer): HerdrQueuedMessage[] {
         }));
 }
 
-/** What a Claude Code session runs on, for the phone's model and effort picker; null when the file doesn't say. */
+/** What a Claude Code session runs on, for the phone's model and effort picker and the desktop chat's info row; null when the file doesn't say. */
 export interface HerdrAgentSettings {
     /** A model ID from the latest reply ("claude-opus-5-5"), or the name `/model` set since ("Opus 5.5"). */
     model: string | null;
     /** The level `/effort` set last ("high"). */
     effort: string | null;
+    /** The folder the session works in, as the latest record says. */
+    cwd: string | null;
+    /** The git branch Claude Code recorded with that folder. */
+    gitBranch: string | null;
+    /** The permission mode it was last switched to ("default", "plan", "acceptEdits", "bypassPermissions", "auto"). */
+    permissionMode: string | null;
+    /** The tokens the latest reply's request held (input plus cache), null after a compaction it hasn't answered since. */
+    contextTokens: number | null;
 }
+
+export const NO_AGENT_SETTINGS: HerdrAgentSettings = {
+    model: null,
+    effort: null,
+    cwd: null,
+    gitBranch: null,
+    permissionMode: null,
+    contextTokens: null,
+};
 
 // Older Claude Code printed "Set model to opus (claude-opus-4-6)", without backticks.
 const RE_SET_MODEL = /<local-command-stdout>(?:Set model to|Kept model as) (?:`([^`]+)`|([^\s<]+))/;
 const RE_SET_EFFORT = /<local-command-stdout>Set effort level to ([A-Za-z]+)/;
 
+const tokenCount = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+
 /**
  * Walks the lines from the newest: the latest main-chain reply names the
- * model and effort it ran on, unless a `/model` or `/effort` came after it.
- * Only lines that can hold either are parsed.
+ * model and effort it ran on, unless a `/model` or `/effort` came after it;
+ * its usage is how full the context is. The newest record with a `cwd` names
+ * the folder and branch, and the newest `permission-mode` record (or user
+ * record carrying one) the permission mode. Only lines that can hold a field
+ * still unknown are parsed.
  */
 export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
-    let model: string | null = null;
-    let effort: string | null = null;
+    const out: HerdrAgentSettings = { ...NO_AGENT_SETTINGS };
+    // Whether the context's size is settled: by a reply's usage, or by a compaction after the last one.
+    let contextKnown = false;
+    let permissionKnown = false;
     let end = buf.length;
-    while (end > 0 && (model === null || effort === null)) {
+    const done = () => out.model !== null && out.effort !== null && out.cwd !== null && permissionKnown && contextKnown;
+    while (end > 0 && !done()) {
         const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
         const line = buf.subarray(start, end).toString('utf8');
         end = start > 0 ? start - 1 : 0;
-        if (!line.includes('<local-command-stdout>') && !line.includes('"type":"assistant"')) continue;
+        const wanted =
+            ((out.model === null || out.effort === null) && line.includes('<local-command-stdout>')) ||
+            ((out.model === null || out.effort === null || !contextKnown) && line.includes('"type":"assistant"')) ||
+            (!contextKnown && line.includes('"compact_boundary"')) ||
+            (out.cwd === null && line.includes('"cwd"')) ||
+            (!permissionKnown && line.includes('"permissionMode"'));
+        if (!wanted) continue;
         let e: {
             type?: string;
             subtype?: string;
             content?: unknown;
             isSidechain?: boolean;
             effort?: unknown;
-            message?: { model?: unknown; content?: unknown };
+            cwd?: unknown;
+            gitBranch?: unknown;
+            permissionMode?: unknown;
+            message?: { model?: unknown; content?: unknown; usage?: Record<string, unknown> };
         };
         try {
             e = JSON.parse(line);
         } catch {
             continue; // still being written
         }
-        if (e.isSidechain) continue;
+        if (!e || typeof e !== 'object' || e.isSidechain) continue;
+        if (out.cwd === null && typeof e.cwd === 'string' && e.cwd) {
+            out.cwd = e.cwd;
+            out.gitBranch = typeof e.gitBranch === 'string' && e.gitBranch ? e.gitBranch : null;
+        }
+        if (!permissionKnown && (e.type === 'permission-mode' || e.type === 'user') && typeof e.permissionMode === 'string' && e.permissionMode) {
+            out.permissionMode = e.permissionMode;
+            permissionKnown = true;
+        }
+        if (e.type === 'system' && e.subtype === 'compact_boundary') contextKnown = true;
         if (e.type === 'assistant') {
             const m = e.message?.model;
-            if (model === null && typeof m === 'string' && m && !m.startsWith('<')) model = m;
-            if (effort === null && typeof e.effort === 'string' && e.effort) effort = e.effort.toLowerCase();
+            const real = typeof m === 'string' && !!m && !m.startsWith('<');
+            if (out.model === null && real) out.model = m as string;
+            if (out.effort === null && typeof e.effort === 'string' && e.effort) out.effort = e.effort.toLowerCase();
+            const u = e.message?.usage;
+            if (!contextKnown && real && u && typeof u === 'object') {
+                const tokens = tokenCount(u.input_tokens) + tokenCount(u.cache_read_input_tokens) + tokenCount(u.cache_creation_input_tokens);
+                if (tokens > 0) {
+                    out.contextTokens = tokens;
+                    contextKnown = true;
+                }
+            }
         } else {
             // Claude Code 2.1 writes a command's output as a `local_command` system record; earlier ones as a user record.
             const text =
@@ -871,14 +923,14 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
                       ? e.content
                       : null;
             if (text === null) continue;
-            if (model === null) {
+            if (out.model === null) {
                 const m = RE_SET_MODEL.exec(text);
-                model = m ? (m[1] ?? m[2]) : null;
+                out.model = m ? (m[1] ?? m[2]) : null;
             }
-            if (effort === null) effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
+            if (out.effort === null) out.effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
         }
     }
-    return { model, effort };
+    return out;
 }
 
 const RE_LEADING_TAG = /^\s*<([a-z][a-z0-9_-]*)[\s>]/;

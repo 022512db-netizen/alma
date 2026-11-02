@@ -4852,6 +4852,28 @@
             "showScreen": "ターミナルを表示",
             "working": "作業中…"
         },
+        "info": {
+            "model": "モデル: {{model}}",
+            "effort": {
+                "low": "推論: 低",
+                "medium": "推論: 中",
+                "high": "推論: 高",
+                "xhigh": "推論: 特高",
+                "max": "推論: 最大",
+                "auto": "推論: 自動"
+            },
+            "modeTitle": "権限モード: {{mode}}",
+            "mode": {
+                "plan": "プランモード",
+                "acceptEdits": "編集を自動承認",
+                "bypassPermissions": "権限確認をスキップ",
+                "auto": "自動モード",
+                "dontAsk": "確認しない"
+            },
+            "branch": "Git ブランチ: {{branch}}",
+            "context": "コンテキスト {{tokens}}",
+            "contextTitle": "使用中のコンテキスト: {{tokens}} トークン（最新の返信時点）"
+        },
         "chat": {
             "loadEarlier": "以前のメッセージを読み込む",
             "noTranscriptYet": "このセッションでエージェントはまだ何も書いていません。",

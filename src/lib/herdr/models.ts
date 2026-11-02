@@ -488,6 +488,68 @@ export function parseQueued(j: Json): HerdrQueuedMessage[] {
     });
 }
 
+/** What a Claude Code session runs on, as the computer reads it from the transcript (`readAgentSettings` in electron/herdr/transcript.ts). */
+export interface HerdrAgentSettings {
+    /** A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5"). */
+    model: string | null;
+    effort: string | null;
+    cwd: string | null;
+    gitBranch: string | null;
+    permissionMode: string | null;
+    contextTokens: number | null;
+}
+
+/** Null when the computer sent nothing; a field an older Alma doesn't send is null. */
+export function parseAgentSettings(j: Json): HerdrAgentSettings | null {
+    if (!j || typeof j !== 'object') return null;
+    const s = (v: unknown) => str(v)?.trim() || null;
+    const tokens = num(j.contextTokens);
+    return {
+        model: s(j.model),
+        effort: s(j.effort),
+        cwd: s(j.cwd),
+        gitBranch: s(j.gitBranch),
+        permissionMode: s(j.permissionMode),
+        contextTokens: tokens !== null && tokens > 0 ? tokens : null,
+    };
+}
+
+const RE_CLAUDE_MODEL = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/i;
+
+/** "claude-opus-5-5" reads "Opus 5.5"; a name, or another provider's ID, stays as it is. */
+export function modelDisplayName(model: string): string {
+    const m = RE_CLAUDE_MODEL.exec(model.trim());
+    if (!m) return model.trim();
+    const version = [m[2], m[3]].filter(Boolean).join('.');
+    return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${version}${m[4] ? ' (1M)' : ''}`;
+}
+
+/** A folder with the home folder as `~`. */
+export function abbreviateHome(dir: string, home: string | null): string {
+    if (!home) return dir;
+    const h = home.replace(/[\\/]+$/, '');
+    if (!h) return dir;
+    if (dir === h) return '~';
+    if (dir.startsWith(h) && (dir[h.length] === '/' || dir[h.length] === '\\')) return '~' + dir.slice(h.length);
+    return dir;
+}
+
+/** A path cut in the middle to about `max` characters, keeping its start and its last folder. */
+export function truncateMiddle(text: string, max: number): string {
+    if (text.length <= max) return text;
+    const keepEnd = Math.ceil((max - 1) * 0.6);
+    const keepStart = max - 1 - keepEnd;
+    return text.slice(0, keepStart) + '…' + text.slice(text.length - keepEnd);
+}
+
+/** 1234 → "1.2k", 135278 → "135k", 1_200_000 → "1.2M". */
+export function compactTokens(n: number): string {
+    if (n < 1000) return String(Math.round(n));
+    if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+    return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+}
+
 export function parseChatPage(j: Json): HerdrChatPage | null {
     const start = num(j?.start);
     const end = num(j?.end);

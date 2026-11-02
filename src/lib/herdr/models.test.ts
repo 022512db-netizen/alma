@@ -2,7 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    abbreviateHome,
     claudeLocalCommand,
+    compactTokens,
+    modelDisplayName,
+    parseAgentSettings,
+    truncateMiddle,
     commandCount,
     imagePathsIn,
     latestTask,
@@ -122,5 +127,60 @@ describe('noticeEvent', () => {
         expect(noticeEvent('Interrupted')).toBeNull();
         expect(noticeEvent('Context compacted')).toBeNull();
         expect(noticeEvent('Agent "a" finished\nand more')).toBeNull();
+    });
+});
+
+describe('session info', () => {
+    it('names Claude models the way Claude Code does, and leaves other names alone', () => {
+        expect(modelDisplayName('claude-opus-5-5')).toBe('Opus 5.5');
+        expect(modelDisplayName('claude-fable-5-1')).toBe('Fable 5.1');
+        expect(modelDisplayName('claude-haiku-4-5-20251001')).toBe('Haiku 4.5');
+        expect(modelDisplayName('claude-opus-4-20250514')).toBe('Opus 4');
+        expect(modelDisplayName('claude-sonnet-5-5[1m]')).toBe('Sonnet 5.5 (1M)');
+        expect(modelDisplayName('Fable 5.1')).toBe('Fable 5.1');
+        expect(modelDisplayName('gpt-6-astra')).toBe('gpt-6-astra');
+    });
+
+    it('reads what the computer sends, and what an older one leaves out as null', () => {
+        expect(parseAgentSettings(undefined)).toBeNull();
+        expect(parseAgentSettings({ model: 'claude-opus-5-5', effort: 'high' })).toEqual({
+            model: 'claude-opus-5-5',
+            effort: 'high',
+            cwd: null,
+            gitBranch: null,
+            permissionMode: null,
+            contextTokens: null,
+        });
+        expect(parseAgentSettings({ cwd: '/w', gitBranch: '', permissionMode: 'plan', contextTokens: 0 })).toMatchObject({
+            cwd: '/w',
+            gitBranch: null,
+            permissionMode: 'plan',
+            contextTokens: null,
+        });
+    });
+
+    it('shows the home folder as ~, only at a folder boundary', () => {
+        expect(abbreviateHome('/Users/me/src/app', '/Users/me')).toBe('~/src/app');
+        expect(abbreviateHome('/Users/me', '/Users/me/')).toBe('~');
+        expect(abbreviateHome('/Users/meow/app', '/Users/me')).toBe('/Users/meow/app');
+        expect(abbreviateHome('/Users/me/app', null)).toBe('/Users/me/app');
+        expect(abbreviateHome('C:\\Users\\me\\app', 'C:\\Users\\me')).toBe('~\\app');
+    });
+
+    it('cuts a long path in the middle, keeping its end', () => {
+        expect(truncateMiddle('~/short', 20)).toBe('~/short');
+        const cut = truncateMiddle('~/workspace/projects/some/deeply/nested/folder/alma', 24);
+        expect(cut).toHaveLength(24);
+        expect(cut.startsWith('~/work')).toBe(true);
+        expect(cut.endsWith('folder/alma')).toBe(true);
+        expect(cut).toContain('…');
+    });
+
+    it('writes token counts compactly', () => {
+        expect(compactTokens(950)).toBe('950');
+        expect(compactTokens(1000)).toBe('1k');
+        expect(compactTokens(1234)).toBe('1.2k');
+        expect(compactTokens(135280)).toBe('135k');
+        expect(compactTokens(1_200_000)).toBe('1.2M');
     });
 });

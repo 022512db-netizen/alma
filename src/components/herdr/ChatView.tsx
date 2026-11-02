@@ -30,6 +30,7 @@ import {
 import { ChatItemView, QueuedStack, StepsGroup } from './ChatItems';
 import { Composer, type ComposerHandle } from './Composer';
 import { PromptBanner, RestartBar, WorkingBar } from './PaneBars';
+import { SessionInfo } from './SessionInfo';
 import { ENTER, LEAVE, RISE, SPRING } from './motion';
 import { isRunningSubagent, SubagentList, SubagentPill } from './Subagents';
 
@@ -467,6 +468,8 @@ export function ChatView({
                                 following.current = true;
                             }}
                         />
+                        {/* What Claude Code shows under its prompt box: model, effort, folder… */}
+                        <SessionInfo settings={state?.settings ?? null} home={state?.home ?? null} />
                     </div>
                 </div>
             </MotionConfig>

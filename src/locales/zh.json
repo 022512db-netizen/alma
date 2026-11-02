@@ -4970,6 +4970,28 @@
             "showScreen": "查看终端",
             "working": "工作中…"
         },
+        "info": {
+            "model": "模型：{{model}}",
+            "effort": {
+                "low": "低强度思考",
+                "medium": "中等强度思考",
+                "high": "高强度思考",
+                "xhigh": "超高强度思考",
+                "max": "最大强度思考",
+                "auto": "自动思考强度"
+            },
+            "modeTitle": "权限模式：{{mode}}",
+            "mode": {
+                "plan": "计划模式",
+                "acceptEdits": "自动接受编辑",
+                "bypassPermissions": "跳过权限确认",
+                "auto": "自动模式",
+                "dontAsk": "不询问"
+            },
+            "branch": "Git 分支：{{branch}}",
+            "context": "上下文 {{tokens}}",
+            "contextTitle": "已用上下文：{{tokens}} tokens（截至最新回复）"
+        },
         "chat": {
             "loadEarlier": "加载更早的消息",
             "noTranscriptYet": "Agent 在这个会话里还没写下任何内容。",
