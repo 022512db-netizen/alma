@@ -169,6 +169,7 @@ import type {
 } from './streaming-delta-types';
 import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled, setWorkspaceHostLookup } from './tools/utils';
 import * as remoteHostService from './remote/remoteHostService';
+import { browseLocalDirectory, LocalBrowseError } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
@@ -6776,6 +6777,8 @@ export class APIServer {
         this.app.delete('/api/remote-hosts/:id', this.deleteRemoteHost.bind(this));
         this.app.post('/api/remote-hosts/:id/test', this.testRemoteHost.bind(this));
         this.app.get('/api/remote-hosts/:id/browse', this.browseRemoteHost.bind(this));
+        // This computer's folders (directories only), for the phone's new-project picker.
+        this.app.get('/api/fs/browse', this.browseLocalFolders.bind(this));
 
         // Installed apps, for picking one's icon as a project icon
         this.app.get('/api/system/installed-apps', async (_req, res) => {
@@ -28298,6 +28301,19 @@ Never:
             const targetPath = typeof req.query.path === 'string' ? req.query.path : undefined;
             res.json(await remoteHostService.browseDirectory(id, targetPath));
         } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    private async browseLocalFolders(req: express.Request, res: express.Response) {
+        try {
+            const targetPath = typeof req.query.path === 'string' ? req.query.path : undefined;
+            const showHidden = req.query.showHidden === 'true' || req.query.showHidden === '1';
+            res.json(await browseLocalDirectory(targetPath, { showHidden }));
+        } catch (error) {
+            if (error instanceof LocalBrowseError) {
+                return res.status(error.status).json({ error: error.message, code: error.code });
+            }
             res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }
     }

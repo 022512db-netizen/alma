@@ -78,6 +78,25 @@ final class AlmaAPI: Sendable {
         return (r.json?.array ?? []).compactMap(Workspace.init)
     }
 
+    /// One folder on the computer and its subfolders (GET /api/fs/browse).
+    /// Nil path starts at the computer's home folder.
+    func browseFolders(_ path: String?, showHidden: Bool = false) async throws -> FolderListing {
+        let r = try await backend.get("/api/fs/browse" + Self.query([("path", path), ("showHidden", showHidden ? "true" : nil)]))
+        // A Mac on an older Alma has no such route.
+        if r.status == 404, r.json?["code"]?.string == nil { throw APIError(status: 404, message: String(localized: "Update Alma on your computer to create projects from here.")) }
+        guard let listing = FolderListing(try check(r).json) else { throw APIError(status: r.status, message: "Bad folder listing") }
+        return listing
+    }
+
+    /// Make a folder on the computer a project. A folder that already is
+    /// one comes back as that project (the server answers 409 with it).
+    func createProject(path: String, name: String) async throws -> Workspace {
+        let r = try await backend.post("/api/workspaces", json: .object(["path": .string(path), "name": .string(name)]))
+        if r.status == 409, let existing = r.json?["workspace"].flatMap(Workspace.init) { return existing }
+        guard let ws = try check(r).json.flatMap(Workspace.init) else { throw APIError(status: r.status, message: "Bad project payload") }
+        return ws
+    }
+
     func thread(_ id: String) async throws -> (ChatThread, [ChatMessage]) {
         let r = try check(await backend.get("/api/threads/\(id)"))
         guard let json = r.json, let t = ChatThread(json) else { throw APIError(status: r.status, message: "Bad thread payload") }
@@ -238,3 +257,30 @@ final class AlmaAPI: Sendable {
         return path
     }
 }
+
+/// A folder on the computer and the folders inside it (GET /api/fs/browse).
+struct FolderListing: Sendable, Equatable {
+    struct Entry: Sendable, Equatable, Identifiable {
+        let name: String
+        let path: String
+        var id: String { path }
+    }
+    let path: String
+    let parent: String?
+    let home: String
+    let entries: [Entry]
+    let truncated: Bool
+
+    init?(_ json: JSONValue?) {
+        guard let json, let path = json["path"]?.string else { return nil }
+        self.path = path
+        parent = json["parent"]?.string
+        home = json["home"]?.string ?? path
+        entries = (json["entries"]?.array ?? []).compactMap { e in
+            guard let name = e["name"]?.string, let p = e["path"]?.string else { return nil }
+            return Entry(name: name, path: p)
+        }
+        truncated = json["truncated"]?.bool ?? false
+    }
+}
+

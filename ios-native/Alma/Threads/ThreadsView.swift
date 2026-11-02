@@ -23,6 +23,7 @@ struct ThreadsView: View {
     /// The bar stands along the right edge (iPhone Duo's outer display).
     @State private var rail = false
     @State private var reordering = false
+    @State private var creatingProject = false
     @State private var rename = RenameDraft()
 
     /// A tapped notification lands on its conversation, whatever was open:
@@ -394,6 +395,7 @@ struct ThreadsView: View {
             if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { app.requestedThreadId = id }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "newproject" { creatingProject = true }
             // Stand-in for tapping a notification (the headless simulator
             // shows no banners): the same call the delegate makes.
             if let id = ProcessInfo.processInfo.environment["ALMA_DEV_NOTIFY_THREAD"], !id.isEmpty {
@@ -479,6 +481,8 @@ struct ThreadsView: View {
                     ForEach(projects) { ws in
                         Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
                     }
+                    Divider()
+                    Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
                 } label: {
                     Image(systemName: "square.and.pencil")
                 } primaryAction: {
@@ -532,6 +536,10 @@ struct ThreadsView: View {
             ComputerSheet(live: desktop) { self.desktop = nil }
         }
         .sheet(isPresented: $reordering) { ProjectOrderView() }
+        .sheet(isPresented: $creatingProject) {
+            // The new project opens as a new chat in it, and shows in the list.
+            NewProjectSheet { ws in newChat(in: ws.id) }
+        }
         .renameThreadSheet($rename)
     }
 
@@ -586,6 +594,9 @@ struct ThreadsView: View {
                         if g.isProject && projects.count > 1 {
                             Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
                         }
+                        if g.isProject && app.status.isOnline {
+                            Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
+                        }
                     }
                     .pullProbe(pinned.isEmpty && i == 0) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
@@ -593,6 +604,18 @@ struct ThreadsView: View {
                     if !isCollapsed {
                         ForEach(g.threads) { t in row(t, showProject: false, inCard: true) }
                     }
+                }
+            }
+            // The last card: a folder on the computer as a new project.
+            if !searching && app.status.isOnline {
+                Section {
+                    Button { creatingProject = true } label: {
+                        GroupHeader(title: String(localized: "New Project…"), symbol: "folder.badge.plus",
+                                    tint: Theme.Text.secondary, count: nil, collapsed: nil)
+                    }
+                    .buttonStyle(.pressableRow)
+                    .listRowInsets(Self.rowInsets)
+                    .listRowBackground(Theme.Surface.card)
                 }
             }
         } else {

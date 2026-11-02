@@ -436,6 +436,17 @@ final class AppModel {
         return t
     }
 
+    /// Make a folder on the computer a project (or find the project it
+    /// already is), and have it in the list before returning.
+    func createProject(path: String) async throws -> Workspace {
+        guard let api else { throw RelayError.notConnected }
+        let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+        let ws = try await api.createProject(path: path, name: name.isEmpty ? path : name)
+        if let i = workspaces.firstIndex(where: { $0.id == ws.id }) { workspaces[i] = ws } else { workspaces.append(ws) }
+        await refreshWorkspaces()
+        return ws
+    }
+
     func deleteThread(_ id: String) async {
         guard let api else { return }
         threads.removeAll { $0.id == id }

@@ -1,0 +1,66 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { browseLocalDirectory, LocalBrowseError, resolveBrowsePath } from './localDirectoryBrowse';
+
+describe('browseLocalDirectory', () => {
+    let home: string;
+
+    beforeAll(() => {
+        home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alma-browse-')));
+        for (const d of ['beta', 'Alpha', 'project10', 'project2', '.hidden', 'beta/inner']) fs.mkdirSync(path.join(home, d));
+        fs.writeFileSync(path.join(home, 'file.txt'), 'secret');
+        fs.symlinkSync(path.join(home, 'beta'), path.join(home, 'link-to-beta'));
+        fs.symlinkSync(path.join(home, 'missing'), path.join(home, 'broken-link'));
+    });
+
+    afterAll(() => {
+        fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    it('defaults to home and lists folders only, sorted, without hidden ones', async () => {
+        const r = await browseLocalDirectory(undefined, { homeDir: home });
+        expect(r.path).toBe(home);
+        expect(r.home).toBe(home);
+        expect(r.parent).toBe(path.dirname(home));
+        expect(r.entries.map(e => e.name)).toEqual(['Alpha', 'beta', 'link-to-beta', 'project2', 'project10']);
+        expect(r.entries[0].path).toBe(path.join(home, 'Alpha'));
+        expect(r.truncated).toBe(false);
+    });
+
+    it('includes hidden folders when asked', async () => {
+        const r = await browseLocalDirectory('~', { homeDir: home, showHidden: true });
+        expect(r.entries.map(e => e.name)).toContain('.hidden');
+    });
+
+    it('expands ~/ and descends', async () => {
+        const r = await browseLocalDirectory('~/beta', { homeDir: home });
+        expect(r.path).toBe(path.join(home, 'beta'));
+        expect(r.entries.map(e => e.name)).toEqual(['inner']);
+    });
+
+    it('caps the entries and says so', async () => {
+        const r = await browseLocalDirectory(home, { homeDir: home, limit: 2 });
+        expect(r.entries).toHaveLength(2);
+        expect(r.truncated).toBe(true);
+    });
+
+    it('has no parent at the filesystem root', async () => {
+        const root = path.parse(home).root;
+        const r = await browseLocalDirectory(root, { homeDir: home });
+        expect(r.parent).toBeNull();
+    });
+
+    it('maps a missing folder to 404 and a file to 400', async () => {
+        await expect(browseLocalDirectory(path.join(home, 'nope'), { homeDir: home })).rejects.toMatchObject({ status: 404 });
+        const err = await browseLocalDirectory(path.join(home, 'file.txt'), { homeDir: home }).catch(e => e);
+        expect(err).toBeInstanceOf(LocalBrowseError);
+        expect(err.status).toBe(400);
+    });
+
+    it('resolves relative paths against home', () => {
+        expect(resolveBrowsePath('code', '/h')).toBe(path.resolve('/h', 'code'));
+        expect(resolveBrowsePath('  ', '/h')).toBe('/h');
+    });
+});
