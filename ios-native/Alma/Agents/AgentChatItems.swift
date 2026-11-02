@@ -307,6 +307,8 @@ private struct NoticeView: View {
             } else {
                 CommandCard(command: command, time: item.time)
             }
+        } else if let event = BackgroundEvent(text) {
+            BackgroundEventCard(event: event, time: item.time)
         } else {
             // A capsule only suits one line: a wrapped notice in one
             // turns into a lozenge with a huge radius.
@@ -319,6 +321,135 @@ private struct NoticeView: View {
                 .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// Claude Code's word that something it left running is done:
+/// `Background command "Run the tests" completed (exit code 0)`.
+struct BackgroundEvent: Equatable {
+    enum Source { case command, monitor, agent, workflow, task }
+    enum Outcome { case done, failed, stopped, ended }
+
+    let source: Source
+    /// What the agent called it: "Run the tests".
+    let title: String
+    let outcome: Outcome
+    /// Shown only when it says something: a non-zero exit.
+    let exitCode: Int?
+
+    init?(_ text: String) {
+        guard let m = text.firstMatch(of: /^(Background command|Monitor|Agent|Subagent|Workflow|Task|Background task)\s+"([\s\S]+)"\s+([^"]+)$/) else { return nil }
+        switch m.1 {
+        case "Background command": source = .command
+        case "Monitor": source = .monitor
+        case "Agent", "Subagent": source = .agent
+        case "Workflow": source = .workflow
+        default: source = .task
+        }
+        title = String(m.2).trimmingCharacters(in: .whitespacesAndNewlines)
+        let rest = String(m.3).lowercased()
+        let code = rest.firstMatch(of: /exit code (-?\d+)/).flatMap { Int($0.1) }
+        if rest.contains("fail") || rest.contains("error") || (code ?? 0) != 0 {
+            outcome = .failed
+        } else if rest.contains("stop") || rest.contains("kill") || rest.contains("cancel") || rest.contains("timed out") {
+            outcome = .stopped
+        } else if rest.contains("complete") || rest.contains("finish") || rest.contains("succeed") {
+            outcome = .done
+        } else {
+            outcome = .ended
+        }
+        exitCode = code.flatMap { $0 == 0 ? nil : $0 }
+    }
+
+    var sourceName: LocalizedStringKey {
+        switch source {
+        case .command: "Background command"
+        case .monitor: "Monitor"
+        case .agent: "Subagent"
+        case .workflow: "Workflow"
+        case .task: "Background task"
+        }
+    }
+
+    var symbol: String {
+        switch source {
+        case .command: "terminal"
+        case .monitor: "waveform.path.ecg"
+        case .agent: "person.2"
+        case .workflow: "point.3.connected.trianglepath.dotted"
+        case .task: "gearshape.2"
+        }
+    }
+}
+
+/// A background job's end, as a card of its own: what it was, and how it
+/// went in a word and a colour, rather than the harness's sentence.
+private struct BackgroundEventCard: View {
+    let event: BackgroundEvent
+    let time: Date?
+
+    private var status: (label: LocalizedStringKey, symbol: String, tint: Color) {
+        switch event.outcome {
+        case .done: ("Completed", "checkmark.circle.fill", .green)
+        case .failed:
+            if let code = event.exitCode { ("Failed · exit \(code)", "xmark.circle.fill", Theme.Text.destructive) }
+            else { ("Failed", "xmark.circle.fill", Theme.Text.destructive) }
+        case .stopped: ("Stopped", "stop.circle.fill", Theme.Text.secondary)
+        case .ended: ("Ended", "checkmark.circle", Theme.Text.secondary)
+        }
+    }
+
+    var body: some View {
+        let status = status
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        HStack(alignment: .center, spacing: 12) {
+            // The job's kind in a quiet tile; how it went rides on its
+            // corner, as a badge does on an app icon.
+            Image(systemName: event.symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.Text.secondary)
+                .frame(width: 34, height: 34)
+                .background(Theme.Palette.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: status.symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, status.tint)
+                        .background(Circle().fill(Theme.Surface.card).padding(-2))
+                        .offset(x: 4, y: 4)
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 5) {
+                    Text(status.label).foregroundStyle(event.outcome == .failed ? status.tint : Theme.Text.secondary)
+                    Text("·")
+                    Text(event.sourceName)
+                    if let time {
+                        Text("·")
+                        Text(time.formatted(date: .omitted, time: .shortened))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Surface.card, in: shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+        .contextMenu {
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = event.title }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
