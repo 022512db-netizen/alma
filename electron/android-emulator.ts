@@ -584,6 +584,9 @@ export function createAndroidDriver(id: string, ev: SimulatorDriverEvents): Simu
         const rgba: Buffer | undefined = img?.image;
         const r = img?.format?.rotation?.rotation;
         if (r && r in TURN_LEFT) {
+            // A half turn (landscape to the other landscape) passes through
+            // portrait for a moment: that frame would flip the window and back.
+            if (turningTo && r !== rotation && r !== turningTo) return;
             rotation = r as Rotation;
             if (rotation === turningTo) turningTo = null;
         }
@@ -719,6 +722,31 @@ export function createAndroidDriver(id: string, ev: SimulatorDriverEvents): Simu
         if (next === 'REVERSE_PORTRAIT' && !tablet) next = turn[next];
         turningTo = next === rotation ? null : next;
         call('setPhysicalModel', { target: 'ROTATION', value: { data: [0, 0, ROTATION_Z[next]] } });
+        if (turningTo) void catchUpTurn(turningTo);
+    };
+
+    // The screenshot stream sends a frame only when the picture changes, and a
+    // screen that doesn't turn (the home screen) doesn't change when the device
+    // does: the turn would show only once something else on it moved. Ask for
+    // the picture until it shows the turn (100–500 ms on an M-series Mac).
+    let turnPoll = 0;
+    const catchUpTurn = async (target: Rotation) => {
+        const mine = ++turnPoll;
+        const start = Date.now();
+        await queue;
+        while (!closed && ctl && mine === turnPoll && rotation !== target && Date.now() - start < 2_500) {
+            await new Promise(r => setTimeout(r, 120));
+            if (closed || !ctl || mine !== turnPoll || rotation === target) return;
+            try {
+                onImage(
+                    await ctl.call<ScreenshotImage>('getScreenshot', { format: 'RGBA8888', width: JPEG_MAX_EDGE, height: JPEG_MAX_EDGE, display: 0 }, 2_000)
+                );
+            } catch {
+                break;
+            }
+        }
+        // Never got there (the emulator didn't turn): frames count again whatever they show.
+        if (mine === turnPoll && turningTo === target) turningTo = null;
     };
 
     // ---- lifecycle ----

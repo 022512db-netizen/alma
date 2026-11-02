@@ -705,6 +705,55 @@ export function SimulatorDock({ backend, hostName, target }: { backend: HerdrBac
 }
 
 /** The simulator popped out: the whole window is the device, its bar shows on hover. */
+/**
+ * Room around the device in its own window, as iPhone Mirroring has: a title
+ * bar above the screen and a rim around it, clear until the pointer comes to
+ * the top edge or the rim. Kept in step with FRAME in electron/simulator-window.ts.
+ */
+const FRAME = { top: 36, side: 8, bottom: 8 };
+/** How far down into the screen the pointer still brings the frame up. */
+const FRAME_REACH = 28;
+const RESIZE_EDGES = [
+    { edge: 'n', className: 'inset-x-3 top-0 h-1.5 cursor-ns-resize' },
+    { edge: 's', className: 'inset-x-3 bottom-0 h-1.5 cursor-ns-resize' },
+    { edge: 'w', className: 'inset-y-3 left-0 w-1.5 cursor-ew-resize' },
+    { edge: 'e', className: 'inset-y-3 right-0 w-1.5 cursor-ew-resize' },
+    { edge: 'nw', className: 'left-0 top-0 size-3 cursor-nwse-resize' },
+    { edge: 'ne', className: 'right-0 top-0 size-3 cursor-nesw-resize' },
+    { edge: 'sw', className: 'bottom-0 left-0 size-3 cursor-nesw-resize' },
+    { edge: 'se', className: 'bottom-0 right-0 size-3 cursor-nwse-resize' },
+] as const;
+
+/** A frame edge or corner: dragged, the window grows or shrinks in the device's shape. */
+function ResizeHandle({ edge, className, onActive }: { edge: string; className: string; onActive: (on: boolean) => void }) {
+    const from = useRef<{ x: number; y: number } | null>(null);
+    return (
+        <div
+            className={cn('absolute z-20 [-webkit-app-region:no-drag]', className)}
+            onPointerDown={e => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                from.current = { x: e.screenX, y: e.screenY };
+                onActive(true);
+                void window.almaSimulator?.resizeStart();
+            }}
+            onPointerMove={e => {
+                if (!from.current) return;
+                void window.almaSimulator?.resize(edge, e.screenX - from.current.x, e.screenY - from.current.y);
+            }}
+            onPointerUp={() => {
+                from.current = null;
+                onActive(false);
+            }}
+            onPointerCancel={() => {
+                from.current = null;
+                onActive(false);
+            }}
+        />
+    );
+}
+
 export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrBackend; target: DockedSimulator; hostName: string }) {
     const { t } = useI18n();
     const { live, state } = useSimulatorLive(backend, target.udid);
@@ -713,12 +762,40 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
     stillRef.current = state.still;
     const android = isAndroidSimulator(target.udid);
     const [onTop, setOnTop] = useState(false);
-    // The window is the device: its corners are the screen's.
-    const [radius, setRadius] = useState(() => screenRadius(window.innerWidth, window.innerHeight));
+
+    // The frame comes up when the pointer reaches the top edge or the rim, and
+    // stays while it is there, a menu from it is open, or a resize is going on.
+    const [frame, setFrame] = useState(false);
+    const resizing = useRef(false);
+    const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
-        const measure = () => setRadius(screenRadius(window.innerWidth, window.innerHeight));
-        window.addEventListener('resize', measure);
-        return () => window.removeEventListener('resize', measure);
+        const show = () => {
+            if (hideTimer.current) clearTimeout(hideTimer.current);
+            hideTimer.current = null;
+            setFrame(true);
+        };
+        const hideSoon = (ms: number) => {
+            if (hideTimer.current || resizing.current) return;
+            hideTimer.current = setTimeout(() => {
+                hideTimer.current = null;
+                if (!resizing.current && !document.querySelector('[role="menu"]')) setFrame(false);
+            }, ms);
+        };
+        const onMove = (e: MouseEvent) => {
+            const inMenu = e.target instanceof Element && !!e.target.closest('[role="menu"]');
+            const { clientX: x, clientY: y } = e;
+            const onRim = y < FRAME.top + FRAME_REACH || x < FRAME.side || x > window.innerWidth - FRAME.side || y > window.innerHeight - FRAME.bottom;
+            if (inMenu || onRim || resizing.current) show();
+            else hideSoon(700);
+        };
+        const onLeave = () => hideSoon(400);
+        document.addEventListener('mousemove', onMove);
+        document.documentElement.addEventListener('mouseleave', onLeave);
+        return () => {
+            document.removeEventListener('mousemove', onMove);
+            document.documentElement.removeEventListener('mouseleave', onLeave);
+            if (hideTimer.current) clearTimeout(hideTimer.current);
+        };
     }, []);
 
     useEffect(() => {
@@ -729,19 +806,26 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
     }, [state.width, state.height]);
 
     return (
-        <div style={{ borderRadius: radius }} className="group/sim relative flex h-screen flex-col overflow-hidden bg-transparent [-webkit-app-region:drag]">
-            <SimulatorScreen live={live} state={state} hostName={hostName} autoFocus onShortcut={act} videoRef={video} android={android} />
-            {/* Inset by the corners, or their curve cuts into the name and the close button. */}
+        <div className="relative h-screen w-screen overflow-hidden bg-transparent select-none">
+            {/* The frame: a window around the device, as iPhone Mirroring shows on hover. */}
             <div
-                style={{ paddingInline: Math.max(12, radius * 0.55) }}
-                className="absolute inset-x-0 top-0 z-10 flex h-11 items-center gap-1 bg-gradient-to-b from-black/70 to-transparent text-white opacity-0 transition-opacity duration-150 group-hover/sim:opacity-100"
+                className={cn(
+                    'pointer-events-none absolute inset-0 rounded-[14px] bg-neutral-900/95 shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.14)] transition-opacity duration-150',
+                    frame ? 'opacity-100' : 'opacity-0'
+                )}
+            />
+            {/* The title bar, above the screen: it moves the window and holds the buttons. */}
+            <div
+                style={{ height: FRAME.top, paddingInline: FRAME.side + 6 }}
+                className={cn(
+                    'absolute inset-x-0 top-0 z-10 flex items-center gap-1 text-white transition-opacity duration-150 [-webkit-app-region:drag]',
+                    frame ? 'opacity-100' : 'pointer-events-none opacity-0'
+                )}
             >
-                {/* The screen fills the window and takes every touch, even at its top edge; the name is the handle that moves it. */}
-                <span className="min-w-0 truncate text-[12px] font-medium [-webkit-app-region:drag]">
+                <span className="min-w-0 flex-1 truncate text-left text-[12px] font-medium">
                     {name}
-                    <span className="text-white/60"> · {hostName}</span>
+                    <span className="text-white/55"> · {hostName}</span>
                 </span>
-                <span className="flex-1" />
                 <div className="flex items-center gap-0.5 [-webkit-app-region:no-drag]" onMouseDown={e => e.preventDefault()}>
                     {android && (
                         <Button
@@ -812,6 +896,20 @@ export function SimulatorWindow({ backend, target, hostName }: { backend: HerdrB
                     </Button>
                 </div>
             </div>
+            <div style={{ top: FRAME.top, left: FRAME.side, right: FRAME.side, bottom: FRAME.bottom }} className="absolute flex">
+                <SimulatorScreen live={live} state={state} hostName={hostName} autoFocus onShortcut={act} videoRef={video} android={android} />
+            </div>
+            {frame &&
+                RESIZE_EDGES.map(h => (
+                    <ResizeHandle
+                        key={h.edge}
+                        edge={h.edge}
+                        className={h.className}
+                        onActive={on => {
+                            resizing.current = on;
+                        }}
+                    />
+                ))}
         </div>
     );
 }

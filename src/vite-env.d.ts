@@ -421,6 +421,8 @@ interface Window {
         dock: (target: { host: string; udid: string; name?: string }) => Promise<boolean>;
         pin: (onTop: boolean) => Promise<boolean>;
         shape: (width: number, height: number) => Promise<boolean>;
+        resizeStart: () => Promise<boolean>;
+        resize: (edge: string, dx: number, dy: number) => Promise<boolean>;
         openLocal: () => Promise<boolean>;
         saveScreenshot: (dataUrl: string, name?: string) => Promise<string | null>;
         onDock: (callback: (target: { host: string; udid: string; name?: string }) => void) => () => void;

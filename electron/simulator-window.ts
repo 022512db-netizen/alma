@@ -1,10 +1,10 @@
 // The desktop's iOS simulator outside the main window: popped out into a
-// window shaped like the device (the picture fills it, the title bar shows
-// on hover), docked back into the main window's agent chat, and screenshots
+// window shaped like the device (a frame with a title bar shows around it
+// on hover, as in iPhone Mirroring), docked back into the main window's agent chat, and screenshots
 // saved to Downloads. A simulator on this Mac needs none of it: Simulator.app
 // is brought to the front instead.
 
-import { BrowserWindow, app, clipboard, ipcMain, nativeImage } from 'electron';
+import { BrowserWindow, app, clipboard, ipcMain, nativeImage, screen } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -27,8 +27,22 @@ const UDID = SIMULATOR_ID;
 /** The picture's shape until the page reports the real one: an iPhone 17 Pro in points. */
 const DEFAULT_SCREEN = { width: 402, height: 874 };
 const POPPED_HEIGHT = 720;
+/**
+ * Room around the device for its window frame, which shows on hover the way
+ * iPhone Mirroring's does: a title bar above the screen to drag it by and to
+ * hold the buttons, and a rim whose edges resize it. Clear the rest of the
+ * time. Kept in step with FRAME in src/components/herdr/RemoteSimulator.tsx.
+ */
+const FRAME = { top: 36, side: 8, bottom: 8 };
+const FRAME_EXTRA = { width: FRAME.side * 2, height: FRAME.top + FRAME.bottom };
+/** The device's shortest edge, however small the window gets. */
+const MIN_EDGE = 160;
 
 const windows = new Map<string, BrowserWindow>();
+/** Each popped-out window's screen shape (width / height), for its resizing. */
+const ratios = new WeakMap<BrowserWindow, number>();
+/** Where a resize drag began: the window's content bounds then. */
+const resizeFrom = new WeakMap<BrowserWindow, Electron.Rectangle>();
 
 function validTarget(t: unknown): SimulatorTarget | null {
     if (!t || typeof t !== 'object') return null;
@@ -43,16 +57,18 @@ function popOut(opts: Options, target: SimulatorTarget): void {
         existing.focus();
         return;
     }
+    const ratio = DEFAULT_SCREEN.width / DEFAULT_SCREEN.height;
     const height = POPPED_HEIGHT;
-    const width = Math.round((height * DEFAULT_SCREEN.width) / DEFAULT_SCREEN.height);
+    const width = Math.round(height * ratio);
     const win = new BrowserWindow({
-        width,
-        height,
-        minWidth: 180,
-        minHeight: 300,
+        width: width + FRAME_EXTRA.width,
+        height: height + FRAME_EXTRA.height,
+        useContentSize: true,
+        minWidth: MIN_EDGE + FRAME_EXTRA.width,
+        minHeight: Math.round(MIN_EDGE / ratio) + FRAME_EXTRA.height,
         frame: false,
         transparent: process.platform === 'darwin',
-        backgroundColor: process.platform === 'darwin' ? undefined : '#000000',
+        backgroundColor: process.platform === 'darwin' ? undefined : '#171717',
         hasShadow: true,
         title: target.name ?? 'Simulator',
         autoHideMenuBar: true,
@@ -64,8 +80,9 @@ function popOut(opts: Options, target: SimulatorTarget): void {
             devTools: !app.isPackaged,
         },
     });
-    // The device keeps its shape however the window is resized.
-    win.setAspectRatio(width / height);
+    // The device keeps its shape however the window is resized; the frame around it doesn't count.
+    win.setAspectRatio(ratio, FRAME_EXTRA);
+    ratios.set(win, ratio);
     windows.set(target.udid, win);
     win.once('ready-to-show', () => !win.isDestroyed() && win.show());
     win.on('closed', () => {
@@ -115,18 +132,57 @@ export function registerSimulatorWindowIpc(opts: Options): void {
     ipcMain.handle('simulator-window-shape', (e, width: unknown, height: unknown) => {
         const win = BrowserWindow.fromWebContents(e.sender);
         if (!win || win === opts.mainWindow() || typeof width !== 'number' || typeof height !== 'number' || width <= 0 || height <= 0) return false;
-        const [w, h] = win.getContentSize();
-        const long = Math.max(w, h);
-        const next = width >= height ? { w: long, h: Math.round((long * height) / width) } : { w: Math.round((long * width) / height), h: long };
-        if (Math.abs(next.w - w) <= 1 && Math.abs(next.h - h) <= 1) return true;
-        const bounds = win.getBounds();
-        const cx = bounds.x + bounds.width / 2;
-        const cy = bounds.y + bounds.height / 2;
-        win.setAspectRatio(width / height);
-        win.setMinimumSize(width >= height ? 300 : 180, width >= height ? 180 : 300);
-        win.setContentSize(next.w, next.h);
-        const [ow, oh] = win.getSize();
-        win.setPosition(Math.round(cx - ow / 2), Math.round(cy - oh / 2));
+        const ratio = width / height;
+        ratios.set(win, ratio);
+        const [cw, ch] = win.getContentSize();
+        const dw = cw - FRAME_EXTRA.width;
+        const dh = ch - FRAME_EXTRA.height;
+        const long = Math.max(dw, dh);
+        const next = ratio >= 1 ? { w: long, h: Math.round(long / ratio) } : { w: Math.round(long * ratio), h: long };
+        win.setAspectRatio(ratio, FRAME_EXTRA);
+        win.setMinimumSize(
+            Math.round((ratio >= 1 ? MIN_EDGE * ratio : MIN_EDGE) + FRAME_EXTRA.width),
+            Math.round((ratio >= 1 ? MIN_EDGE : MIN_EDGE / ratio) + FRAME_EXTRA.height)
+        );
+        if (Math.abs(next.w - dw) <= 1 && Math.abs(next.h - dh) <= 1) return true;
+        const b = win.getContentBounds();
+        const w = next.w + FRAME_EXTRA.width;
+        const h = next.h + FRAME_EXTRA.height;
+        win.setContentBounds({ x: Math.round(b.x + (b.width - w) / 2), y: Math.round(b.y + (b.height - h) / 2), width: w, height: h });
+        return true;
+    });
+
+    // The frame's edges and corners: the device grows or shrinks in its own
+    // shape, the opposite side staying put (both sides moving evenly from a
+    // bare edge's middle).
+    ipcMain.handle('simulator-window-resize-start', e => {
+        const win = BrowserWindow.fromWebContents(e.sender);
+        if (!win || win === opts.mainWindow()) return false;
+        resizeFrom.set(win, win.getContentBounds());
+        return true;
+    });
+    ipcMain.handle('simulator-window-resize', (e, edge: unknown, dx: unknown, dy: unknown) => {
+        const win = BrowserWindow.fromWebContents(e.sender);
+        const from = win && resizeFrom.get(win);
+        if (!win || !from || typeof edge !== 'string' || !/^(n|s|e|w|ne|nw|se|sw)$/.test(edge) || typeof dx !== 'number' || typeof dy !== 'number')
+            return false;
+        const ratio = ratios.get(win) ?? DEFAULT_SCREEN.width / DEFAULT_SCREEN.height;
+        const dw0 = from.width - FRAME_EXTRA.width;
+        const dh0 = from.height - FRAME_EXTRA.height;
+        const horiz = edge.includes('e') ? dx : edge.includes('w') ? -dx : null;
+        const vert = edge.includes('s') ? dy : edge.includes('n') ? -dy : null;
+        const byW = horiz === null ? null : dw0 + horiz;
+        const byH = vert === null ? null : (dh0 + vert) * ratio;
+        let dw = byW !== null && byH !== null ? (Math.abs(byW - dw0) >= Math.abs(byH - dw0) ? byW : byH) : (byW ?? byH ?? dw0);
+        const area = screen.getDisplayMatching(from).workArea;
+        const minW = ratio >= 1 ? MIN_EDGE * ratio : MIN_EDGE;
+        const maxW = Math.min(area.width - FRAME_EXTRA.width, (area.height - FRAME_EXTRA.height) * ratio);
+        dw = Math.max(minW, Math.min(maxW, dw));
+        const w = Math.round(dw + FRAME_EXTRA.width);
+        const h = Math.round(dw / ratio + FRAME_EXTRA.height);
+        const x = edge.includes('w') ? from.x + from.width - w : edge.includes('e') ? from.x : Math.round(from.x + (from.width - w) / 2);
+        const y = edge.includes('n') ? from.y + from.height - h : edge.includes('s') ? from.y : Math.round(from.y + (from.height - h) / 2);
+        win.setContentBounds({ x, y, width: w, height: h });
         return true;
     });
 

@@ -259,6 +259,8 @@ contextBridge.exposeInMainWorld('almaSimulator', {
     dock: (target: { host: string; udid: string; name?: string }) => ipcRenderer.invoke('simulator-window-dock', target) as Promise<boolean>,
     pin: (onTop: boolean) => ipcRenderer.invoke('simulator-window-pin', onTop) as Promise<boolean>,
     shape: (width: number, height: number) => ipcRenderer.invoke('simulator-window-shape', width, height) as Promise<boolean>,
+    resizeStart: () => ipcRenderer.invoke('simulator-window-resize-start') as Promise<boolean>,
+    resize: (edge: string, dx: number, dy: number) => ipcRenderer.invoke('simulator-window-resize', edge, dx, dy) as Promise<boolean>,
     openLocal: () => ipcRenderer.invoke('simulator-open-local') as Promise<boolean>,
     saveScreenshot: (dataUrl: string, name?: string) => ipcRenderer.invoke('simulator-save-screenshot', dataUrl, name) as Promise<string | null>,
     onDock: (callback: (target: { host: string; udid: string; name?: string }) => void) => {
