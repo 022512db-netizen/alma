@@ -187,6 +187,60 @@ function NoticeView({ text }: { text: string }) {
     );
 }
 
+/**
+ * A slash command the agent ran itself (`/skills`), as the user sent it. One
+ * that Claude Code only showed on the terminal says so, with the way there.
+ */
+function CommandBubble({ text, onTerminal, onShowScreen }: { text: string; onTerminal?: boolean; onShowScreen?: () => void }) {
+    const { t } = useI18n();
+    return (
+        <div className="flex flex-col items-end gap-1 pl-12">
+            <div className="max-w-full select-text whitespace-pre-wrap break-words rounded-2xl bg-muted px-3.5 py-2 font-mono text-[13px] leading-[1.55] text-foreground">
+                {text.trim()}
+            </div>
+            {onTerminal && (
+                <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
+                    {t('herdr.chat.commandOnTerminal')}
+                    {onShowScreen && (
+                        <button
+                            type="button"
+                            onClick={onShowScreen}
+                            className="flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                        >
+                            <SquareTerminal className="size-3" />
+                            {t('herdr.pane.showScreen')}
+                        </button>
+                    )}
+                </span>
+            )}
+        </div>
+    );
+}
+
+/** What a slash command printed (`/context`, `/skills`): as it came out, folded when long. */
+function CommandOutput({ text }: { text: string }) {
+    const { t } = useI18n();
+    const [open, setOpen] = useState(false);
+    const long = text.split('\n').length > 12 || text.length > 900;
+    return (
+        <div className="flex min-w-0 flex-col items-start gap-1">
+            <pre
+                className={cn(
+                    'max-w-full select-text overflow-x-auto whitespace-pre rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-left font-mono text-[11.5px] leading-[1.5] text-muted-foreground',
+                    long && !open && 'max-h-[220px] overflow-y-hidden'
+                )}
+            >
+                {text}
+            </pre>
+            {long && (
+                <button type="button" onClick={() => setOpen(o => !o)} className="text-[11px] text-muted-foreground hover:text-foreground" aria-expanded={open}>
+                    {open ? t('herdr.chat.outputLess') : t('herdr.chat.outputMore')}
+                </button>
+            )}
+        </div>
+    );
+}
+
 /** Claude Code's recap of an idle session: where things stand and what's next. */
 function RecapView({ text }: { text: string }) {
     const { t } = useI18n();
@@ -358,7 +412,18 @@ function ToolCard({ backend, paneID, tool }: { backend: HerdrBackend; paneID: st
     );
 }
 
-export const ChatItemView = memo(function ChatItemView({ backend, paneID, item }: { backend: HerdrBackend; paneID: string; item: HerdrChatItem }) {
+export const ChatItemView = memo(function ChatItemView({
+    backend,
+    paneID,
+    item,
+    onShowScreen,
+}: {
+    backend: HerdrBackend;
+    paneID: string;
+    item: HerdrChatItem;
+    /** Opens the pane's terminal, for a command the agent only showed there. */
+    onShowScreen?: () => void;
+}) {
     switch (item.kind) {
         case 'user':
             return <UserBubble backend={backend} item={item} />;
@@ -369,6 +434,8 @@ export const ChatItemView = memo(function ChatItemView({ backend, paneID, item }
         case 'tool':
             return item.tool ? <ToolCard backend={backend} paneID={paneID} tool={item.tool} /> : null;
         case 'notice':
+            if (item.command === 'input') return <CommandBubble text={item.text ?? ''} onTerminal={item.onTerminal} onShowScreen={onShowScreen} />;
+            if (item.command === 'output') return <CommandOutput text={item.text ?? ''} />;
             return <NoticeView text={item.text ?? ''} />;
         case 'recap':
             return <RecapView text={item.text ?? ''} />;

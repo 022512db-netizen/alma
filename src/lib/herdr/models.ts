@@ -145,6 +145,78 @@ export function commandShowsOnScreen(p: HerdrPane, message: string): boolean {
     return (p.agent === 'pi' || p.agent === 'codex') && /^\/[a-z][\w:.-]*(\s|$)/i.test(message.trimStart());
 }
 
+/**
+ * Claude Code's commands that become a turn, or start a new session, and so
+ * always land in the transcript; the chat never stands in for them.
+ */
+const CLAUDE_RECORDED_COMMANDS = new Set(['compact', 'clear', 'init', 'review', 'security-review', 'pr-comments', 'exit', 'quit']);
+
+/**
+ * The slash command a message to Claude Code is ("status" for "/status"),
+ * when it may be one Claude Code only shows on the terminal: /status, /cost
+ * and /help write nothing to the transcript, so the chat would show nothing
+ * at all for them.
+ */
+export function claudeLocalCommand(p: HerdrPane, message: string): string | null {
+    if (p.agent !== 'claude') return null;
+    const m = /^\/([a-z][\w:.-]*)(?:\s|$)/i.exec(message.trim());
+    if (!m) return null;
+    const name = m[1].toLowerCase();
+    return CLAUDE_RECORDED_COMMANDS.has(name) ? null : name;
+}
+
+/** How often the chat shows `/name` as sent: in the transcript, or queued for the agent. */
+export function commandCount(items: HerdrChatItem[], queued: HerdrQueuedMessage[], name: string): number {
+    const sent = (text: string | null) => {
+        const t = (text ?? '').trim().toLowerCase();
+        return t === '/' + name || t.startsWith('/' + name + ' ') || t.startsWith('/' + name + '\n');
+    };
+    let n = 0;
+    for (const item of items) if (!item.onTerminal && (item.kind === 'user' || (item.kind === 'notice' && item.command !== 'output')) && sent(item.text)) n++;
+    for (const q of queued) if (sent(q.text)) n++;
+    return n;
+}
+
+/** A command the chat shows itself, because the transcript never will. */
+export interface LocalCommandEcho {
+    id: string;
+    name: string;
+    text: string;
+    /** The item it was sent after; null when the chat was empty. */
+    afterID: string | null;
+    /** commandCount when it was sent: once the transcript shows one more, the echo goes. */
+    countAtSend: number;
+    time: Date;
+}
+
+/** The items with the echoes still unaccounted for put in where they were sent. */
+export function withCommandEchoes(items: HerdrChatItem[], queued: HerdrQueuedMessage[], echoes: LocalCommandEcho[]): HerdrChatItem[] {
+    const shown = echoes.filter(e => commandCount(items, queued, e.name) <= e.countAtSend);
+    if (!shown.length) return items;
+    const out = [...items];
+    for (const e of shown) {
+        const item: HerdrChatItem = {
+            id: e.id,
+            kind: 'notice',
+            text: e.text,
+            from: null,
+            summary: null,
+            images: [],
+            tool: null,
+            queued: false,
+            command: 'input',
+            onTerminal: true,
+            time: e.time,
+        };
+        let at = e.afterID === null ? 0 : out.findIndex(i => i.id === e.afterID) + 1;
+        if (at === 0 && e.afterID !== null) at = out.length;
+        // After any echo already there, so two in a row keep their order.
+        while (at < out.length && out[at].onTerminal) at++;
+        out.splice(at, 0, item);
+    }
+    return out;
+}
+
 /** Whether the computer can quit the agent and open its session again. */
 export function paneCanRestart(p: HerdrPane): boolean {
     return paneHasChat(p) && p.agent !== null;
@@ -347,6 +419,10 @@ export interface HerdrChatItem {
     tool: HerdrToolCall | null;
     /** Sent while the agent worked, taken in mid-turn. */
     queued: boolean;
+    /** `notice`: a slash command the agent ran itself (`input`), or what it printed (`output`). */
+    command?: 'input' | 'output';
+    /** A command the chat put in itself: Claude Code showed it on the terminal and kept nothing of it. */
+    onTerminal?: boolean;
     time: Date | null;
 }
 
@@ -399,6 +475,7 @@ export function parseChatItem(j: Json): HerdrChatItem | null {
         images: compact(j.images, parseImage),
         tool: j.tool ? parseTool(j.tool) : null,
         queued: j.queued === true,
+        command: j.command === 'input' || j.command === 'output' ? j.command : undefined,
         time: time && !Number.isNaN(time.getTime()) ? time : null,
     };
 }

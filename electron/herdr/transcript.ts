@@ -18,6 +18,11 @@ export interface HerdrChatItem {
     tool?: HerdrChatTool;
     /** A user message Claude Code took in while it was working (a queued message absorbed mid-turn). */
     queued?: boolean;
+    /**
+     * `notice`: a slash command Claude Code ran itself (`/status`, `/skills`),
+     * `input` for the command as typed, `output` for what it printed.
+     */
+    command?: 'input' | 'output';
 }
 
 export interface HerdrChatTool {
@@ -202,7 +207,8 @@ export class HerdrTranscript {
             pos = nl + 1;
             const queued = line.indexOf('"queued_command"') >= 0;
             const recap = line.indexOf('"away_summary"') >= 0;
-            if (!queued && !recap && line.indexOf('"message"') < 0) continue;
+            const command = line.indexOf('"local_command"') >= 0;
+            if (!queued && !recap && !command && line.indexOf('"message"') < 0) continue;
             let e: {
                 type?: string;
                 subtype?: string;
@@ -233,6 +239,13 @@ export class HerdrTranscript {
                 // Claude Code ends each recap with a hint for its own UI.
                 const text = typeof e.content === 'string' ? e.content.replace(/\s*\(disable recaps in \/config\)\s*$/, '').trim() : '';
                 if (text) out.push({ id: e.uuid ?? '', kind: 'recap', time: e.timestamp || undefined, text: truncate(text, 4000) });
+                continue;
+            }
+            // Claude Code 2.1 writes the slash commands it runs itself (`/skills`,
+            // `/context`) and what they print as `local_command` system records,
+            // where earlier versions wrote user records; both read the same.
+            if (command && e?.type === 'system' && e.subtype === 'local_command' && !e.isSidechain && !e.isMeta) {
+                if (typeof e.content === 'string') out.push(...userItems(e.uuid ?? '', e.timestamp || undefined, e.content, []));
                 continue;
             }
             if (!e || (e.isSidechain && !this.sidechain) || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) continue;
@@ -814,7 +827,7 @@ export interface HerdrAgentSettings {
 }
 
 // Older Claude Code printed "Set model to opus (claude-opus-4-6)", without backticks.
-const RE_SET_MODEL = /<local-command-stdout>Set model to (?:`([^`]+)`|([^\s<]+))/;
+const RE_SET_MODEL = /<local-command-stdout>(?:Set model to|Kept model as) (?:`([^`]+)`|([^\s<]+))/;
 const RE_SET_EFFORT = /<local-command-stdout>Set effort level to ([A-Za-z]+)/;
 
 /**
@@ -831,7 +844,14 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
         const line = buf.subarray(start, end).toString('utf8');
         end = start > 0 ? start - 1 : 0;
         if (!line.includes('<local-command-stdout>') && !line.includes('"type":"assistant"')) continue;
-        let e: { type?: string; isSidechain?: boolean; effort?: unknown; message?: { model?: unknown; content?: unknown } };
+        let e: {
+            type?: string;
+            subtype?: string;
+            content?: unknown;
+            isSidechain?: boolean;
+            effort?: unknown;
+            message?: { model?: unknown; content?: unknown };
+        };
         try {
             e = JSON.parse(line);
         } catch {
@@ -842,8 +862,15 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
             const m = e.message?.model;
             if (model === null && typeof m === 'string' && m && !m.startsWith('<')) model = m;
             if (effort === null && typeof e.effort === 'string' && e.effort) effort = e.effort.toLowerCase();
-        } else if (e.type === 'user' && typeof e.message?.content === 'string') {
-            const text = e.message.content;
+        } else {
+            // Claude Code 2.1 writes a command's output as a `local_command` system record; earlier ones as a user record.
+            const text =
+                e.type === 'user' && typeof e.message?.content === 'string'
+                    ? e.message.content
+                    : e.type === 'system' && typeof e.content === 'string'
+                      ? e.content
+                      : null;
+            if (text === null) continue;
             if (model === null) {
                 const m = RE_SET_MODEL.exec(text);
                 model = m ? (m[1] ?? m[2]) : null;
@@ -930,7 +957,7 @@ function lastAssistantText(fd: number, size: number): string {
 
 const RE_TASK_SUMMARY = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summary>/;
 // eslint-disable-next-line no-control-regex
-const RE_ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+const RE_ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]/g;
 const RE_ANY_TAG = /^\s*<([a-z][a-z0-9-]*)>/;
 
 // Agent teams: a teammate's message to the lead, injected as a user record.
@@ -979,24 +1006,42 @@ export function userItems(id: string, time: string | undefined, raw: string, ima
     const text = raw.replace(RE_SYSTEM_REMINDER, '').trim();
     const teammates = teammateItems(id, time, text);
     if (teammates.length) return teammates;
+    const commands = commandItems(id, time, text);
+    if (commands) return commands;
     const item = singleUserItem(id, time, text, images);
     return item ? [item] : [];
 }
 
-function singleUserItem(id: string, time: string | undefined, text: string, images: HerdrChatImage[]): HerdrChatItem | null {
-    let m = RE_COMMAND_NAME.exec(text);
-    if (m) {
-        let cmd = m[1].trim();
+/**
+ * A slash command Claude Code ran itself, and what it printed: `/status` as
+ * typed, and the output with its colours taken out. A command that only
+ * opens a panel on the terminal prints nothing here.
+ */
+function commandItems(id: string, time: string | undefined, text: string): HerdrChatItem[] | null {
+    const name = RE_COMMAND_NAME.exec(text);
+    const printed = RE_COMMAND_OUT.exec(text);
+    if (!name && !printed) return null;
+    const out: HerdrChatItem[] = [];
+    if (name) {
+        let cmd = name[1].trim();
+        if (cmd && !cmd.startsWith('/')) cmd = '/' + cmd;
         const args = RE_COMMAND_ARGS.exec(text);
         if (args && args[1].trim()) cmd += ' ' + args[1].trim();
-        return { id, kind: 'notice', time, text: cmd };
+        if (cmd) out.push({ id, kind: 'notice', time, text: cmd, command: 'input' });
     }
-    m = RE_COMMAND_OUT.exec(text);
-    if (m) {
-        const out = m[1].replace(RE_ANSI, '').trim();
-        return out ? { id, kind: 'notice', time, text: truncate(out, 2000) } : null;
+    if (printed) {
+        const body = printed[1]
+            .replace(RE_ANSI, '')
+            .replace(/\r\n?/g, '\n')
+            .replace(/[ \t]+$/gm, '')
+            .replace(/^\n+|\s+$/g, '');
+        if (body.trim()) out.push({ id: out.length ? `${id}:out` : id, kind: 'notice', time, text: truncate(body, 8000), command: 'output' });
     }
-    m = RE_TASK_SUMMARY.exec(text);
+    return out;
+}
+
+function singleUserItem(id: string, time: string | undefined, text: string, images: HerdrChatImage[]): HerdrChatItem | null {
+    let m = RE_TASK_SUMMARY.exec(text);
     if (m) return { id, kind: 'notice', time, text: unescapeXml(m[1]).trim() };
     m = RE_ANY_TAG.exec(text);
     // Other harness records (caveats, hook output) are not the user's words.

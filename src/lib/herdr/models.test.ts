@@ -1,7 +1,7 @@
 // A pane's latest turn, as the sidebar shows it under the tab's title.
 
 import { describe, expect, it } from 'vitest';
-import { imagePathsIn, latestTask, parseSnapshot } from './models';
+import { claudeLocalCommand, commandCount, imagePathsIn, latestTask, parseChatItem, parseSnapshot, withCommandEchoes, type HerdrPane } from './models';
 
 const snapshot = (extra: Record<string, unknown>) =>
     parseSnapshot({
@@ -28,7 +28,63 @@ describe('imagePathsIn', () => {
         expect(imagePathsIn('(/tmp/x.webp)')).toEqual(['/tmp/x.webp']);
     });
 
-    it("leaves URLs, words and other files alone", () => {
+    it('leaves URLs, words and other files alone', () => {
         expect(imagePathsIn('https://example.com/a.png and src/b.png and /tmp/a.png.bak and /tmp/notes.txt')).toEqual([]);
+    });
+});
+
+describe('slash commands Claude Code runs itself (Discord: lazyeo)', () => {
+    const pane = (agent: string): HerdrPane => ({
+        id: 'w1:p1',
+        workspaceID: 'w1',
+        tabID: 't1',
+        cwd: '/work',
+        agent,
+        title: null,
+        agentStatus: 'idle',
+        sessionAgent: agent,
+        sessionKind: 'id',
+        sessionID: 'sess-1',
+    });
+    const item = (id: string, kind: string, text: string, command?: string) => parseChatItem({ id, kind, text, command })!;
+
+    it('reads whether a notice is a command or its output', () => {
+        expect(item('c1', 'notice', '/skills', 'input').command).toBe('input');
+        expect(item('o1', 'notice', 'No skills', 'output').command).toBe('output');
+        expect(item('n1', 'notice', 'Interrupted').command).toBeUndefined();
+        expect(item('n2', 'notice', 'x', 'bogus').command).toBeUndefined();
+    });
+
+    it('names the command Claude Code may keep to the terminal', () => {
+        expect(claudeLocalCommand(pane('claude'), '/status')).toBe('status');
+        expect(claudeLocalCommand(pane('claude'), '  /Cost  ')).toBe('cost');
+        expect(claudeLocalCommand(pane('claude'), '/compact keep the plan')).toBeNull();
+        expect(claudeLocalCommand(pane('claude'), '/Users/me/notes.md says hi')).toBeNull();
+        expect(claudeLocalCommand(pane('claude'), 'hello')).toBeNull();
+        expect(claudeLocalCommand(pane('codex'), '/status')).toBeNull();
+    });
+
+    it('stands in for a command until the transcript has it', () => {
+        const before = [item('u1', 'user', 'hi'), item('a1', 'assistant', 'hello')];
+        const echo = {
+            id: 'local-command:1',
+            name: 'status',
+            text: '/status',
+            afterID: 'u1',
+            countAtSend: commandCount(before, [], 'status'),
+            time: new Date(),
+        };
+        const shown = withCommandEchoes(before, [], [echo]);
+        expect(shown.map(i => i.id)).toEqual(['u1', 'local-command:1', 'a1']);
+        expect(shown[1]).toMatchObject({ kind: 'notice', command: 'input', onTerminal: true, text: '/status' });
+        // The transcript shows the command after all: the stand-in goes.
+        const later = [...before, item('c1', 'notice', '/status', 'input')];
+        expect(withCommandEchoes(later, [], [echo]).map(i => i.id)).toEqual(['u1', 'a1', 'c1']);
+        // A queued one counts as shown too, and output doesn't.
+        expect(commandCount(before, [{ id: 'q', text: '/status' }], 'status')).toBe(1);
+        expect(commandCount([item('o1', 'notice', '/status', 'output')], [], 'status')).toBe(0);
+        expect(commandCount([item('x', 'user', '/statusline on')], [], 'status')).toBe(0);
+        // Sent into an empty chat, it leads.
+        expect(withCommandEchoes([], [], [{ ...echo, afterID: null }]).map(i => i.id)).toEqual(['local-command:1']);
     });
 });

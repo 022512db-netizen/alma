@@ -16,11 +16,16 @@ import {
     agentStatusLine,
     claudeSuggestion,
     type AgentStatusLine,
+    claudeLocalCommand,
+    commandCount,
     commandShowsOnScreen,
+    type LocalCommandEcho,
     paneAgentName,
     paneOpensAsChat,
     type HerdrChatItem,
     type HerdrPane,
+    type HerdrQueuedMessage,
+    withCommandEchoes,
 } from '@/lib/herdr/models';
 import { ChatItemView, QueuedStack, StepsGroup } from './ChatItems';
 import { Composer, type ComposerHandle } from './Composer';
@@ -32,6 +37,10 @@ import { isRunningSubagent, SubagentList, SubagentPill } from './Subagents';
 const BOTTOM_SLACK = 60;
 
 const NO_ITEMS: HerdrChatItem[] = [];
+const NO_QUEUED: HerdrQueuedMessage[] = [];
+
+/** How long a slash command has to show up in the transcript before the chat shows it itself. */
+const ECHO_AFTER_MS = 2500;
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -84,7 +93,37 @@ export function ChatView({
     const scroller = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const [atBottom, setAtBottom] = useState(true);
-    const items = state?.items ?? NO_ITEMS;
+    const transcript = state?.items ?? NO_ITEMS;
+    const queued = state?.queued ?? NO_QUEUED;
+    // Claude Code keeps /status, /cost and /help out of the transcript: the
+    // chat shows such a command itself, until the transcript has it.
+    const [echoes, setEchoes] = useState<LocalCommandEcho[]>([]);
+    const latest = useRef({ transcript, queued });
+    latest.current = { transcript, queued };
+    useEffect(() => setEchoes([]), [pane.id, pane.sessionID]);
+    const items = useMemo(() => withCommandEchoes(transcript, queued, echoes), [transcript, queued, echoes]);
+    const echoTimers = useRef<number[]>([]);
+    useEffect(() => () => echoTimers.current.forEach(t => window.clearTimeout(t)), []);
+    const echoIfUnrecorded = (message: string) => {
+        const name = claudeLocalCommand(pane, message);
+        if (!name) return;
+        const { transcript: atSend, queued: queuedAtSend } = latest.current;
+        const echo: LocalCommandEcho = {
+            id: `local-command:${Date.now()}:${name}`,
+            name,
+            text: message.trim(),
+            afterID: atSend.at(-1)?.id ?? null,
+            countAtSend: commandCount(atSend, queuedAtSend, name),
+            time: new Date(),
+        };
+        // A command Claude Code records lands within a moment of being sent.
+        const timer = window.setTimeout(() => {
+            const now = latest.current;
+            if (commandCount(now.transcript, now.queued, name) > echo.countAtSend) return;
+            setEchoes(list => [...list, echo]);
+        }, ECHO_AFTER_MS);
+        echoTimers.current.push(timer);
+    };
     // Subagents still at work, oldest first, and whether their list is unfolded from the pill.
     const subagents = useMemo(() => items.filter(isRunningSubagent), [items]);
     const [subagentsShown, setSubagentsShown] = useState(false);
@@ -249,7 +288,7 @@ export function ChatView({
             {group[0].kind === 'tool' || group[0].kind === 'thinking' ? (
                 <StepsGroup backend={store.backend} paneID={pane.id} items={group} />
             ) : (
-                <ChatItemView backend={store.backend} paneID={pane.id} item={group[0]} />
+                <ChatItemView backend={store.backend} paneID={pane.id} item={group[0]} onShowScreen={onShowScreen} />
             )}
             {anchored && group.some(item => item.id === anchored.afterItemID) && <RestartLine restart={anchored} />}
         </motion.div>
@@ -260,13 +299,23 @@ export function ChatView({
     const bar =
         restart && restart.phase.kind !== 'done' ? 'restart' : pane.agentStatus === 'blocked' ? 'prompt' : showsWorking || subagents.length ? 'working' : null;
 
+    // An agent that hasn't been given anything yet has written nothing; one
+    // that has worked has, and then a missing transcript is Alma's to say,
+    // not "nothing written" over a terminal full of reply (Discord: sunset3279).
+    const agentHasWorked = pane.agentStatus === 'working' || pane.agentStatus === 'done' || pane.agentStatus === 'blocked';
     const unavailable =
         phase.kind === 'unavailable'
-            ? phase.code === 'transcript_not_found' || (phase.code === 'no_agent_session' && paneOpensAsChat(pane))
-                ? t('herdr.chat.noTranscriptYet')
-                : phase.code === 'unsupported_agent'
-                  ? t('herdr.chat.unsupportedAgent', { name: agent })
-                  : t('herdr.chat.noTranscript')
+            ? phase.code === 'transcript_not_found'
+                ? agentHasWorked
+                    ? t('herdr.chat.transcriptMissing')
+                    : t('herdr.chat.noTranscriptYet')
+                : phase.code === 'no_agent_session' && paneOpensAsChat(pane)
+                  ? agentHasWorked && pane.agent === 'claude'
+                      ? t('herdr.chat.sessionUnknown')
+                      : t('herdr.chat.noTranscriptYet')
+                  : phase.code === 'unsupported_agent'
+                    ? t('herdr.chat.unsupportedAgent', { name: agent })
+                    : t('herdr.chat.noTranscript')
             : null;
 
     return (
@@ -410,6 +459,7 @@ export function ChatView({
                             suggestion={pane.agentStatus === 'working' || pane.agentStatus === 'blocked' ? null : suggestion}
                             onSent={message => {
                                 if (commandShowsOnScreen(pane, message)) onShowScreen();
+                                else echoIfUnrecorded(message);
                                 setSuggestion(null);
                                 setSent(n => n + 1);
                                 following.current = true;

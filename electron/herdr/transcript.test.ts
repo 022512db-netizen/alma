@@ -425,3 +425,79 @@ describe('task notifications', () => {
         expect(userItem('n1', undefined, raw, [])?.text).toBe('Background command "a 2>&1 && echo <ok>" completed (exit code 0)');
     });
 });
+
+describe("Claude Code 2.1's local commands (Discord: lazyeo)", () => {
+    // Shaped like Claude Code 2.1.x: the command and what it printed are two
+    // `system` records of subtype `local_command`, with no `message`.
+    const local = (uuid: string, content: string) =>
+        JSON.stringify({
+            parentUuid: null,
+            isSidechain: false,
+            type: 'system',
+            subtype: 'local_command',
+            content,
+            level: 'info',
+            timestamp: '2026-10-30T09:00:00.000Z',
+            uuid,
+            isMeta: false,
+            sessionId: 'sess-local-commands',
+        });
+    const command = (uuid: string, name: string, args = '') =>
+        local(uuid, `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args>${args}</command-args>`);
+    const stdout = (uuid: string, text: string) => local(uuid, `<local-command-stdout>${text}</local-command-stdout>`);
+
+    it('shows the command as sent and what it printed', () => {
+        const { transcript } = writeTranscript(
+            `{"type":"user","uuid":"u1","message":{"role":"user","content":"hello"}}`,
+            command('c1', 'skills'),
+            stdout('o1', 'Skills\n  review · Review a change\n  deploy · Ship it'),
+            `{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]}}`
+        );
+        const items = transcript.readBefore(-1, 100).items;
+        expect(items.map(i => [i.kind, i.command ?? null, i.text])).toEqual([
+            ['user', null, 'hello'],
+            ['notice', 'input', '/skills'],
+            ['notice', 'output', 'Skills\n  review · Review a change\n  deploy · Ship it'],
+            ['assistant', null, 'hi'],
+        ]);
+        expect(items[1].id).toBe('c1');
+        expect(items[1].time).toBe('2026-10-30T09:00:00.000Z');
+    });
+
+    it('takes the colours out of output and drops output that is empty', () => {
+        const { transcript } = writeTranscript(
+            command('c1', 'context'),
+            stdout(
+                'o1',
+                '\u001b[1mContext Usage\u001b[22m\n\u001b[38;2;136;136;136m⛁ ⛀ \u001b[39m 12k/200k tokens\u001b]8;;https://x\u0007link\u001b]8;;\u0007'
+            ),
+            command('c2', 'clear'),
+            stdout('o2', ''),
+            command('c3', 'model', 'opus')
+        );
+        const items = transcript.readBefore(-1, 100).items;
+        expect(items.map(i => [i.command, i.text])).toEqual([
+            ['input', '/context'],
+            ['output', 'Context Usage\n⛁ ⛀  12k/200k tokenslink'],
+            ['input', '/clear'],
+            ['input', '/model opus'],
+        ]);
+    });
+
+    it('reads a /model set by a system record', () => {
+        const reply = JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5', content: [] } });
+        expect(writeTranscript(reply, command('c1', 'model'), stdout('o1', 'Set model to `Fable 5.1`')).transcript.agentSettings().model).toBe('Fable 5.1');
+        expect(writeTranscript(reply, stdout('o1', 'Kept model as `Opus 5.5`')).transcript.agentSettings().model).toBe('Opus 5.5');
+    });
+
+    it('still reads the user records older Claude Code wrote', () => {
+        const items = writeTranscript(
+            `{"type":"user","uuid":"u1","message":{"role":"user","content":"<command-name>/cost</command-name>\\n<command-args></command-args>"}}`,
+            `{"type":"user","uuid":"u2","message":{"role":"user","content":"<local-command-stdout>Total cost: $0.12</local-command-stdout>"}}`
+        ).transcript.readBefore(-1, 100).items;
+        expect(items.map(i => [i.kind, i.command, i.text])).toEqual([
+            ['notice', 'input', '/cost'],
+            ['notice', 'output', 'Total cost: $0.12'],
+        ]);
+    });
+});
