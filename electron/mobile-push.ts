@@ -12,15 +12,23 @@
 // to send, and forgets tokens APNs reports as dead. Delivery through the
 // relay is best effort: a desktop that is not paired through a relay simply
 // has no way to reach a phone that is asleep, and says so in its status.
+//
+// Android phones register an FCM registration token instead (platform
+// 'android'). Their notifications ride the same frame, marked
+// `platform: 'android'`, with a payload already shaped for FCM HTTP v1: a
+// flat string map under `data` (data-only, so the app draws the notification
+// itself, with the same buttons and collapse key as on iOS). The relay sends
+// those to FCM with its service-account key instead of to APNs.
 
 import { createHash } from 'crypto';
 
 export type MobilePushEnvironment = 'production' | 'development';
+export type MobilePushPlatform = 'ios' | 'android';
 
 export interface MobilePushDevice {
-    /** APNs device token, lowercase hex. Primary key. */
+    /** APNs device token (lowercase hex) or FCM registration token. Primary key. */
     token: string;
-    platform: 'ios';
+    platform: MobilePushPlatform;
     /** Which APNs host the relay must use for this token. */
     environment: MobilePushEnvironment;
     /**
@@ -58,7 +66,7 @@ export interface PairedPhoneRow {
     id: string;
     name: string | null;
     appVersion: string | null;
-    platform: 'ios';
+    platform: MobilePushPlatform;
     lastSeenAt: number | null;
     /**
      * True when removing the row also cuts the phone off: it sends its id
@@ -72,6 +80,8 @@ export interface PairedPhoneRow {
 export interface MobilePushNotification {
     token: string;
     environment: MobilePushEnvironment;
+    /** Absent for APNs; 'android' sends `payload` ({data}) through FCM. */
+    platform?: 'android';
     /** Same id for updates of the same thing: APNs keeps only the newest. */
     collapseId?: string;
     /** APNs push type; `alert` when absent. A Live Activity takes `liveactivity`. */
@@ -89,7 +99,7 @@ export interface MobilePushFrame {
 
 export interface MobilePushResult {
     token: string;
-    /** HTTP status APNs answered with (0 when the relay could not reach it). */
+    /** HTTP status APNs/FCM answered with (0 when the relay could not reach it). */
     status: number;
     reason?: string;
 }
@@ -126,6 +136,8 @@ export interface MobilePushContent {
 
 /** APNs reasons that mean "this token will never work again". */
 const DEAD_TOKEN_REASONS = new Set(['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic']);
+/** FCM v1 error statuses that mean the same (404 UNREGISTERED is the usual one). */
+const DEAD_FCM_REASONS = new Set(['UNREGISTERED', 'SENDER_ID_MISMATCH']);
 
 const TITLE_MAX = 80;
 const BODY_MAX = 180;
@@ -134,6 +146,19 @@ const PAYLOAD_MAX_BYTES = 3_500;
 
 export function isValidDeviceToken(token: unknown): token is string {
     return typeof token === 'string' && /^[0-9a-f]{64,200}$/.test(token);
+}
+
+/** An FCM registration token: opaque, case-sensitive, ~150-200 chars of [A-Za-z0-9_:-]. */
+export function isValidFcmToken(token: unknown): token is string {
+    return typeof token === 'string' && /^[A-Za-z0-9_:-]{100,4096}$/.test(token);
+}
+
+/** Either kind of token, normalised the way it is stored (APNs hex lowercased). */
+function normaliseToken(token: unknown): string | null {
+    if (typeof token !== 'string') return null;
+    if (isValidDeviceToken(token.toLowerCase())) return token.toLowerCase();
+    if (isValidFcmToken(token)) return token;
+    return null;
 }
 
 /** The phone's pairing id (a UUID in practice). */
@@ -210,9 +235,10 @@ export class MobilePushService {
         appVersion?: unknown;
         deviceId?: unknown;
     }): MobilePushDevice {
-        if (!isValidDeviceToken(input.token)) throw new Error('Invalid device token');
-        const token = input.token.toLowerCase();
-        if (input.platform !== undefined && input.platform !== 'ios') throw new Error('Unsupported platform');
+        if (input.platform !== undefined && input.platform !== 'ios' && input.platform !== 'android') throw new Error('Unsupported platform');
+        const platform: MobilePushPlatform = input.platform === 'android' ? 'android' : 'ios';
+        if (platform === 'ios' ? !isValidDeviceToken(input.token) : !isValidFcmToken(input.token)) throw new Error('Invalid device token');
+        const token = platform === 'ios' ? (input.token as string).toLowerCase() : (input.token as string);
         const deviceId = isValidDeviceId(input.deviceId) ? input.deviceId : null;
         if (this.isRevoked(deviceId) || this.revokedKeys().has(`token:${token}`)) throw new MobileDeviceRevokedError();
         const environment: MobilePushEnvironment = input.environment === 'development' ? 'development' : 'production';
@@ -236,7 +262,7 @@ export class MobilePushService {
             .sort()[0];
         const device: MobilePushDevice = {
             token,
-            platform: 'ios',
+            platform,
             environment,
             deviceId: deviceId ?? existing?.deviceId ?? null,
             deviceName,
@@ -303,8 +329,8 @@ export class MobilePushService {
     }
 
     unregisterDevice(token: unknown): boolean {
-        if (!isValidDeviceToken(token)) return false;
-        const t = token.toLowerCase();
+        const t = normaliseToken(token);
+        if (!t) return false;
         const had = this.store.listMobilePushDevices().some(d => d.token === t);
         if (had) this.store.deleteMobilePushDevice(t);
         return had;
@@ -340,10 +366,23 @@ export class MobilePushService {
         if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > PAYLOAD_MAX_BYTES) {
             (payload.aps as { alert: { body: string } }).alert.body = clamp(body, 100);
         }
+        // FCM data messages are flat string maps. Same keys the iOS app reads
+        // under `alma`, plus the alert text and the category (its buttons).
+        const aps = payload.aps as { alert: { title: string; body: string }; category?: string };
+        const androidData: Record<string, string> = {
+            title: aps.alert.title,
+            body: aps.alert.body,
+            ...(aps.category ? { category: aps.category } : {}),
+            ...Object.fromEntries(Object.entries(payload.alma as Record<string, unknown>).map(([k, v]) => [k, String(v)])),
+        };
         const frame: MobilePushFrame = {
             t: 'push',
             id: `p${++this.counter}-${Date.now().toString(36)}`,
-            notifications: devices.map(d => ({ token: d.token, environment: d.environment, collapseId, payload })),
+            notifications: devices.map(d =>
+                d.platform === 'android'
+                    ? { token: d.token, environment: d.environment, platform: 'android' as const, collapseId, payload: { data: androidData } }
+                    : { token: d.token, environment: d.environment, collapseId, payload }
+            ),
         };
         if (!this.transport.send(frame)) return null;
         return frame;
@@ -373,13 +412,17 @@ export class MobilePushService {
             return;
         }
         for (const r of frame.results ?? []) {
-            if (!isValidDeviceToken(r.token)) continue;
-            const dead = r.status === 410 || (r.status === 400 && !!r.reason && DEAD_TOKEN_REASONS.has(r.reason));
+            const token = normaliseToken(r.token);
+            if (!token) continue;
+            const dead =
+                r.status === 410 ||
+                (r.status === 400 && !!r.reason && DEAD_TOKEN_REASONS.has(r.reason)) ||
+                (!isValidDeviceToken(token) && (r.status === 404 || (!!r.reason && DEAD_FCM_REASONS.has(r.reason))));
             if (dead) {
-                this.store.deleteMobilePushDevice(r.token.toLowerCase());
+                this.store.deleteMobilePushDevice(token);
                 console.info('[MobilePush] Dropped dead device token', { reason: r.reason ?? r.status });
             } else if (r.status !== 200) {
-                console.warn('[MobilePush] APNs rejected a notification', { status: r.status, reason: r.reason });
+                console.warn('[MobilePush] Push service rejected a notification', { status: r.status, reason: r.reason });
             }
         }
     }

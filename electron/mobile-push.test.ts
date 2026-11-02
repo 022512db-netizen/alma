@@ -10,6 +10,8 @@ import {
 
 const TOKEN_A = 'a'.repeat(64);
 const TOKEN_B = 'b'.repeat(64);
+/** FCM registration tokens are opaque and case-sensitive. */
+const FCM_TOKEN = 'cXyZ12_-:APA91b' + 'Ab9'.repeat(45);
 
 function harness(opts: { connected?: boolean; pairingKey?: string; now?: () => Date } = {}) {
     const rows = new Map<string, MobilePushDevice>();
@@ -59,7 +61,10 @@ describe('MobilePushService.registerDevice', () => {
     it('rejects garbage', () => {
         const { service } = harness();
         expect(() => service.registerDevice({ token: 'nope' })).toThrow(/token/);
-        expect(() => service.registerDevice({ token: TOKEN_A, platform: 'android' })).toThrow(/platform/);
+        expect(() => service.registerDevice({ token: TOKEN_A, platform: 'windows' })).toThrow(/platform/);
+        // An APNs-shaped token is not an FCM token, and the other way round.
+        expect(() => service.registerDevice({ token: TOKEN_A, platform: 'android' })).toThrow(/token/);
+        expect(() => service.registerDevice({ token: FCM_TOKEN, platform: 'ios' })).toThrow(/token/);
     });
 });
 
@@ -244,5 +249,52 @@ describe('paired phones: removal revokes', () => {
         expect(rows.size).toBe(1);
         expect(service.isRevoked(undefined)).toBe(false);
         expect(service.isRevoked('../etc')).toBe(false);
+    });
+});
+
+describe('Android phones (FCM)', () => {
+    it('registers an FCM token as-is (case kept) under platform android', () => {
+        const { rows, service } = harness();
+        const d = service.registerDevice({ token: FCM_TOKEN, platform: 'android', deviceName: 'Pixel 9', deviceId: '9b2c7f0e-1c1d-4e7a-9a43-0d6f3b1c2e11' });
+        expect(d.platform).toBe('android');
+        expect(d.token).toBe(FCM_TOKEN);
+        expect(rows.get(FCM_TOKEN)?.platform).toBe('android');
+        expect(service.listPairedPhones()[0].platform).toBe('android');
+    });
+
+    it('sends Android phones a data-only FCM payload beside the APNs one', () => {
+        const { sent, service } = harness({ pairingKey: 'abcd1234abcd1234' });
+        service.registerDevice({ token: TOKEN_A, platform: 'ios' });
+        service.registerDevice({ token: FCM_TOKEN, platform: 'android' });
+        service.notify({ threadId: 'herdr:w1:p1', title: 'leader', body: 'Finished', kind: 'agent', category: 'herdr.done', data: { paneId: 'w1:p1' } });
+        const [ios, android] = sent[0].notifications;
+        expect(ios.platform).toBeUndefined();
+        expect((ios.payload.aps as { category: string }).category).toBe('herdr.done');
+        expect(android.platform).toBe('android');
+        expect(android.token).toBe(FCM_TOKEN);
+        expect(android.collapseId).toBe(ios.collapseId);
+        expect(android.payload).toEqual({
+            data: {
+                title: 'leader',
+                body: 'Finished',
+                category: 'herdr.done',
+                kind: 'agent',
+                threadId: 'herdr:w1:p1',
+                mac: 'abcd1234abcd1234',
+                paneId: 'w1:p1',
+            },
+        });
+    });
+
+    it('forgets an FCM token FCM reports as unregistered, and unregisters by token', () => {
+        const { rows, service } = harness();
+        service.registerDevice({ token: FCM_TOKEN, platform: 'android' });
+        service.handleResult({ t: 'pushed', id: 'p1', results: [{ token: FCM_TOKEN, status: 503, reason: 'UNAVAILABLE' }] });
+        expect(rows.size).toBe(1);
+        service.handleResult({ t: 'pushed', id: 'p2', results: [{ token: FCM_TOKEN, status: 404, reason: 'UNREGISTERED' }] });
+        expect(rows.size).toBe(0);
+        service.registerDevice({ token: FCM_TOKEN, platform: 'android' });
+        expect(service.unregisterDevice(FCM_TOKEN)).toBe(true);
+        expect(rows.size).toBe(0);
     });
 });
