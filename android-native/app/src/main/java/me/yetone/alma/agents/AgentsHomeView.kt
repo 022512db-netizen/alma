@@ -34,6 +34,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -655,51 +658,111 @@ fun StatusAccessory(status: AgentStatus) {
     }
 }
 
-/** Stars circling a core, the inner ones faster, each trailing an arc. */
+/**
+ * A drop of ink that buds off droplets and takes them back, each on its own
+ * unhurried rhythm, so it never quite repeats. iOS's pipeline, run on the
+ * CPU over a bitmap of a few dozen pixels: draw the discs, blur them, cut at
+ * half alpha (so nearby discs flow into one surface), then blur that edge so
+ * it doesn't step.
+ */
 @Composable
-fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp) {
+fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp, time: Double? = null) {
     val reduceMotion = LocalReduceMotion.current
     // TimelineView(.animation): seconds since an arbitrary origin, redrawn every frame.
-    val t by produceState(0.0) {
+    val clock by produceState(0.0, time) {
+        if (time != null) return@produceState
         val start = withFrameNanos { it }
         while (true) withFrameNanos { value = ((it - start) / 1e9) % 3600 }
     }
-    val trail = Theme.Text.secondary
-    val star = Theme.Text.primary
+    val ink = Theme.Text.secondary
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }.coerceAtLeast(1)
+    val canvas = remember(px) { InkCanvas(px) }
     androidx.compose.foundation.Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
-        val time = t * (if (reduceMotion) 0.3 else 1.0)
-        val u = this.size.width / 18f
-        val c = center
-        WORKING_STARS.forEachIndexed { i, (r, w, sr) ->
-            val a = time * w + i * 2.1
-            val tail = 0.9 + 0.25 * i
-            val n = 14
-            for (k in n downTo 1) {
-                val f = 1 - k.toDouble() / n
-                val from = a - tail * k / n
-                val to = a - tail * (k - 1) / n
-                val rad = (r * u).toFloat()
-                drawArc(
-                    color = trail.copy(alpha = trail.alpha * (f * f * 0.9).toFloat()),
-                    startAngle = Math.toDegrees(from).toFloat(),
-                    sweepAngle = Math.toDegrees(to - from).toFloat(),
-                    useCenter = false,
-                    topLeft = androidx.compose.ui.geometry.Offset(c.x - rad, c.y - rad),
-                    size = androidx.compose.ui.geometry.Size(2 * rad, 2 * rad),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (u * sr * (0.3 + f) * 1.2).toFloat(), cap = androidx.compose.ui.graphics.StrokeCap.Butt),
-                )
-            }
-            val p = androidx.compose.ui.geometry.Offset(c.x + (kotlin.math.cos(a) * r * u).toFloat(), c.y + (kotlin.math.sin(a) * r * u).toFloat())
-            drawCircle(star, radius = (sr * u).toFloat(), center = p)
-        }
-        drawCircle(star.copy(alpha = star.alpha * 0.7f), radius = 0.9f * u, center = c)
+        canvas.render(time ?: (clock * (if (reduceMotion) 0.35 else 1.0)), ink)
+        drawImage(canvas.image)
     }
 }
 
-/** Radius, angular speed (rad/s) and star radius, in an 18-point box. */
-private val WORKING_STARS = listOf(
-    Triple(2.2, 3.4, 0.9), Triple(3.6, 2.5, 0.8), Triple(5.0, 1.9, 0.75), Triple(6.4, 1.45, 0.7), Triple(7.6, 1.15, 0.6),
-)
+private class InkCanvas(val px: Int) {
+    private val bitmap = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+    val image = bitmap.asImageBitmap()
+    private val pixels = IntArray(px * px)
+    private val a = FloatArray(px * px)
+    private val b = FloatArray(px * px)
+    private val u = px / 18f
+    private val fine = kernel(0.22f * u)
+    private val soft = kernel(1.0f * u)
+
+    fun render(t: Double, ink: Color) {
+        val discs = inkDiscs(t)
+        val c = px / 2f
+        for (y in 0 until px) for (x in 0 until px) {
+            val qx = (x + 0.5f - c) / u
+            val qy = (y + 0.5f - c) / u
+            var m = 0f
+            for (k in discs.indices step 3) {
+                val d = kotlin.math.hypot(qx - discs[k].toFloat(), qy - discs[k + 1].toFloat())
+                m = maxOf(m, ((discs[k + 2].toFloat() - d) * u + 0.5f).coerceIn(0f, 1f))
+            }
+            a[y * px + x] = m
+        }
+        blur(a, fine)
+        for (i in a.indices) a[i] = if (a[i] >= 0.5f) 1f else 0f
+        blur(a, soft)
+        val rgb = ink.copy(alpha = 1f).toArgb() and 0xFFFFFF
+        for (i in a.indices) pixels[i] = ((a[i] * ink.alpha * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24) or rgb
+        bitmap.setPixels(pixels, 0, px, 0, 0, px, px)
+    }
+
+    /** A separable Gaussian, in place; outside the box is clear. */
+    private fun blur(m: FloatArray, k: FloatArray) {
+        val r = k.size / 2
+        for (y in 0 until px) for (x in 0 until px) {
+            var s = 0f
+            for (i in -r..r) { val xx = x + i; if (xx in 0 until px) s += m[y * px + xx] * k[i + r] }
+            b[y * px + x] = s
+        }
+        for (y in 0 until px) for (x in 0 until px) {
+            var s = 0f
+            for (i in -r..r) { val yy = y + i; if (yy in 0 until px) s += b[yy * px + x] * k[i + r] }
+            m[y * px + x] = s
+        }
+    }
+
+    private fun kernel(sigma: Float): FloatArray {
+        val r = kotlin.math.ceil(3 * sigma).toInt().coerceAtLeast(1)
+        val k = FloatArray(2 * r + 1) { i -> kotlin.math.exp(-((i - r) * (i - r)) / (2 * sigma * sigma)) }
+        val sum = k.sum()
+        return FloatArray(k.size) { k[it] / sum }
+    }
+}
+
+/** Centre x, y and radius of each disc at `t`, in the 18-point box. */
+private fun inkDiscs(t: Double): DoubleArray {
+    val out = DoubleArray(3 * (1 + INK_DROPLETS.size))
+    val mx = 0.8 * kotlin.math.sin(0.47 * t)
+    val my = 0.7 * kotlin.math.sin(0.61 * t + 1)
+    out[0] = mx; out[1] = my; out[2] = 2.6 + 0.25 * kotlin.math.sin(0.9 * t)
+    INK_DROPLETS.forEachIndexed { i, (phase, drift, bud, r) ->
+        // Lingers at either end: sits inside the drop, then pulls a neck
+        // out, pinches off, drifts, and is drawn back.
+        val s = 0.5 + 0.5 * kotlin.math.sin(bud * t + phase)
+        val o = s * s * (3 - 2 * s)
+        val reach = 1.5 + 4.6 * o * (0.88 + 0.12 * kotlin.math.sin(0.29 * t + phase))
+        val a = phase + drift * t + 0.7 * kotlin.math.sin(0.37 * t + phase)
+        out[3 + 3 * i] = mx + kotlin.math.cos(a) * reach
+        out[4 + 3 * i] = my + kotlin.math.sin(a) * reach
+        out[5 + 3 * i] = r * (1 - 0.2 * o)
+    }
+    return out
+}
+
+/** Phase, drift speed, bud rhythm and size of each droplet; the rhythms share no common period. */
+private val INK_DROPLETS = listOf(
+    listOf(0.0, 0.37, 0.55, 1.7), listOf(2.3, -0.29, 0.43, 1.35), listOf(4.1, 0.47, 0.71, 1.05),
+).map { (a, b, c, d) -> InkDroplet(a, b, c, d) }
+
+private data class InkDroplet(val phase: Double, val drift: Double, val bud: Double, val r: Double)
 
 /** The panes of a tab with more than one. */
 @Composable

@@ -555,6 +555,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** Sent from the phone and shown at once, before the transcript or the
      *  queue has it: a slow tunnel must not make a sent message look lost. */
     var sending by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
+    /** The model and effort the session runs on; empty for other agents. */
+    var settings by mutableStateOf(HerdrAgentSettings()); private set
     /** Bumped when the history starts over, so an older page asked for
      *  before it is dropped. */
     private var generation = 0
@@ -667,6 +669,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 end = maxOf(end, page.end)
             }
             applyQueued(HerdrQueuedMessage.list(json?.get("queued")))
+            settings = HerdrAgentSettings.from(json?.get("settings"))
             phase = Phase.Ready
             json?.get("page")?.let { cache?.save(it, paneID) }
         } catch (e: CancellationException) {
@@ -701,6 +704,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                         if (fresh.isNotEmpty()) appendCount += 1
                     }
                     "queued" -> applyQueued(HerdrQueuedMessage.list(j["queued"]))
+                    "settings" -> settings = HerdrAgentSettings.from(j["settings"])
                     "session_changed" -> return true
                 }
             }
@@ -736,6 +740,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         val known = queued.map { it.id }.toSet()
         queued = list
         for (q in list) if (q.id !in known) arrived(AgentQueued.display(q.text))
+    }
+
+    /** What a `/model` or `/effort` just sent will make it, until the
+     *  transcript says so itself. */
+    fun assume(model: String? = null, effort: String? = null) {
+        settings = settings.copy(model = model ?: settings.model, effort = effort ?: settings.effort)
     }
 
     /** Shows `text` as sent. Returns its id for `sent` or `unsend`. */

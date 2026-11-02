@@ -273,7 +273,7 @@ internal fun AgentListPage(
             // white / #1C1C1E (measured (28,28,30) on the dark page).
             CompositionLocalProvider(LocalSectionFill provides if (!sectionFill) null else if (LocalDark.current) Color(0xFF1C1C1E) else Color.White) {
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().glassSource(),
                 state = rememberLazyListState(),
                 contentPadding = PaddingValues(
                     top = top + 8.dp,
@@ -288,6 +288,9 @@ internal fun AgentListPage(
             title = titleContent ?: { NavTitle(title) },
             leading = { if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() } },
             trailing = trailing,
+            // iOS 26's soft scroll edge: rows washing out and blurring under
+            // the bar, not running into its title and buttons.
+            scrollEdge = Theme.Surface.background,
         )
     }
 }

@@ -329,6 +329,39 @@ data class HerdrQueuedMessage(val id: String, val text: String) {
     }
 }
 
+/** What a Claude Code session runs on, as the computer reads it from the
+ *  transcript (`readAgentSettings` in electron/herdr/transcript.ts). */
+data class HerdrAgentSettings(
+    /** A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5"). */
+    val model: String? = null,
+    val effort: String? = null,
+    /** Whether the computer reads them at all: one older than 0.4.383 doesn't. */
+    val known: Boolean = false,
+) {
+    /** The alias of the family the model belongs to, if it is one of [models]. */
+    val family: String? get() {
+        val m = model?.lowercase() ?: return null
+        return models.firstOrNull { m.contains(it.first) }?.first
+    }
+
+    /** "claude-opus-5-5" reads "Opus 5.5"; a name, or another provider's ID, stays as it is. */
+    val modelName: String? get() {
+        val model = model ?: return null
+        val m = Regex("""claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?""").matchEntire(model) ?: return model
+        val g = m.groupValues
+        val version = listOf(g[2], g[3]).filter { it.isNotEmpty() }.joinToString(".")
+        return g[1].replaceFirstChar { it.uppercase() } + " " + version + (if (g[4].isEmpty()) "" else " (1M)")
+    }
+
+    companion object {
+        fun from(j: JsonValue?) = HerdrAgentSettings(j?.get("model")?.string, j?.get("effort")?.string, known = j != null)
+
+        /** The aliases Claude Code's `/model` takes, and the levels `/effort` takes. */
+        val models = listOf("fable" to "Fable", "opus" to "Opus", "sonnet" to "Sonnet", "haiku" to "Haiku")
+        val efforts = listOf("low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "Extra high", "max" to "Max", "auto" to "Auto")
+    }
+}
+
 class HerdrChatPage(val items: List<HerdrChatItem>, val start: Long, val end: Long) {
     companion object {
         fun from(j: JsonValue?): HerdrChatPage? {

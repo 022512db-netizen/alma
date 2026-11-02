@@ -707,7 +707,7 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, trailin
             }
         }
         Column(Modifier.weight(1f)) {
-            T(item.title, if (bold) IosFont.body.semibold else IosFont.body, color, maxLines = 1)
+            T(item.title, if (bold) IosFont.body.semibold else IosFont.body, color, maxLines = if (item.enabled) 1 else 3)
             if (item.subtitle != null) T(item.subtitle, IosFont.footnote, Sys.secondaryLabel, maxLines = 2)
         }
         if (trailing != null) Sym(trailing, IosFont.footnote.semibold, Sys.secondaryLabel)

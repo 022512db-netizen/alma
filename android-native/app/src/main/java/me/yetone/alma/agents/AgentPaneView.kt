@@ -1260,6 +1260,7 @@ private fun AgentComposer(
     var error by remember { mutableStateOf<String?>(null) }
     var showKeys by remember { mutableStateOf(false) }
     var attachMenu by remember { mutableStateOf(false) }
+    var settingsMenu by remember { mutableStateOf(false) }
     var draftFocus by remember { mutableIntStateOf(0) }
     // What was typed and attached here before, back as it was left.
     LaunchedEffect(pane.id) {
@@ -1453,6 +1454,26 @@ private fun AgentComposer(
         }
     }
 
+    /** Sends a command without touching what is being typed. */
+    fun pick(command: String) {
+        Haptics.selection()
+        error = null
+        val shown = chat?.send(command)
+        onSent(command)
+        sendScope.launch {
+            try {
+                agents.prompt(pane, command)
+                if (shown != null) chat?.sent(shown, sendScope)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (shown != null) chat?.unsend(shown)
+                Haptics.notify(Haptics.Notify.Error)
+                error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+            }
+        }
+    }
+
     fun submit() {
         // A path with a space in it is quoted, so it stays one path.
         val paths = attachments.mapNotNull { it.path }.map { if (it.contains(" ")) "\"$it\"" else it }
@@ -1544,6 +1565,49 @@ private fun AgentComposer(
                     IosFont.body.medium,
                     if (showKeys) Theme.Palette.primaryForeground else Theme.Text.primary,
                 )
+            }
+            val agentChat = chat
+            if (pane.agent == "claude" && agentChat != null) {
+                // Claude Code's `/model` and `/effort`, a tap away instead of
+                // typed in the terminal. The checks follow the transcript, so
+                // they move once Claude has taken the command.
+                val settings = agentChat.settings
+                Box {
+                    Box(
+                        Modifier.size(36.dp).floatingChrome(CircleShape)
+                            .pressable { settingsMenu = true }
+                            .semantics { contentDescription = "Model and effort" },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym("brain", IosFont.body.medium, Theme.Text.primary) }
+                    IosMenu(
+                        settingsMenu,
+                        { settingsMenu = false },
+                        buildList {
+                            add(MenuItem.Header("Model"))
+                            for ((alias, name) in HerdrAgentSettings.models) {
+                                val on = settings.family == alias
+                                add(MenuItem(if (on) settings.modelName ?: name else name, checked = on) {
+                                    pick("/model $alias")
+                                    agentChat.assume(model = name)
+                                })
+                            }
+                            add(MenuItem.Divider)
+                            add(MenuItem.Header("Effort"))
+                            for ((level, name) in HerdrAgentSettings.efforts) {
+                                add(MenuItem(name, checked = settings.effort == level) {
+                                    pick("/effort $level")
+                                    agentChat.assume(effort = level)
+                                })
+                            }
+                            if (!settings.known) {
+                                add(MenuItem.Divider)
+                                add(MenuItem("Update Alma on the computer to see which is in use", enabled = false))
+                            }
+                        },
+                        offset = androidx.compose.ui.unit.DpOffset(0.dp, (-44).dp),
+                        alignment = Alignment.BottomStart,
+                    )
+                }
             }
             if (!dictationIdle) {
                 // Speaking: the words gather here, then go into the field to
