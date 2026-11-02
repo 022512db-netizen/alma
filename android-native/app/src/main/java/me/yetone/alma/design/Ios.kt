@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -751,6 +752,12 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, trailin
  * from the screen edges at medium height and full-bleed at large, with the
  * grabber when `grabber` is set.
  */
+/** The sheets presented on top of a sheet. iOS doesn't scrim the page
+ *  twice for a sheet over a sheet: the one underneath darkens and the new
+ *  one rests 10pt lower (measured dark: the lower sheet (40,44,52) to
+ *  (23,26,31), the page staying (21,23,27); top 62 to 72pt). */
+object SheetStack { val open = mutableStateListOf<Any>() }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IosSheet(
@@ -802,6 +809,12 @@ fun IosSheet(
         val p = partialTop.floatValue
         if (p.isNaN()) 0f else (p - want).coerceAtLeast(0f) * (inset / 8.dp)
     }
+    val token = remember { Any() }
+    DisposableEffect(token) { SheetStack.open.add(token); onDispose { SheetStack.open.remove(token) } }
+    val nested = SheetStack.open.indexOf(token) > 0
+    val covered = SheetStack.open.indexOf(token).let { it >= 0 && it < SheetStack.open.size - 1 }
+    val stackDim by animateFloatAsState(if (covered) (if (dark) 0.42f else 0.1f) else 0f, label = "sheet-stack-dim")
+    val nestTop = if (nested) 10.dp else 0.dp
     val grabberView: @Composable () -> Unit = {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.padding(top = 5.dp, bottom = 4.dp).size(36.dp, 5.dp).clip(CircleShape).background(Sys.tertiaryLabel))
@@ -811,15 +824,16 @@ fun IosSheet(
         onDismissRequest = onDismiss,
         // The large detent stops at the status bar, like iOS (measured: the
         // sheet's top edge sits on the safe-area top).
-        modifier = if (medium) Modifier.statusBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-        else Modifier.statusBarsPadding().padding(horizontal = inset)
-            .then(if (twoDetent) Modifier.offset { IntOffset(0, -lift().roundToInt()) } else Modifier),
+        modifier = (if (medium) Modifier.statusBarsPadding().padding(top = nestTop, start = 8.dp, end = 8.dp, bottom = 8.dp)
+        else Modifier.statusBarsPadding().padding(top = nestTop).padding(horizontal = inset)
+            .then(if (twoDetent) Modifier.offset { IntOffset(0, -lift().roundToInt()) } else Modifier))
+            .then(if (twoDetent) Modifier else Modifier.drawWithContent { drawContent(); if (stackDim > 0f) drawRect(Color.Black.copy(alpha = stackDim)) }),
         sheetState = state,
         shape = if (medium) RoundedCornerShape(38.dp) else if (twoDetent) RectangleShape else RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         containerColor = if (twoDetent) Color.Transparent else background,
         contentColor = Sys.label,
         // Measured on iOS 26: white dims to ~204 (20%); #282C34 to (21,23,27), ~48%.
-        scrimColor = Color.Black.copy(alpha = if (LocalDark.current) 0.48f else 0.2f),
+        scrimColor = if (nested) Color.Transparent else Color.Black.copy(alpha = if (LocalDark.current) 0.48f else 0.2f),
         tonalElevation = 0.dp,
         dragHandle = if (grabber && !twoDetent) ({ grabberView() }) else null,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
@@ -862,6 +876,7 @@ fun IosSheet(
                             // Dark glass has a 1pt light rim (measured (78,81,89)
                             // at the edge); it fades as the card docks.
                             if (dark && inset > 0.dp) drawPath(path, Color(0xFF4A4D55).copy(alpha = inset / 8.dp), style = Stroke(2.dp.toPx()))
+                            if (stackDim > 0f) drawRect(Color.Black.copy(alpha = stackDim))
                         }
                     }
                         // A short list still rests at iOS's medium height (empty
