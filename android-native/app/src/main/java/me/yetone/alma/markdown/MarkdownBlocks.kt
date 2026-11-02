@@ -68,6 +68,7 @@ import me.yetone.alma.design.Hairline
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Mono
+import me.yetone.alma.design.MonoTracking
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
@@ -429,7 +430,7 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
             // The Swift `.markdownTextStyle(\.code)` asks for 0.9em on a muted fill, but only
             // the monospaced variant lands: iOS draws inline code full size, unfilled
             // (`libsqlite3` measured 10.15pt per glyph at 17pt, no background).
-            is Code -> withStyle(SpanStyle(fontFamily = Mono, letterSpacing = 0.em)) { append(n.literal) }
+            is Code -> withStyle(SpanStyle(fontFamily = Mono, letterSpacing = MonoTracking)) { append(n.literal) }
             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(n, accent, codeBg, hosts) }
             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(n, accent, codeBg, hosts) }
             is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(n, accent, codeBg, hosts) }
@@ -636,7 +637,7 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean) {
 /**
  * UIKit text puts a tab stop every 28pt; Android's layout steps tabs by 20px,
  * so an indented line barely moved. Spell each tab as the spaces that reach
- * the same 28pt stop at the 9.6pt advance of 16pt SF Mono / JetBrains Mono.
+ * the same 28pt stop at the 9.89pt advance of 16pt SF Mono (JetBrains Mono + MonoTracking).
  */
 fun expandTabs(text: String): String {
     if ('\t' !in text) return text
@@ -645,9 +646,9 @@ fun expandTabs(text: String): String {
     for (ch in text) {
         when (ch) {
             '\t' -> {
-                val x = col * 9.6f
+                val x = col * 9.89f
                 val stop = (kotlin.math.floor(x / 28f) + 1) * 28f
-                val n = kotlin.math.round((stop - x) / 9.6f).toInt().coerceAtLeast(1)
+                val n = kotlin.math.round((stop - x) / 9.89f).toInt().coerceAtLeast(1)
                 repeat(n) { sb.append(' ') }
                 col += n
             }

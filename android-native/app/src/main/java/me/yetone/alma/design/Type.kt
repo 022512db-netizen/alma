@@ -25,6 +25,13 @@ val Inter = FontFamily(
 )
 
 /** Code: SF Mono's role. JetBrains Mono (Nerd Font build) also covers glyphs. */
+/**
+ * SF Mono advances 0.618em, JetBrains Mono 0.6em: measured 9.89pt vs 9.52dp a
+ * column at 16, so code ran ~4% narrower and long lines drifted. The tracking
+ * closes it for every size.
+ */
+val MonoTracking = 0.02.em
+
 val Mono = FontFamily(
     Font(R.font.jetbrainsmononerdfontmono_regular, FontWeight.Normal),
     Font(R.font.jetbrainsmononerdfontmono_bold, FontWeight.Bold),
@@ -62,7 +69,7 @@ fun sysFont(size: Int, weight: FontWeight = FontWeight.Normal, mono: Boolean = f
     fontFamily = if (mono) Mono else Inter,
     fontSize = size.sp,
     lineHeight = leading(size).sp,
-    letterSpacing = if (mono) 0.em else tracking(size),
+    letterSpacing = if (mono) MonoTracking else tracking(size),
     fontWeight = weight,
     lineHeightStyle = tight,
 )
@@ -91,5 +98,5 @@ fun TextStyle.weight(w: FontWeight) = copy(fontWeight = w)
 val TextStyle.semibold get() = weight(FontWeight.SemiBold)
 val TextStyle.medium get() = weight(FontWeight.Medium)
 val TextStyle.bold get() = weight(FontWeight.Bold)
-val TextStyle.monospaced get() = copy(fontFamily = Mono, letterSpacing = 0.em)
+val TextStyle.monospaced get() = copy(fontFamily = Mono, letterSpacing = MonoTracking)
 val TextStyle.italic get() = copy(fontStyle = FontStyle.Italic)
