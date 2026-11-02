@@ -78,7 +78,7 @@ import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService } from './mobile-push';
 import { handleHerdrSocket, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
-import { handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
+import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
@@ -3987,8 +3987,13 @@ export class APIServer {
             next();
         });
         // Increase payload size limit for image uploads (50MB)
-        this.app.use(express.json({ limit: '50mb' }));
-        this.app.use(express.urlencoded({ limit: '50mb', extended: true }));
+        // herdr's uploads (and the tunnel to another computer's) read the raw
+        // bytes themselves: a .json file must not arrive parsed.
+        const rawBody = (req: express.Request) => req.path === '/api/herdr/upload' || req.path.startsWith(HERDR_REMOTE_PREFIX);
+        const jsonBody = express.json({ limit: '50mb' });
+        const formBody = express.urlencoded({ limit: '50mb', extended: true });
+        this.app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
+        this.app.use((req, res, next) => (rawBody(req) ? next() : formBody(req, res, next)));
         // Serve persisted gallery binaries with timing logs
         fs.mkdirSync(this.galleryCacheDir, { recursive: true });
         this.app.use(

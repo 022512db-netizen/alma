@@ -507,7 +507,9 @@ export class AgentsStore {
         const q = name ? `?name=${encodeURIComponent(name)}` : '';
         const r = await this.backend.request('POST', `/api/herdr/upload${q}`, {
             body: data,
-            headers: { 'content-type': mimeType || 'application/octet-stream' },
+            // A named file is bytes to the host, whatever it is: sent as
+            // application/json, say, a host's JSON parser would take it first.
+            headers: { 'content-type': name ? 'application/octet-stream' : mimeType || 'application/octet-stream' },
         });
         const path = r.json?.path;
         if (r.ok && typeof path === 'string') return path;

@@ -5011,6 +5011,7 @@
             "file": "File",
             "remove": "Remove",
             "tooBig": "{{name}} is over 30 MB.",
+            "empty": "{{name}} is empty.",
             "suggestionHint": "Click to send. Right-click to edit first."
         },
         "annotate": {

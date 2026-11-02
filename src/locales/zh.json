@@ -4994,6 +4994,7 @@
             "file": "文件",
             "remove": "移除",
             "tooBig": "{{name}} 超过 30 MB。",
+            "empty": "{{name}} 是空文件。",
             "suggestionHint": "点击发送，右键可先编辑。"
         },
         "annotate": {

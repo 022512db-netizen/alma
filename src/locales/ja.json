@@ -4876,6 +4876,7 @@
             "file": "ファイル",
             "remove": "削除",
             "tooBig": "{{name}} は 30 MB を超えています。",
+            "empty": "{{name}} は空のファイルです。",
             "suggestionHint": "クリックで送信、右クリックで編集してから送信。"
         },
         "annotate": {

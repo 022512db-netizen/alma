@@ -212,6 +212,11 @@ export const Composer = forwardRef<
                 setError(t('herdr.composer.tooBig', { name: file.name }));
                 continue;
             }
+            // Nothing to send, and a dropped folder looks the same.
+            if (file.size === 0) {
+                setError(t('herdr.composer.empty', { name: file.name }));
+                continue;
+            }
             const image = file.type.startsWith('image/');
             const pasted = image && (!file.name || file.name === 'image.png');
             void upload(file, file.type || 'application/octet-stream', pasted ? null : file.name, image ? URL.createObjectURL(file) : null);
