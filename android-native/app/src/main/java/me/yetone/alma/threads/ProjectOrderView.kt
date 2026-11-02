@@ -88,7 +88,7 @@ private fun ReorderList(items: List<Pair<String, String>>, onMove: (List<String>
                     .background(Theme.Surface.cell),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 14.5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -112,9 +112,16 @@ private fun ReorderList(items: List<Pair<String, String>>, onMove: (List<String>
                             ) { change, amount -> change.consume(); dragY += amount.y }
                         },
                         contentAlignment = Alignment.Center,
-                    ) { Sym("line.3.horizontal", 17.dp, Sys.tertiaryLabel) }
+                    ) {
+                        // UIKit's reorder control: three 20pt bars, 1.33pt thick, 4.67pt apart.
+                        val ink = Sys.tertiaryLabel
+                        androidx.compose.foundation.Canvas(Modifier.size(20.dp, 11.dp)) {
+                            val t = 1.33.dp.toPx(); val gap = 4.67.dp.toPx(); val c = size.height / 2
+                            for (k in -1..1) drawLine(ink, androidx.compose.ui.geometry.Offset(t / 2, c + k * gap), androidx.compose.ui.geometry.Offset(size.width - t / 2, c + k * gap), t, androidx.compose.ui.graphics.StrokeCap.Round)
+                        }
+                    }
                 }
-                if (i < items.lastIndex && !isDragged) Hairline(Modifier.align(Alignment.BottomStart).padding(start = 54.dp))
+                if (i < items.lastIndex && !isDragged) Hairline(Modifier.align(Alignment.BottomStart).padding(start = 48.5.dp))
             }
         }
     }
