@@ -688,6 +688,8 @@ export function agentStatusLine(screen: string): AgentStatusLine | null {
         let text = line.slice(glyph.length).trim();
         // Codex draws its output with the same bullet; only its status line can be interrupted.
         if (glyph === '•' && !text.includes('interrupt')) return null;
+        // Whatever box drawing shares the row (a rule, a panel's border) is not the status.
+        text = text.replace(/\s*[\u2500-\u257f].*$/, '');
         // The counters in brackets, cut off at the edge when the pane is narrow.
         let elapsedMs: number | null = null;
         let live = false;

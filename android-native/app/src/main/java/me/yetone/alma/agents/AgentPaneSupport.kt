@@ -74,6 +74,7 @@ data class AgentStatusLine(
         private const val edge = "│  "
         private val brackets = Regex("""\s*\(([^()]*)\)?\s*$""")
         private val counters = Regex("""\d+s|interrupt|tokens""")
+        private val boxDrawing = Regex("""\s*[\u2500-\u257F].*$""")
         private val counter = Regex("""^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?""")
 
         private fun trimEdge(s: String): String = s.trim { it in edge || it.isWhitespace() }
@@ -93,6 +94,8 @@ data class AgentStatusLine(
                 var text = line.drop(1).trim()
                 // Codex draws its output with the same bullet; only its status line can be interrupted.
                 if (glyph == '•' && !text.contains("interrupt")) return null
+                // Whatever box drawing shares the row (a rule, a panel's border) is not the status.
+                text = text.replace(boxDrawing, "")
                 // The counters in brackets, cut off at the edge when the pane is narrow.
                 var elapsed: Double? = null
                 var live = false

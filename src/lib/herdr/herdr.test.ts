@@ -345,6 +345,12 @@ describe('tabMoveOffset', () => {
 });
 
 describe('agentStatusLine', () => {
+    it('drops box drawing that shares the spinner row', () => {
+        const screen = '✻ Onioning… (22s · ↓ 767 tokens)      ╭──────────\n\n────\n❯ \n────';
+        expect(agentStatusLine(screen)).toEqual({ text: 'Onioning…', elapsedMs: 22_000, live: true });
+        expect(agentStatusLine('✻ Onioning… (22s · ↓ 767 tokens) ────────\n\n────\n❯ \n────')?.text).toBe('Onioning…');
+    });
+
     it('reads compaction, which leaves no transcript item', () => {
         const screen = '❯ B这界面是啥?\n\n✳ Compacting conversation… (40s · ↓ 2.6k tokens)\n\n────────\n❯ \n────────\n  Opus 5.5 │ magpie (main*)\n';
         expect(agentStatusLine(screen)).toEqual({ text: 'Compacting conversation…', elapsedMs: 40_000, live: true });

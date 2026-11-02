@@ -270,6 +270,12 @@ final class AgentStatusLineTests: XCTestCase {
         XCTAssertEqual(AgentStatusLine.parse("✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────")?.live, false)
     }
 
+    func testBoxDrawingOnTheSpinnerRow() {
+        let screen = "✻ Onioning… (22s · ↓ 767 tokens)      ╭──────────\n\n────\n❯ \n────"
+        XCTAssertEqual(AgentStatusLine.parse(screen), AgentStatusLine(text: "Onioning…", elapsed: 22, live: true))
+        XCTAssertEqual(AgentStatusLine.parse("✻ Onioning… (22s · ↓ 767 tokens) ────────\n\n────\n❯ \n────")?.text, "Onioning…")
+    }
+
     func testCodex() {
         XCTAssertEqual(AgentStatusLine.parse("• Ran ls\n\n• Working (12s • esc to interrupt)\n\n› Ask Codex")?.text, "Working")
         XCTAssertNil(AgentStatusLine.parse("• Ran ls\n\n› Ask Codex"))
