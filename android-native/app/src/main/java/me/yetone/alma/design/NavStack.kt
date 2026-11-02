@@ -124,6 +124,7 @@ fun NavStack(
         }
     }
 
+    val outerHaze = LocalHaze.current
     CompositionLocalProvider(LocalNav provides path) {
         BoxWithConstraints(modifier.fillMaxSize().background(background)) {
             val width = with(LocalDensity.current) { maxWidth.toPx() }
@@ -157,7 +158,16 @@ fun NavStack(
                             .then(if (i == top && top > 0) Modifier.shadow(if (p < 1f) 16.dp else 0.dp) else Modifier)
                             .background(background),
                     ) {
-                        if (id == null) root() else page(id)
+                        // Each layer blurs only itself: with one shared state a
+                        // chat's composer glass drew the Recents list sliding
+                        // under it (its rows read through around the + button).
+                        // Sheets that turned glass off (null) keep it off.
+                        if (outerHaze == null) {
+                            if (id == null) root() else page(id)
+                        } else {
+                            val own = remember { dev.chrisbanes.haze.HazeState() }
+                            CompositionLocalProvider(LocalHaze provides own) { if (id == null) root() else page(id) }
+                        }
                         if (i == top - 1 && p > 0f) {
                             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f * p)))
                         }
