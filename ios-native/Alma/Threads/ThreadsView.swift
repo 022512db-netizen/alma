@@ -74,7 +74,7 @@ struct ThreadsView: View {
 
     private func isFolded(_ g: ThreadGrouping.Group) -> Bool { collapsed.contains(g.id) && !searching }
 
-    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder) }
+    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited) }
     private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
     /// With no projects at all, section headers would only add noise.
     private var showsGroups: Bool { layout == .projects && groups.contains(where: \.isProject) }

@@ -49,9 +49,22 @@ enum ThreadGrouping {
         }
     }
 
+    /// A project's threads: favorited ones first, then the rest, each part
+    /// newest first. A star pins a thread within its own project, as the
+    /// desktop sidebar does (src/lib/projectThreadOrder.ts).
+    static func projectOrdered(_ threads: [ChatThread], isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [ChatThread] {
+        threads.sorted { a, b in
+            let fa = isFavorited(a), fb = isFavorited(b)
+            if fa != fb { return fa }
+            return a.updatedAt > b.updatedAt
+        }
+    }
+
     /// Non-empty groups, projects in `order` (then A→Z by name), "No
-    /// project" last. Threads inside a group are newest first.
-    static func groups(threads: [ChatThread], workspaces: [Workspace], order: [String] = []) -> [Group] {
+    /// project" last. Threads inside a project are favorites first, then
+    /// newest first; "No project" is newest first.
+    static func groups(threads: [ChatThread], workspaces: [Workspace], order: [String] = [],
+                       isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [Group] {
         let map = Dictionary(workspaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var buckets: [String: [ChatThread]] = [:]
         for t in threads {
@@ -61,7 +74,7 @@ enum ThreadGrouping {
         }
         var out: [Group] = []
         for (key, ts) in buckets where key != uncategorized {
-            out.append(Group(id: key, workspace: map[key], threads: ts.sorted { $0.updatedAt > $1.updatedAt }))
+            out.append(Group(id: key, workspace: map[key], threads: projectOrdered(ts, isFavorited: isFavorited)))
         }
         out = ordered(out, order: order, id: \.id, name: { $0.workspace?.name ?? "" })
         if let rest = buckets[uncategorized], !rest.isEmpty {

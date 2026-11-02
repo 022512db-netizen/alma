@@ -77,6 +77,7 @@ import { ja, zhCN } from 'date-fns/locale';
 import useSWR from 'swr';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { firstAvailableSidebarPinSlot } from '@/lib/sidebarPins';
+import { sortProjectThreads } from '@/lib/projectThreadOrder';
 import { useMinuteNow } from '@/hooks/useMinuteNow';
 
 /** Windows 98 pixel folder (closed / open), replacing the letter chip under
@@ -987,9 +988,14 @@ export function ProjectSidebar({
             }
         });
 
-        // Sort threads within each group by updatedAt
+        // Sort threads within each group by updatedAt; inside a project,
+        // favorited threads come first (a star pins within its project).
         groups.forEach(group => {
-            group.threads.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+            if (group.workspace) {
+                group.threads = sortProjectThreads(group.threads);
+            } else {
+                group.threads.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+            }
         });
 
         // Convert to array and sort by workspace name (uncategorized at end)
