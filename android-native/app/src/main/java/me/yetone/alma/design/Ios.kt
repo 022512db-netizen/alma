@@ -378,10 +378,13 @@ fun NavBar(
             // bottom), with what scrolls above it blurred and showing at
             // ~30% through the wash rather than hidden.
             val cut = barPx - with(d) { 4.4.dp.toPx() }
+            // Without a real blur (API < 31 or no haze) the see-through
+            // would read as text overlapping the title, so it stays near-solid.
+            val wash = if (android.os.Build.VERSION.SDK_INT >= 31 && LocalHaze.current != null) 0.68f else 0.94f
             Box(
                 Modifier.fillMaxWidth().height(with(d) { cut.toDp() })
                     .navEdgeBlur(1f, cut)
-                    .drawBehind { drawRect(scrollEdge.copy(alpha = 0.68f)) },
+                    .drawBehind { drawRect(scrollEdge.copy(alpha = wash)) },
             )
             bar(Modifier.fillMaxWidth())
             return@Box

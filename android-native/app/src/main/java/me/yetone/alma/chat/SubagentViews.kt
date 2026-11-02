@@ -413,12 +413,12 @@ fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
                         }
                     } else {
                         // A header-less insetGrouped List leaves ~35pt above its first
-                        // section (measured: the card's top 66pt under the title's
-                        // centre), and a two-line row is 67.5pt (11pt insets).
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 38.dp).iosBottomSafeArea()) {
+                        // section (measured: the card's top 96pt under the grabber), and a
+                        // two-line row is 67.7pt, its title 19.7pt under the top.
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 33.dp).iosBottomSafeArea()) {
                             IosSection {
                                 calls.forEachIndexed { i, c ->
-                                    IosRow(onClick = { path = c.id }, separator = i < calls.size - 1, separatorInset = 54.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)) {
+                                    IosRow(onClick = { path = c.id }, separator = i < calls.size - 1, separatorInset = 54.dp, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.3.dp, bottom = 14.2.dp)) {
                                         Box(Modifier.weight(1f)) { SubagentRow(SubagentCall(c), thread?.isGenerating ?: false) }
                                         me.yetone.alma.design.Disclosure()
                                     }
@@ -446,7 +446,8 @@ private fun SubagentRow(call: SubagentCall, generating: Boolean) {
                 else -> Sym("stop.circle", style, color)
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Title to caption measured 20pt top-to-top on iOS.
+        Column(verticalArrangement = Arrangement.spacedBy(0.3.dp)) {
             T(call.description, IosFont.body, maxLines = 2)
             val sub = listOfNotNull(call.agentType, if (call.interrupted) "Interrupted" else null).firstOrNull()
             if (sub != null) T(sub, IosFont.caption, Theme.Text.secondary, maxLines = 1)
