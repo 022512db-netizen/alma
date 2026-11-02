@@ -1440,7 +1440,10 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         secondaryInputs.forEach { (k, v) ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                T(k, IosFont.caption.semibold, Sys.secondaryLabel, Modifier.width(96.dp).padding(top = 3.dp))
+                                // iOS hyphenates a snake_case key inside its words ("run_in_back-ground");
+                                // Android's hyphenator only sees words, so a zero-width break after each
+                                // underscore hands it "background" on its own.
+                                T(k.replace("_", "_\u200B"), IosFont.caption.semibold.copy(hyphens = androidx.compose.ui.text.style.Hyphens.Auto, lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph), Sys.secondaryLabel, Modifier.width(96.dp).padding(top = 3.dp))
                                 T(v, IosFont.callout, Sys.label)
                             }
                         }
