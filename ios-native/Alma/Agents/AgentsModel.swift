@@ -35,6 +35,20 @@ final class AgentsModel {
     private var socket: (any BackendSocket)?
 
     let cache: AgentCache?
+    /// Each pane's chat, kept while these agents are: a page the system
+    /// builds again (an iPhone Duo folding or unfolding moves it between
+    /// containers) picks up the same one, as Alma's own chats do, instead
+    /// of reading the saved page from disk and laying the whole transcript
+    /// out again when the computer answers.
+    @ObservationIgnored private var chats: [String: AgentChatModel] = [:]
+
+    func chatModel(for paneID: String) -> AgentChatModel {
+        if let model = chats[paneID] { return model }
+        let model = AgentChatModel(paneID: paneID, cache: cache)
+        chats[paneID] = model
+        return model
+    }
+
     /// The Live Activity this Mac's agents show while they work.
     @ObservationIgnored var activity: AgentsActivity?
 
@@ -565,7 +579,19 @@ final class AgentChatModel {
         }
     }
 
+    /// The model outlives its page, and a page being built again starts
+    /// its own loop while the old one's still runs (or the system shows a
+    /// second copy for a moment): one loop reads at a time, and the next
+    /// takes over when it ends.
+    @ObservationIgnored private var running = false
+
     func run(_ backend: any Backend) async {
+        while running {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        running = true
+        defer { running = false }
         while !Task.isCancelled {
             await loadLatest(backend)
             // A new chat has no transcript until its first message: keep

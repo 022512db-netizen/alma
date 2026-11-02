@@ -407,7 +407,7 @@ private struct AgentChatView: View {
         self.agents = agents
         self.pane = pane
         self.showScreen = showScreen
-        _model = State(initialValue: AgentChatModel(paneID: pane.id, cache: agents.cache))
+        _model = State(initialValue: agents.chatModel(for: pane.id))
     }
 
     var body: some View {
