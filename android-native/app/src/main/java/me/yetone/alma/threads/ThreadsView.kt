@@ -261,7 +261,8 @@ fun ThreadsView(app: AppModel) {
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     title = if (sidebar) null else ({ RouteTitle(app, "Alma") }),
-                    modifier = if (sidebar) Modifier else Modifier.background(Theme.Surface.background),
+                    // Clear: nothing scrolls under it (search is pinned below), and a
+                    // page fill cut the search field's shadow off in a hard line.
                     // Settings and the computer's screen share one glass group, as on iOS.
                     leading = {
                         // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.

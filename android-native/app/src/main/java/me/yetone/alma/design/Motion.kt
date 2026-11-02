@@ -187,7 +187,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         )
     }
     // Measured on the iOS 26 simulator: light glass over a white page is pure
-    // white, lifted by a ~10pt shadow that peaks at ~4% black.
+    // white, lifted by a wide, low shadow (below).
     // Dark: over the #282C34 page it reads (42,47,57) with a 1pt bluish rim.
     // In content: base * 0.62 + page * 0.38 = (30,33,38) over (40,44,52).
     val toolbar = LocalToolbarGlass.current
@@ -195,7 +195,10 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     // (45,50,60), where a 0.62 tint let the blurred text through (53,59,69).
     // Light content glass (the agents chips) reads 253 on iOS, toolbar glass 255.
     val base = if (!dark) (if (toolbar) Color.White else Color(0xFFFCFCFC)) else if (toolbar) Color(0xFF2A303A) else Color(0xFF181A1D)
-    val clipped = this.softShadow(shape, if (dark) 0f else 0.055f).clip(shape)
+    // The lift, fitted on the light Recents toolbar and the Agents back
+    // button (iOS 26): a Gaussian of ~12% black, sigma ~18pt, dropped ~13pt.
+    // Skia's sigma is 0.577 * radius, so 31dp.
+    val clipped = this.softShadow(shape, if (dark) 0f else 0.095f, 37.dp, 12.dp).clip(shape)
     when {
         tint != null && tint.alpha >= 0.99f -> clipped.background(tint)
         state != null -> clipped.hazeEffect(
@@ -263,5 +266,11 @@ fun Modifier.softShadow(shape: Shape, alpha: Float, radius: androidx.compose.ui.
             color = android.graphics.Color.TRANSPARENT
             setShadowLayer(radius.toPx(), 0f, dy.toPx(), android.graphics.Color.argb((alpha * 255).toInt(), 0, 0, 0))
         }
-        drawContext.canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint)
+        // Only outside the shape: under translucent glass the shadow would
+        // grey the fill (agents chips read 247 for iOS's 253).
+        val canvas = drawContext.canvas.nativeCanvas
+        canvas.save()
+        canvas.clipOutPath(path.asAndroidPath())
+        canvas.drawPath(path.asAndroidPath(), paint)
+        canvas.restore()
     }
