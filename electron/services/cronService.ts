@@ -40,6 +40,9 @@ export interface CronJobPayload {
     deliveryPlatform?: DeliveryPlatform;
     /** Timezone for cron schedule, e.g. "Asia/Shanghai" */
     timezone?: string;
+    /** Time limit for one run, in seconds. 0 = no limit; null/absent = the
+     * global default (settings `cron.defaultTimeoutSeconds`, else 600). */
+    timeoutSeconds?: number | null;
 }
 
 export interface CronJobRecord {
@@ -148,6 +151,95 @@ function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
     throw new Error('deliveryPlatform must be telegram or discord');
 }
 
+// ── Run time limit ──
+//
+// A run that outlives its limit is stopped and reported as failed. The limit
+// is wall-clock on purpose: it is the user's budget for one run, and an agent
+// that keeps streaming (a tool loop) is exactly what it has to bound. A run
+// that is merely long is solved by raising the limit, per job or globally.
+// Stream activity is tracked separately, to release a run whose generation
+// already ended without its completion event (see evaluateActiveGeneration).
+export const DEFAULT_CRON_TIMEOUT_SECONDS = 600;
+export const MIN_CRON_TIMEOUT_SECONDS = 30;
+// One day: a run blocks every later tick of its job, and the watchdog's
+// precision (15 s) makes anything shorter than 30 s meaningless.
+export const MAX_CRON_TIMEOUT_SECONDS = 24 * 60 * 60;
+/** A run whose thread is no longer generating, with no stream activity for this long, lost its end event. */
+export const ORPHANED_RUN_IDLE_MS = 5 * 60 * 1000;
+const WATCHDOG_INTERVAL_MS = 15_000;
+
+/** Validate a time limit from a job or setting. undefined/null pass through (= use the default). */
+export function validateTimeoutSeconds(value: unknown, label = 'timeoutSeconds'): number | null | undefined {
+    if (value === undefined || value === null) return value;
+    if (typeof value !== 'number' || !Number.isInteger(value) || (value !== 0 && (value < MIN_CRON_TIMEOUT_SECONDS || value > MAX_CRON_TIMEOUT_SECONDS)))
+        throw new Error(`${label} must be 0 (no limit) or a whole number of seconds from ${MIN_CRON_TIMEOUT_SECONDS} to ${MAX_CRON_TIMEOUT_SECONDS}`);
+    return value;
+}
+
+/** The limit that applies to a run: the job's own, else the global setting, else 600 s. 0 = no limit. */
+export function resolveTimeoutSeconds(
+    payload: CronJobPayload | undefined,
+    settings: { cron?: { defaultTimeoutSeconds?: unknown } } | null | undefined
+): number {
+    const own = payload?.timeoutSeconds;
+    if (own !== undefined && own !== null) {
+        try {
+            return validateTimeoutSeconds(own) as number;
+        } catch {
+            // A hand-edited jobs.json must not disable the limit; fall through.
+        }
+    }
+    const global = settings?.cron?.defaultTimeoutSeconds;
+    if (global !== undefined && global !== null) {
+        try {
+            return validateTimeoutSeconds(global, 'cron.defaultTimeoutSeconds') as number;
+        } catch {
+            console.warn(`[CronService] Ignoring invalid cron.defaultTimeoutSeconds: ${JSON.stringify(global)}`);
+        }
+    }
+    return DEFAULT_CRON_TIMEOUT_SECONDS;
+}
+
+export function formatSeconds(seconds: number): string {
+    const s = Math.max(0, Math.round(seconds));
+    if (s < 60) return `${s}s`;
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rest = s % 60;
+    return [h ? `${h}h` : '', m ? `${m}m` : '', rest ? `${rest}s` : ''].join('') || '0s';
+}
+
+export interface ActiveGeneration {
+    threadId: string;
+    jobId: string;
+    startedAt: number;
+    /** Last stream event (delta, message write, generation start) seen for this run's thread. */
+    lastActivityAt: number;
+    retryCount: number;
+    runId?: string;
+    attemptId?: string;
+    settling?: boolean;
+}
+
+export type StuckVerdict = { kind: 'timeout'; limitSeconds: number } | { kind: 'orphaned'; idleMs: number };
+
+/**
+ * Whether an active run must be ended now. A run over its limit is timed out
+ * however busy it is. Without a limit (or below it), a run is only released
+ * when the backend no longer generates in its thread AND nothing has streamed
+ * for ORPHANED_RUN_IDLE_MS — a lost completion event, not a slow run.
+ */
+export function evaluateActiveGeneration(
+    info: Pick<ActiveGeneration, 'startedAt' | 'lastActivityAt' | 'settling'>,
+    opts: { now: number; limitSeconds: number; isThreadGenerating: () => boolean }
+): StuckVerdict | null {
+    if (info.settling) return null;
+    if (opts.limitSeconds > 0 && opts.now - info.startedAt >= opts.limitSeconds * 1000) return { kind: 'timeout', limitSeconds: opts.limitSeconds };
+    const idleMs = opts.now - (info.lastActivityAt ?? info.startedAt);
+    if (idleMs >= ORPHANED_RUN_IDLE_MS && !opts.isThreadGenerating()) return { kind: 'orphaned', idleMs };
+    return null;
+}
+
 export class CronService {
     private activeJobs = new Map<string, Cron | { clear: () => void }>();
     private port: number;
@@ -156,10 +248,7 @@ export class CronService {
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
     // Track active isolated generations: jobId -> threadId
-    private activeIsolatedGenerations = new Map<
-        string,
-        { threadId: string; jobId: string; startedAt: number; retryCount: number; runId?: string; attemptId?: string; settling?: boolean }
-    >();
+    private activeIsolatedGenerations = new Map<string, ActiveGeneration>();
     private consumedOneShots = new Set<string>();
     private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private pendingMainDispatches = new Map<string, { threadId: string; runId: string; reserved: boolean }>();
@@ -373,7 +462,7 @@ export class CronService {
         this.loadAndScheduleAll();
 
         // Safety net: periodically clean up stuck generations that block future cron runs
-        this.stuckGenerationCleanupTimer = setInterval(() => this.cleanupStuckGenerations(), 60_000);
+        this.stuckGenerationCleanupTimer = setInterval(() => this.cleanupStuckGenerations(), WATCHDOG_INTERVAL_MS);
 
         console.log('[CronService] Started');
     }
@@ -417,31 +506,125 @@ export class CronService {
     }
 
     /**
-     * Safety net: clean up stuck generations that have been running too long.
-     * This prevents a single failed generation from blocking all future cron runs for that job.
+     * Watchdog: end runs that hit their time limit, and release runs whose
+     * generation ended without a completion event. Either way the run is
+     * recorded as failed and the job's delivery target is told — a run that
+     * dies must never be silent (user report: killed at 600 s, nothing sent).
      */
-    private cleanupStuckGenerations(): void {
-        const MAX_GENERATION_MS = 10 * 60 * 1000; // 10 minutes max
-        const now = Date.now();
-
-        // Layer 1: Clean up entries in the in-memory map
-        for (const [jobId, info] of this.activeIsolatedGenerations) {
-            if (info.settling) continue;
-            if (now - info.startedAt > MAX_GENERATION_MS) {
-                console.warn(
-                    `[CronService] Force-cleaning stuck generation for job "${jobId}" (thread: ${info.threadId}, age: ${Math.round((now - info.startedAt) / 1000)}s)`
-                );
-
-                this.stopOwnedGeneration(info);
-
-                // Record the timeout as a run result
-                this.recordRun(jobId, null, `Generation timed out after ${MAX_GENERATION_MS / 1000}s — force-cleaned`);
-                this.activeIsolatedGenerations.delete(jobId);
-            }
+    private cleanupStuckGenerations(now = Date.now()): void {
+        for (const [jobId, info] of [...this.activeIsolatedGenerations]) {
+            const verdict = this.evaluateRun(info, now);
+            if (verdict) this.endStuckRun(jobId, info, verdict, now);
         }
+    }
 
-        // A title is not generation ownership. Backend startup owns recovery;
-        // users may legitimately continue a previously generated Cron thread.
+    private readSettings(): { cron?: { defaultTimeoutSeconds?: unknown } } | null {
+        try {
+            const row = databaseService.getSettings();
+            return row?.settingsData ? JSON.parse(row.settingsData) : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** The time limit (seconds, 0 = none) that applies to a job's runs right now. */
+    getJobTimeoutSeconds(job: Pick<CronJobRecord, 'payload'> | null): number {
+        return resolveTimeoutSeconds(job?.payload, this.readSettings());
+    }
+
+    private evaluateRun(info: ActiveGeneration, now: number): StuckVerdict | null {
+        // Resolved live, so raising a job's limit also extends its running run.
+        return evaluateActiveGeneration(info, {
+            now,
+            limitSeconds: this.getJobTimeoutSeconds(this.getJob(info.jobId)),
+            isThreadGenerating: () => {
+                try {
+                    return !!databaseService.getThreadById(info.threadId)?.isGenerating;
+                } catch {
+                    return true; // unknown: never release on a failed read
+                }
+            },
+        });
+    }
+
+    private endStuckRun(jobId: string, info: ActiveGeneration, verdict: StuckVerdict, now: number): void {
+        if (this.activeIsolatedGenerations.get(jobId) !== info || info.settling) return;
+        const ageSeconds = (now - info.startedAt) / 1000;
+        const idleSeconds = (now - info.lastActivityAt) / 1000;
+        console.warn(
+            `[CronService] Ending run of job "${jobId}" (${verdict.kind}; thread: ${info.threadId}, age: ${Math.round(ageSeconds)}s, idle: ${Math.round(idleSeconds)}s)`
+        );
+        // Stop first, scoped to this run's attempt so a later user turn in the
+        // same thread is never aborted. Then free the slot for the next tick.
+        this.stopOwnedGeneration(info);
+        const retryTimer = this.retryTimers.get(jobId);
+        if (retryTimer) clearTimeout(retryTimer);
+        this.retryTimers.delete(jobId);
+        this.activeIsolatedGenerations.delete(jobId);
+        this.consumedOneShots.delete(jobId);
+
+        const job = this.getJob(jobId);
+        if (verdict.kind === 'timeout') {
+            const limit = formatSeconds(verdict.limitSeconds);
+            const error = `Timed out after ${limit} (time limit ${limit}; last activity ${formatSeconds(idleSeconds)} before) — generation stopped`;
+            const notice = job
+                ? `Timed out after ${limit} and was stopped, so there is no result this time. ` +
+                  `To give it longer: alma cron update ${job.id.slice(0, 8)} --timeout 30m (or --timeout 0 for no limit).`
+                : error;
+            this.failRun(jobId, error, info.runId, notice);
+        } else {
+            this.failRun(
+                jobId,
+                `Generation ended without a completion event (no activity for ${formatSeconds(verdict.idleMs / 1000)}) — no result`,
+                info.runId,
+                'Its generation ended without producing a result.'
+            );
+        }
+    }
+
+    /**
+     * Close a run as failed and tell the job's delivery target, through the
+     * same channel that would have carried its result.
+     */
+    private failRun(jobId: string, error: string, runId?: string, notice?: string): void {
+        const closedRunId = this.recordRun(jobId, null, error, runId);
+        const job = this.getJob(jobId);
+        if (job && closedRunId) void this.deliverFailureNotice(job, closedRunId, notice ?? error);
+    }
+
+    private async deliverFailureNotice(job: CronJobRecord, runId: string, reason: string): Promise<void> {
+        const target = job.payload?.deliverTo;
+        if (!target) return;
+        let outcome: string;
+        try {
+            const platform = getDeliveryPlatform(job.payload);
+            const deliver = platform === 'discord' ? this.sendToDiscord : this.sendToTelegram;
+            if (!deliver) {
+                outcome = `[Failure Notice Not Sent] ${platform === 'discord' ? 'Discord' : 'Telegram'} bot not configured or active`;
+            } else {
+                await deliver(target, `⚠️ Scheduled task "${job.name}" failed: ${reason}`);
+                outcome = '[Failure Notice Sent]';
+            }
+        } catch (err) {
+            outcome = `[Failure Notice Failed] ${err instanceof Error ? err.message : String(err)}`;
+        }
+        this.annotateRun(job.id, runId, outcome);
+    }
+
+    /** Append an outcome to a closed run's error (e.g. whether its failure notice arrived). */
+    private annotateRun(jobId: string, runId: string, note: string): void {
+        const run = this.runs.find(r => r.id === runId);
+        if (!run) return;
+        const before = run.error;
+        run.error = before ? `${before} ${note}` : note;
+        const job = this.jobs.find(j => j.id === jobId);
+        if (job && before && job.lastRunResult === before) job.lastRunResult = run.error;
+        try {
+            this.saveJobsSync();
+            this.saveRunsSync();
+        } catch (err) {
+            console.error('[CronService] Failed to record failure notice outcome:', err);
+        }
     }
 
     private stopOwnedGeneration(info: { threadId: string; runId?: string; attemptId?: string }): void {
@@ -489,6 +672,15 @@ export class CronService {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private handleWsMessage(msg: { type: string; data: any }): void {
+        if (msg.type === 'message_delta' || msg.type === 'message_added' || msg.type === 'message_updated' || msg.type === 'thread_generating') {
+            // Progress of a run's thread: what tells a lost completion event
+            // apart from a long tool call (see evaluateActiveGeneration).
+            if (msg.type === 'thread_generating' && msg.data?.isGenerating !== true) return;
+            const threadId = msg.type === 'thread_generating' ? msg.data?.id : msg.data?.threadId;
+            if (!threadId) return;
+            for (const info of this.activeIsolatedGenerations.values()) if (info.threadId === threadId) info.lastActivityAt = Date.now();
+            return;
+        }
         if (msg.type === 'generation_completed') {
             // Check if this is an isolated cron job generation
             for (const [, info] of this.activeIsolatedGenerations) {
@@ -533,7 +725,7 @@ export class CronService {
                                         : this.executeIsolated(job, info.retryCount + 1);
                                 retry.catch(err => {
                                     console.error(`[CronService] Failed to start retry for job "${info.jobId}":`, err);
-                                    this.recordRun(info.jobId, null, String(err));
+                                    this.failRun(info.jobId, `Retry could not start: ${err instanceof Error ? err.message : String(err)}`, info.runId);
                                     this.activeIsolatedGenerations.delete(info.jobId);
                                     this.consumedOneShots.delete(info.jobId);
                                 });
@@ -546,7 +738,7 @@ export class CronService {
                         this.retryTimers.set(info.jobId, timer);
                     } else {
                         console.error(`[CronService] Job "${info.jobId}" failed permanently after ${info.retryCount} retries.`);
-                        this.recordRun(info.jobId, null, `[Failed after ${info.retryCount} retries] ${errorMsg}`);
+                        this.failRun(info.jobId, `[Failed after ${info.retryCount} retries] ${errorMsg}`, info.runId);
                         this.activeIsolatedGenerations.delete(info.jobId);
                         this.consumedOneShots.delete(info.jobId);
                     }
@@ -574,14 +766,14 @@ export class CronService {
             // replies or poll/reset the flag of a subsequent user generation.
             const response = assistantMessageId ? databaseService.getMessageById(assistantMessageId) : null;
             if (!response || response.threadId !== threadId || response.message.role !== 'assistant') {
-                this.recordRun(jobId, null, 'Completed generation has no persisted assistant result');
+                this.failRun(jobId, 'Completed generation has no persisted assistant result', active?.runId);
                 return;
             }
             // AttemptCompletion carries the final answer for models that end the
             // turn through it; reading only text parts dropped those reminders.
             const responseText = getAssistantResponseText(response.message);
             if (!responseText) {
-                this.recordRun(jobId, null, 'Generation completed without a text result');
+                this.failRun(jobId, 'Generation completed without a text result', active?.runId);
                 return;
             }
 
@@ -631,7 +823,7 @@ export class CronService {
         } catch (err) {
             if (!stillCurrent()) return;
             console.error(`[CronService] Failed to handle isolated job response for ${jobId}:`, err);
-            this.recordRun(jobId, null, `Failed to finalize response: ${String(err)}`);
+            this.failRun(jobId, `Failed to finalize response: ${String(err)}`, active?.runId);
         }
     }
 
@@ -788,7 +980,7 @@ export class CronService {
         try {
             await this.executeJob(job);
         } catch (error) {
-            this.recordRun(job.id, null, error instanceof Error ? error.message : String(error));
+            this.failRun(job.id, error instanceof Error ? error.message : String(error), this.activeIsolatedGenerations.get(job.id)?.runId);
             this.activeIsolatedGenerations.delete(job.id);
             this.pendingMainDispatches.delete(job.id);
         } finally {
@@ -800,28 +992,18 @@ export class CronService {
      * Execute a job.
      */
     private async executeJob(job: CronJobRecord): Promise<void> {
-        // Skip if this job already has an active generation in progress
+        // Skip if this job already has an active generation in progress —
+        // unless that run is over its time limit or lost its end event, which
+        // the watchdog would end on its next pass anyway.
         const activeGen = this.activeIsolatedGenerations.get(job.id);
         if (activeGen) {
-            if (activeGen.settling) return;
-            const ageMs = Date.now() - activeGen.startedAt;
-            const MAX_JOB_AGE_MS = 8 * 60 * 1000; // 8 minutes hard cap per job execution
-            if (ageMs < MAX_JOB_AGE_MS) {
-                // Still within time limit — genuinely running
+            const now = Date.now();
+            const verdict = this.evaluateRun(activeGen, now);
+            if (!verdict) {
+                console.log(`[CronService] Job "${job.name}" is still running (${Math.round((now - activeGen.startedAt) / 1000)}s), skipping this tick`);
                 return;
             }
-            // Exceeded hard cap — force-clean the stuck generation and proceed
-            console.warn(
-                `[CronService] Force-cleaning stuck job "${job.name}" (thread: ${activeGen.threadId}, age: ${Math.round(ageMs / 1000)}s) — will start fresh`
-            );
-            try {
-                // Send stop signal to abort the running generation
-                this.stopOwnedGeneration(activeGen);
-            } catch (err) {
-                console.error(`[CronService] Error cleaning stuck generation:`, err);
-            }
-            this.recordRun(job.id, null, `Previous execution timed out after ${Math.round(ageMs / 1000)}s — force-cleaned`);
-            this.activeIsolatedGenerations.delete(job.id);
+            this.endStuckRun(job.id, activeGen, verdict, now);
         }
 
         console.log(`[CronService] Executing job "${job.name}" (${job.executionMode})`);
@@ -835,7 +1017,9 @@ export class CronService {
         } catch (err) {
             const errorMsg = err instanceof Error ? err.message : String(err);
             console.error(`[CronService] Job "${job.name}" failed:`, errorMsg);
-            this.recordRun(job.id, null, errorMsg);
+            const active = this.activeIsolatedGenerations.get(job.id);
+            this.failRun(job.id, errorMsg, active?.runId);
+            if (active && !active.settling) this.activeIsolatedGenerations.delete(job.id);
         }
     }
 
@@ -884,12 +1068,21 @@ export class CronService {
         const socket = this.ws;
         if (!socket || socket.readyState !== WebSocket.OPEN) {
             this.pendingMainDispatches.delete(job.id);
-            this.recordRun(job.id, null, 'Backend disconnected before dispatch');
+            this.failRun(job.id, 'Backend disconnected before dispatch', runId);
             this.activeIsolatedGenerations.delete(job.id);
             this.consumedOneShots.delete(job.id);
             return;
         }
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount, runId, attemptId: randomUUID() });
+        const startedAt = Date.now();
+        this.activeIsolatedGenerations.set(job.id, {
+            threadId,
+            jobId: job.id,
+            startedAt,
+            lastActivityAt: startedAt,
+            retryCount,
+            runId,
+            attemptId: randomUUID(),
+        });
         this.pendingMainDispatches.delete(job.id);
 
         // Trigger LLM generation via WebSocket (same as isolated mode, but in existing thread)
@@ -939,7 +1132,7 @@ export class CronService {
         }
         if (this.pendingMainDispatches.get(jobId) === pending) {
             this.pendingMainDispatches.delete(jobId);
-            this.recordRun(jobId, null, 'Timed out waiting for an idle thread and connected backend');
+            this.failRun(jobId, 'Timed out waiting for an idle thread and connected backend', runId);
             this.activeIsolatedGenerations.delete(jobId);
             this.consumedOneShots.delete(jobId);
         }
@@ -975,10 +1168,12 @@ export class CronService {
 
         // Track for response handling
         const runId = retryCount > 0 ? this.activeIsolatedGenerations.get(job.id)?.runId : undefined;
+        const startedAt = Date.now();
         this.activeIsolatedGenerations.set(job.id, {
             threadId,
             jobId: job.id,
-            startedAt: Date.now(),
+            startedAt,
+            lastActivityAt: startedAt,
             retryCount,
             runId: runId ?? this.startRun(job.id),
             attemptId: randomUUID(),
@@ -1030,8 +1225,9 @@ export class CronService {
     /**
      * Record a job run.
      */
-    private recordRun(jobId: string, result: string | null, error: string | null): void {
+    private recordRun(jobId: string, result: string | null, error: string | null, runId?: string): string | null {
         const now = new Date().toISOString();
+        let closedId: string | null = null;
 
         try {
             // Two-phase lifecycle: startRun() opened a record when the job was
@@ -1040,16 +1236,24 @@ export class CronService {
             // old single-shot record wrote the same completion timestamp into
             // both fields, so queue time and real duration were unrecoverable
             // and the run was invisible until it finished (user report).
-            const open = [...this.runs].reverse().find(r => r.jobId === jobId && r.completedAt === null);
+            // A known run id closes exactly that run: a late failure must never
+            // close a newer run of the same job, nor reopen a closed one.
+            const open = runId
+                ? this.runs.find(r => r.id === runId && r.completedAt === null)
+                : [...this.runs].reverse().find(r => r.jobId === jobId && r.completedAt === null);
             if (open) {
                 open.completedAt = now;
                 open.result = result;
                 open.error = error;
+                closedId = open.id;
+            } else if (runId && this.runs.some(r => r.id === runId)) {
+                return null;
             } else {
                 // No open record (e.g. cleanup after a restart): fall back to a
                 // single-shot record so the outcome is never lost.
+                closedId = randomUUID();
                 this.runs.push({
-                    id: randomUUID(),
+                    id: closedId,
                     jobId,
                     startedAt: now,
                     completedAt: now,
@@ -1075,6 +1279,7 @@ export class CronService {
         } catch (err) {
             console.error('[CronService] Failed to record run:', err);
         }
+        return closedId;
     }
 
     // ── CRUD Operations ──
@@ -1106,6 +1311,7 @@ export class CronService {
         enabled?: boolean;
     }): CronJobRecord {
         getDeliveryPlatform(opts.payload);
+        validateTimeoutSeconds(opts.payload?.timeoutSeconds);
         if (opts.scheduleType === 'every') validateNativeInterval(parseInterval(opts.schedule));
         this.reloadJobsFromFile();
         const id = randomUUID();
@@ -1191,6 +1397,7 @@ export class CronService {
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
         getDeliveryPlatform({ ...job.payload, ...patch.payload });
+        if (patch.payload && 'timeoutSeconds' in patch.payload) validateTimeoutSeconds(patch.payload.timeoutSeconds);
 
         // Update allowed fields
         if ((patch.scheduleType ?? job.scheduleType) === 'every') validateNativeInterval(parseInterval(patch.schedule ?? job.schedule));
@@ -1203,8 +1410,9 @@ export class CronService {
         if (patch.executionMode !== undefined) job.executionMode = patch.executionMode;
         if (patch.enabled !== undefined) job.enabled = patch.enabled;
         if (patch.payload !== undefined) {
-            // Deep merge payload
+            // Deep merge payload; timeoutSeconds: null clears it back to the default.
             job.payload = { ...job.payload, ...patch.payload };
+            if (job.payload.timeoutSeconds === null) delete job.payload.timeoutSeconds;
         }
         job.payload = applyDefaultCronTimezone(job.scheduleType, job.payload);
         job.updatedAt = new Date().toISOString();

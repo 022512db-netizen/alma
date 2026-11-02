@@ -223,6 +223,34 @@ async function validateDeliverTo(value, platform = 'telegram') {
     }
 }
 
+// --timeout for cron jobs: "90" (seconds), "45s", "30m", "2h"; "0"/"none" = no
+// limit; "default" = back to cron.defaultTimeoutSeconds (600 s unless set).
+function parseCronTimeout(raw) {
+    const value = String(raw ?? '')
+        .trim()
+        .toLowerCase();
+    if (value === 'default' || value === 'reset') return null;
+    if (value === 'none' || value === 'off' || value === '0') return 0;
+    const match = value.match(/^(\d+)(s|m|h)?$/);
+    if (!match) {
+        console.error(`❌ --timeout must be seconds or a duration like 45s, 30m, 2h; 0/none for no limit; default to use the global default`);
+        process.exit(1);
+    }
+    const seconds = parseInt(match[1], 10) * (match[2] === 'h' ? 3600 : match[2] === 'm' ? 60 : 1);
+    if (seconds !== 0 && (seconds < 30 || seconds > 86400)) {
+        console.error('❌ --timeout must be between 30s and 24h (or 0/none for no limit)');
+        process.exit(1);
+    }
+    return seconds;
+}
+
+function formatCronTimeout(seconds) {
+    if (seconds === 0) return 'none';
+    if (seconds % 3600 === 0) return `${seconds / 3600}h`;
+    if (seconds % 60 === 0) return `${seconds / 60}m`;
+    return `${seconds}s`;
+}
+
 function resolveCronJob(jobs, id) {
     const exactMatch = jobs.find(j => j.id === id);
     if (exactMatch) return exactMatch;
@@ -665,7 +693,8 @@ Usage:
   alma activity report [date|today|yesterday] [--force] [--skeleton] [--json]  Thematic day-level work journal (PRs, people, decisions)
 
   alma cron list                        List cron jobs
-  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron)
+  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --timeout 30m sets its run time limit)
+  alma cron update <id> [--timeout ..]  Edit a cron job (--timeout 30m | 0 for no limit | default)
   alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
@@ -4658,8 +4687,9 @@ Environment:
                     const status = j.enabled ? '✅' : '⏸️';
                     const lastRun = j.lastRunAt ? formatDate(j.lastRunAt) : 'never';
                     const timezoneSuffix = j.scheduleType === 'cron' && j.payload?.timezone ? `  tz:${j.payload.timezone}` : '';
+                    const timeoutSuffix = typeof j.payload?.timeoutSeconds === 'number' ? `  timeout:${formatCronTimeout(j.payload.timeoutSeconds)}` : '';
                     console.log(
-                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
+                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${timeoutSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
                     );
                 }
             } else {
@@ -4669,13 +4699,13 @@ Environment:
         }
 
         if (subcmd === 'add') {
-            // alma cron add <name> <type> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ]
+            // alma cron add <name> <type> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ] [--timeout 30m]
             const name = args[2];
             const scheduleType = args[3]; // at, every, cron
             const schedule = args[4];
             if (!name || !scheduleType || !schedule) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ] [--timeout 30m]'
                 );
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
@@ -4683,6 +4713,9 @@ Environment:
                 console.error('  --delivery-platform telegram|discord   external delivery channel (default: telegram)');
                 console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         i.e. ALMA_CHAT_ID when a Telegram message triggered this turn. NOT an Alma thread id.');
+                console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
+                console.error('                         Default: cron.defaultTimeoutSeconds (600 s unless set). A run that hits it is');
+                console.error('                         stopped, recorded as failed, and a failure notice goes to --deliver-to.');
                 console.error('Examples:');
                 console.error('  alma cron add "morning-check" cron "0 9 * * *" --prompt "Check my emails"');
                 console.error('  alma cron add "reminder" at "2024-12-25T09:00:00" --prompt "Merry Christmas!"');
@@ -4711,6 +4744,10 @@ Environment:
                     body.payload.deliveryPlatform = platform;
                 } else if (args[i] === '--model' && args[i + 1]) body.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
+                else if (args[i] === '--timeout' && args[i + 1] !== undefined) {
+                    const seconds = parseCronTimeout(args[++i]);
+                    if (seconds !== null) body.payload.timeoutSeconds = seconds;
+                }
             }
             if (body.payload.deliveryPlatform && !['telegram', 'discord'].includes(body.payload.deliveryPlatform)) {
                 console.error('❌ --delivery-platform must be telegram or discord');
@@ -4730,7 +4767,7 @@ Environment:
             const id = args[2];
             if (!id) {
                 console.error(
-                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated] [--timezone IANA_TZ]'
+                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated] [--timezone IANA_TZ] [--timeout 30m|0|default]'
                 );
                 process.exit(1);
             }
@@ -4753,6 +4790,7 @@ Environment:
                 } else if (args[i] === '--mode' && args[i + 1]) patch.executionMode = args[++i];
                 else if (args[i] === '--model' && args[i + 1]) patch.payload.model = args[++i];
                 else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
+                else if (args[i] === '--timeout' && args[i + 1] !== undefined) patch.payload.timeoutSeconds = parseCronTimeout(args[++i]);
             }
             if (patch.payload.deliveryPlatform && !['telegram', 'discord'].includes(patch.payload.deliveryPlatform)) {
                 console.error('❌ --delivery-platform must be telegram or discord');
@@ -4765,7 +4803,13 @@ Environment:
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
             const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
-            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}`);
+            const timeoutSuffix =
+                patch.payload && 'timeoutSeconds' in patch.payload
+                    ? typeof updated.payload?.timeoutSeconds === 'number'
+                        ? ` timeout:${formatCronTimeout(updated.payload.timeoutSeconds)}`
+                        : ' timeout:default'
+                    : '';
+            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}${timeoutSuffix}`);
             return;
         }
 

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     send: vi.fn(),
     nextThread: 0,
     busy: false,
+    settings: '{"chat":{"defaultModel":"test:model"}}',
     getMessage: vi.fn((id: string) => ({
         threadId: id.replace(/^reply:/, ''),
         message: { role: 'assistant', parts: [{ type: 'text', text: 'Reminder delivered' }] },
@@ -20,7 +21,7 @@ vi.mock('fs', () => ({
 vi.mock('../database-sqlite', () => ({
     databaseService: {
         getThreadById: vi.fn((id: string) => ({ id, model: 'test:model', isGenerating: mocks.busy })),
-        getSettings: () => ({ settingsData: '{"chat":{"defaultModel":"test:model"}}' }),
+        getSettings: () => ({ settingsData: mocks.settings }),
         getOrCreateDefaultWorkspace: () => ({ id: 'workspace' }),
         createThread: () => ({ id: `isolated-${++mocks.nextThread}` }),
         updateThread: vi.fn(),
@@ -30,7 +31,15 @@ vi.mock('../database-sqlite', () => ({
         }),
     },
 }));
-import { CronService, type CronJobPayload } from './cronService';
+import {
+    CronService,
+    DEFAULT_CRON_TIMEOUT_SECONDS,
+    evaluateActiveGeneration,
+    ORPHANED_RUN_IDLE_MS,
+    resolveTimeoutSeconds,
+    validateTimeoutSeconds,
+    type CronJobPayload,
+} from './cronService';
 import { readLiveIntervalPhase } from './liveIntervalPhases';
 
 describe('one-shot cron lifecycle', () => {
@@ -421,5 +430,222 @@ describe('one-shot cron lifecycle', () => {
         expect(service.getJob(job.id)?.enabled).toBe(false);
         expect(service.getJobRuns(job.id)[0].error).toContain('No threadId');
         expect(service.getJobRuns(job.id)[0].completedAt).not.toBeNull();
+    });
+});
+
+describe('run time limit selection', () => {
+    it('uses the job limit, then the global setting, then 600 s; 0 means no limit', () => {
+        expect(resolveTimeoutSeconds({}, null)).toBe(DEFAULT_CRON_TIMEOUT_SECONDS);
+        expect(DEFAULT_CRON_TIMEOUT_SECONDS).toBe(600);
+        expect(resolveTimeoutSeconds({}, { cron: { defaultTimeoutSeconds: 1800 } })).toBe(1800);
+        expect(resolveTimeoutSeconds({ timeoutSeconds: 3600 }, { cron: { defaultTimeoutSeconds: 1800 } })).toBe(3600);
+        expect(resolveTimeoutSeconds({ timeoutSeconds: 0 }, { cron: { defaultTimeoutSeconds: 1800 } })).toBe(0);
+        expect(resolveTimeoutSeconds({ timeoutSeconds: null }, { cron: { defaultTimeoutSeconds: 0 } })).toBe(0);
+    });
+    it('never lets an invalid value disable the limit', () => {
+        expect(resolveTimeoutSeconds({ timeoutSeconds: -5 }, null)).toBe(600);
+        expect(resolveTimeoutSeconds({}, { cron: { defaultTimeoutSeconds: '30m' } })).toBe(600);
+        expect(resolveTimeoutSeconds({}, { cron: { defaultTimeoutSeconds: 5 } })).toBe(600);
+    });
+    it('accepts 0 or 30 s..24 h, and null/undefined as "use the default"', () => {
+        for (const ok of [0, 30, 600, 86_400, null, undefined]) expect(validateTimeoutSeconds(ok)).toBe(ok);
+        for (const bad of [-1, 1, 29, 86_401, 90.5, '600', true]) expect(() => validateTimeoutSeconds(bad)).toThrow('timeoutSeconds');
+    });
+});
+
+describe('stuck run detection', () => {
+    const start = 1_000_000;
+    const generating = () => true;
+    const idle = () => false;
+    it('times a run out at its limit even while it is streaming', () => {
+        const info = { startedAt: start, lastActivityAt: start + 599_000 };
+        expect(evaluateActiveGeneration(info, { now: start + 599_999, limitSeconds: 600, isThreadGenerating: generating })).toBeNull();
+        expect(evaluateActiveGeneration(info, { now: start + 600_000, limitSeconds: 600, isThreadGenerating: generating })).toEqual({
+            kind: 'timeout',
+            limitSeconds: 600,
+        });
+    });
+    it('without a limit, never ends a run that is still generating, however quiet', () => {
+        const info = { startedAt: start, lastActivityAt: start };
+        expect(evaluateActiveGeneration(info, { now: start + 48 * 3600_000, limitSeconds: 0, isThreadGenerating: generating })).toBeNull();
+    });
+    it('releases a run whose generation ended without its event, only after the idle grace', () => {
+        const info = { startedAt: start, lastActivityAt: start + 60_000 };
+        const at = (ms: number) => evaluateActiveGeneration(info, { now: start + 60_000 + ms, limitSeconds: 0, isThreadGenerating: idle });
+        expect(at(ORPHANED_RUN_IDLE_MS - 1)).toBeNull();
+        expect(at(ORPHANED_RUN_IDLE_MS)).toEqual({ kind: 'orphaned', idleMs: ORPHANED_RUN_IDLE_MS });
+    });
+    it('never ends a run that is settling its result', () => {
+        const info = { startedAt: start, lastActivityAt: start, settling: true };
+        expect(evaluateActiveGeneration(info, { now: start + 10 * 3600_000, limitSeconds: 600, isThreadGenerating: idle })).toBeNull();
+    });
+});
+
+describe('cron run time limit and failure notices', () => {
+    let service: CronService;
+    let discord: ReturnType<typeof vi.fn<(channelId: string, text: string) => Promise<void>>>;
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-12T16:04:27Z'));
+        mocks.files.clear();
+        mocks.send.mockClear();
+        mocks.nextThread = 0;
+        mocks.busy = true; // the backend reports the run's thread as generating
+        mocks.settings = '{"chat":{"defaultModel":"test:model"}}';
+        service = new CronService(1);
+        service['ws'] = { readyState: 1, send: mocks.send, close: vi.fn() } as unknown as NonNullable<(typeof service)['ws']>;
+        discord = vi.fn(async (_channelId: string, _text: string) => {});
+        service.setSendToDiscord(discord);
+    });
+    afterEach(() => {
+        service.stop();
+        mocks.busy = false;
+        mocks.settings = '{"chat":{"defaultModel":"test:model"}}';
+        vi.useRealTimers();
+    });
+    function addIsolated(payload: CronJobPayload = {}) {
+        return service.addJob({
+            name: 'long research',
+            scheduleType: 'cron',
+            schedule: '0 3 * * *',
+            executionMode: 'isolated',
+            payload: { agentTurn: 'Research', deliverTo: '42', deliveryPlatform: 'discord', ...payload },
+        });
+    }
+    const sentTypes = () => mocks.send.mock.calls.map(([raw]) => JSON.parse(raw).type);
+    async function tick(ms: number) {
+        await vi.advanceTimersByTimeAsync(ms);
+        service['cleanupStuckGenerations']();
+        await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it('stops a run at the default 600 s, records why, and tells the delivery channel', async () => {
+        const job = addIsolated();
+        await service.runJobNow(job.id);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        await tick(599_000);
+        expect(service['activeIsolatedGenerations'].has(job.id)).toBe(true);
+        expect(discord).not.toHaveBeenCalled();
+        await tick(1000);
+        expect(service['activeIsolatedGenerations'].has(job.id)).toBe(false);
+        expect(sentTypes()).toEqual(['generate_response', 'stop_generation']);
+        expect(JSON.parse(mocks.send.mock.calls[1][0]).data).toEqual({
+            threadId: info.threadId,
+            expectedCronGeneration: { cronRunId: info.runId, cronAttemptId: info.attemptId },
+        });
+        expect(discord).toHaveBeenCalledOnce();
+        const [target, text] = discord.mock.calls[0];
+        expect(target).toBe('42');
+        expect(text).toContain('Scheduled task "long research" failed: Timed out after 10m');
+        expect(text).toContain(`alma cron update ${job.id.slice(0, 8)} --timeout`);
+        const [run] = service.getJobRuns(job.id);
+        expect(run.id).toBe(info.runId);
+        expect(run.completedAt).not.toBeNull();
+        expect(run.result).toBeNull();
+        expect(run.error).toMatch(/^Timed out after 10m \(time limit 10m;.*generation stopped \[Failure Notice Sent\]$/);
+        expect(service.getJob(job.id)?.lastRunResult).toBe(run.error);
+    });
+
+    it('honors a per-job limit over the global default, and the global default over 600 s', async () => {
+        mocks.settings = '{"chat":{"defaultModel":"test:model"},"cron":{"defaultTimeoutSeconds":1200}}';
+        const own = addIsolated({ timeoutSeconds: 1800 });
+        const global = addIsolated();
+        await service.runJobNow(own.id);
+        await service.runJobNow(global.id);
+        await tick(1_199_000);
+        expect(service['activeIsolatedGenerations'].size).toBe(2);
+        await tick(1000);
+        expect(service['activeIsolatedGenerations'].has(global.id)).toBe(false);
+        expect(service.getJobRuns(global.id)[0].error).toContain('Timed out after 20m');
+        await tick(599_000);
+        expect(service['activeIsolatedGenerations'].has(own.id)).toBe(true);
+        await tick(1000);
+        expect(service.getJobRuns(own.id)[0].error).toContain('Timed out after 30m');
+    });
+
+    it('raising the limit extends a run already in progress; 0 never times out', async () => {
+        const job = addIsolated();
+        await service.runJobNow(job.id);
+        await tick(300_000);
+        service.updateJob(job.id, { payload: { timeoutSeconds: 0 } });
+        await tick(5 * 3600_000);
+        expect(service['activeIsolatedGenerations'].has(job.id)).toBe(true);
+        expect(discord).not.toHaveBeenCalled();
+        service.updateJob(job.id, { payload: { timeoutSeconds: null } });
+        expect(service.getJob(job.id)?.payload).not.toHaveProperty('timeoutSeconds');
+        await tick(0);
+        expect(service.getJobRuns(job.id)[0].error).toContain('Timed out after 10m');
+    });
+
+    it('rejects an out-of-range limit before changing the job', () => {
+        expect(() => addIsolated({ timeoutSeconds: 10 })).toThrow('timeoutSeconds');
+        const job = addIsolated({ timeoutSeconds: 900 });
+        expect(() => service.updateJob(job.id, { name: 'nope', payload: { timeoutSeconds: 100_000 } })).toThrow('timeoutSeconds');
+        expect(service.getJob(job.id)?.payload.timeoutSeconds).toBe(900);
+        expect(service.getJob(job.id)?.name).toBe('long research');
+    });
+
+    it('releases a run whose generation ended without a completion event, using stream activity to tell it from a quiet tool', async () => {
+        const job = addIsolated({ timeoutSeconds: 0 });
+        await service.runJobNow(job.id);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        await tick(4 * 60_000);
+        service['handleWsMessage']({ type: 'message_delta', data: { threadId: info.threadId, messageId: 'm', deltas: [] } });
+        mocks.busy = false; // the backend stopped generating; the end event was lost
+        await tick(4 * 60_000);
+        expect(service['activeIsolatedGenerations'].has(job.id)).toBe(true);
+        await tick(60_000);
+        expect(service['activeIsolatedGenerations'].has(job.id)).toBe(false);
+        expect(service.getJobRuns(job.id)[0].error).toMatch(/^Generation ended without a completion event .*\[Failure Notice Sent\]$/);
+        expect(discord.mock.calls[0][1]).toContain('failed: Its generation ended without producing a result.');
+    });
+
+    it('a new tick ends an over-limit run and starts fresh instead of skipping forever', async () => {
+        const job = addIsolated();
+        await service.runJobNow(job.id);
+        await vi.advanceTimersByTimeAsync(300_000);
+        await service.runJobNow(job.id);
+        expect(sentTypes()).toEqual(['generate_response']);
+        await vi.advanceTimersByTimeAsync(300_000);
+        await service.runJobNow(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sentTypes()).toEqual(['generate_response', 'stop_generation', 'generate_response']);
+        const runs = service.getJobRuns(job.id);
+        expect(runs).toHaveLength(2);
+        expect(runs.find(r => r.completedAt)?.error).toContain('Timed out after 10m');
+        expect(runs.find(r => !r.completedAt)).toBeDefined();
+    });
+
+    it('a generation that fails after its retries sends a failure notice', async () => {
+        const job = addIsolated();
+        await service.runJobNow(job.id);
+        for (let attempt = 0; attempt <= 3; attempt++) {
+            const info = service['activeIsolatedGenerations'].get(job.id)!;
+            service['handleWsMessage']({
+                type: 'generation_error',
+                data: { threadId: info.threadId, error: 'rate limited', source: 'cron', cronRunId: info.runId, cronAttemptId: info.attemptId },
+            });
+            await vi.advanceTimersByTimeAsync(20_000);
+        }
+        expect(discord).toHaveBeenCalledOnce();
+        expect(discord.mock.calls[0][1]).toBe('⚠️ Scheduled task "long research" failed: [Failed after 3 retries] rate limited');
+        expect(service.getJobRuns(job.id)[0].error).toBe('[Failed after 3 retries] rate limited [Failure Notice Sent]');
+    });
+
+    it('a run that cannot start sends a failure notice; an unreachable channel is recorded, not thrown', async () => {
+        mocks.settings = '{}';
+        const job = addIsolated({ deliveryPlatform: 'telegram' });
+        await service.runJobNow(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(discord).not.toHaveBeenCalled();
+        expect(service.getJobRuns(job.id)[0].error).toBe('No model configured [Failure Notice Not Sent] Telegram bot not configured or active');
+    });
+
+    it('a job without a delivery target only records the failure', async () => {
+        const job = addIsolated({ deliverTo: undefined });
+        await service.runJobNow(job.id);
+        await tick(600_000);
+        expect(discord).not.toHaveBeenCalled();
+        expect(service.getJobRuns(job.id)[0].error).toMatch(/^Timed out after 10m .*generation stopped$/);
     });
 });

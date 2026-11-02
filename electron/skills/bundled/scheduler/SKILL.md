@@ -32,8 +32,14 @@ alma cron add "NY close" cron "0 16 * * 1-5" --mode isolated --prompt "Summarize
 # Add an interval-based task
 alma cron add "Check emails" every "2h" --mode isolated --prompt "Check for important emails" --deliver-to CHAT_ID
 
-# Update an existing job (change prompt, schedule, deliver-to, timezone, etc.)
-alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--timezone "Area/City"]
+# Update an existing job (change prompt, schedule, deliver-to, timezone, time limit, etc.)
+alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--timezone "Area/City"] [--timeout 30m]
+
+# Give a long-running task more time per run (or --timeout 0 for no limit, --timeout default to reset)
+alma cron update <job-id> --timeout 1h
+
+# Change the default time limit for every job that sets none (seconds; default 600)
+alma config set cron.defaultTimeoutSeconds 1800
 
 # Run a job immediately
 alma cron run <job-id>
@@ -60,6 +66,7 @@ alma cron remove <job-id>
 - `--thread-id ID`: Alma thread to inject into (main mode only) — the `ALMA_THREAD_ID` of the current conversation
 - `--model MODEL`: model override for this job
 - `--timezone "Area/City"`: override the timezone for cron jobs; defaults to the local system timezone
+- `--timeout DURATION`: time limit for one run — `90` (seconds), `45s`, `30m`, `2h`; 30s to 24h, or `0`/`none` for no limit; `default` (update only) clears it. Without it the job uses `cron.defaultTimeoutSeconds` (600 s unless set). The limit counts wall-clock time from the start of the run, and a change applies to a run already in progress. A run that hits it is stopped and recorded as failed (`alma cron history`), and if the job has `--deliver-to` a "timed out" failure notice is sent there. Any other failed run (generation error after retries, no result) sends a failure notice the same way. Set a longer limit up front for tasks you expect to take more than 10 minutes (large research, builds, many tool calls).
 
 ## Heartbeat (Periodic Awareness)
 
