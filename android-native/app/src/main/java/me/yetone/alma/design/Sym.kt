@@ -119,7 +119,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "bubble.left.and.bubble.right", "bubble.left.and.text.bubble.right" -> SymIcons.MessagesSquare
     "at" -> SymIcons.AtSign
     "display.2" -> SymIcons.Monitors
-    "display", "desktopcomputer" -> SymIcons.Monitor
+    "display" -> SymIcons.Display
+    "desktopcomputer" -> SymIcons.Monitor
     "mac" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill
     "rectangle.landscape.rotate" -> RotateSymbols.Landscape
@@ -212,6 +213,8 @@ fun toolbarSymbolSize(name: String): Dp = when {
     name == "chevron.left.forwardslash.chevron.right" -> 24.7.dp
     // SF person.2 is wide: 30pt across in a toolbar.
     name == "person.2" -> 23.4.dp
+    // SF gearshape is 22.7pt across in a toolbar (equal-size shots); Lucide's cog at 19 is 20.6.
+    name == "gearshape" -> 20.9.dp
     else -> 19.dp
 }
 

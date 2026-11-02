@@ -263,9 +263,10 @@ fun ThreadsView(app: AppModel) {
                     modifier = if (sidebar) Modifier else Modifier.background(Theme.Surface.background),
                     // Settings and the computer's screen share one glass group, as on iOS.
                     leading = {
-                        NavButtonGroup {
-                            NavGroupIcon("gearshape", contentDescription = "Settings") { showSettings = true }
-                            ToolbarButton(enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
+                        // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
+                        NavButtonGroup(spacing = 8.4.dp) {
+                            NavGroupIcon("gearshape", contentDescription = "Settings", width = 49.dp) { showSettings = true }
+                            ToolbarButton(width = 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
                                 Haptics.selection()
                                 desktop = ScreenLiveModel(app)
                             }) { tint ->
@@ -274,10 +275,11 @@ fun ThreadsView(app: AppModel) {
                         }
                     },
                     trailing = {
-                        NavButtonGroup {
+                        // iOS: 104pt with both buttons, glyphs 56pt apart (equal-size shots).
+                        NavButtonGroup(spacing = 8.dp) {
                             if (app.agents?.available == true) {
                                 // The herdr ram (herdr.dev logo), cut to a circle (9a6ee64f).
-                                ToolbarButton(contentDescription = "Agents", onClick = { path.set(listOf(AgentRoute.HOME)) }) { tint ->
+                                ToolbarButton(width = 48.dp, contentDescription = "Agents", onClick = { path.set(listOf(AgentRoute.HOME)) }) { tint ->
                                     Box {
                                         androidx.compose.foundation.Image(
                                             androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), "Agents",
@@ -291,7 +293,7 @@ fun ThreadsView(app: AppModel) {
                             }
                             // Tap: a new chat. Hold: a new chat in a project, or a new project.
                             Box {
-                                NavGroupIcon("square.and.pencil", enabled = app.status.isOnline, contentDescription = "New Chat",
+                                NavGroupIcon("square.and.pencil", enabled = app.status.isOnline, contentDescription = "New Chat", width = 48.dp,
                                     onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
                                 IosMenu(newMenu, { newMenu = false },
                                     projects.map { ws -> MenuItem(ws.displayName, "folder") { newChat(ws.id) } } +
@@ -532,12 +534,13 @@ fun GeneratingDot() {
 @Composable
 private fun ToolbarButton(
     enabled: Boolean = true,
+    width: Dp = 52.dp,
     contentDescription: String? = null,
     onClick: () -> Unit,
     content: @Composable (Color) -> Unit,
 ) {
     Box(
-        Modifier.size(width = 52.dp, height = 44.dp).pressable(enabled) { onClick() }
+        Modifier.size(width = width, height = 44.dp).pressable(enabled) { onClick() }
             .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
         contentAlignment = Alignment.Center,
     ) { content(if (enabled) Theme.Text.primary else Sys.tertiaryLabel) }

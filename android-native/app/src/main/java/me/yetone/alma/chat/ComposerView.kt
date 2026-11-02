@@ -708,7 +708,9 @@ fun ComposerView(model: ThreadModel) {
             val active = model.isGenerating || canSend
             val fg by animateColorAsState(if (active) Theme.Palette.primaryForeground else Theme.Text.secondary, Motion.snappy(), label = "send-fg")
             Box(
-                Modifier.size(36.dp)
+                // iOS's .glassButton(.circle) lays out wider than the 36pt disc it draws:
+                // measured 6pt clear before it and 5pt after (field ends 14pt short, 21pt to the edge).
+                Modifier.padding(start = 6.dp, end = 5.dp).size(36.dp)
                     .floatingChrome(CircleShape, tint = if (active) Theme.accent else null)
                     .pressable(enabled = active) { primaryAction() }
                     .semantics { contentDescription = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send" },

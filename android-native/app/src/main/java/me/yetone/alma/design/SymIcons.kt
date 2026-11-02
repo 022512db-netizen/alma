@@ -42,6 +42,11 @@ private fun ImageVector.Builder.sf(d: String) {
     addPath(addPathNodes(d), fill = Ink, stroke = Ink, strokeLineWidth = SYM_STROKE, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }
 
+/** A see-through fill under the outline (SF's tinted screens): [alpha] of the tint. */
+private fun ImageVector.Builder.tint(d: String, alpha: Float) {
+    addPath(addPathNodes(d), fill = Ink, fillAlpha = alpha)
+}
+
 /** Solid shape; holes are even-odd knock-outs. */
 private fun ImageVector.Builder.f(d: String) {
     addPath(addPathNodes(d), fill = Ink, pathFillType = PathFillType.EvenOdd)
@@ -174,6 +179,19 @@ internal object SymIcons {
     /** `display.2`: a second monitor behind the first. */
     val Monitors: ImageVector by lazy { icon("monitors") { s("M4 8L15 8A2 2 0 0 1 17 10L17 16A2 2 0 0 1 15 18L4 18A2 2 0 0 1 2 16L2 10A2 2 0 0 1 4 8ZM9.5 18L9.5 21M6.5 21L12.5 21M7 8L7 5A2 2 0 0 1 9 3L20 3A2 2 0 0 1 22 5L22 11A2 2 0 0 1 20 13L17 13") } }
     val Monitor: ImageVector by lazy { icon("monitor") { s("M4 3L20 3A2 2 0 0 1 22 5L22 15A2 2 0 0 1 20 17L4 17A2 2 0 0 1 2 15L2 5A2 2 0 0 1 4 3ZM8 21L16 21M12 17L12 21") } }
+    /**
+     * SF `display` on iOS 26, traced from the toolbar render: a 25.3x17.6pt
+     * screen filled at 25% of the ink (measured light and dark) over a solid
+     * stand 7.3pt wide flaring to 8.7pt — wider than Lucide's monitor.
+     */
+    val Display: ImageVector by lazy {
+        icon("Display") {
+            val screen = "M2.95 2.45L21.05 2.45A2 2 0 0 1 23.05 4.45L23.05 15.55A2 2 0 0 1 21.05 17.55L2.95 17.55A2 2 0 0 1 0.95 15.55L0.95 4.45A2 2 0 0 1 2.95 2.45Z"
+            tint(screen, 0.25f)
+            s(screen)
+            f("M8.45 18.3L15.55 18.3L15.55 21.1L16.25 21.5L16.25 22.55L7.75 22.55L7.75 21.5L8.45 21.1Z")
+        }
+    }
     val Laptop: ImageVector by lazy { icon("laptop") { s("M18 5A2 2 0 0 1 20 7L20 15.526A2 2 0 0 0 20.212 16.423L21.28 18.55A1 1 0 0 1 20.38 20L3.62 20A1 1 0 0 1 2.72 18.55L3.788 16.423A2 2 0 0 0 4 15.526L4 7A2 2 0 0 1 6 5ZM20.054 15.987L3.946 15.987") } }
     val LockFill: ImageVector by lazy { icon("LockFill") { f("M4.813 10.232L4.323 10.309L3.91 10.448L3.394 10.738L3.06 11.017L2.738 11.394L2.514 11.768L2.352 12.172L2.237 12.752L2.225 20L2.255 20.404L2.371 20.886L2.65 21.476L3.017 21.94L3.394 22.262L3.768 22.486L4.114 22.629L4.536 22.735L4.97 22.774L19.03 22.774L19.677 22.691L20.287 22.458L20.825 22.09L21.262 21.606L21.458 21.287L21.629 20.886L21.735 20.464L21.768 20.187L21.768 12.813L21.691 12.323L21.458 11.713L21.09 11.175L20.606 10.738L20.232 10.514L19.828 10.352L19.404 10.255L19.03 10.226Z"); s("M7 11L7 7A5 5 0 0 1 17 7L17 11") } }
     val RotateCwSquare: ImageVector by lazy { icon("rotate-cw-square") { s("M12 5L6 5A2 2 0 0 0 4 7L4 10M9 8L12 5L9 2M4 14L4 18A2 2 0 0 0 6 20L18 20A2 2 0 0 0 20 18L20 7A2 2 0 0 0 18 5L16 5") } }

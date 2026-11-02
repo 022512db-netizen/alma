@@ -195,9 +195,10 @@ private fun SwipeLabel(a: SwipeAction) {
 
 /** iOS 26 groups adjacent toolbar buttons into one glass capsule. */
 @Composable
-fun NavButtonGroup(content: @Composable RowScope.() -> Unit) {
-    // Measured on iOS 26: glyphs ~57pt apart, a two-item capsule ~107pt wide.
-    Row(Modifier.height(44.dp).floatingChrome(CircleShape), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+fun NavButtonGroup(spacing: Dp = 5.dp, content: @Composable RowScope.() -> Unit) {
+    // Measured on iOS 26: the settings + screen capsule is 110pt wide (glyphs ~59pt apart);
+    // a capsule of narrower glyphs is narrower (agents + compose: 104pt, 56pt apart).
+    Row(Modifier.height(44.dp).floatingChrome(CircleShape), horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
 /** One symbol inside a NavButtonGroup. */
