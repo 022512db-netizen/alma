@@ -149,7 +149,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "circle" -> SymIcons.Circle
     "circle.dotted.circle" -> SymIcons.CircleDotDashed
     "rectangle" -> SymIcons.RectangleHorizontal
-    "scribble" -> SymIcons.LineSquiggle
+    "scribble" -> ScribbleSymbol.Scribble
     "paintbrush.pointed", "paintbrush" -> SymIcons.Paintbrush
     "square.dashed" -> SymIcons.SquareDashed
     "arrow.down.to.line" -> SymIcons.ArrowDownToLine
