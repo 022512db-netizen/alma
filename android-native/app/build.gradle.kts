@@ -1,5 +1,6 @@
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -36,12 +37,30 @@ android {
         versionName = "1.66"
     }
 
+    // The release key lives outside the repo, in ~/.config/alma-android
+    // (keystore.properties + release.jks). Without it a release build is
+    // signed with the debug key, which can't update an installed release.
+    val releaseKey = File(System.getProperty("user.home"), ".config/alma-android/keystore.properties")
+        .takeIf { it.isFile }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } to f.parentFile }
+    signingConfigs {
+        if (releaseKey != null) create("release") {
+            val (props, dir) = releaseKey
+            storeFile = File(dir, props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Phones are arm64; the x86 and 32-bit speech libraries tripled the APK.
+            ndk { abiFilters += listOf("arm64-v8a") }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
     compileOptions {
