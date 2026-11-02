@@ -182,9 +182,7 @@ fun AgentPaneView(paneID: String) {
                                 T(agents.snapshot.name(pane), IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
                                 // Restarting is here too, for an agent that is
                                 // idle but stuck (an MCP server gone, a stale config).
-                                // `.caption2.weight(.bold)` reads 12×7pt on iOS; Lucide's
-                                // chevron is half its canvas, so it takes 17dp.
-                                if (pane.canRestart) Sym("chevron.down", 17.dp, Theme.Text.tertiary, Modifier.width(16.dp))
+                                if (pane.canRestart) Sym("chevron.down", IosFont.caption2.bold, Theme.Text.tertiary)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 AgentStatusDot(pane.agentStatus)

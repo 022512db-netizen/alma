@@ -193,6 +193,13 @@ private const val SYM_CANVAS = 1.35f
 private const val SYM_CANVAS_CIRCLE = 1.15f
 
 /**
+ * SF's `chevron.down`/`chevron.up` is wider than its point size (8pt bold
+ * inks 8.7×5pt, caption2 bold 12×7pt), while Lucide's is half its canvas
+ * across: those two take a canvas of 2.15·S.
+ */
+private const val SYM_CANVAS_VCHEVRON = 2.15f
+
+/**
  * Symbol size in an iOS 26 toolbar button: body (17pt) at the large image
  * scale. Measured: ellipsis.circle 21.7pt across, gearshape ≈ 23pt and
  * square.and.pencil ≈ 21pt wide; Lucide's open glyphs run larger than SF's
@@ -218,7 +225,7 @@ fun Sym(name: String, size: Dp = 17.dp, tint: Color = Color.Unspecified, modifie
         Icon(
             symbol(name),
             contentDescription,
-            Modifier.requiredSize(size * if (isCircleGlyph(name)) SYM_CANVAS_CIRCLE else SYM_CANVAS),
+            Modifier.requiredSize(size * when { isCircleGlyph(name) -> SYM_CANVAS_CIRCLE; name == "chevron.down" || name == "chevron.up" -> SYM_CANVAS_VCHEVRON; else -> SYM_CANVAS }),
             tint = if (tint == Color.Unspecified) LocalContentColor.current else tint,
         )
     }
