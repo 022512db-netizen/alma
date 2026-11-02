@@ -17,6 +17,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -623,17 +626,80 @@ fun ListLinkTile(symbol: String) {
  *  spinner while it works, a dot when it finished. */
 @Composable
 fun StatusAccessory(status: AgentStatus) {
-    when (status) {
-        AgentStatus.Blocked -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            AgentStatusDot(status)
-            T("Needs input", IosFont.subheadline, Theme.Text.secondary)
+    androidx.compose.animation.AnimatedContent(
+        targetState = status,
+        transitionSpec = {
+            val enter = when (targetState) {
+                AgentStatus.Working -> scaleIn(Motion.snappy(), initialScale = 0.4f) + fadeIn(Motion.snappy())
+                AgentStatus.Done -> scaleIn(Motion.bouncy(), initialScale = 0f)
+                else -> fadeIn(Motion.snappy())
+            }
+            val exit = when (initialState) {
+                AgentStatus.Working -> scaleOut(Motion.snappy(), targetScale = 0.4f) + fadeOut(Motion.snappy())
+                else -> fadeOut(Motion.snappy())
+            }
+            (enter togetherWith exit).using(androidx.compose.animation.SizeTransform(clip = false))
+        },
+        contentAlignment = Alignment.CenterEnd,
+        label = "status",
+    ) { s ->
+        when (s) {
+            AgentStatus.Blocked -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                AgentStatusDot(s)
+                T("Needs input", IosFont.subheadline, Theme.Text.secondary)
+            }
+            AgentStatus.Working -> AgentWorkingIndicator()
+            AgentStatus.Done -> AgentStatusDot(s)
+            AgentStatus.Idle, AgentStatus.Unknown -> {}
         }
-        // ProgressView in a List row takes the app tint (measured (86,153,207) dark).
-        AgentStatus.Working -> Spinner(SpinnerSize.small, color = Theme.accent)
-        AgentStatus.Done -> AgentStatusDot(status)
-        AgentStatus.Idle, AgentStatus.Unknown -> {}
     }
 }
+
+/** Stars circling a core, the inner ones faster, each trailing an arc. */
+@Composable
+fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp) {
+    val reduceMotion = LocalReduceMotion.current
+    // TimelineView(.animation): seconds since an arbitrary origin, redrawn every frame.
+    val t by produceState(0.0) {
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { value = ((it - start) / 1e9) % 3600 }
+    }
+    val trail = Theme.Text.secondary
+    val star = Theme.Text.primary
+    androidx.compose.foundation.Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
+        val time = t * (if (reduceMotion) 0.3 else 1.0)
+        val u = this.size.width / 18f
+        val c = center
+        WORKING_STARS.forEachIndexed { i, (r, w, sr) ->
+            val a = time * w + i * 2.1
+            val tail = 0.9 + 0.25 * i
+            val n = 14
+            for (k in n downTo 1) {
+                val f = 1 - k.toDouble() / n
+                val from = a - tail * k / n
+                val to = a - tail * (k - 1) / n
+                val rad = (r * u).toFloat()
+                drawArc(
+                    color = trail.copy(alpha = trail.alpha * (f * f * 0.9).toFloat()),
+                    startAngle = Math.toDegrees(from).toFloat(),
+                    sweepAngle = Math.toDegrees(to - from).toFloat(),
+                    useCenter = false,
+                    topLeft = androidx.compose.ui.geometry.Offset(c.x - rad, c.y - rad),
+                    size = androidx.compose.ui.geometry.Size(2 * rad, 2 * rad),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (u * sr * (0.3 + f) * 1.2).toFloat(), cap = androidx.compose.ui.graphics.StrokeCap.Butt),
+                )
+            }
+            val p = androidx.compose.ui.geometry.Offset(c.x + (kotlin.math.cos(a) * r * u).toFloat(), c.y + (kotlin.math.sin(a) * r * u).toFloat())
+            drawCircle(star, radius = (sr * u).toFloat(), center = p)
+        }
+        drawCircle(star.copy(alpha = star.alpha * 0.7f), radius = 0.9f * u, center = c)
+    }
+}
+
+/** Radius, angular speed (rad/s) and star radius, in an 18-point box. */
+private val WORKING_STARS = listOf(
+    Triple(2.2, 3.4, 0.9), Triple(3.6, 2.5, 0.8), Triple(5.0, 1.9, 0.75), Triple(6.4, 1.45, 0.7), Triple(7.6, 1.15, 0.6),
+)
 
 /** The panes of a tab with more than one. */
 @Composable

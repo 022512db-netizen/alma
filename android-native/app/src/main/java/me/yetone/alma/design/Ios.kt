@@ -338,62 +338,81 @@ fun NavBar(
     /** The page colour content washes out to under the bar (iOS 26 scroll edge). */
     scrollEdge: Color? = null,
 ) {
-    Box(
-        modifier.fillMaxWidth()
-            .then(
-                if (background != null) Modifier.background(background)
-                // iOS 26 soft scroll edge: content under the bar washes out to
-                // the page, fully by 14pt above the bar's bottom (measured).
-                // Under the wash the content is blurred, as on iOS, so the
-                // last 14pt reads as a soft smear rather than sharp text.
-                else if (scrollEdge != null) Modifier.navEdgeBlur().drawBehind {
-                    val edge = scrollEdge
-                    val fade = 14.dp.toPx() / size.height
+    val bar = @Composable { m: Modifier ->
+        Box(
+            m.statusBarsPadding()
+                .padding(top = LocalSheetToolbarInset.current)
+                .height(54.dp)
+                .padding(horizontal = 16.dp),
+        ) {
+            NavBarLayout(
+                leading = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = leading) } },
+                title = { Box { title?.invoke() } },
+                trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
+            )
+        }
+    }
+    if (scrollEdge == null) {
+        bar(modifier.fillMaxWidth().then(if (background != null) Modifier.background(background) else Modifier))
+        return
+    }
+    // iOS 26 soft scroll edge: content under the bar washes out to the page
+    // and is blurred. The wash stays solid to just above the bar's bottom, so
+    // a title block (title + subtitle) keeps ~13dp of clean page under it,
+    // then eases out below the bar, ending NAV_EDGE_SPILL lower. It must not
+    // rely on the blur: without RenderEffect (emulators) haze is a flat scrim.
+    Box(modifier.fillMaxWidth()) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        val barPx = with(d) {
+            androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(this) +
+                (LocalSheetToolbarInset.current + 54.dp).toPx()
+        }
+        val spill = with(d) { NAV_EDGE_SPILL.toPx() }
+        val h = barPx + spill
+        fun at(dp: Float) = (barPx + with(d) { dp.dp.toPx() }) / h
+        val blurEnd = at(-4f)
+        Box(
+            Modifier.fillMaxWidth().height(with(d) { h.toDp() })
+                .navEdgeBlur(blurEnd, h)
+                .drawBehind {
                     drawRect(
                         androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0f to edge, (1f - fade) to edge, 1f to edge.copy(alpha = 0f),
+                            0f to scrollEdge,
+                            at(-2f) to scrollEdge,
+                            at(2f) to scrollEdge.copy(alpha = 0.6f),
+                            at(6f) to scrollEdge.copy(alpha = 0.22f),
+                            at(10f) to scrollEdge.copy(alpha = 0.05f),
+                            1f to scrollEdge.copy(alpha = 0f),
                         ),
                     )
-                } else Modifier,
-            )
-            .statusBarsPadding()
-            .padding(top = LocalSheetToolbarInset.current)
-            .height(54.dp)
-            .padding(horizontal = 16.dp),
-    ) {
-        NavBarLayout(
-            leading = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = leading) } },
-            title = { Box { title?.invoke() } },
-            trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
+                },
         )
+        bar(Modifier.fillMaxWidth())
     }
 }
 
-private fun Modifier.navEdgeBlur(): Modifier = composed {
+/** How far the scroll edge's fade reaches below the bar. */
+private val NAV_EDGE_SPILL = 12.dp
+
+private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float): Modifier = composed {
     val state = LocalHaze.current
     if (state == null) return@composed this
     // The blur thins out with the wash, or its bottom edge reads as a seam.
-    val d = androidx.compose.ui.platform.LocalDensity.current
-    val h = with(d) {
-        androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(this) +
-            (LocalSheetToolbarInset.current + 54.dp).toPx()
-    }
-    val fade = 14.dp.value * d.density
     this.hazeEffect(state) {
-        blurRadius = 10.dp
+        blurRadius = 12.dp
         noiseFactor = 0f
         tints = emptyList()
         mask = androidx.compose.ui.graphics.Brush.verticalGradient(
-            0f to Color.Black, ((h - fade) / h) to Color.Black, 1f to Color.Transparent, startY = 0f, endY = h,
+            0f to Color.Black, solidUntil to Color.Black, 1f to Color.Transparent, startY = 0f, endY = height,
         )
     }
 }
 
 /**
  * UINavigationBar's inline title: centred on the bar while it clears both
- * sides' items, otherwise laid out in the room between them, leading-aligned
- * and truncated (measured: 12pt after a back button, ellipsis before the
- * trailing group).
+ * sides' items, otherwise centred in the room between them, and truncated
+ * when even that is too narrow (measured: 12pt after a back button,
+ * ellipsis before the trailing group).
  */
 @Composable
 private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit) {
@@ -418,7 +437,10 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         layout(w, h) {
             l.place(0, (h - l.height) / 2)
             r.place(w - r.width, (h - r.height) / 2)
-            t.place(if (centred) (w - t.width) / 2 else lw, (h - t.height) / 2)
+            // Off-centre it sits in the middle of the room between the sides
+            // (measured in a chat: centre at (back + group) / 2), which is
+            // flush after the back button only once it truncates.
+            t.place(if (centred) (w - t.width) / 2 else lw + (room - t.width) / 2, (h - t.height) / 2)
         }
     }
 }

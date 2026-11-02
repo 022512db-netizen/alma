@@ -33,6 +33,7 @@ class AlmaMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         Platform.init(applicationContext)
         val data = message.data
+        Log.app.info("FCM message: kind=${data["kind"]}")
         Handler(Looper.getMainLooper()).post { PushCenter.postRemote(data) }
     }
 
