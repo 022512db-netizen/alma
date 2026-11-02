@@ -301,6 +301,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         clipTimer = setInterval(() => {
             let text: string;
             try {
+                // Text typed from the phone while the Mac has an input method
+                // on goes in through a transient paste (RemoteControl.swift);
+                // it is the phone's own typing, not a copy to sync back.
+                if (process.platform === 'darwin' && clipboard.has('org.nspasteboard.TransientType')) return;
                 text = clipboard.readText();
             } catch {
                 return;

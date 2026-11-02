@@ -396,14 +396,40 @@ final class ScreenLiveModel: Identifiable {
         send(["type": "scroll", "x": x, "y": y, "dx": .number(dx), "dy": .number(dy)])
     }
 
+    /// ⌘ ⌃ ⌥ ⇧ held from the keyboard bar, applied to the next key or
+    /// character (or every one, while locked).
+    var modifiers = ScreenModifiers()
+
+    /// Text the phone's keyboard composed. With a modifier held from the
+    /// bar, each character is a key press instead, so ⌃ then "c" is ⌃C.
     func type(_ text: String) {
         guard !text.isEmpty else { return }
+        if modifiers.isActive {
+            for ch in text {
+                if let combo = RemoteKeyMap.combo(forCharacter: ch, adding: modifiers.held) {
+                    send(["type": "key", "key": .string(combo)])
+                } else {
+                    send(["type": "text", "text": .string(String(ch))])
+                }
+            }
+            modifiers.consume()
+            return
+        }
         send(["type": "text", "text": .string(text)])
     }
 
     /// A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c", "up".
+    /// Modifiers held from the bar join it.
     func key(_ name: String) {
-        send(["type": "key", "key": .string(name)])
+        let combo = modifiers.isActive ? RemoteKeyMap.join(name, adding: modifiers.held) : name
+        modifiers.consume()
+        send(["type": "key", "key": .string(combo)])
+    }
+
+    /// A combo exactly as given, bar modifiers aside: auto-repeat of a held
+    /// hardware key.
+    func rawKey(_ combo: String) {
+        send(["type": "key", "key": .string(combo)])
     }
 
     /// Put the phone's clipboard on the Mac's and paste it there. Reading

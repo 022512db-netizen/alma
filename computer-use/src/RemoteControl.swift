@@ -175,6 +175,17 @@ enum RemoteControl {
         if !parsed.flags.isEmpty {
             down.flags = parsed.flags
             up.flags = parsed.flags
+            // The event's characters were worked out when it was created,
+            // with no modifier held: "shift+a" would type "a", "shift+1"
+            // "1". With only shift/option, carry the character they make.
+            if parsed.flags.isDisjoint(with: [.maskCommand, .maskControl]),
+               let ch = KeyboardLayoutTranslator.character(for: parsed.keyCode, flags: parsed.flags) {
+                let utf16 = Array(ch.utf16)
+                utf16.withUnsafeBufferPointer { buf in
+                    down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                    up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                }
+            }
         }
         post(down)
         post(up)
@@ -185,6 +196,15 @@ enum RemoteControl {
         lock.lock(); defer { lock.unlock() }
         guard let src = CGEventSource(stateID: .combinedSessionState) else {
             throw CUError.internalError("CGEventSource creation failed")
+        }
+        // The phone's keyboard already composed this text. If the Mac has
+        // an input method on (Pinyin, Kana, Rime), key presses would be
+        // composed a second time there: "ls" turns into a candidate list
+        // and digits pick candidates. Paste it instead, through a transient
+        // clipboard the Mac's own clipboard gets back afterwards.
+        if inputMethodActive() {
+            try paste(text, src)
+            return
         }
         // Physical key presses through the current layout where possible —
         // shortcuts and IMEs see real keys. Characters the layout can't
@@ -232,6 +252,78 @@ enum RemoteControl {
             post(up)
             idx = end
         }
+    }
+
+    // MARK: - Input method bypass
+
+    /// True when the selected input source is an input method rather than
+    /// a plain keyboard layout.
+    static func inputMethodActive() -> Bool {
+        let check = { () -> Bool in
+            guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+                  let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceType)
+            else { return false }
+            let type = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue()
+            return CFEqual(type, kTISTypeKeyboardInputMode) || CFEqual(type, kTISTypeKeyboardInputMethodWithoutModes)
+                || CFEqual(type, kTISTypeKeyboardInputMethodModeEnabled)
+        }
+        return Thread.isMainThread ? check() : DispatchQueue.main.sync(execute: check)
+    }
+
+    private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    private static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    /// What the clipboard held before the first of a run of pastes, and
+    /// the change count our last paste left — restored once typing pauses,
+    /// unless someone copied something in between.
+    private static var savedClipboard: [[NSPasteboard.PasteboardType: Data]]?
+    private static var pastedChangeCount = 0
+    private static var restoreWork: DispatchWorkItem?
+
+    private static func paste(_ text: String, _ src: CGEventSource) throws {
+        let pb = NSPasteboard.general
+        restoreWork?.cancel()
+        if savedClipboard == nil || pb.changeCount != pastedChangeCount {
+            savedClipboard = (pb.pasteboardItems ?? []).map { item in
+                var copy: [NSPasteboard.PasteboardType: Data] = [:]
+                for t in item.types { if let d = item.data(forType: t) { copy[t] = d } }
+                return copy
+            }
+        }
+        pb.clearContents()
+        // Clipboard managers skip transient/concealed items, so typing does
+        // not fill their history with one entry per character.
+        pb.declareTypes([.string, transientType, concealedType], owner: nil)
+        pb.setString(text, forType: .string)
+        pb.setData(Data(), forType: transientType)
+        pb.setData(Data(), forType: concealedType)
+        pastedChangeCount = pb.changeCount
+        guard
+            let down = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: true),
+            let up = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: false)
+        else { throw CUError.internalError("CGEvent creation failed (paste)") }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        post(down)
+        post(up)
+        // Give the app a moment to read the clipboard before the next
+        // paste replaces it.
+        usleep(40_000)
+        let work = DispatchWorkItem {
+            lock.lock(); defer { lock.unlock() }
+            restoreWork = nil
+            guard let saved = savedClipboard else { return }
+            savedClipboard = nil
+            guard pb.changeCount == pastedChangeCount else { return }
+            pb.clearContents()
+            let items = saved.map { entry -> NSPasteboardItem in
+                let item = NSPasteboardItem()
+                for (t, d) in entry { item.setData(d, forType: t) }
+                return item
+            }
+            if !items.isEmpty { pb.writeObjects(items) }
+        }
+        restoreWork = work
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
     // MARK: - Posting

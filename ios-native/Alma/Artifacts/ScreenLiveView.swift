@@ -143,6 +143,7 @@ struct ScreenLiveView: View {
 
     private var stage: some View {
         ScreenStage(live: live, zoom: $zoom)
+            .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
             .onAppear { seedZoom() }
     }
 
@@ -212,12 +213,14 @@ struct ComputerSheet: View {
 }
 
 /// A row of keys the software keyboard lacks, then a field whose keys go
-/// straight to whatever has focus on the computer. Shared by the Screen tab and the
-/// full-screen page.
+/// straight to whatever has focus on the computer. ⌘ ⌃ ⌥ ⇧ stay held for
+/// the next key (twice: locked), and ⋯ opens the function keys and
+/// shortcuts. Shared by the Screen tab and the full-screen page.
 struct ScreenKeyboardBar: View {
     let live: ScreenLiveModel
 
     @State private var typingFocused = false
+    @State private var moreShown = false
 
     private static let keys: [(label: String, symbol: String?, key: String)] = [
         ("esc", nil, "Escape"),
@@ -231,33 +234,64 @@ struct ScreenKeyboardBar: View {
         ("⌘ C", nil, "cmd+c"),
         ("⌘ V", nil, "cmd+v"),
         ("⌘ Z", nil, "cmd+z"),
-        ("⌘ W", nil, "cmd+w"),
     ]
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ScreenPasteButton(live: live)
-                    ForEach(Self.keys, id: \.key) { k in
-                        Button {
-                            Haptics.selection()
-                            live.key(k.key)
-                        } label: {
-                            Group {
-                                if let s = k.symbol { Image(systemName: s) } else { Text(k.label) }
-                            }
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(Theme.Text.primary)
-                            .frame(minWidth: 34)
-                            .frame(height: 30)
-                            .padding(.horizontal, 8)
-                            .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            if moreShown {
+                ScreenMoreKeys(live: live)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                Divider().overlay(Theme.Surface.separator)
+            }
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ScreenPasteButton(live: live)
+                        ForEach(ScreenModifier.allCases) { m in
+                            ScreenModifierKey(live: live, modifier: m)
                         }
-                        .buttonStyle(.pressable)
+                        Rectangle()
+                            .fill(Theme.Surface.separator)
+                            .frame(width: 1, height: 18)
+                            .padding(.horizontal, 2)
+                        ForEach(Self.keys, id: \.key) { k in
+                            Button {
+                                Haptics.selection()
+                                live.key(k.key)
+                            } label: {
+                                Group {
+                                    if let s = k.symbol { Image(systemName: s) } else { Text(k.label) }
+                                }
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Theme.Text.primary)
+                                .frame(minWidth: 34)
+                                .frame(height: 30)
+                                .padding(.horizontal, 8)
+                                .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            .buttonStyle(.pressable)
+                        }
                     }
+                    .padding(.leading, Theme.Spacing.gutter)
+                    .padding(.trailing, 6)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
                 }
-                .padding(.horizontal, Theme.Spacing.gutter)
+                Button {
+                    Haptics.selection()
+                    moreShown.toggle()
+                } label: {
+                    Image(systemName: moreShown ? "chevron.down" : "ellipsis")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(moreShown ? Color.white : Theme.Text.primary)
+                        .frame(width: 34, height: 30)
+                        .background(moreShown ? Theme.accent : Theme.Surface.composer,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel(moreShown ? "Fewer Keys" : "More Keys")
+                .padding(.trailing, Theme.Spacing.gutter)
                 .padding(.top, 8)
                 .padding(.bottom, 2)
             }
@@ -272,7 +306,7 @@ struct ScreenKeyboardBar: View {
                         .buttonStyle(.screenGlyph)
 
                     LiveTypingField(focused: $typingFocused, onType: { live.type($0) }, onKey: { live.key($0) },
-                                    onPaste: { live.pastePhoneClipboard() })
+                                    onPaste: { live.pastePhoneClipboard() }, onRepeat: { live.rawKey($0) })
                         .padding(.horizontal, 12)
                         .frame(height: 36)
                         .background(Theme.Surface.composer, in: Capsule())
@@ -297,6 +331,7 @@ struct ScreenKeyboardBar: View {
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.vertical, 8)
         }
+        .animation(Motion.snappy, value: moreShown)
         .background(Theme.Surface.background)
         .overlay(alignment: .top) { Divider().overlay(Theme.Surface.separator) }
         .onChange(of: live.dictation.isActive) { _, active in
@@ -319,6 +354,8 @@ struct LiveTypingField: UIViewRepresentable {
     let onType: (String) -> Void
     let onKey: (String) -> Void
     var onPaste: (() -> Bool)?
+    /// A held hardware key repeating (sent as is, bar modifiers aside).
+    var onRepeat: ((String) -> Void)?
 
     func makeUIView(context: Context) -> Field {
         let field = Field()
@@ -343,6 +380,8 @@ struct LiveTypingField: UIViewRepresentable {
         context.coordinator.parent = self
         field.onEmptyDelete = { onKey("Backspace") }
         field.onPaste = onPaste
+        field.forwarder.onCombo = onKey
+        field.forwarder.onRepeat = onRepeat ?? onKey
         if focused, !field.isFirstResponder {
             DispatchQueue.main.async { field.becomeFirstResponder() }
         } else if !focused, field.isFirstResponder {
@@ -355,6 +394,45 @@ struct LiveTypingField: UIViewRepresentable {
     final class Field: UITextField {
         var onEmptyDelete: (() -> Void)?
         var onPaste: (() -> Bool)?
+        let forwarder = RemoteKeyForwarder()
+
+        private static let commands = RemoteKeyMap.keyCommands(action: #selector(remoteKeyCommand(_:)), except: ["cmd+v"])
+        override var keyCommands: [UIKeyCommand]? { markedTextRange == nil ? Self.commands : nil }
+
+        @objc func remoteKeyCommand(_ command: UIKeyCommand) {
+            if let combo = RemoteKeyMap.combo(for: command) { forwarder.onCombo?(combo) }
+        }
+
+        /// A hardware keyboard is the computer's keyboard: every key and
+        /// shortcut goes over as a key press, and the computer's input
+        /// method does any composing. Left to the phone: ⌘V (the phone's
+        /// clipboard, pasted there) and keys for a word the phone's own
+        /// input method is still composing.
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            guard markedTextRange == nil else { return super.pressesBegan(presses, with: event) }
+            let mine = presses.filter { press in
+                guard let key = press.key else { return true }
+                return key.keyCode == .keyboardV && key.modifierFlags.intersection([.command, .control, .alternate, .shift]) == .command
+            }
+            let taken = forwarder.began(presses.subtracting(mine))
+            let rest = presses.subtracting(taken)
+            if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+        }
+
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            forwarder.ended(presses)
+            super.pressesEnded(presses, with: event)
+        }
+
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            forwarder.ended(presses)
+            super.pressesCancelled(presses, with: event)
+        }
+
+        override func resignFirstResponder() -> Bool {
+            forwarder.stopAll()
+            return super.resignFirstResponder()
+        }
 
         override func deleteBackward() {
             if (text ?? "").isEmpty { onEmptyDelete?() } else { super.deleteBackward() }

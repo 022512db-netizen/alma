@@ -918,6 +918,24 @@ enum KeyboardLayoutTranslator {
         return presses
     }
 
+    /// What `keyCode` types with shift/option held on the current layout,
+    /// or nil when it types nothing printable.
+    static func character(for keyCode: CGKeyCode, flags: CGEventFlags) -> String? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+        else { return nil }
+        let data = unsafeBitCast(raw, to: CFData.self)
+        guard let bytes = CFDataGetBytePtr(data) else { return nil }
+        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+        var state: UInt32 = 0
+        if flags.contains(.maskShift) { state |= UInt32(shiftKey >> 8) }
+        if flags.contains(.maskAlternate) { state |= UInt32(optionKey >> 8) }
+        guard let ch = translatedCharacter(for: keyCode, modifier: state, layout: layout),
+              let scalar = ch.unicodeScalars.first, scalar.value >= 0x20, scalar.value != 0x7F
+        else { return nil }
+        return ch
+    }
+
     private static func keyPress(for character: String, layout: UnsafePointer<UCKeyboardLayout>) -> KeyPress? {
         switch character {
         case "\n", "\r":

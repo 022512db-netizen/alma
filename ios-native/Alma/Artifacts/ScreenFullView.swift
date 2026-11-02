@@ -218,6 +218,7 @@ struct ScreenFullView: View {
             }
         } else if live.hasPicture {
             ScreenStage(live: live, zoom: $zoom)
+                .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
                 .onAppear {
                     guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
                     zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
