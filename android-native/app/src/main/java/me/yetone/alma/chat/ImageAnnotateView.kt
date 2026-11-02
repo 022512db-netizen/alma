@@ -102,7 +102,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.design.AlertButton
-import me.yetone.alma.design.natural
 import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
@@ -807,7 +806,7 @@ fun ImageAnnotateView(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                            textStyle = IosFont.body.natural.copy(color = Color.White),
+                            textStyle = IosFont.body.copy(color = Color.White),
                             cursorBrush = SolidColor(Color.White),
                             minLines = 1,
                             maxLines = 4,

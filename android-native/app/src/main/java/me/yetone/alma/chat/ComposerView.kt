@@ -107,7 +107,6 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.FileKind
 import me.yetone.alma.design.AlertButton
-import me.yetone.alma.design.natural
 import me.yetone.alma.design.FullScreenCover
 import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosFont
@@ -553,7 +552,11 @@ fun ComposerView(model: ThreadModel) {
         if (model.editing != null) return@LaunchedEffect
         if (attachments.isEmpty()) KeptAttachments.byThread.remove(key) else KeptAttachments.byThread[key] = attachments
     }
-    LaunchedEffect(Unit) { if (text.isEmpty() && attachments.isEmpty() && model.editing == null) restoreDraft() }
+    LaunchedEffect(Unit) {
+        if (text.isEmpty() && attachments.isEmpty() && model.editing == null) restoreDraft()
+        // Headless runs (iOS parity): ALMA_DEV_COMPOSER_TEXT types a draft, never sent.
+        me.yetone.alma.support.DevFlags.env("ALMA_DEV_COMPOSER_TEXT")?.let { text = it }
+    }
     // Headless runs (iOS parity): ALMA_DEV_ATTACH / ALMA_DEV_DROP hand the
     // composer files on launch, as a pick or a drag would.
     LaunchedEffect(Unit) {
@@ -695,7 +698,7 @@ fun ComposerView(model: ThreadModel) {
                             if (e.type == KeyEventType.KeyDown && canSend) primaryAction()
                             true
                         },
-                    textStyle = IosFont.message.natural.copy(color = Theme.Text.primary),
+                    textStyle = IosFont.message.copy(color = Theme.Text.primary),
                     cursorBrush = SolidColor(Theme.accent),
                     minLines = 1,
                     maxLines = 6,

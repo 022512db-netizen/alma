@@ -117,6 +117,3 @@ val TextStyle.italic get() = copy(fontStyle = FontStyle.Italic)
 
 /** Lines [lh] apart, each line box whole (no trim) — the hand-measured pitches. */
 fun TextStyle.pitch(lh: TextUnit) = copy(lineHeight = lh, lineHeightStyle = tight)
-
-/** The font's own line height, no text-style leading: text fields (UITextView). */
-val TextStyle.natural get() = copy(lineHeight = (fontSize.value * 1.193f).sp, lineHeightStyle = tight)

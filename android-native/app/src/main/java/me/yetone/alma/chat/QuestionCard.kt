@@ -178,7 +178,7 @@ private fun QuestionBlock(question: UserQuestion, answer: QuestionAnswer, onAnsw
                                 onAnswer(if (v.isNotEmpty() && !question.multiSelect) answer.copy(custom = v, selected = emptyList()) else answer.copy(custom = v))
                             },
                             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { customFocused = it.isFocused },
-                            textStyle = IosFont.subheadline.natural.copy(color = Theme.Text.primary),
+                            textStyle = IosFont.subheadline.copy(color = Theme.Text.primary),
                             cursorBrush = SolidColor(Theme.accent),
                             singleLine = question.isSecret,
                             minLines = 1,

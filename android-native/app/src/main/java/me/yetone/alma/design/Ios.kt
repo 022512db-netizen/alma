@@ -293,7 +293,7 @@ private fun AlertTextField(f: AlertField) {
         if (f.value.isEmpty()) T(f.placeholder, IosFont.body, Sys.tertiaryLabel, maxLines = 1)
         BasicTextField(
             f.value, f.onChange, Modifier.fillMaxWidth().focusRequester(focus),
-            textStyle = IosFont.body.natural.copy(color = Sys.label), singleLine = true,
+            textStyle = IosFont.body.copy(color = Sys.label), singleLine = true,
             cursorBrush = SolidColor(Theme.accent),
             keyboardOptions = KeyboardOptions(capitalization = if (f.autocap) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, autoCorrectEnabled = f.autocap),
         )
