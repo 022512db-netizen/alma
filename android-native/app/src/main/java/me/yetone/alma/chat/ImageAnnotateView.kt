@@ -704,12 +704,13 @@ fun ImageAnnotateView(
                                     .semantics { contentDescription = "Color $hex" },
                                 contentAlignment = Alignment.Center,
                             ) {
+                                // The ring sits 3dp outside the swatch, so the box is 28dp:
+                                // inside a 22dp one it was squeezed under the fill.
                                 Box(
-                                    Modifier.size(22.dp).scale(s)
-                                        .then(if (selected) Modifier.padding(0.dp) else Modifier),
+                                    Modifier.size(28.dp).scale(s),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (selected) Box(Modifier.size(28.dp).border(2.dp, Color.White, CircleShape))
+                                    if (selected) Box(Modifier.fillMaxSize().border(2.dp, Color.White, CircleShape))
                                     Box(Modifier.size(22.dp).clip(CircleShape).background(c).border(1.dp, Color.Black.copy(alpha = 0.25f), CircleShape))
                                 }
                             }

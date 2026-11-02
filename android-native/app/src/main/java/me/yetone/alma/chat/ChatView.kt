@@ -152,14 +152,15 @@ fun ChatView(app: AppModel, model: ThreadModel) {
     val lightbox = remember { Lightbox() }
     // Headless screenshot runs (iOS parity): ALMA_DEV_SCREEN=models|workspace|lightbox.
     LaunchedEffect(Unit) {
-        when (DevFlags.env("ALMA_DEV_SCREEN")) {
+        val screen = DevFlags.env("ALMA_DEV_SCREEN") ?: if (DevFlags.annotate) "annotate" else null
+        when (screen) {
             "models" -> showModelPicker = true
             "workspace" -> showWorkspace = true
-            "lightbox" -> repeat(40) {
+            "lightbox", "annotate" -> repeat(40) {
                 val url = model.messages.flatMap { it.parts }
                     .firstOrNull { it.kind == PartKind.File && (it.mediaType ?: "").startsWith("image/") }?.url
                 val image = url?.let { me.yetone.alma.support.ImageCache.image(it, app.api) }
-                if (url != null && image != null) { lightbox.show(image, url); return@LaunchedEffect }
+                if (url != null && image != null) { lightbox.show(image, url, annotating = screen == "annotate"); return@LaunchedEffect }
                 delay(250)
             }
         }
