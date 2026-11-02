@@ -15,6 +15,27 @@ import Observation
 import SwiftUI
 import WebRTC
 
+/// One of the computer's monitors, as the Mac/PC offers it for the picker.
+struct ScreenDisplayChoice: Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let width: Int
+    let height: Int
+    /// The one the computer shows when the phone hasn't picked (the main
+    /// display; on Hyprland/Sway the focused monitor).
+    let primary: Bool
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.double else { return nil }
+        self.id = Int(id)
+        width = Int(json["width"]?.double ?? 0)
+        height = Int(json["height"]?.double ?? 0)
+        primary = json["primary"]?.bool ?? false
+        let name = json["name"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
+        self.name = name.isEmpty ? "Display" : name
+    }
+}
+
 @MainActor @Observable
 final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
@@ -24,6 +45,11 @@ final class ScreenLiveModel: Identifiable {
     /// The display's size in Mac points: the coordinate space of input.
     private(set) var displaySize: CGSize = .zero
     private(set) var displayId: Int?
+    /// The computer's monitors when it has several to choose from (empty
+    /// when it has one, or is an Alma that doesn't offer a choice).
+    private(set) var displays: [ScreenDisplayChoice] = []
+    /// The monitor the phone asked for; nil follows the computer's own pick.
+    @ObservationIgnored private var chosenDisplayId: Int?
     /// "jpeg", "video" (Chromium screen capture) or "video-jpeg" (video
     /// painted from the helper's screenshots).
     private(set) var mode = "jpeg"
@@ -91,6 +117,15 @@ final class ScreenLiveModel: Identifiable {
         if holders > 0 { connect() }
     }
 
+    /// Show another of the computer's monitors: the socket reopens on it.
+    func choose(display id: Int) {
+        guard id != displayId else { return }
+        chosenDisplayId = id
+        displayId = id
+        displaySize = .zero
+        reconnect()
+    }
+
     private func connect() {
         guard socketLoop == nil, let backend = app.api?.backend else { return }
         lastError = nil
@@ -99,7 +134,7 @@ final class ScreenLiveModel: Identifiable {
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
-                    let s = try await backend.socket(path: "/ws/screen")
+                    let s = try await backend.socket(path: chosenDisplayId.map { "/ws/screen?display=\($0)" } ?? "/ws/screen")
                     socket = s
                     connected = true
                     lastError = nil
@@ -169,6 +204,9 @@ final class ScreenLiveModel: Identifiable {
                 displaySize = CGSize(width: w, height: h)
             }
             if let id = json["displayId"]?.double { displayId = Int(id) }
+            if let list = json["displays"]?.array {
+                displays = list.compactMap(ScreenDisplayChoice.init)
+            }
             if let m = json["mode"]?.string { mode = m }
             // A clean status clears a complaint from before, such as the
             // ask to approve sharing, so it isn't shown as a failure later.

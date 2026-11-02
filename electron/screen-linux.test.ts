@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: {} }));
 
-const { jpegSize, wtypeKey, xdotoolKey } = await import('./screen-linux');
+const { jpegSize, matchOutputs, parseHyprMonitors, parseSwayOutputs, wtypeKey, xdotoolKey } = await import('./screen-linux');
 
 describe('xdotoolKey', () => {
     it('speaks the helper combos as X keysyms', () => {
@@ -114,5 +114,67 @@ describe('portal helper warnings', async () => {
     it('passes other complaints through', () => {
         expect(lastWarning('Traceback\nValueError: bad fd\n')).toBe('ValueError: bad fd');
         expect(lastWarning('')).toBe('');
+    });
+});
+
+// Trimmed from `hyprctl -j monitors` on the Omarchy test VM with a headless
+// second output at -1280x-300, scale 1.5, holding focus.
+const HYPR = JSON.stringify([
+    { id: 0, name: 'Virtual-1', description: '', width: 1600, height: 900, x: 0, y: 0, scale: 1, transform: 0, focused: false, disabled: false },
+    { id: 1, name: 'HEADLESS-1', description: '', width: 1920, height: 1080, x: -1280, y: -300, scale: 1.5, transform: 0, focused: true, disabled: false },
+]);
+
+describe('parseHyprMonitors', () => {
+    it('gives the logical layout and which monitor has focus', () => {
+        expect(parseHyprMonitors(HYPR)).toEqual([
+            { name: 'Virtual-1', description: undefined, x: 0, y: 0, width: 1600, height: 900, focused: false },
+            { name: 'HEADLESS-1', description: undefined, x: -1280, y: -300, width: 1280, height: 720, focused: true },
+        ]);
+    });
+
+    it('turns a rotated monitor and skips disabled ones', () => {
+        const json = JSON.stringify([
+            { name: 'DP-2', description: 'Dell U2720Q', width: 3840, height: 2160, x: 1600, y: 0, scale: 2, transform: 1, focused: false },
+            { name: 'DP-3', width: 1920, height: 1080, x: 0, y: 0, scale: 1, transform: 0, disabled: true },
+        ]);
+        expect(parseHyprMonitors(json)).toEqual([{ name: 'DP-2', description: 'Dell U2720Q', x: 1600, y: 0, width: 1080, height: 1920, focused: false }]);
+    });
+});
+
+describe('parseSwayOutputs', () => {
+    it('reads the logical rect and focus', () => {
+        const json = JSON.stringify([
+            { name: 'eDP-1', make: 'BOE', model: '0x0BCA', active: true, focused: false, rect: { x: 0, y: 0, width: 1280, height: 800 } },
+            { name: 'HDMI-A-1', make: 'Unknown', model: 'Unknown', active: true, focused: true, rect: { x: 1280, y: 0, width: 1920, height: 1080 } },
+            { name: 'DP-1', active: false, rect: { x: 0, y: 0, width: 0, height: 0 } },
+        ]);
+        expect(parseSwayOutputs(json).map(o => [o.name, o.description, o.x, o.width, o.focused])).toEqual([
+            ['eDP-1', 'BOE 0x0BCA', 0, 1280, false],
+            ['HDMI-A-1', undefined, 1280, 1920, true],
+        ]);
+    });
+});
+
+describe('matchOutputs', () => {
+    // What Electron 38 reported on the same VM.
+    const displays = [
+        { id: 70, bounds: { x: 0, y: 0, width: 1600, height: 900 } },
+        { id: 71, bounds: { x: -1280, y: -300, width: 1280, height: 720 } },
+    ];
+
+    it('pairs displays with outputs by position', () => {
+        const m = matchOutputs(displays, parseHyprMonitors(HYPR));
+        expect(m.get(70)?.name).toBe('Virtual-1');
+        expect(m.get(71)?.name).toBe('HEADLESS-1');
+    });
+
+    it('falls back to layout order when positions disagree', () => {
+        const elsewhere = [
+            { id: 1, bounds: { x: 3000, y: 500, width: 1600, height: 900 } },
+            { id: 2, bounds: { x: 10, y: 500, width: 1280, height: 720 } },
+        ];
+        const m = matchOutputs(elsewhere, parseHyprMonitors(HYPR));
+        expect(m.get(2)?.name).toBe('HEADLESS-1');
+        expect(m.get(1)?.name).toBe('Virtual-1');
     });
 });

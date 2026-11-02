@@ -74,6 +74,9 @@ struct ScreenLiveView: View {
                 }
                 .accessibilityAddTraits(live.link != nil ? .isButton : [])
             Spacer(minLength: 0)
+            if live.displays.count > 1 {
+                ScreenDisplayMenu(live: live)
+            }
             if zoom.scale > 1 {
                 Button {
                     Haptics.selection()
@@ -146,6 +149,42 @@ struct ScreenLiveView: View {
     private func seedZoom() {
         guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
         zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
+    }
+}
+
+// MARK: - Display picker
+
+/// Which of the computer's monitors to show, when it has more than one.
+struct ScreenDisplayMenu: View {
+    let live: ScreenLiveModel
+    var side: CGFloat = 28
+
+    var body: some View {
+        Menu {
+            Picker("Display", selection: Binding(
+                get: { live.displayId ?? live.displays.first(where: \.primary)?.id ?? -1 },
+                set: { id in
+                    Haptics.selection()
+                    live.choose(display: id)
+                }
+            )) {
+                ForEach(live.displays) { d in
+                    VStack {
+                        Text(d.name)
+                        if d.width > 0 { Text(verbatim: "\(d.width) × \(d.height)") }
+                    }
+                    .tag(d.id)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "display.2")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: side, height: side)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Display")
     }
 }
 

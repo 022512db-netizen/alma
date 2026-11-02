@@ -149,6 +149,11 @@ struct ScreenFullView: View {
 
             Spacer(minLength: 0)
 
+            if live.displays.count > 1 {
+                ScreenDisplayMenu(live: live, side: 30)
+                    .floatingChrome(Circle())
+            }
+
             if horizontal != .regular {
                 Button(action: turn) {
                     Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")

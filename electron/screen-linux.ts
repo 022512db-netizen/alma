@@ -25,7 +25,143 @@ const WHEEL_STEP_PX = 40;
 export interface LinuxScreen {
     shot(args: { maxWidth: number; quality: number; displayId?: number }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
+    /**
+     * The monitors the phone can choose between, the one to show first marked
+     * primary. Absent where the desktop picks the monitor itself (the portal
+     * asks at the computer which screen to share).
+     */
+    displays?(): Promise<ScreenDisplay[]>;
     close(): void;
+}
+
+/** A monitor as the phone's display picker sees it. */
+export interface ScreenDisplay {
+    id: number;
+    name: string;
+    /** Logical size (what input fractions are of). */
+    width: number;
+    height: number;
+    scale: number;
+    /** The one to show when the phone hasn't picked: the focused monitor on Hyprland/Sway, else the platform's primary. */
+    primary: boolean;
+}
+
+/** A monitor as the compositor reports it, in its logical layout. */
+export interface CompositorOutput {
+    name: string;
+    description?: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    focused: boolean;
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** `hyprctl -j monitors`: x/y are logical, width/height the mode's pixels before scale and rotation. */
+export function parseHyprMonitors(json: string): CompositorOutput[] {
+    const list: unknown = JSON.parse(json);
+    if (!Array.isArray(list)) return [];
+    return list
+        .filter(m => m && typeof m === 'object' && !m.disabled && typeof m.name === 'string')
+        .map(m => {
+            const scale = Number(m.scale) > 0 ? Number(m.scale) : 1;
+            const turned = Number(m.transform) % 2 === 1;
+            const w = Number(turned ? m.height : m.width) || 0;
+            const h = Number(turned ? m.width : m.height) || 0;
+            const description = typeof m.description === 'string' && m.description ? m.description : undefined;
+            return {
+                name: m.name,
+                description,
+                x: Number(m.x) || 0,
+                y: Number(m.y) || 0,
+                width: Math.round(w / scale),
+                height: Math.round(h / scale),
+                focused: m.focused === true,
+            };
+        });
+}
+
+/** `swaymsg -r -t get_outputs`: rect is already logical. */
+export function parseSwayOutputs(json: string): CompositorOutput[] {
+    const list: unknown = JSON.parse(json);
+    if (!Array.isArray(list)) return [];
+    return list
+        .filter(o => o && typeof o === 'object' && o.active !== false && typeof o.name === 'string' && o.rect)
+        .map(o => {
+            const description = [o.make, o.model].filter((v: unknown) => typeof v === 'string' && v && v !== 'Unknown').join(' ') || undefined;
+            return {
+                name: o.name,
+                description,
+                x: Number(o.rect.x) || 0,
+                y: Number(o.rect.y) || 0,
+                width: Number(o.rect.width) || 0,
+                height: Number(o.rect.height) || 0,
+                focused: o.focused === true,
+            };
+        });
+}
+
+/**
+ * Which compositor output each display is. By position first (both sides use
+ * the compositor's logical layout); when that leaves some unmatched and the
+ * counts agree, by layout order — left to right — for the rest.
+ */
+export function matchOutputs<D extends { id: number; bounds: Rect }>(displays: D[], outputs: CompositorOutput[]): Map<number, CompositorOutput> {
+    const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+    const out = new Map<number, CompositorOutput>();
+    const used = new Set<CompositorOutput>();
+    for (const d of displays) {
+        const o = outputs.find(o => !used.has(o) && near(o.x, d.bounds.x) && near(o.y, d.bounds.y));
+        if (o) {
+            out.set(d.id, o);
+            used.add(o);
+        }
+    }
+    if (out.size < displays.length && displays.length === outputs.length) {
+        const byX = (a: Rect, b: Rect) => a.x - b.x || a.y - b.y;
+        const restD = displays.filter(d => !out.has(d.id)).sort((a, b) => byX(a.bounds, b.bounds));
+        const restO = outputs.filter(o => !used.has(o)).sort(byX);
+        restD.forEach((d, i) => out.set(d.id, restO[i]));
+    }
+    return out;
+}
+
+function compositorOutputs(): Promise<CompositorOutput[] | null> {
+    const read = (tool: string, args: string[], parse: (json: string) => CompositorOutput[]) =>
+        new Promise<CompositorOutput[] | null>(resolve => {
+            execFile(tool, args, { timeout: 2_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+                if (err) return resolve(null);
+                try {
+                    resolve(parse(String(stdout)));
+                } catch {
+                    resolve(null);
+                }
+            });
+        });
+    if (process.env.HYPRLAND_INSTANCE_SIGNATURE) return read('hyprctl', ['-j', 'monitors'], parseHyprMonitors);
+    if (process.env.SWAYSOCK) return read('swaymsg', ['-r', '-t', 'get_outputs'], parseSwayOutputs);
+    return Promise.resolve(null);
+}
+
+/**
+ * The displays to offer, as Electron numbers them (the ids capture and input
+ * use). Wayland has no "primary" display — Chromium just takes the first
+ * output — so where the compositor says which monitor has focus, that one
+ * leads (Discord report: a two-monitor Hyprland streamed the wrong one).
+ */
+export async function linuxDisplays(): Promise<ScreenDisplay[]> {
+    const all = screen.getAllDisplays();
+    const outputs = process.env.WAYLAND_DISPLAY ? await compositorOutputs() : null;
+    const matched = outputs ? matchOutputs(all, outputs) : new Map<number, CompositorOutput>();
+    const focused = all.find(d => matched.get(d.id)?.focused);
+    const primaryId = (focused ?? screen.getPrimaryDisplay()).id;
+    return all.map((d, i) => {
+        const o = matched.get(d.id);
+        const name = o ? (o.description ? `${o.name} · ${o.description}` : o.name) : d.label || `Display ${i + 1}`;
+        return { id: d.id, name, width: d.bounds.width, height: d.bounds.height, scale: d.scaleFactor || 1, primary: d.id === primaryId };
+    });
 }
 
 /** This session's screen and input, or why there are none. */
@@ -45,12 +181,12 @@ export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxSc
         }
     }
     if (!process.env.DISPLAY) return { problem: 'Screen streaming on Linux needs an X11 or Wayland display' };
-    return { shot: shotLinuxDisplay, input: createLinuxInput(), close: () => undefined };
+    return { shot: shotLinuxDisplay, input: createLinuxInput(), displays: linuxDisplays, close: () => undefined };
 }
 
 function display(displayId?: number) {
     const all = screen.getAllDisplays();
-    const d = (displayId ? all.find(x => x.id === displayId) : undefined) ?? screen.getPrimaryDisplay();
+    const d = (displayId !== undefined ? all.find(x => x.id === displayId) : undefined) ?? screen.getPrimaryDisplay();
     return { d, index: Math.max(0, all.indexOf(d)) };
 }
 
@@ -256,6 +392,7 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
             const size = jpegSize(jpeg) ?? { width: Math.round(b.width * s), height: Math.round(b.height * s) };
             return { data: jpeg.toString('base64'), ...size };
         },
+        displays: linuxDisplays,
         async input(args) {
             switch (args.kind) {
                 case 'pointer': {

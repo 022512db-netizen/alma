@@ -18,7 +18,9 @@
  *      it fails) — same screenshots, so the phone is never blank.
  *
  * Wire (JSON text frames):
- *   mac -> phone : {type:'status', bound, displayId, width, height, scale, mode, error?}
+ *   mac -> phone : {type:'status', bound, displayId, width, height, scale, mode, error?, displays?}
+ *                  displays: [{id, name, width, height, scale, primary}] — the monitors the phone
+ *                  may pick from (reconnect with ?display=<id>); absent where it can't choose
  *                  {type:'frame', data, width, height, seq}
  *                  {type:'viewport', width, height}   // pixel size of the JPEG frames
  *                  {type:'error', message}
@@ -38,7 +40,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
-import { openLinuxScreen, type LinuxScreen } from './screen-linux';
+import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
 import { computerUseManager, type RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 
@@ -86,8 +88,26 @@ const CLIPBOARD_POLL_MS = 1000;
 
 function displayInfo(displayId?: number) {
     const all = screen.getAllDisplays();
-    const d = (displayId ? all.find(x => x.id === displayId) : undefined) ?? screen.getPrimaryDisplay();
+    const d = (displayId !== undefined ? all.find(x => x.id === displayId) : undefined) ?? screen.getPrimaryDisplay();
     return { id: d.id, width: d.bounds.width, height: d.bounds.height, scale: d.scaleFactor };
+}
+
+/** The Mac's displays for the phone's picker; the main display (menu bar) leads. */
+function macDisplays(): ScreenDisplay[] {
+    const primary = screen.getPrimaryDisplay().id;
+    return screen.getAllDisplays().map((d, i) => ({
+        id: d.id,
+        name: d.label || (d.internal ? 'Built-in Display' : `Display ${i + 1}`),
+        width: d.bounds.width,
+        height: d.bounds.height,
+        scale: d.scaleFactor || 1,
+        primary: d.id === primary,
+    }));
+}
+
+/** The display to show: the one the phone asked for while it still exists, else the primary. */
+function pickDisplay(list: ScreenDisplay[], requested?: number): ScreenDisplay | undefined {
+    return list.find(d => d.id === requested) ?? list.find(d => d.primary) ?? list[0];
 }
 
 /** The desktopCapturer source for a display — only when the app already holds Screen Recording (asking prompts on the user's screen). */
@@ -125,7 +145,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let clipTimer: NodeJS.Timeout | null = null;
     let lastClip: string | null = null;
     const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
-    const display = displayInfo(options.displayId);
+    // Linux settles which monitor once the desktop answers (Wayland has no primary of its own).
+    let displayId = options.displayId;
+    let display = displayInfo(displayId);
+    let displays: ScreenDisplay[] | undefined;
     // Linux has no helper: the desktop's own grabs and input stand in for it (screen-linux.ts).
     const linux = process.platform === 'linux';
     let linuxScreen: LinuxScreen | null = null;
@@ -160,6 +183,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             height: display.height,
             scale: display.scale,
             mode: mode(),
+            ...(displays && displays.length > 0 ? { displays } : {}),
             ...extra,
         });
     };
@@ -224,9 +248,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             const quality = rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY;
             let frame: IabFrame;
             if (linuxScreen) {
-                frame = await linuxScreen.shot({ maxWidth, quality, displayId: options.displayId });
+                frame = await linuxScreen.shot({ maxWidth, quality, displayId });
             } else {
-                const r = await computerUseManager.shotDisplay({ out: tmpPath, max_width: maxWidth, quality, display_id: options.displayId });
+                const r = await computerUseManager.shotDisplay({ out: tmpPath, max_width: maxWidth, quality, display_id: displayId });
                 const buf = await fs.readFile(r.path);
                 frame = { data: buf.toString('base64'), width: r.width, height: r.height };
             }
@@ -300,11 +324,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             sendError(e instanceof Error ? e.message : String(e));
             return;
         }
-        if (msg.paste === true) remote({ kind: 'key', key: 'cmd+v', display_id: options.displayId });
+        if (msg.paste === true) remote({ kind: 'key', key: 'cmd+v', display_id: displayId });
     };
 
     const handleInput = (msg: Record<string, unknown>) => {
-        const display_id = options.displayId;
+        const display_id = displayId;
         switch (msg.type) {
             case 'clipboard':
                 acceptClipboard(msg);
@@ -466,8 +490,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     if (linux) {
         const opening = new AbortController();
         ws.once('close', () => opening.abort());
-        const onAsking = () => sendStatus({ bound: false, error: 'Approve screen sharing on the computer itself, with Allow Remote Interaction on: it asks only once' });
-        void openLinuxScreen({ onAsking, signal: opening.signal }).then(opened => {
+        const onAsking = () =>
+            sendStatus({ bound: false, error: 'Approve screen sharing on the computer itself, with Allow Remote Interaction on: it asks only once' });
+        void openLinuxScreen({ onAsking, signal: opening.signal }).then(async opened => {
             if ('problem' in opened) {
                 sendStatus({ bound: false, error: opened.problem });
                 return;
@@ -475,6 +500,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             if (closed) {
                 opened.close();
                 return;
+            }
+            try {
+                displays = opened.displays ? await opened.displays() : undefined;
+            } catch (e) {
+                console.warn('[screen-live] displays unavailable:', e instanceof Error ? e.message : e);
+            }
+            if (closed) {
+                opened.close();
+                return;
+            }
+            const chosen = displays ? pickDisplay(displays, options.displayId) : undefined;
+            if (chosen) {
+                displayId = chosen.id;
+                display = displayInfo(displayId);
             }
             linuxScreen = opened;
             helper = true;
@@ -486,6 +525,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     } else if (!helper) {
         sendStatus({ bound: false, error: 'The Alma Computer Use helper is not available' });
     } else {
+        displays = macDisplays();
+        // A display the phone remembers but that has since been unplugged: the main one instead.
+        if (displayId !== undefined && !displays.some(d => d.id === displayId)) displayId = undefined;
         sendStatus();
         schedule(0);
     }

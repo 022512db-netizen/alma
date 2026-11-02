@@ -16051,10 +16051,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 attachIabLiveSocket(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });
             } else if (path === '/ws/screen') {
                 // Live view + remote control of the Mac's whole screen (the phone's Screen tab / PIP).
-                const display = Number(url.searchParams.get('display') || '');
+                // Electron display ids; on Wayland they are small output numbers, 0 included.
+                const displayParam = url.searchParams.get('display');
+                const display = displayParam ? Number(displayParam) : NaN;
                 attachScreenLiveSocket(ws, {
                     iceServers: () => this.fetchTurnIceServers(),
-                    displayId: Number.isFinite(display) && display > 0 ? display : undefined,
+                    displayId: Number.isSafeInteger(display) && display >= 0 ? display : undefined,
                 });
             } else if (path.startsWith('/ws/simulator/')) {
                 // Live view + remote control of an iOS Simulator or Android emulator on this computer (the phone's Simulator screen).
