@@ -123,10 +123,16 @@ struct ComposerView: View {
                     .focused($focused)
                     // Return on a hardware keyboard sends, as on a Mac;
                     // Shift-Return breaks the line. The on-screen keyboard
-                    // types no key presses, and Return that commits a word
-                    // being composed is left to the input method.
+                    // types no key presses. Return while an input method
+                    // composes (pinyin's "hello") commits the word as typed:
+                    // left to SwiftUI, the field ended editing and the word
+                    // and the cursor were gone.
                     .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.isDisjoint(with: [.option, .control, .command]), !TextComposition.isComposing else { return .ignored }
+                        guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
+                        if TextComposition.isComposing {
+                            TextComposition.commitComposition()
+                            return .handled
+                        }
                         TextComposition.keepEditing()
                         if press.modifiers.contains(.shift) {
                             TextComposition.insertNewline()
@@ -696,6 +702,17 @@ struct CameraPicker: UIViewControllerRepresentable {
     /// A word an input method (pinyin, kana) is still composing: Return
     /// then commits it rather than sending.
     static var isComposing: Bool { (firstResponder as? UITextInput)?.markedTextRange != nil }
+
+    /// Take the word being composed as it stands, and keep typing.
+    static func commitComposition() {
+        guard let field = firstResponder else { return }
+        if let input = field as? UITextInput, let range = input.markedTextRange, let word = input.text(in: range) {
+            input.unmarkText()
+            // Typed back over itself, so the bound text hears of the word.
+            input.replace(range, withText: word)
+        }
+        DispatchQueue.main.async { if !field.isFirstResponder { field.becomeFirstResponder() } }
+    }
 
     /// Break the line at the cursor.
     static func insertNewline() { (firstResponder as? UIKeyInput)?.insertText("\n") }
