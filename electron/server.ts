@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import './ws-proxy-patch';
+import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { resolveReasoningEffort } from './effective-reasoning-effort';
 import { isStreamTerminationError } from './stream-termination';
@@ -3957,6 +3958,15 @@ export class APIServer {
 
     private setupMiddleware() {
         this.app.use(cors());
+        // Every JSON answer is well-formed UTF-16: one emoji cut in half
+        // anywhere in a thread made the whole thread unreadable on the phone.
+        this.app.use((_req, res, next) => {
+            res.json = function (this: express.Response, body?: unknown) {
+                if (!this.get('Content-Type')) this.type('json');
+                return this.send(wellFormedJsonStringify(body));
+            };
+            next();
+        });
         // Remember when the phone last talked to us (Remote Access card).
         this.app.use((req, _res, next) => {
             if (isPhoneRequest(req.headers)) this.mobilePresence.touch();

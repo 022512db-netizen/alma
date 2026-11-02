@@ -69,8 +69,44 @@ enum JSONValue: Sendable, Equatable, Hashable {
     var isNull: Bool { if case .null = self { return true }; return false }
 
     static func parse(_ data: Data) -> JSONValue? {
-        guard let any = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return nil }
+        if let any = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) { return JSONValue(any: any) }
+        // JavaScript writes half of an emoji cut in two as a lone `\ud83d`,
+        // and JSONSerialization refuses the whole document over it, so one
+        // truncated title made a chat "Couldn't load". Swap the strays for
+        // U+FFFD and try once more.
+        guard let repaired = repairingLoneSurrogates(data),
+              let any = try? JSONSerialization.jsonObject(with: repaired, options: [.fragmentsAllowed]) else { return nil }
         return JSONValue(any: any)
+    }
+
+    /// `data` with every `\uD800`–`\uDFFF` escape that isn't half of a
+    /// high-low pair replaced by `\uFFFD`, or nil when there are none.
+    static func repairingLoneSurrogates(_ data: Data) -> Data? {
+        let b = [UInt8](data)
+        func unit(at i: Int) -> UInt16? {
+            guard i + 5 < b.count, b[i] == UInt8(ascii: "\\"), b[i + 1] == UInt8(ascii: "u"),
+                  let v = UInt16(String(decoding: b[(i + 2)..<(i + 6)], as: UTF8.self), radix: 16) else { return nil }
+            return v
+        }
+        var out: [UInt8] = []
+        out.reserveCapacity(b.count)
+        var changed = false
+        var i = 0
+        while i < b.count {
+            guard b[i] == UInt8(ascii: "\\"), i + 1 < b.count else { out.append(b[i]); i += 1; continue }
+            guard let u = unit(at: i) else {
+                // Any other escape: copy it whole, so `\\` never pairs with the next byte.
+                out.append(b[i]); out.append(b[i + 1]); i += 2; continue
+            }
+            if (0xD800...0xDBFF).contains(u), let low = unit(at: i + 6), (0xDC00...0xDFFF).contains(low) {
+                out.append(contentsOf: b[i..<(i + 12)]); i += 12
+            } else if (0xD800...0xDFFF).contains(u) {
+                out.append(contentsOf: Array("\\ufffd".utf8)); i += 6; changed = true
+            } else {
+                out.append(contentsOf: b[i..<(i + 6)]); i += 6
+            }
+        }
+        return changed ? Data(out) : nil
     }
 
     static func parse(_ text: String) -> JSONValue? { parse(Data(text.utf8)) }
