@@ -383,7 +383,7 @@ fun NavBar(
             val wash = if (android.os.Build.VERSION.SDK_INT >= 31 && LocalHaze.current != null) 0.68f else 0.94f
             Box(
                 Modifier.fillMaxWidth().height(with(d) { cut.toDp() })
-                    .navEdgeBlur(1f, cut)
+                    .navEdgeBlur(1f, cut, scrollEdge)
                     .drawBehind { drawRect(scrollEdge.copy(alpha = wash)) },
             )
             bar(Modifier.fillMaxWidth())
@@ -393,7 +393,7 @@ fun NavBar(
         val blurEnd = at(-4f)
         Box(
             Modifier.fillMaxWidth().height(with(d) { h.toDp() })
-                .navEdgeBlur(blurEnd, h)
+                .navEdgeBlur(blurEnd, h, scrollEdge)
                 .drawBehind {
                     drawRect(
                         androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -414,11 +414,16 @@ fun NavBar(
 /** How far the scroll edge's fade reaches below the bar. */
 private val NAV_EDGE_SPILL = 12.dp
 
-private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float): Modifier = composed {
+private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float, base: Color): Modifier = composed {
     val state = LocalHaze.current
     if (state == null) return@composed this
     // The blur thins out with the wash, or its bottom edge reads as a seam.
     this.hazeEffect(state) {
+        // A list without a background of its own records only its glyphs:
+        // blurred on a clear base, the sharp text under the bar showed
+        // through the gaps (the chat header read as unblurred). iOS blurs
+        // the page, so the blur sits on the page colour.
+        backgroundColor = base.copy(alpha = 1f)
         blurRadius = 12.dp
         noiseFactor = 0f
         tints = emptyList()
