@@ -66,9 +66,11 @@ fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, on
                 ) {
                     // UISegmentedControl insets each title ~4.5pt and truncates past it:
                     // the workspace "Changes · 8" reads "Changes…" in a fifth of a phone.
+                    // Inter sets ~4% wider than SF, so the inset here is 3dp: at
+                    // 4.5 the semibold selection lost a letter ("Change…").
                     T(
                         label(o), IosFont.footnote.copy(fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Medium), Sys.label,
-                        Modifier.padding(horizontal = 4.5.dp), maxLines = 1,
+                        Modifier.padding(horizontal = 3.dp), maxLines = 1,
                     )
                 }
             }
