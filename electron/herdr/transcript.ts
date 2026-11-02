@@ -297,7 +297,16 @@ export class HerdrTranscript {
                     if (img) userImages.push(img);
                 }
             });
-            if (userText.length || userImages.length) out.push(...userItems(uuid, time, userText.join('\n'), userImages));
+            if (userText.length || userImages.length) {
+                const raw = userText.join('\n');
+                const items = userItems(uuid, time, raw, userImages);
+                // A background job's end: what it ran and what it printed, for the card to open to.
+                if (items.length === 1 && items[0].kind === 'notice' && raw.includes('<task-notification>')) {
+                    const job = this.backgroundJob(raw);
+                    if (job) items[0].tool = job;
+                }
+                out.push(...items);
+            }
         }
         if (tools) for (const [k, v] of local) tools.set(k, v);
         // Copies, so later results don't change items already sent.
@@ -593,6 +602,67 @@ export class HerdrTranscript {
      * user line. Task notifications and agent hand-backs arrive the same way
      * and are skipped.
      */
+    /**
+     * What a finished background job ran and printed: the call that started
+     * it (found in this file by the ID its result named) and the tail of its
+     * output file, as a Bash call the phone can show.
+     */
+    private backgroundJob(raw: string): HerdrChatTool | null {
+        const taskId = /<task-id>\s*([A-Za-z0-9_-]{1,64})\s*<\/task-id>/.exec(raw)?.[1];
+        const outputFile = /<output-file>\s*([^<\n]+?)\s*<\/output-file>/.exec(raw)?.[1];
+        const inline = /<result>([\s\S]*?)<\/result>/.exec(raw)?.[1];
+        const call = taskId ? this.backgroundCall(taskId) : null;
+        let result = outputFile ? readOutputTail(unescapeXml(outputFile)) : '';
+        if (!result && inline) result = unescapeXml(inline).trim();
+        if (!call && !result) return null;
+        const input: Record<string, unknown> = {};
+        const command = call?.input.command;
+        if (typeof command === 'string') input.command = truncate(command, 4000);
+        return {
+            id: taskId ?? '',
+            name: typeof command === 'string' ? 'Bash' : (call?.name ?? 'Bash'),
+            input: Object.keys(input).length ? input : undefined,
+            result: truncate(result, 6000) || undefined,
+            done: true,
+        };
+    }
+
+    /** The tool call whose result said it started background job `taskId`. */
+    private backgroundCall(taskId: string): { name: string; input: Record<string, unknown> } | null {
+        const key = `${this.path}\0${taskId}`;
+        if (backgroundCalls.has(key)) return backgroundCalls.get(key) ?? null;
+        let found: { name: string; input: Record<string, unknown> } | null = null;
+        try {
+            const buf = fs.readFileSync(this.path);
+            let at = buf.indexOf(`with ID: ${taskId}`);
+            if (at < 0) at = buf.indexOf(`(task ${taskId}`);
+            if (at >= 0) {
+                const start = buf.lastIndexOf(NEWLINE, at) + 1;
+                const end = buf.indexOf(NEWLINE, at);
+                const line = JSON.parse(buf.subarray(start, end < 0 ? buf.length : end).toString('utf8'));
+                const blocks: ContentBlock[] = Array.isArray(line?.message?.content) ? line.message.content : [];
+                const useId = blocks.find(b => b?.type === 'tool_result')?.tool_use_id;
+                if (useId) {
+                    const callAt = buf.lastIndexOf(`"id":"${useId}"`, start);
+                    if (callAt >= 0) {
+                        const cs = buf.lastIndexOf(NEWLINE, callAt) + 1;
+                        const ce = buf.indexOf(NEWLINE, callAt);
+                        const callLine = JSON.parse(buf.subarray(cs, ce < 0 ? buf.length : ce).toString('utf8'));
+                        const use = (Array.isArray(callLine?.message?.content) ? (callLine.message.content as ContentBlock[]) : []).find(
+                            b => b?.type === 'tool_use' && b.id === useId
+                        );
+                        if (use) found = { name: use.name ?? '', input: use.input ?? {} };
+                    }
+                }
+            }
+        } catch {
+            found = null;
+        }
+        backgroundCalls.set(key, found);
+        if (backgroundCalls.size > 500) backgroundCalls.delete(backgroundCalls.keys().next().value as string);
+        return found;
+    }
+
     private queuedItem(id: string, time: string | undefined, a: QueuedCommand | undefined): HerdrChatItem | null {
         if (!a || a.type !== 'queued_command') return null;
         if (a.origin && a.origin.kind !== 'human') return null;
@@ -783,6 +853,30 @@ function unescapeXml(text: string): string {
         .replace(/&quot;/g, '"')
         .replace(/&apos;/g, "'")
         .replace(/&amp;/g, '&');
+}
+
+/** Background jobs' starting calls, by session file and job ID: looking one up reads the whole file. */
+const backgroundCalls = new Map<string, { name: string; input: Record<string, unknown> } | null>();
+
+/** The last part of a background job's output file, if it is still there. */
+function readOutputTail(file: string): string {
+    if (!path.isAbsolute(file) || !file.endsWith('.output')) return '';
+    let fd: number | null = null;
+    try {
+        fd = fs.openSync(file, 'r');
+        const size = fs.fstatSync(fd).size;
+        const len = Math.min(size, 8000);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, size - len);
+        let text = buf.toString('utf8').replace(RE_ANSI, '');
+        // Started mid-file: drop the partial first line.
+        if (len < size) text = '…' + text.slice(text.indexOf('\n') + 1);
+        return text.trim();
+    } catch {
+        return '';
+    } finally {
+        if (fd !== null) fs.closeSync(fd);
+    }
 }
 
 const RE_TASK_SUMMARY = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summary>/;

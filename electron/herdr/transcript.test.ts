@@ -325,6 +325,22 @@ describe('agentSettings', () => {
 });
 
 describe('task notifications', () => {
+    it('opens to the command a background job ran and the end of its output', () => {
+        const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-task-')), 'b1x.output');
+        dirs.push(path.dirname(out));
+        fs.writeFileSync(out, 'building\n\x1b[32mok\x1b[0m\n');
+        const note = `<task-notification>\n<task-id>b1x</task-id>\n<output-file>${out}</output-file>\n<status>completed</status>\n<summary>Background command "Build it" completed (exit code 0)</summary>\n</task-notification>`;
+        const { transcript } = writeTranscript(
+            JSON.stringify({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'make all', run_in_background: true } }] } }),
+            JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'Command running in background with ID: b1x. Output is being written to: x' }] } }),
+            JSON.stringify({ type: 'user', uuid: 'u2', message: { role: 'user', content: note } })
+        );
+        const item = transcript.readBefore(-1, 100).items.find(i => i.id === 'u2');
+        expect(item?.text).toBe('Background command "Build it" completed (exit code 0)');
+        expect(item?.tool?.input).toEqual({ command: 'make all' });
+        expect(item?.tool?.result).toBe('building\nok');
+    });
+
     it('shows the summary unescaped', () => {
         const raw = '<task-notification>\n<task-id>b1</task-id>\n<summary>Background command "a 2&gt;&amp;1 &amp;&amp; echo &lt;ok&gt;" completed (exit code 0)</summary>\n</task-notification>';
         expect(userItem('n1', undefined, raw, [])?.text).toBe('Background command "a 2>&1 && echo <ok>" completed (exit code 0)');

@@ -308,7 +308,7 @@ private struct NoticeView: View {
                 CommandCard(command: command, time: item.time)
             }
         } else if let event = BackgroundEvent(text) {
-            BackgroundEventCard(event: event, time: item.time)
+            BackgroundEventCard(event: event, time: item.time, job: item.tool)
         } else {
             // A capsule only suits one line: a wrapped notice in one
             // turns into a lozenge with a huge radius.
@@ -394,10 +394,14 @@ struct BackgroundEvent: Equatable {
 private struct BackgroundEventCard: View {
     let event: BackgroundEvent
     let time: Date?
+    /// What the job ran and printed, from desktops that send it.
+    let job: HerdrToolCall?
     @State private var open = false
 
-    /// Long enough that two lines may cut it short.
-    private var long: Bool { event.title.count > 70 || event.title.contains("\n") }
+    private var hasDetail: Bool { job.map { $0.string("command") != nil || !($0.result ?? "").isEmpty } ?? false }
+    /// Something to open to: the job's command and output, or a name two
+    /// lines may cut short.
+    private var long: Bool { hasDetail || event.title.count > 70 || event.title.contains("\n") }
 
     private var status: (label: LocalizedStringKey, symbol: String, tint: Color) {
         switch event.outcome {
@@ -410,13 +414,7 @@ private struct BackgroundEventCard: View {
         }
     }
 
-    var body: some View {
-        let status = status
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        Button {
-            guard long else { return }
-            withAnimation(Motion.snappy) { open.toggle() }
-        } label: {
+    private func header(_ status: (label: LocalizedStringKey, symbol: String, tint: Color)) -> some View {
         HStack(alignment: open ? .top : .center, spacing: 12) {
             // The job's kind in a quiet tile; how it went rides on its
             // corner, as a badge does on an app icon.
@@ -461,6 +459,24 @@ private struct BackgroundEventCard: View {
                     .padding(.top, open ? 4 : 0)
             }
         }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                guard long else { return }
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                header(status)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open, let job, hasDetail {
+                ToolDetail(tool: job)
+                    .transition(.opacity)
+            }
+        }
         .padding(.leading, 12)
         .padding(.trailing, 14)
         .padding(.vertical, 11)
@@ -468,14 +484,18 @@ private struct BackgroundEventCard: View {
         .background(Theme.Surface.card, in: shape)
         .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
-        .contentShape(shape)
-        }
-        // Not disabled when short: that would grey the card out.
-        .buttonStyle(.plain)
+        // The button is never disabled when there is nothing to open: that
+        // would grey the card out.
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = event.title }
+            if let command = job?.string("command") {
+                Button("Copy Command", systemImage: "terminal") { UIPasteboard.general.string = command }
+            }
+            if let result = job?.result, !result.isEmpty {
+                Button("Copy Output", systemImage: "text.alignleft") { UIPasteboard.general.string = result }
+            }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityHint(long ? (open ? "Shows less" : "Shows it all") : "")
     }
 }
