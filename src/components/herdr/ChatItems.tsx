@@ -11,8 +11,9 @@ import {
     Circle,
     CircleCheck,
     CircleDot,
+    CircleStop,
+    CircleX,
     Clock,
-    Dot,
     FilePen,
     FileText,
     History,
@@ -25,11 +26,9 @@ import {
     Pencil,
     Puzzle,
     Search,
-    Square,
     SquareTerminal,
     Users,
     Wrench,
-    X,
     type LucideIcon,
 } from 'lucide-react';
 import { Response } from '@/components/ai-elements/response';
@@ -218,18 +217,20 @@ function NoticeView({ text, tool }: { text: string; tool: HerdrToolCall | null }
     );
 }
 
-const EVENT_MARK: Record<NoticeEventState, { Icon: LucideIcon; tone: string }> = {
-    done: { Icon: Check, tone: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400' },
-    failed: { Icon: X, tone: 'bg-destructive/12 text-destructive' },
-    waiting: { Icon: Hourglass, tone: 'bg-amber-500/12 text-amber-600 dark:text-amber-400' },
-    stopped: { Icon: Square, tone: 'bg-muted text-muted-foreground' },
-    other: { Icon: Dot, tone: 'bg-muted text-muted-foreground' },
+// One quiet ink for every state, as the step rows have: the shape says how it
+// ended, and only a failure's words take colour.
+const EVENT_MARK: Record<NoticeEventState, LucideIcon> = {
+    done: CircleCheck,
+    failed: CircleX,
+    waiting: Hourglass,
+    stopped: CircleStop,
+    other: CircleDot,
 };
 
 function NoticeEventView({ event, tool }: { event: NoticeEvent; tool: HerdrToolCall | null }) {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
-    const { Icon, tone } = EVENT_MARK[event.state];
+    const Icon = EVENT_MARK[event.state];
     const opens = !!tool && (!!tool.result || Object.keys(tool.input).length > 0);
     let state: string;
     if (event.state === 'failed' && event.exitCode !== null) state = t('herdr.chat.event.exit', { code: event.exitCode });
@@ -244,16 +245,10 @@ function NoticeEventView({ event, tool }: { event: NoticeEvent; tool: HerdrToolC
                 aria-expanded={opens ? open : undefined}
                 className={cn('group flex w-fit max-w-full min-w-0 items-center gap-2 py-0.5 text-left text-[12.5px]', !opens && 'cursor-default')}
             >
-                <span className={cn('grid size-4 shrink-0 place-items-center rounded-full', tone)}>
-                    <Icon
-                        className={event.state === 'other' ? 'size-4' : 'size-2.5'}
-                        strokeWidth={event.state === 'stopped' ? 0 : 3}
-                        fill={event.state === 'stopped' ? 'currentColor' : 'none'}
-                    />
-                </span>
+                <Icon className="size-3.5 shrink-0 text-muted-foreground/70" strokeWidth={2} />
                 <span className="shrink-0 text-muted-foreground">{t(`herdr.chat.event.${event.subject}`)}</span>
                 <span className="min-w-0 select-text truncate font-medium text-foreground/85">{event.name}</span>
-                <span className={cn('shrink-0', event.state === 'failed' ? 'text-destructive/90' : 'text-muted-foreground/80')}>{state}</span>
+                <span className={cn('shrink-0', event.state === 'failed' ? 'text-destructive/80' : 'text-muted-foreground/80')}>{state}</span>
                 {opens && (
                     <ChevronRight
                         className={cn(
