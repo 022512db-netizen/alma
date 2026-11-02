@@ -21,6 +21,7 @@ import {
 import { renderRepaint } from './core-screen';
 import { piSessionIn } from './pi-session';
 import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { samePath } from './claude-session';
 import { claudeProcessConfigDirsAsync, findClaudeTranscript, findCodexTranscript, findPiTranscript } from './transcript';
 
 /** The doc Herdr.app keeps its window in. */
@@ -1130,11 +1131,4 @@ function pidAlive(pid: number): boolean {
         // EPERM: it runs, as another user.
         return (err as NodeJS.ErrnoException).code === 'EPERM';
     }
-}
-
-/** A folder as one string whatever the separators, and on Windows whatever the case. */
-function samePath(p: string): string {
-    if (!p) return '';
-    const resolved = path.resolve(p).replace(/[\\/]+$/, '');
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }

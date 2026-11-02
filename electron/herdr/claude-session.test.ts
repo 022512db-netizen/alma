@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
+import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
 
 const A = '/work/a';
 const B = '/work/b';
@@ -59,8 +59,104 @@ describe('Claude sessions for panes herdr left unnamed (Discord: mamba)', () => 
         fs.writeFileSync(path.join(dir, '200.json'), JSON.stringify({ sessionId: 'sess-dead', cwd: A }));
         fs.writeFileSync(path.join(dir, '300.json'), '{not json');
         fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
-        const live = liveClaudeSessions(home, pid => pid !== 200);
+        const live = liveClaudeSessions([path.join(home, '.claude')], pid => pid !== 200);
         expect(live.map(s => s.id)).toEqual(['sess-live']);
         fs.rmSync(home, { recursive: true, force: true });
+    });
+});
+
+/** A Claude config folder holding `sessions/<pid>.json` for each `{pid: [session, folder]}`. */
+function configWith(sessions: Record<number, [string, string]>): string {
+    const config = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-config-'));
+    fs.mkdirSync(path.join(config, 'sessions'));
+    for (const [pid, [sessionId, cwd]] of Object.entries(sessions)) {
+        fs.writeFileSync(path.join(config, 'sessions', `${pid}.json`), JSON.stringify({ pid: Number(pid), sessionId, cwd, status: 'idle' }));
+    }
+    return config;
+}
+
+describe('the chat finds the Claude in a pane (Discord: sunset3279)', () => {
+    it('reads every config folder: CLAUDE_CONFIG_DIR, ~/.claude, and those of running Claudes', () => {
+        expect(claudeConfigDirs('/home/u', ['/opt/claude-work', '/home/u/.claude'], '/env/claude')).toEqual([
+            '/env/claude',
+            '/home/u/.claude',
+            '/opt/claude-work',
+        ]);
+        const plain = configWith({ 101: ['sess-plain', A] });
+        const custom = configWith({ 102: ['sess-custom', B] });
+        const live = liveClaudeSessions([plain, custom], () => true);
+        expect(live.map(s => [s.id, s.pid])).toEqual([
+            ['sess-plain', 101],
+            ['sess-custom', 102],
+        ]);
+        fs.rmSync(plain, { recursive: true, force: true });
+        fs.rmSync(custom, { recursive: true, force: true });
+    });
+
+    it('matches a pane in a symlinked folder to the real folder Claude records', () => {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'claude-link-')));
+        const real = path.join(root, 'real');
+        const link = path.join(root, 'link');
+        fs.mkdirSync(real);
+        fs.symlinkSync(real, link);
+        const config = configWith({ 103: ['sess-real', real] });
+        const live = liveClaudeSessions([config], () => true);
+        const panes = [{ pane_id: 'w1:p1', agent: 'claude', cwd: link + '/' }];
+        expect(claudeSessionsByFolder(panes, live)).toEqual([{ paneId: 'w1:p1', sessionId: 'sess-real' }]);
+        fs.rmSync(root, { recursive: true, force: true });
+        fs.rmSync(config, { recursive: true, force: true });
+    });
+
+    function finder(config: string, processes: Record<string, number[]>, transcripts: Set<string>, clock = { t: 0 }) {
+        return new ClaudeSessionFinder({
+            configDirs: async () => [config],
+            paneProcesses: async paneId => processes[paneId] ?? [],
+            transcriptExists: id => transcripts.has(id),
+            alive: () => true,
+            now: () => clock.t,
+        });
+    }
+
+    it('tells two Claudes in one folder apart by their processes', async () => {
+        const config = configWith({ 201: ['sess-left', A], 202: ['sess-right', A] });
+        const panes = [
+            { pane_id: 'w1:p1', agent: 'claude', cwd: A },
+            { pane_id: 'w1:p2', agent: 'claude', cwd: A },
+        ];
+        const found = await finder(config, { 'w1:p1': [9, 202], 'w1:p2': [201] }, new Set()).find(panes);
+        expect(found).toEqual([
+            { paneId: 'w1:p1', sessionId: 'sess-right' },
+            { paneId: 'w1:p2', sessionId: 'sess-left' },
+        ]);
+        fs.rmSync(config, { recursive: true, force: true });
+    });
+
+    it('follows a session Alma named on to the next after /clear', async () => {
+        const config = configWith({ 301: ['sess-before', A] });
+        const f = finder(config, { 'w1:p1': [301] }, new Set(['sess-before']));
+        const pane = { pane_id: 'w1:p1', agent: 'claude', cwd: A, agent_session: null as { value: string } | null };
+        expect(await f.find([pane])).toEqual([{ paneId: 'w1:p1', sessionId: 'sess-before' }]);
+        pane.agent_session = { value: 'sess-before' };
+        expect(await f.find([pane])).toEqual([]);
+        // /clear: Claude Code rewrites its pid file with the new session.
+        fs.writeFileSync(path.join(config, 'sessions', '301.json'), JSON.stringify({ sessionId: 'sess-after', cwd: A }));
+        expect(await f.find([pane])).toEqual([{ paneId: 'w1:p1', sessionId: 'sess-after' }]);
+        fs.rmSync(config, { recursive: true, force: true });
+    });
+
+    it('corrects a hooked session that has no transcript, at most every 15 seconds', async () => {
+        const config = configWith({ 401: ['sess-real', A] });
+        const clock = { t: 100_000 };
+        const transcripts = new Set(['sess-real']);
+        const f = finder(config, { 'w1:p1': [401] }, transcripts, clock);
+        // A session that has its transcript is herdr's word, and left alone.
+        const good = { pane_id: 'w1:p1', agent: 'claude', cwd: A, agent_session: { value: 'sess-real' } };
+        expect(await f.find([good])).toEqual([]);
+        const stale = { pane_id: 'w1:p1', agent: 'claude', cwd: A, agent_session: { value: 'sess-stale' } };
+        clock.t += 1000;
+        expect(await f.find([stale])).toEqual([]); // looked at a second ago
+        clock.t += 15_000;
+        expect(await f.find([stale])).toEqual([{ paneId: 'w1:p1', sessionId: 'sess-real' }]);
+        fs.rmSync(config, { recursive: true, force: true });
     });
 });

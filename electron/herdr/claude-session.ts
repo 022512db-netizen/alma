@@ -5,10 +5,20 @@
 // is out of date, the pane says it runs claude but names no session, and
 // Alma's chat view stayed on "No conversation yet" while the terminal showed
 // the talk (Discord: mamba). Claude Code itself writes
-// `~/.claude/sessions/<pid>.json` with the session and folder it is in, so
-// the live Claude in the pane's folder is its session, when exactly one fits.
+// `<config>/sessions/<pid>.json` with the session and folder it is in now
+// (it follows /clear and /resume), so the Claude among the pane's foreground
+// processes is its session; failing that, the live Claude in the pane's
+// folder, when exactly one fits.
+//
+// The chat still said the agent had written nothing while the terminal showed
+// a long reply (Discord: sunset3279): only ~/.claude was read, so a Claude
+// run with its own CLAUDE_CONFIG_DIR was never found; folders were compared
+// as strings, so a symlinked folder (/tmp and /private/tmp) never matched; two
+// Claudes in one folder named neither; and a session Alma had named stayed
+// named after a /clear moved the Claude on to another.
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 export interface UnnamedPane {
@@ -22,6 +32,8 @@ export interface UnnamedPane {
 export interface LiveClaude {
     id: string;
     cwd: string;
+    /** The Claude process that wrote the session file. */
+    pid?: number;
 }
 
 function pidAlive(pid: number): boolean {
@@ -35,31 +47,51 @@ function pidAlive(pid: number): boolean {
     }
 }
 
-/** A folder as one string whatever the separators, and on Windows whatever the case. */
-function samePath(p: string): string {
+/**
+ * A folder as one string whatever the separators, a trailing slash or a
+ * symlink on the way (macOS's /tmp is /private/tmp; Claude Code records the
+ * real path), and on Windows whatever the case.
+ */
+export function samePath(p: string): string {
     if (!p) return '';
-    const resolved = path.resolve(p).replace(/[\\/]+$/, '');
+    let resolved = path.resolve(p);
+    try {
+        resolved = fs.realpathSync.native(resolved);
+    } catch {
+        // Not on this computer (or gone): compare it as written.
+    }
+    resolved = resolved.replace(/(?<=.)[\\/]+$/, '');
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
-/** The Claude Code sessions running now, from the files each one keeps. */
-export function liveClaudeSessions(home: string, alive: (pid: number) => boolean = pidAlive): LiveClaude[] {
-    const dir = path.join(home, '.claude', 'sessions');
-    let names: string[];
-    try {
-        names = fs.readdirSync(dir).filter(n => /^\d+\.json$/.test(n));
-    } catch {
-        return [];
-    }
+/** The folders Claude Code may keep its state in: CLAUDE_CONFIG_DIR, ~/.claude, and `extra` (those of running Claudes). */
+export function claudeConfigDirs(home = os.homedir(), extra: string[] = [], envDir: string | undefined = process.env.CLAUDE_CONFIG_DIR): string[] {
+    return [...new Set([envDir, path.join(home, '.claude'), ...extra].filter((d): d is string => !!d))];
+}
+
+/** The Claude Code sessions running now, from the files each one keeps in `<config>/sessions`. */
+export function liveClaudeSessions(configDirs: string[], alive: (pid: number) => boolean = pidAlive): LiveClaude[] {
     const out: LiveClaude[] = [];
-    for (const name of names) {
-        if (!alive(Number(name.slice(0, -5)))) continue;
+    const seen = new Set<number>();
+    for (const config of configDirs) {
+        const dir = path.join(config, 'sessions');
+        let names: string[];
         try {
-            const j = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as { sessionId?: unknown; cwd?: unknown };
-            if (typeof j.sessionId !== 'string' || !/^[\w-]{8,}$/.test(j.sessionId) || typeof j.cwd !== 'string') continue;
-            out.push({ id: j.sessionId, cwd: samePath(j.cwd) });
+            names = fs.readdirSync(dir).filter(n => /^\d+\.json$/.test(n));
         } catch {
-            /* being rewritten */
+            continue;
+        }
+        for (const name of names) {
+            const pid = Number(name.slice(0, -5));
+            if (seen.has(pid) || !alive(pid)) continue;
+            try {
+                const j = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as { sessionId?: unknown; cwd?: unknown };
+                if (typeof j.sessionId !== 'string' || !/^[\w-]{8,}$/.test(j.sessionId) || typeof j.cwd !== 'string') continue;
+                seen.add(pid);
+                out.push({ id: j.sessionId, cwd: samePath(j.cwd), pid });
+            } catch {
+                /* being rewritten */
+            }
         }
     }
     return out;
@@ -74,7 +106,7 @@ export function claudeSessionsByFolder(panes: UnnamedPane[], live: LiveClaude[])
     const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
     const free = live.filter(s => !claimed.has(s.id));
     const missing = panes.filter(p => p.agent === 'claude' && !p.agent_session?.value);
-    const fits = new Map(missing.map(p => [p.pane_id, free.filter(s => s.cwd === samePath(p.foreground_cwd || p.cwd || ''))] as const));
+    const fits = new Map(missing.map(p => [p.pane_id, free.filter(s => samePath(s.cwd) === samePath(p.foreground_cwd || p.cwd || ''))] as const));
     const out: { paneId: string; sessionId: string }[] = [];
     for (const [paneId, list] of fits) {
         if (list.length !== 1) continue;
@@ -83,4 +115,95 @@ export function claudeSessionsByFolder(panes: UnnamedPane[], live: LiveClaude[])
         out.push({ paneId, sessionId: id });
     }
     return out;
+}
+
+/** The live Claude among a pane's foreground processes: certain, however many share its folder. */
+export function claudeSessionByPids(pids: number[], live: LiveClaude[]): string | null {
+    for (const pid of pids) {
+        const s = live.find(l => l.pid === pid);
+        if (s) return s.id;
+    }
+    return null;
+}
+
+export interface ClaudeSessionFinderDeps {
+    /** The folders Claude keeps its state in (see claudeConfigDirs). */
+    configDirs(): Promise<string[]>;
+    /** The pids of the processes in a pane's foreground (herdr's `pane.process_info`). */
+    paneProcesses(paneId: string): Promise<number[]>;
+    /** Whether Claude has written a transcript for the session. */
+    transcriptExists(sessionId: string, cwd: string | undefined, configDirs: string[]): boolean;
+    alive?: (pid: number) => boolean;
+    now?: () => number;
+}
+
+/** How often a pane whose named session has no transcript is looked at again. */
+const RECHECK_MS = 15_000;
+
+/**
+ * Names, and keeps named, the sessions of the herdr command line's Claude
+ * panes that herdr's hook didn't: unnamed panes, panes Alma named (a /clear
+ * moves Claude to another session, and only the hook would say), and panes
+ * whose named session has no transcript while the pane's Claude is in another
+ * one that has.
+ */
+export class ClaudeSessionFinder {
+    /** The session Alma last said each pane is in. */
+    private named = new Map<string, string>();
+    private checkedAt = new Map<string, number>();
+
+    constructor(private readonly deps: ClaudeSessionFinderDeps) {}
+
+    /** Whether a pane is worth a look now. */
+    private candidate(p: UnnamedPane, dirs: string[] | null, now: number): boolean {
+        const value = p.agent_session?.value;
+        if (!value || this.named.get(p.pane_id) === value) return true;
+        const at = this.checkedAt.get(p.pane_id) ?? 0;
+        if (now - at < RECHECK_MS) return false;
+        this.checkedAt.set(p.pane_id, now);
+        return !!dirs && !this.deps.transcriptExists(value, p.foreground_cwd || p.cwd || undefined, dirs);
+    }
+
+    async find(allPanes: UnnamedPane[]): Promise<{ paneId: string; sessionId: string }[]> {
+        const now = (this.deps.now ?? Date.now)();
+        const panes = allPanes.filter(p => p.agent === 'claude');
+        const ids = new Set(panes.map(p => p.pane_id));
+        for (const id of [...this.named.keys()]) if (!ids.has(id)) this.named.delete(id);
+        for (const id of [...this.checkedAt.keys()]) if (!ids.has(id)) this.checkedAt.delete(id);
+        if (panes.length === 0) return [];
+        const dirs = await this.deps.configDirs();
+        const candidates = panes.filter(p => this.candidate(p, dirs, now));
+        if (candidates.length === 0) return [];
+        const live = liveClaudeSessions(dirs, this.deps.alive);
+        if (live.length === 0) return [];
+
+        const out: { paneId: string; sessionId: string }[] = [];
+        const give = (paneId: string, sessionId: string) => {
+            this.named.set(paneId, sessionId);
+            out.push({ paneId, sessionId });
+        };
+        // By process: certain.
+        const byPid = new Map<string, string>();
+        await Promise.all(
+            candidates.map(async p => {
+                const pids = await this.deps.paneProcesses(p.pane_id).catch(() => [] as number[]);
+                const id = claudeSessionByPids(pids, live);
+                if (id) byPid.set(p.pane_id, id);
+            })
+        );
+        for (const p of candidates) {
+            const id = byPid.get(p.pane_id);
+            if (id && id !== p.agent_session?.value) give(p.pane_id, id);
+        }
+        // By folder: a guess, so only for panes with no session at all, and
+        // only where the session can't be anyone else's.
+        const view = panes.map(p => {
+            const id = byPid.get(p.pane_id);
+            return id ? { ...p, agent_session: { value: id } } : p;
+        });
+        for (const f of claudeSessionsByFolder(view, live)) {
+            if (this.named.get(f.paneId) !== f.sessionId) give(f.paneId, f.sessionId);
+        }
+        return out;
+    }
 }

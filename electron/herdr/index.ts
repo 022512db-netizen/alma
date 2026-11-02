@@ -18,7 +18,7 @@ import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } fr
 import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
 import { isCoreId } from './core-snapshot';
 import { HerdrCoreSource, isCoreCall } from './core-source';
-import { claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
+import { ClaudeSessionFinder, claudeConfigDirs } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { PiSessionFinder } from './pi-session';
 import { paneFilePath } from './files';
@@ -39,6 +39,7 @@ import {
     settleBackgroundSubagents,
     findClaudeTranscript,
     claudeProcessConfigDirs,
+    claudeProcessConfigDirsAsync,
     findCodexTranscript,
     findPiTranscript,
     type HerdrChatItem,
@@ -221,8 +222,20 @@ class HerdrService {
     readonly mutes: HerdrMutes;
     readonly activity: HerdrLiveActivity;
     private codexSessions = new CodexSessionFinder();
-    /** Claude sessions this run told herdr about, by pane: each is said once. */
-    private namedClaude = new Map<string, string>();
+    private claudeSessions = new ClaudeSessionFinder({
+        configDirs: () => this.claudeConfigDirs(),
+        paneProcesses: async paneId => {
+            const r = (await this.client.call('pane.process_info', { pane_id: paneId }, 2_000)) as {
+                process_info?: { foreground_processes?: { pid?: unknown }[] };
+            };
+            return (r?.process_info?.foreground_processes ?? []).map(p => Number(p.pid)).filter(pid => Number.isInteger(pid) && pid > 0);
+        },
+        transcriptExists: (id, cwd, dirs) => findClaudeTranscript(id, cwd, os.homedir(), dirs) !== null,
+    });
+    /** The panes of the last snapshot, for the Claude finder's next look. */
+    private claudePanes: PaneSession[] = [];
+    private claudeLook: { running: boolean; again: boolean; timer: NodeJS.Timeout | null } = { running: false, again: false, timer: null };
+    private claudeDirsCache: { at: number; dirs: string[] } | null = null;
     private piSessions = new PiSessionFinder();
     private namedPi = new Map<string, string>();
     private phoneSeenFile: string;
@@ -314,16 +327,51 @@ class HerdrService {
         }
     }
 
-    /** Tells herdr the sessions of Claude panes its hook left unnamed (see claude-session.ts). */
+    /** Tells herdr the sessions of Claude panes its hook left unnamed or named wrong (see claude-session.ts). */
     private nameClaudeSessions(snapshot: unknown): void {
-        const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => !isCoreId(p.pane_id));
-        if (!panes.some(p => p.agent === 'claude' && !p.agent_session?.value)) return;
-        for (const { paneId, sessionId } of claudeSessionsByFolder(panes, liveClaudeSessions(os.homedir()))) {
-            if (this.namedClaude.get(paneId) === sessionId) continue;
-            this.namedClaude.set(paneId, sessionId);
-            const params = { pane_id: paneId, source: 'herdr:claude', agent: 'claude', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
-            this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s Claude session failed: ${err}`));
+        this.claudePanes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => !isCoreId(p.pane_id));
+        void this.lookForClaudeSessions();
+    }
+
+    private async lookForClaudeSessions(): Promise<void> {
+        const look = this.claudeLook;
+        if (look.running) {
+            look.again = true;
+            return;
         }
+        if (look.timer) clearTimeout(look.timer);
+        look.timer = null;
+        if (!this.claudePanes.some(p => p.agent === 'claude')) return;
+        look.running = true;
+        try {
+            for (const { paneId, sessionId } of await this.claudeSessions.find(this.claudePanes)) {
+                const params = { pane_id: paneId, source: 'herdr:claude', agent: 'claude', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
+                this.client
+                    .call('pane.report_agent_session', params, 2_000)
+                    .catch(err => console.warn(`[herdr] naming ${paneId}'s Claude session failed: ${err}`));
+            }
+        } catch (err) {
+            console.warn(`[herdr] looking for Claude sessions failed: ${err}`);
+        } finally {
+            look.running = false;
+        }
+        if (look.again) {
+            look.again = false;
+            void this.lookForClaudeSessions();
+            return;
+        }
+        // A /clear changes no snapshot field the hub compares: look again now and then.
+        look.timer = setTimeout(() => void this.lookForClaudeSessions(), 10_000);
+        look.timer.unref?.();
+    }
+
+    /** Claude's config folders, with those of running Claudes looked up at most every half minute. */
+    private async claudeConfigDirs(): Promise<string[]> {
+        const now = Date.now();
+        if (!this.claudeDirsCache || now - this.claudeDirsCache.at > 30_000) {
+            this.claudeDirsCache = { at: now, dirs: claudeConfigDirs(os.homedir(), await claudeProcessConfigDirsAsync().catch(() => [])) };
+        }
+        return this.claudeDirsCache.dirs;
     }
 
     /** Tells herdr the sessions of pi panes without herdr's pi extension (see pi-session.ts). */
