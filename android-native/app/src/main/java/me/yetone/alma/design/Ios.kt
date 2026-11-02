@@ -461,7 +461,12 @@ fun NavCircleButton(symbol: String, contentDescription: String? = null, tint: Co
     Box(
         Modifier.size(44.dp).floatingChrome(CircleShape).pressable(enabled) { onClick() },
         contentAlignment = Alignment.Center,
-    ) { Sym(symbol, toolbarSymbolSize(symbol), if (enabled) tint else Sys.tertiaryLabel, contentDescription = contentDescription) }
+    ) {
+        // Over glass iOS lifts the label: the dark back chevron reads
+        // (241,244,249) where body text is (220,223,228).
+        val ink = if (!enabled) Sys.tertiaryLabel else if (LocalDark.current && tint == Theme.Text.primary) Color(0xFFF1F4F9) else tint
+        Sym(if (symbol == "chevron.left") "chevron.left.toolbar" else symbol, toolbarSymbolSize(symbol), ink, contentDescription = contentDescription)
+    }
 }
 
 /** A text toolbar button in a glass capsule ("Done", "Cancel"). */

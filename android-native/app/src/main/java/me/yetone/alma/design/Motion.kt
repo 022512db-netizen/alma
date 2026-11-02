@@ -151,6 +151,10 @@ data class SheetGlass(
     /** Light, medium detent: the flat glass chrome. (238,240,242) over a
      *  grouped sheet; (231,231,231) over a floating [.medium, .large] card. */
     val lightChrome: Color = Color(0xFFEEF0F2),
+    /** Large detent over a page with nothing scrolling under the bar (the
+     *  file error page): iOS draws plain content glass there, measured
+     *  (30,33,38) over (39,43,51) with a full 1pt (59,66,77) rim. */
+    val still: Boolean = false,
 )
 val LocalSheetGlass = androidx.compose.runtime.compositionLocalOf<SheetGlass?> { null }
 
@@ -170,6 +174,9 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     val lightSheet = if (!dark && tint == null && state == null) LocalSheetGlass.current else null
     if (lightSheet != null && lightSheet.medium) return@composed this.clip(shape).background(lightSheet.lightChrome)
     val sheet = if (dark && tint == null && state == null) LocalSheetGlass.current else null
+    if (sheet != null && sheet.still && !sheet.flat) {
+        return@composed this.clip(shape).background(Color(0xFF1E2126)).border(1.dp, Color(0xFF3B424D), shape)
+    }
     if (sheet != null) {
         val fill = if (sheet.flat) Color(0xFF1F2125) else androidx.compose.ui.graphics.lerp(sheet.background, Color(0xFF303744), 0.28f)
         return@composed this.clip(shape).background(fill).then(

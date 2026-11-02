@@ -227,6 +227,7 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
                 }
             }
         },
+        still = error != null && content == null && image == null && document == null,
     ) {
         Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
             val c = content

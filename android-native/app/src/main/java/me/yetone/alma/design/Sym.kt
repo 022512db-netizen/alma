@@ -43,6 +43,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "square.and.pencil" -> SymIcons.SquarePen
     "chevron.right" -> SymIcons.ChevronRight
     "chevron.left" -> SymIcons.ChevronLeft
+    "chevron.left.toolbar" -> SymIcons.ChevronLeftBold
     "chevron.down" -> SymIcons.ChevronDown
     "chevron.up" -> SymIcons.ChevronUp
     "chevron.left.forwardslash.chevron.right" -> SymIcons.CodeXml

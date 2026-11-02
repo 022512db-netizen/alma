@@ -66,6 +66,7 @@ import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.ListSeparator
 import me.yetone.alma.design.LocalNav
+import me.yetone.alma.design.LocalSheetGlass
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.NavBar
 import me.yetone.alma.design.NavCircleButton
@@ -235,15 +236,20 @@ private fun WorkspaceRoot(
 internal fun WorkspacePage(
     title: String,
     trailing: @Composable RowScope.() -> Unit = {},
+    /** Nothing scrolls under the bar (an error or empty state). */
+    still: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val nav = LocalNav.current
     Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
-        NavBar(
-            title = { NavTitle(title) },
-            leading = { if (nav != null) NavCircleButton("chevron.left", "Back") { nav.pop() } },
-            trailing = trailing,
-        )
+        val glass = LocalSheetGlass.current
+        androidx.compose.runtime.CompositionLocalProvider(LocalSheetGlass provides if (still) glass?.copy(still = true) else glass) {
+            NavBar(
+                title = { NavTitle(title) },
+                leading = { if (nav != null) NavCircleButton("chevron.left", "Back") { nav.pop() } },
+                trailing = trailing,
+            )
+        }
         content()
     }
 }

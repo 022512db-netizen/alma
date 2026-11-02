@@ -110,7 +110,13 @@ internal object SymIcons {
     val FileText: ImageVector by lazy { icon("file-text") { s("M6 22A2 2 0 0 1 4 20L4 4A2 2 0 0 1 6 2L14 2A2.4 2.4 0 0 1 15.704 2.706L19.292 6.294A2.4 2.4 0 0 1 20 8L20 20A2 2 0 0 1 18 22ZM14 2L14 7A1 1 0 0 0 15 8L20 8M10 9L8 9M16 13L8 13M16 17L8 17") } }
     val FileImage: ImageVector by lazy { icon("file-image") { s("M6 22A2 2 0 0 1 4 20L4 4A2 2 0 0 1 6 2L14 2A2.4 2.4 0 0 1 15.704 2.706L19.292 6.294A2.4 2.4 0 0 1 20 8L20 20A2 2 0 0 1 18 22ZM14 2L14 7A1 1 0 0 0 15 8L20 8M8 12A2 2 0 1 0 12 12A2 2 0 1 0 8 12ZM20 17L18.704 15.704A2.41 2.41 0 0 0 15.296 15.704L9 22") } }
     val FileArchive: ImageVector by lazy { icon("file-archive") { s("M13.659 22L18 22A2 2 0 0 0 20 20L20 8A2.4 2.4 0 0 0 19.294 6.294L15.706 2.706A2.4 2.4 0 0 0 14 2L6 2A2 2 0 0 0 4 4L4 15.5M14 2L14 7A1 1 0 0 0 15 8L20 8M8 12L8 11M8 18L8 16M8 7L8 6M6 20A2 2 0 1 0 10 20A2 2 0 1 0 6 20Z") } }
-    val FileQuestion: ImageVector by lazy { icon("file-question-mark") { s("M6 22A2 2 0 0 1 4 20L4 4A2 2 0 0 1 6 2L14 2A2.4 2.4 0 0 1 15.704 2.706L19.292 6.294A2.4 2.4 0 0 1 20 8L20 20A2 2 0 0 1 18 22ZM12 17L12.01 17M9.1 9A3 3 0 0 1 14.92 10C14.92 12 11.92 13 11.92 13") } }
+    // SF doc.questionmark: a plain rounded page (no folded corner), a "?"
+    // over two text lines. Traced from the iOS 26 render.
+    val FileQuestion: ImageVector by lazy { icon("doc-questionmark") { s("M7.7 2.76L16.3 2.76A2.62 2.62 0 0 1 18.93 5.38L18.93 18.62A2.62 2.62 0 0 1 16.3 21.24L7.7 21.24A2.62 2.62 0 0 1 5.07 18.62L5.07 5.38A2.62 2.62 0 0 1 7.7 2.76ZM10.32 7.49A1.68 1.68 0 0 1 13.68 7.49C13.68 8.64 12 8.85 12 10M12 11.74L12 11.74M8.75 14.31L15.25 14.31M8.75 17.04L11.58 17.04") } }
+    /** The toolbar back chevron: iOS draws it a weight heavier than body glyphs. */
+    val ChevronLeftBold: ImageVector by lazy {
+        icon("chevron-left-bold") { addPath(addPathNodes("M15 18L9 12L15 6"), stroke = Ink, strokeLineWidth = 1.75f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
+    }
     val Delete: ImageVector by lazy { icon("delete") { s("M10 5A2 2 0 0 0 8.656 5.519L2.328 11.259A1 1 0 0 0 2.328 12.74L8.656 18.481A2 2 0 0 0 10 19L20 19A2 2 0 0 0 22 17L22 7A2 2 0 0 0 20 5ZM12 9L18 15M18 9L12 15") } }
     val ArrowUpDown: ImageVector by lazy { icon("arrow-up-down") { s("M21 16L17 20L13 16M17 20L17 4M3 8L7 4L11 8M7 4L7 20") } }
     val ArrowUp: ImageVector by lazy { icon("arrow-up") { s("M5 12L12 5L19 12M12 19L12 5") } }
