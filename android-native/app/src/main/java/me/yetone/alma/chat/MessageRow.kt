@@ -895,15 +895,8 @@ fun MessagePreview(text: String, user: Boolean) {
     var tall by remember { mutableStateOf(false) }
     Box(
         Modifier
-            .layout { m, c ->
-                val p = m.measure(c.copy(maxHeight = Constraints.Infinity))
-                val cap = maxHeight.roundToPx()
-                tall = p.height > cap
-                val h = min(p.height, cap)
-                layout(p.width, h) { p.place(0, 0) }
-            }
-            .clipToBounds()
-            .background(fill)
+            // Outside `.layout`, so it sees the capped height: inside, it drew the
+            // fade at the bottom of the full message, where the clip hid it.
             .drawWithContent {
                 drawContent()
                 // Only a message past the cap fades out, saying there is more.
@@ -915,7 +908,16 @@ fun MessagePreview(text: String, user: Boolean) {
                         size = androidx.compose.ui.geometry.Size(size.width, fade),
                     )
                 }
-            },
+            }
+            .layout { m, c ->
+                val p = m.measure(c.copy(maxHeight = Constraints.Infinity))
+                val cap = maxHeight.roundToPx()
+                tall = p.height > cap
+                val h = min(p.height, cap)
+                layout(p.width, h) { p.place(0, 0) }
+            }
+            .clipToBounds()
+            .background(fill),
     ) {
         if (user) {
             // A short message keeps its bubble width; a long one wraps.

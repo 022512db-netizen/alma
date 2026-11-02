@@ -234,6 +234,9 @@ val LocalMarkdownSelectable = androidx.compose.runtime.staticCompositionLocalOf 
 fun MarkdownText(text: String, streaming: Boolean = false) {
     val selectable = LocalMarkdownSelectable.current
     val blocks = MarkdownSplitter.split(text)
+    // MarkdownUI draws with its own default `.primary` (UIKit label: pure black /
+    // white), not the app's foregroundStyle — measured (0,0,0) light, (255,255,255) dark.
+    CompositionLocalProvider(LocalContentColor provides Sys.label) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block ->
             androidx.compose.runtime.key(block.id) {
@@ -246,6 +249,7 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
                 }
             }
         }
+    }
     }
 }
 
@@ -422,7 +426,10 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
     while (n != null) {
         when (n) {
             is org.commonmark.node.Text -> append(n.literal)
-            is Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = 0.9.em, background = codeBg, letterSpacing = 0.em)) { append(n.literal) }
+            // The Swift `.markdownTextStyle(\.code)` asks for 0.9em on a muted fill, but only
+            // the monospaced variant lands: iOS draws inline code full size, unfilled
+            // (`libsqlite3` measured 10.15pt per glyph at 17pt, no background).
+            is Code -> withStyle(SpanStyle(fontFamily = Mono, letterSpacing = 0.em)) { append(n.literal) }
             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(n, accent, codeBg, hosts) }
             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(n, accent, codeBg, hosts) }
             is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(n, accent, codeBg, hosts) }
