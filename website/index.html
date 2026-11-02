@@ -1308,7 +1308,7 @@
                     </p>
                     <div class="hero-buttons">
                         <a href="#download" class="btn btn-primary"><span aria-hidden="true">↓</span><span id="hero-download-label">Download for macOS</span></a>
-                        <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" target="_blank" rel="noopener"
+                        <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
                             ><span data-i18n="hero.beta">Join the iPhone beta</span><span aria-hidden="true">↗</span></a
                         >
                     </div>
@@ -1759,6 +1759,7 @@
                 'hero.title': '最好用的 <em>herdr</em> 图形客户端，桌面和口袋里都有。',
                 'hero.sub': 'Alma 是 Mac、Windows、Linux 和 iPhone 上的 herdr 图形客户端。每个 Claude Code、Codex 和 pi Agent 都是一段干净的对话，等你的排最前，点一下就能回复。还有所有 AI 模型，以及真正属于你的记忆。',
                 'hero.beta': '加入 iPhone 公测',
+                'hero.android': '下载 Android 版',
                 'hero.note': 'herdr 客户端支持 macOS、Windows、Linux 和 iPhone · 支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 及任何兼容 API',
                 'agents.eyebrow': 'herdr 图形客户端',
                 'agents.title': '你的编程 Agent，<em>读起来就像对话。</em>',
@@ -1842,6 +1843,15 @@
                 en: { toggle: '中文', toggleLabel: '切换到中文', theme: 'Toggle dark mode' },
                 zh: { toggle: 'EN', toggleLabel: 'Switch to English', theme: '切换深色模式' },
             };
+            // On an Android phone the mobile button is the APK, not the iPhone beta.
+            // Swapped before EN is collected so the new label translates too.
+            if (/Android/i.test(navigator.userAgent || '')) {
+                const mobile = document.getElementById('hero-mobile');
+                mobile.href = 'https://github.com/yetone/alma-releases/releases/download/android-v1.66/Alma-1.66.apk';
+                mobile.removeAttribute('target');
+                mobile.removeAttribute('rel');
+                mobile.innerHTML = '<span aria-hidden="true">↓</span><span data-i18n="hero.android">Download for Android</span>';
+            }
             const EN = {};
             document.querySelectorAll('[data-i18n]').forEach(el => {
                 EN[el.dataset.i18n] = el.innerHTML;
