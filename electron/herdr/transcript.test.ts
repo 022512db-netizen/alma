@@ -302,6 +302,12 @@ describe('agentSettings', () => {
         expect(transcript.agentSettings()).toEqual({ model: 'claude-opus-5-5', effort: 'high' });
     });
 
+    it('is the effort the latest reply ran on, unless an /effort came after it', () => {
+        const ran = (effort: string) => JSON.stringify({ type: 'assistant', effort, message: { model: 'claude-opus-5-5', content: [] } });
+        expect(writeTranscript(ran('high'), ran('medium')).transcript.agentSettings().effort).toBe('medium');
+        expect(writeTranscript(ran('medium'), stdout('Set effort level to Max')).transcript.agentSettings().effort).toBe('max');
+    });
+
     it('takes a /model made since the last reply', () => {
         const { transcript } = writeTranscript(reply('claude-opus-5-5'), stdout('Set model to `Fable 5.1` and saved as your default for new sessions'), reply('<synthetic>'));
         expect(transcript.agentSettings()).toEqual({ model: 'Fable 5.1', effort: null });

@@ -728,8 +728,8 @@ const RE_SET_EFFORT = /<local-command-stdout>Set effort level to ([A-Za-z]+)/;
 
 /**
  * Walks the lines from the newest: the latest main-chain reply names the
- * model unless a `/model` came after it, and the latest `/effort` names the
- * effort. Only lines that can hold either are parsed.
+ * model and effort it ran on, unless a `/model` or `/effort` came after it.
+ * Only lines that can hold either are parsed.
  */
 export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
     let model: string | null = null;
@@ -740,7 +740,7 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
         const line = buf.subarray(start, end).toString('utf8');
         end = start > 0 ? start - 1 : 0;
         if (!line.includes('<local-command-stdout>') && !line.includes('"type":"assistant"')) continue;
-        let e: { type?: string; isSidechain?: boolean; message?: { model?: unknown; content?: unknown } };
+        let e: { type?: string; isSidechain?: boolean; effort?: unknown; message?: { model?: unknown; content?: unknown } };
         try {
             e = JSON.parse(line);
         } catch {
@@ -750,6 +750,7 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
         if (e.type === 'assistant') {
             const m = e.message?.model;
             if (model === null && typeof m === 'string' && m && !m.startsWith('<')) model = m;
+            if (effort === null && typeof e.effort === 'string' && e.effort) effort = e.effort.toLowerCase();
         } else if (e.type === 'user' && typeof e.message?.content === 'string') {
             const text = e.message.content;
             if (model === null) {

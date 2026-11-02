@@ -1712,13 +1712,13 @@ private struct AgentComposer: View {
     /// Claude has taken the command.
     private func settingsMenu(_ settings: HerdrAgentSettings) -> some View {
         Menu {
-            Section(["Model", settings.modelName].compactMap { $0 }.joined(separator: " · ")) {
+            Section("Model") {
                 ForEach(HerdrAgentSettings.models, id: \.alias) { m in
                     Button {
                         pick("/model \(m.alias)")
                         chat?.assume(model: m.name)
                     } label: {
-                        if settings.family == m.alias { Label(m.name, systemImage: "checkmark") } else { Text(m.name) }
+                        if settings.family == m.alias { Label(settings.modelName ?? m.name, systemImage: "checkmark") } else { Text(m.name) }
                     }
                 }
             }
