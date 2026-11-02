@@ -119,23 +119,28 @@ class NetworkWatch {
     }
 
     private fun publish() {
-        val s = NetworkSnapshot.of(network, caps, props, lanUnderVpn())
+        val lan = lanUnderVpn()
+        var s = NetworkSnapshot.of(network, caps, props, lan != null)
+        // Under a VPN the probe and the direct socket go out on the Wi-Fi
+        // itself, as iOS's requiredInterfaceType does: through the VPN a
+        // proxy app sends 192.168.x.x to its server, or nowhere.
+        if (lan != null && s.local) s = NetworkSnapshot(true, s.key, lan)
         val changed = current != s || current?.network != s.network
         current = s
         if (changed) handler?.invoke(s)
     }
 
-    /** A VPN is the default network and a Wi-Fi or Ethernet network is up under it. */
-    private fun lanUnderVpn(): Boolean {
-        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return false
+    /** The Wi-Fi or Ethernet network up under a VPN that is the default network. */
+    private fun lanUnderVpn(): Network? {
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return null
         @Suppress("DEPRECATION")
         return runCatching {
-            cm.allNetworks.any { n ->
-                val c = cm.getNetworkCapabilities(n) ?: return@any false
+            cm.allNetworks.firstOrNull { n ->
+                val c = cm.getNetworkCapabilities(n) ?: return@firstOrNull false
                 !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                     (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
             }
-        }.getOrDefault(false)
+        }.getOrNull()
     }
 
     fun onChange(h: (NetworkSnapshot) -> Unit) {

@@ -134,6 +134,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         const val LAN_PROBE_TIMEOUT = 700L
         const val LAN_HANDSHAKE_TIMEOUT = 3_000L
         const val LAN_UPGRADE_INTERVAL = 60_000L
+        /** The first looks for the Mac nearby come sooner than the interval. */
+        val LAN_UPGRADE_DELAYS = listOf(10_000L, 20_000L, 30_000L)
+        /** How long a switch waits for a moment with nothing in flight. */
+        const val LAN_SWITCH_WAIT = 15_000L
         const val LAN_FAILURE_MEMORY = 180_000L
         const val ROUTE_SWITCH_WINDOW = 8_000L
         const val ROUTE_SWITCH_REASON = "Switching connection route"
@@ -467,17 +471,14 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private suspend fun afterReady(e: Int) {
         refreshLanCandidates()
         if (epoch != e || route != TunnelRoute.Relay) return
-        for (i in 0 until 5) {
-            if (isIdle) break
-            delay(1000)
-            if (epoch != e) return
-        }
         tryDirect("ready")
         if (epoch != e || route != TunnelRoute.Relay) return
         lanUpgrade?.cancel()
         lanUpgrade = scope.launch {
+            var round = 0
             while (isActive) {
-                delay(LAN_UPGRADE_INTERVAL)
+                delay(LAN_UPGRADE_DELAYS.getOrElse(round) { LAN_UPGRADE_INTERVAL })
+                round += 1
                 if (epoch != e) return@launch
                 tryDirect("periodic")
             }
@@ -506,10 +507,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         val net = network.current ?: return
         if (!net.local) return
         val candidates = LanCandidateStore.load(code) ?: return
-        if (!isIdle) {
-            Log.relay.debug("direct check ($trigger) skipped: requests in flight")
-            return
-        }
+        // Probed and dialled whatever the tunnel is doing; only the switch
+        // itself waits for a quiet moment (a busy page polls all the time,
+        // and skipping on any request in flight never found one).
         tryingDirect = true
         try {
             val myEpoch = epoch
@@ -530,8 +530,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 return
             }
             lanFailures.remove(net.key)
-            if (epoch != myEpoch || state != TunnelState.Ready || route != TunnelRoute.Relay || !isIdle) {
-                Log.relay.info("direct check ($trigger): reachable via $host, but the tunnel got busy; staying on the relay")
+            if (!waitForSwitchWindow(myEpoch)) {
+                Log.relay.info("direct check ($trigger): reachable via $host, but the tunnel stayed busy; staying on the relay for now")
                 l.ws.cancel()
                 return
             }
@@ -541,6 +541,18 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             install(l)
         } finally {
             tryingDirect = false
+        }
+    }
+
+    /** Waits up to [LAN_SWITCH_WAIT] for [isIdle]; false if the tunnel
+     *  stayed busy or stopped being the relay meanwhile. */
+    private suspend fun waitForSwitchWindow(myEpoch: Int): Boolean {
+        val deadline = now() + LAN_SWITCH_WAIT
+        while (true) {
+            if (epoch != myEpoch || state != TunnelState.Ready || route != TunnelRoute.Relay) return false
+            if (isIdle) return true
+            if (now() >= deadline) return false
+            delay(200)
         }
     }
 
