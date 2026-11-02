@@ -16,6 +16,11 @@
 
 package me.yetone.alma.artifacts
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.WindowInsets
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -46,7 +51,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
@@ -232,7 +236,10 @@ fun TerminalSessionView(session: TerminalSessionInfo, api: AlmaApi) {
         // (imePadding): the grid stops above it, so the rows being typed into
         // are the rows on screen. With line input the bar rides the keyboard,
         // and the host simply ends above the bar.
-        Column(Modifier.fillMaxSize().imePadding()) {
+        // Like the SwiftUI view, the grid stops at the bottom safe area (the
+        // home indicator strip stays the page colour), not under it.
+        val bottom = WindowInsets.ime.union(WindowInsets.navigationBars)
+        Column(Modifier.fillMaxSize().windowInsetsPadding(bottom)) {
             TerminalHost(session, api, state, lineMode, Modifier.weight(1f).fillMaxWidth())
             if (lineMode) TerminalLineBar(state)
         }
@@ -242,7 +249,7 @@ fun TerminalSessionView(session: TerminalSessionInfo, api: AlmaApi) {
             visible = state.note != null,
             enter = fadeIn(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
             exit = fadeOut(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
-            modifier = Modifier.imePadding(),
+            modifier = Modifier.windowInsetsPadding(bottom),
         ) {
             T(
                 shown, IosFont.footnote, Theme.Text.secondary,
@@ -824,6 +831,9 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
 
     override fun onDraw(canvas: Canvas) {
         val bg = 0xff000000.toInt() or scheme.background
+        // Compose hosts views in an unclipped container: drawColor alone
+        // painted the grid colour over the whole window, header included.
+        canvas.clipRect(0, 0, width, height)
         canvas.drawColor(bg)
         canvas.save()
         canvas.translate(inset - scrollXPx, inset - max(0f, scrollYPx))

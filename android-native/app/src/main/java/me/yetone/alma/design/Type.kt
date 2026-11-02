@@ -83,7 +83,8 @@ object IosFont {
 
     /** Theme `Font.message` / `Font.code`. */
     val message = body
-    val code = sysFont(16, mono = true)
+    // SF Mono 16 sets lines 19.33pt apart (measured: 11 source lines over 580px at 3x).
+    val code = sysFont(16, mono = true).copy(lineHeight = 19.33.sp)
 }
 
 fun TextStyle.weight(w: FontWeight) = copy(fontWeight = w)

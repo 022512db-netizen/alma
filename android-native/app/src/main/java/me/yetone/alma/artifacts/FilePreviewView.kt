@@ -96,6 +96,8 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.markdown.Highlighter
 import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.markdown.expandTabs
+import me.yetone.alma.markdown.fitLines
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.Haptics
 import java.io.File
@@ -344,7 +346,9 @@ fun SourceView(text: String, language: String, truncated: Boolean = false) {
                     ),
                 ) {
                     items(rows, key = { it.id }) { row ->
-                        Row {
+                        // Each row is one line: clamp it to the code line height, which
+                        // Compose won't shrink below JetBrains Mono's taller natural extent.
+                        Row(Modifier.fitLines(font.lineHeight)) {
                             Text(
                                 row.number?.toString() ?: "", Modifier.width(gutter),
                                 color = Sys.tertiaryLabel, style = font, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
@@ -372,7 +376,8 @@ private class SourceRow(val id: Int, val number: Int?, val text: AnnotatedString
 private const val wrapColumn = 160
 
 private fun buildSourceRows(text: String, language: String, dark: Boolean): Pair<List<SourceRow>, Int> {
-    val attr = if (text.length > 40_000) AnnotatedString(text) else Highlighter.attributed(text, language, dark)
+    val expanded = expandTabs(text)
+    val attr = if (expanded.length > 40_000) AnnotatedString(expanded) else Highlighter.attributed(expanded, language, dark)
     val rows = ArrayList<SourceRow>()
     var widest = 0
     var number = 0

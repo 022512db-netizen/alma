@@ -64,7 +64,12 @@ fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, on
                         .clickable(remember { MutableInteractionSource() }, null) { if (i != index) onSelect(o) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    T(label(o), IosFont.footnote.copy(fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Medium), Sys.label, maxLines = 1)
+                    // UISegmentedControl insets each title ~4.5pt and truncates past it:
+                    // the workspace "Changes · 8" reads "Changes…" in a fifth of a phone.
+                    T(
+                        label(o), IosFont.footnote.copy(fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Medium), Sys.label,
+                        Modifier.padding(horizontal = 4.5.dp), maxLines = 1,
+                    )
                 }
             }
         }

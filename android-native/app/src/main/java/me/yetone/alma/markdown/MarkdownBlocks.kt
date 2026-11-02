@@ -274,7 +274,7 @@ private fun Modifier.trimLineSpacing(): Modifier = fitLines(paragraphStyle.lineH
  * SwiftUI keeps SF's line height for every script. Clamp the box to whole
  * lines of [lineHeight] less [trim] at each end, centred, never growing it.
  */
-private fun Modifier.fitLines(lineHeight: TextUnit, trim: Dp = 0.dp): Modifier = this.layout { measurable, constraints ->
+internal fun Modifier.fitLines(lineHeight: TextUnit, trim: Dp = 0.dp): Modifier = this.layout { measurable, constraints ->
     val p = measurable.measure(constraints)
     val lh = lineHeight.toPx()
     val lines = kotlin.math.floor(p.height / lh + 0.3f).toInt().coerceAtLeast(1)
@@ -623,13 +623,39 @@ private fun parseFence(source: String): Pair<String, String> {
 
 @Composable
 fun HighlightedCode(code: String, language: String, streaming: Boolean) {
+    val fit = Modifier.fitLines(IosFont.code.lineHeight)
     if (streaming || code.length > 20_000) {
-        Text(code, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
+        Text(expandTabs(code), fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
     } else {
         val dark = LocalDark.current
-        val s = remember(code, language, dark) { Highlighter.attributed(code, language, dark) }
-        Text(s, style = IosFont.code, softWrap = false)
+        val s = remember(code, language, dark) { Highlighter.attributed(expandTabs(code), language, dark) }
+        Text(s, fit, style = IosFont.code, softWrap = false)
     }
+}
+
+/**
+ * UIKit text puts a tab stop every 28pt; Android's layout steps tabs by 20px,
+ * so an indented line barely moved. Spell each tab as the spaces that reach
+ * the same 28pt stop at the 9.6pt advance of 16pt SF Mono / JetBrains Mono.
+ */
+fun expandTabs(text: String): String {
+    if ('\t' !in text) return text
+    val sb = StringBuilder(text.length + 16)
+    var col = 0
+    for (ch in text) {
+        when (ch) {
+            '\t' -> {
+                val x = col * 9.6f
+                val stop = (kotlin.math.floor(x / 28f) + 1) * 28f
+                val n = kotlin.math.round((stop - x) / 9.6f).toInt().coerceAtLeast(1)
+                repeat(n) { sb.append(' ') }
+                col += n
+            }
+            '\n' -> { sb.append(ch); col = 0 }
+            else -> { sb.append(ch); col++ }
+        }
+    }
+    return sb.toString()
 }
 
 /**
@@ -927,7 +953,10 @@ object Highlighter {
                     val next = code.getOrNull(m.range.last + 1)
                     val nextNonSpace = code.drop(m.range.last + 1).trimStart(' ', '\t').firstOrNull()
                     val scope = when {
-                        (fam == Family.Yaml || fam == Family.Toml) && (nextNonSpace == ':' || nextNonSpace == '=') -> Scope.Attr
+                        fam == Family.Yaml && (nextNonSpace == ':' || nextNonSpace == '=') -> Scope.Attr
+                        // hljs `ini`: a key is what precedes `=`; a value only colours
+                        // literals, numbers and strings (`url = git@github.com:…` stays plain).
+                        fam == Family.Toml -> if (nextNonSpace == '=') Scope.Attr else if (w in literals) Scope.Literal else null
                         fam == Family.Css && nextNonSpace == ':' -> Scope.Attr
                         fam == Family.Css -> null
                         w in literals -> Scope.Literal
