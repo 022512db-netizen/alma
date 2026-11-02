@@ -43,6 +43,20 @@ export const IMPLAUSIBLE_WINDOW = 4_000_000;
 const store = new Map<string, ObservedLimit>();
 let storePath: string | null = null;
 
+export type ReportedWindow = {
+    /** The context window the agent itself says this model has. */
+    window: number;
+    updatedAt: number;
+};
+
+/**
+ * Windows reported at runtime by the agent that runs the model (an ACP agent's
+ * `usage_update.size`), keyed `providerId:modelId`. Kept apart from rejections:
+ * a rejection bounds the window from above, a report states it.
+ */
+const reportedStore = new Map<string, ReportedWindow>();
+let reportedStorePath: string | null = null;
+
 export function initContextLimits(userDataPath: string): void {
     storePath = path.join(userDataPath, 'context-limits.json');
     try {
@@ -53,6 +67,40 @@ export function initContextLimits(userDataPath: string): void {
     } catch {
         // No file yet, or unreadable — an empty store is correct either way.
     }
+    reportedStorePath = path.join(userDataPath, 'reported-context-windows.json');
+    try {
+        const raw = fs.readFileSync(reportedStorePath, 'utf8');
+        for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, ReportedWindow>)) {
+            if (v && isPlausibleWindow(v.window)) reportedStore.set(k, v);
+        }
+    } catch {
+        // Same as above: nothing learned yet.
+    }
+}
+
+function isPlausibleWindow(window: unknown): window is number {
+    return typeof window === 'number' && Number.isFinite(window) && window >= 1000 && window <= IMPLAUSIBLE_WINDOW;
+}
+
+/**
+ * Record the window an agent reported for a model. The latest report wins — a
+ * user who changes the model's configuration changes what the agent reports.
+ */
+export function recordReportedContextWindow(modelKey: string, window: number): void {
+    if (!modelKey || !isPlausibleWindow(window)) return;
+    const rounded = Math.floor(window);
+    if (reportedStore.get(modelKey)?.window === rounded) return;
+    reportedStore.set(modelKey, { window: rounded, updatedAt: Date.now() });
+    if (!reportedStorePath) return;
+    try {
+        fs.writeFileSync(reportedStorePath, JSON.stringify(Object.fromEntries(reportedStore), null, 2));
+    } catch {
+        // Best-effort: the next turn reports it again.
+    }
+}
+
+export function getReportedContextWindow(modelKey: string): number | undefined {
+    return reportedStore.get(modelKey)?.window;
 }
 
 function persist(): void {
@@ -156,4 +204,6 @@ export function effectiveContextWindow(modelKey: string, declared: number | unde
 export function __resetContextLimits(): void {
     store.clear();
     storePath = null;
+    reportedStore.clear();
+    reportedStorePath = null;
 }

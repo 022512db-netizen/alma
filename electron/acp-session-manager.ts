@@ -6,6 +6,8 @@
  */
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { acpContextWindowKey, reportedWindowFromSessionUpdate } from './acp-context-window';
+import { recordReportedContextWindow } from './contextLimits';
 import { disposeAcpProvider } from './acp-dispose';
 import {
     buildElicitationResponseContent,
@@ -179,6 +181,8 @@ interface ACPSession {
     config: ACPSessionConfig;
     availableCommands: ACPAvailableCommand[];
     handlerSetUp: boolean;
+    /** Alma's id of the model this session is running, for keying what the agent reports about it. */
+    currentModelId?: string;
 }
 
 /**
@@ -338,6 +342,13 @@ class ACPSessionManager {
                                 this.acpAsyncLaunches.clear();
                             }
                             this.acpAsyncLaunches.add(toolCallId);
+                        }
+                        // The agent's own measure of the model's context window (Claude Code's
+                        // modelUsage.contextWindow, forwarded on the end-of-turn usage_update).
+                        // The catalog cannot know a custom/gateway model's window; this can.
+                        const reportedWindow = reportedWindowFromSessionUpdate(params?.update);
+                        if (reportedWindow !== null && session.currentModelId) {
+                            recordReportedContextWindow(acpContextWindowKey(providerId, session.currentModelId), reportedWindow);
                         }
                     } catch {
                         /* capture must never break the notification flow */
@@ -975,6 +986,12 @@ class ACPSessionManager {
     /**
      * Get session for accessing provider instance
      */
+    /** Remember which Alma model id a session is running (see ACPSession.currentModelId). */
+    setSessionModel(threadId: string, providerId: string, modelId: string): void {
+        const session = this.sessions.get(this.getSessionKey(threadId, providerId));
+        if (session) session.currentModelId = modelId;
+    }
+
     getSession(threadId: string, providerId: string): ACPSession | undefined {
         const sessionKey = this.getSessionKey(threadId, providerId);
         return this.sessions.get(sessionKey);

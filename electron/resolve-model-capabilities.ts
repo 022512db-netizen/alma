@@ -24,8 +24,9 @@
  *   outside the small set of files that genuinely have no provider context.
  */
 
+import { isClaudeCodeAcp, resolveAcpContextWindow } from './acp-context-window';
 import { databaseService } from './database-sqlite';
-import { getModelById } from './database-schema';
+import { getModelById, type StoredProviderModel } from './database-schema';
 import { providerRegistry } from './plugins/providerRegistry';
 import {
     getModelCapabilities,
@@ -104,6 +105,32 @@ export function composePluginModelCapabilities(
     return { autoDetected, effective, overrides };
 }
 
+type AcpProviderFields = { type?: string | null; acpCommand?: string | null; acpArgs?: string[] | null };
+
+/**
+ * An ACP agent knows its model's window better than the catalog does (see
+ * acp-context-window.ts): use what it reported, then its configuration, and
+ * never override the user's own Context Window setting.
+ */
+function withAcpContextWindow(
+    provider: AcpProviderFields | null | undefined,
+    providerId: string,
+    modelId: string,
+    storedModel: StoredProviderModel | undefined,
+    capabilities: ModelCapabilities
+): ModelCapabilities {
+    if (provider?.type?.trim().toLowerCase() !== 'acp') return capabilities;
+    const contextWindow = resolveAcpContextWindow({
+        providerId,
+        modelId,
+        description: storedModel?.description,
+        isClaudeCode: isClaudeCodeAcp(provider.acpCommand, provider.acpArgs),
+        declared: capabilities.contextWindow,
+        userOverride: storedModel?.capabilityOverrides?.contextWindow,
+    });
+    return contextWindow && contextWindow !== capabilities.contextWindow ? { ...capabilities, contextWindow } : capabilities;
+}
+
 /**
  * Resolve the EFFECTIVE capabilities of a model, honoring user overrides.
  *
@@ -134,11 +161,12 @@ export async function resolveModelCapabilities(providerId: string, modelId: stri
     const storedAuto = storedModel?.capabilities;
     const hasStoredAuto = storedAuto && Object.keys(storedAuto).length > 0;
 
-    return getModelCapabilitiesWithOverrides(modelId, provider?.type, {
+    const capabilities = await getModelCapabilitiesWithOverrides(modelId, provider?.type, {
         userCapabilities: storedModel?.capabilityOverrides,
         forApiResponse,
         autoCapabilities: hasStoredAuto ? storedAuto : undefined,
     });
+    return withAcpContextWindow(provider, providerId, modelId, storedModel, capabilities);
 }
 
 /**
@@ -160,11 +188,12 @@ export function resolveModelCapabilitiesSync(providerId: string, modelId: string
     const storedAuto = storedModel?.capabilities;
     const hasStoredAuto = storedAuto && Object.keys(storedAuto).length > 0;
 
-    return getModelCapabilitiesWithOverridesSync(modelId, provider?.type, {
+    const capabilities = getModelCapabilitiesWithOverridesSync(modelId, provider?.type, {
         userCapabilities: storedModel?.capabilityOverrides,
         forApiResponse,
         autoCapabilities: hasStoredAuto ? storedAuto : undefined,
     });
+    return withAcpContextWindow(provider, providerId, modelId, storedModel, capabilities);
 }
 
 /**

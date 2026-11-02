@@ -1,0 +1,130 @@
+/**
+ * The context window of a model that Alma runs through an ACP agent.
+ *
+ * Reported from Discord: a Claude Code user had a model configured with a 265K
+ * window, and Alma measured the gauge and auto-compaction against 128K. ACP
+ * model entries carry only an id, a name and a description, so Alma looked the
+ * id up in the public catalog; a gateway/custom model is not in it, and
+ * `effectiveContextWindow` fell back to 128K. (The same lookup also gave
+ * `opus[1m]` the base model's 200K.)
+ *
+ * The agent does know the real window. Claude Code computes it from its own
+ * configuration (CLAUDE_CODE_MAX_CONTEXT_TOKENS, `[1m]`, its model table) and
+ * returns it per model in every `result` (`modelUsage[].contextWindow`); the
+ * Claude ACP agent forwards that as `usage_update.size`. So the order is:
+ *
+ *   1. the user's Context Window override in Model Options;
+ *   2. what the agent reported for this provider + model on a finished turn;
+ *   3. a long-context marker (`opus[1m]`, "with 1M context") → 1M;
+ *   4. the catalog;
+ *   5. for Claude Code, the window the user configured for Claude Code
+ *      (CLAUDE_CODE_MAX_CONTEXT_TOKENS in the environment or the `env` block of
+ *      its user settings.json) — Claude Code itself only applies that to models
+ *      it does not recognise, which is exactly when the catalog has nothing;
+ *   6. nothing — the caller's default applies.
+ *
+ * Step 5 covers the first turn of a new model, before the agent has reported.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { getReportedContextWindow, IMPLAUSIBLE_WINDOW } from './contextLimits';
+
+export const LONG_CONTEXT_WINDOW = 1_000_000;
+
+/** Claude Code variables that set a window, in the order Claude Code prefers them. */
+const CLAUDE_CODE_WINDOW_ENV = ['CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'] as const;
+
+export function acpContextWindowKey(providerId: string, modelId: string): string {
+    return `${providerId}:${modelId}`;
+}
+
+/** Is this ACP provider the Claude Code agent? */
+export function isClaudeCodeAcp(acpCommand: string | null | undefined, acpArgs?: readonly string[] | null): boolean {
+    if (acpCommand === 'claude-code-acp') return true;
+    const spawn = [acpCommand ?? '', ...(acpArgs ?? [])].join(' ');
+    return /claude-(?:code|agent)-acp|acp-extension-claude/i.test(spawn);
+}
+
+/** `opus[1m]`, `claude-opus-4-6-1m`, "Opus 4.8 with 1M context" — the agent's own 1M signals. */
+export function hasLongContextMarker(modelId: string, description?: string): boolean {
+    return [modelId, description].some(text => typeof text === 'string' && /\b1m\b/i.test(text));
+}
+
+/**
+ * The window in an ACP `usage_update`, but only from the end-of-turn update.
+ * That one carries `cost` and its `size` comes from Claude Code's `modelUsage`;
+ * the mid-stream updates can still be the agent's 200K placeholder.
+ */
+export function reportedWindowFromSessionUpdate(update: unknown): number | null {
+    if (!update || typeof update !== 'object') return null;
+    const u = update as { sessionUpdate?: unknown; size?: unknown; cost?: unknown };
+    if (u.sessionUpdate !== 'usage_update') return null;
+    if (u.cost === undefined || u.cost === null) return null;
+    const size = u.size;
+    if (typeof size !== 'number' || !Number.isFinite(size) || size < 1000 || size > IMPLAUSIBLE_WINDOW) return null;
+    return Math.floor(size);
+}
+
+function parseWindow(value: unknown): number | undefined {
+    const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim().replace(/_/g, '')) : NaN;
+    return Number.isFinite(n) && n >= 1000 && n <= IMPLAUSIBLE_WINDOW ? Math.floor(n) : undefined;
+}
+
+let settingsCache: { file: string; mtimeMs: number; env: Record<string, unknown> } | null = null;
+
+function readClaudeSettingsEnv(file: string): Record<string, unknown> {
+    try {
+        const { mtimeMs } = fs.statSync(file);
+        if (settingsCache && settingsCache.file === file && settingsCache.mtimeMs === mtimeMs) return settingsCache.env;
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { env?: unknown };
+        const env = parsed && typeof parsed.env === 'object' && parsed.env !== null ? (parsed.env as Record<string, unknown>) : {};
+        settingsCache = { file, mtimeMs, env };
+        return env;
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * The window the user configured for Claude Code: the process environment
+ * first (Claude Code gives it precedence), then the `env` block of the user
+ * settings.json (`$CLAUDE_CONFIG_DIR` or `~/.claude`). Only window variables
+ * are read; nothing else in the file is touched.
+ */
+export function claudeCodeConfiguredContextWindow(env: NodeJS.ProcessEnv = process.env, homeDir: string = os.homedir()): number | undefined {
+    const configDir = env.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDir, '.claude');
+    const settingsEnv = readClaudeSettingsEnv(path.join(configDir, 'settings.json'));
+    for (const name of CLAUDE_CODE_WINDOW_ENV) {
+        const window = parseWindow(env[name]) ?? parseWindow(settingsEnv[name]);
+        if (window !== undefined) return window;
+    }
+    return undefined;
+}
+
+export interface AcpContextWindowInput {
+    providerId: string;
+    modelId: string;
+    description?: string;
+    isClaudeCode: boolean;
+    /** What the capability lookup produced (stored discovery caps / catalog). */
+    declared?: number;
+    /** The user's Context Window override, if set. */
+    userOverride?: number;
+}
+
+export function resolveAcpContextWindow(input: AcpContextWindowInput): number | undefined {
+    if (input.userOverride && input.userOverride > 0) return input.userOverride;
+    const reported = getReportedContextWindow(acpContextWindowKey(input.providerId, input.modelId));
+    if (reported) return reported;
+    if (input.isClaudeCode && hasLongContextMarker(input.modelId, input.description)) return LONG_CONTEXT_WINDOW;
+    if (input.declared && input.declared > 0) return input.declared;
+    if (input.isClaudeCode) return claudeCodeConfiguredContextWindow();
+    return undefined;
+}
+
+/** Test seam. */
+export function __resetAcpContextWindowCache(): void {
+    settingsCache = null;
+}

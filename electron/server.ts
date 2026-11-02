@@ -10873,6 +10873,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
+                // Key the agent's reported context window (usage_update.size) to the model the
+                // gauge and compactor look up — Alma's id, before display-name normalization.
+                acpSessionManager.setSessionModel(options.threadId, provider.id, modelId);
 
                 // Clean up other ACP sessions for this thread to free resources
                 await acpSessionManager.cleanupOtherProvidersForThread(options.threadId, provider.id);
