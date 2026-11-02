@@ -756,6 +756,10 @@ fun IosSheet(
     medium: Boolean = false,
     /** `[.medium, .large]`: pass with a state that keeps its partial detent. */
     twoDetents: Boolean = false,
+    /** A page with no background of its own (a ScrollView) shows the sheet's
+     *  glass itself, lighter than a List's fill: measured (62,64,67) dark,
+     *  (245,245,245) light. */
+    clearGlass: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // `.presentationDetents([.medium, …])` floats: measured on iOS 26, 8pt
@@ -780,7 +784,7 @@ fun IosSheet(
     // Floating, the card is glass over the dimmed page: measured on iOS 26
     // (235,235,236) light, (35,36,38) dark; docked it is the sheet's own colour.
     val cardFill by animateColorAsState(
-        if (floating) (if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)) else background, label = "sheet-fill",
+        if (floating) (if (clearGlass) (if (dark) Color(0xFF3E4043) else Color(0xFFF5F5F5)) else if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)) else background, label = "sheet-fill",
     )
     // M3 rests a partial sheet with half its height showing; iOS's medium
     // card is 51.6% of the screen, 8pt off the bottom. `partialTop` is where

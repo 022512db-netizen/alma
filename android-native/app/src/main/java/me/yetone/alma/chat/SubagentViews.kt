@@ -362,7 +362,7 @@ private fun SubagentResultSection(text: String) {
 /** One subagent, from tapping its Task row. */
 @Composable
 fun SubagentSheet(part: Part, threadId: String, onDismiss: () -> Unit) {
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true) {
+    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, clearGlass = true) {
         NavBar(
             title = { NavTitle(subagentTitle(part)) },
             trailing = { NavTextButton("Done") { onDismiss() } },
@@ -383,7 +383,7 @@ fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
         kotlinx.coroutines.delay(2000)
         if (me.yetone.alma.support.DevFlags.subagents == "detail" && path == null) path = (thread?.subagentCalls ?: emptyList()).lastOrNull()?.id
     }
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = groupedBackground) {
+    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = groupedBackground, clearGlass = path != null) {
         androidx.activity.compose.BackHandler(enabled = path != null) { path = null }
         AnimatedContent(
             path,
