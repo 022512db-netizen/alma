@@ -19,6 +19,7 @@ import {
 } from '@/services/teamApiClient';
 import { PersonAvatar, PresenceDot } from '@/components/team/TeamAvatar';
 import { SavePersonButton } from '@/components/team/SavePersonButton';
+import { AgentModelSelector } from '@/components/settings/AgentModelSelector';
 import { cn } from '@/lib/utils';
 
 interface TeamSettingsProps {
@@ -34,7 +35,7 @@ interface TeamSettingsProps {
  * settings row only stores the host's enabled/port/name. Day-to-day use
  * happens on the Team page — this is where the organizer manages the team.
  */
-export function TeamSettings(_props: TeamSettingsProps) {
+export function TeamSettings({ settings, onUpdate }: TeamSettingsProps) {
     const { t } = useI18n();
     const { data: status, mutate } = useSWR<TeamStatus>('team-status', () => teamApiClient.getStatus(), {
         revalidateOnFocus: false,
@@ -244,6 +245,8 @@ export function TeamSettings(_props: TeamSettingsProps) {
                     </Section>
                 )}
                 {isMember && <MembersSection status={status} busy={busy} run={run} organizer={false} />}
+
+                <DefaultModelSection settings={settings} onUpdate={onUpdate} />
             </Card>
         </div>
     );
@@ -357,6 +360,27 @@ function CopyLine({ value, copied, onCopy, label, className }: { value: string; 
 }
 
 // ---------------------------------------------------------------- sections
+
+/**
+ * `chat.defaultModel` — the model a team-channel @alma answer and a background
+ * resume use when the thread has none (electron/automated-turn-model.ts).
+ * Automatic clears it, leaving the recent-models fallback.
+ */
+function DefaultModelSection({ settings, onUpdate }: TeamSettingsProps) {
+    const { t } = useI18n();
+    return (
+        <Section title={t('team.settings.defaultModel')}>
+            <div className="max-w-md">
+                <AgentModelSelector
+                    value={settings.chat?.defaultModel || undefined}
+                    placeholder={t('team.settings.defaultModelAutomatic')}
+                    onChange={value => onUpdate({ chat: { ...settings.chat, defaultModel: value ?? '' } })}
+                />
+            </div>
+            <p className="mt-2 text-left text-xs text-muted-foreground">{t('team.settings.defaultModelHint')}</p>
+        </Section>
+    );
+}
 
 /**
  * Whether people outside the LAN can reach this host. Same community sign-in
