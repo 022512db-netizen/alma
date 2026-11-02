@@ -136,7 +136,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "flag" -> SymIcons.Flag
     "list.bullet.indent" -> SymIcons.List
     "powerplug" -> SymIcons.Plug
-    "brain" -> SymIcons.Brain
+    "brain" -> BrainSymbol.Brain
     "checklist" -> SymIcons.ListChecks
     "shippingbox" -> SymIcons.Package
     "envelope" -> SymIcons.Mail
