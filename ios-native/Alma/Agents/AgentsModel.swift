@@ -469,7 +469,9 @@ final class AgentsModel {
         var c = URLComponents()
         c.path = "/api/herdr/upload"
         if let name { c.queryItems = [URLQueryItem(name: "name", value: name)] }
-        let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": mimeType], body: data)
+        // A named file is bytes to the computer: sent as application/json, say,
+        // the server's JSON parser would take it before the upload saw it.
+        let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": name == nil ? mimeType : "application/octet-stream"], body: data)
         guard r.isOK, let path = r.json?["path"]?.string else {
             // An older Alma on the Mac takes images only.
             if r.status == 415, name != nil { throw AgentError(message: "Update Alma on your computer to send files.") }
@@ -495,7 +497,7 @@ final class AgentsModel {
                 URLQueryItem(name: "name", value: name), URLQueryItem(name: "upload", value: id),
                 URLQueryItem(name: "offset", value: String(offset)),
             ] + (done ? [URLQueryItem(name: "done", value: "1")] : [])
-            let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": mimeType], body: data.subdata(in: offset..<end))
+            let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": "application/octet-stream"], body: data.subdata(in: offset..<end))
             guard r.isOK else {
                 if r.status == 415 { throw AgentError(message: "Update Alma on your computer to send files.") }
                 throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
