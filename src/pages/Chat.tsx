@@ -93,6 +93,7 @@ import { ephemeralMentionAtom, mentionArmedAtom, mentionTabsAtom } from '@/atoms
 import { reconcileMentionTabs, tabsAfterSend } from '@/lib/mentionInspector';
 import { shouldCollapseComposer } from '@/lib/composerCollapse';
 import { cn } from '@/lib/utils';
+import { CHAT_COMPOSER_INSET, CHAT_PANE_INSET } from '@/lib/chatColumn';
 import type { BuiltInCommand } from '@/components/PromptsPicker';
 import { materializeDraft, tokensInDraft, type ComposerReferenceToken } from '@/lib/references/core';
 import type { ReferencePickerConfig } from '@/components/ChatComposer';
@@ -3281,7 +3282,7 @@ export function Chat({
     const focusBox = focusComposerBox(focusWindowWidth, mainSidebarCollapsed, mainSidebarWidth, focusComposerCollapsed && !focusPulse.current);
 
     return (
-        <div ref={paneRef} className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
+        <div ref={paneRef} className={cn('relative flex h-full min-w-0 flex-col pt-0', CHAT_PANE_INSET)}>
             {/* The messages are where a dragged thread splits the pane; the
                 composer under them is where it becomes an `@` mention, so the
                 split's edge bands are measured against the messages alone —
@@ -3465,7 +3466,8 @@ export function Chat({
                     ref={setInputContainer}
                     onBlur={artifactFocusMode && !focusComposerCollapsed ? handleFocusComposerBlur : undefined}
                     className={cn(
-                        'relative w-full transition-opacity ease-out pr-2.5',
+                        'relative w-full transition-opacity ease-out',
+                        CHAT_COMPOSER_INSET,
                         // Focus mode: the preview owns the content area, so the
                         // composer stops being a column footer and floats over the
                         // page's bottom edge — reachable without giving the preview

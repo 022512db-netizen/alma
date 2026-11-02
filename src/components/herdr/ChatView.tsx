@@ -6,6 +6,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ArrowDown, Loader2, MessageSquareDashed, RotateCw, SquareTerminal } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
+import { CHAT_COMPOSER_INSET, CHAT_PANE_INSET, CHAT_ROW_GUTTER } from '@/lib/chatColumn';
+import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks/useI18n';
 import { AnnotateContext, type LightboxAnnotation } from '@/lib/herdr/annotate';
 import { useChat } from '@/lib/herdr/hooks';
@@ -271,7 +273,9 @@ export function ChatView({
         <AnnotateContext.Provider value={annotate}>
             <MotionConfig reducedMotion="user">
                 {/* The lightbox pages through the images inside (ChatItems' openInLightbox). */}
-                <div data-herdr-chat="" className="flex min-h-0 flex-1 flex-col">
+                {/* Same geometry as an Alma chat (lib/chatColumn): the conversation
+                    and the composer fill the pane instead of a centered column. */}
+                <div data-herdr-chat="" className={cn('flex min-h-0 flex-1 flex-col', CHAT_PANE_INSET)}>
                     <div className="relative flex min-h-0 flex-1 flex-col">
                         <div
                             ref={scroller}
@@ -284,7 +288,7 @@ export function ChatView({
                             }}
                             className="min-h-0 flex-1 overflow-y-auto"
                         >
-                            <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[18px] px-6 pt-6 pb-6">
+                            <div className={cn('flex w-full flex-col gap-[18px] pt-6 pb-6', CHAT_ROW_GUTTER)}>
                                 {state?.hasOlder && (
                                     <button
                                         type="button"
@@ -340,7 +344,7 @@ export function ChatView({
                         </AnimatePresence>
                     </div>
 
-                    <div className="mx-auto flex w-full max-w-[880px] flex-col px-6 pb-[18px]">
+                    <div className={cn('flex w-full flex-col', CHAT_COMPOSER_INSET)}>
                         {/* The bar above the composer opens room for itself and rises into it,
                         and one bar handing over to another crossfades in place. */}
                         <AnimatePresence initial={false}>

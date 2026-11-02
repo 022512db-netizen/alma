@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { cn } from '@/lib/utils';
+import { CHAT_ROW_GUTTER } from '@/lib/chatColumn';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
 import { MessageTimeBoundary } from './MessageTimeBoundary';
@@ -892,7 +893,7 @@ export const VirtualizedMessageList = memo(
                     // breathing room from the sidebar divider and the rail. The
                     // inset lives on each row so the scrollbar stays at the edge.
                     return (
-                        <div data-message-id={message.id} className="pb-2 pl-6 pr-[39px]">
+                        <div data-message-id={message.id} className={cn('pb-2', CHAT_ROW_GUTTER)}>
                             <MessageTimeBoundary message={message} previous={messages[index - 1]} />
                             <MessageRenderBoundary message={message}>
                                 <ChatMessageCard
@@ -975,7 +976,7 @@ export const VirtualizedMessageList = memo(
                 [isFollowingGeneratedContent]
             );
 
-            const Footer = useCallback(() => (footerContent ? <div className="pb-2 pl-6 pr-[39px]">{footerContent}</div> : null), [footerContent]);
+            const Footer = useCallback(() => (footerContent ? <div className={cn('pb-2', CHAT_ROW_GUTTER)}>{footerContent}</div> : null), [footerContent]);
 
             if (messages.length === 0) {
                 return footerContent ? <div className={className}>{footerContent}</div> : null;
