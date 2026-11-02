@@ -31,6 +31,8 @@ export interface HerdrChatTool {
     done: boolean;
     /** A subagent launched in the background: its call returned at once, and it runs until its meta file says it finished. */
     background?: boolean;
+    /** When a background job's call was made: with the notice's time, how long it ran. */
+    started_at?: string;
 }
 
 export interface HerdrChatImage {
@@ -611,48 +613,67 @@ export class HerdrTranscript {
         const taskId = /<task-id>\s*([A-Za-z0-9_-]{1,64})\s*<\/task-id>/.exec(raw)?.[1];
         const outputFile = /<output-file>\s*([^<\n]+?)\s*<\/output-file>/.exec(raw)?.[1];
         const inline = /<result>([\s\S]*?)<\/result>/.exec(raw)?.[1];
-        const call = taskId ? this.backgroundCall(taskId) : null;
-        let result = outputFile ? readOutputTail(unescapeXml(outputFile)) : '';
-        if (!result && inline) result = unescapeXml(inline).trim();
+        const knownUse = /<tool-use-id>\s*([A-Za-z0-9_-]{1,128})\s*<\/tool-use-id>/.exec(raw)?.[1];
+        const call = taskId ? this.backgroundCall(taskId, knownUse) : null;
+        // A subagent's notification carries its final report inline, and
+        // its output file is its own JSONL transcript, never shown raw.
+        let result = inline ? unescapeXml(inline).trim() : '';
+        if (!result && outputFile) result = readOutputTail(unescapeXml(outputFile));
         if (!call && !result) return null;
         const input: Record<string, unknown> = {};
         const command = call?.input.command;
         if (typeof command === 'string') input.command = truncate(command, 4000);
+        for (const k of ['description', 'prompt'] as const) {
+            const v = call?.input[k];
+            if (typeof command !== 'string' && typeof v === 'string') input[k] = truncate(v, 4000);
+        }
         return {
             id: taskId ?? '',
             name: typeof command === 'string' ? 'Bash' : (call?.name ?? 'Bash'),
             input: Object.keys(input).length ? input : undefined,
             result: truncate(result, 6000) || undefined,
             done: true,
+            started_at: call?.time,
         };
     }
 
     /** The tool call whose result said it started background job `taskId`. */
-    private backgroundCall(taskId: string): { name: string; input: Record<string, unknown> } | null {
+    private backgroundCall(taskId: string, knownUse?: string): { name: string; input: Record<string, unknown>; time?: string } | null {
         const key = `${this.path}\0${taskId}`;
         if (backgroundCalls.has(key)) return backgroundCalls.get(key) ?? null;
-        let found: { name: string; input: Record<string, unknown> } | null = null;
+        let found: { name: string; input: Record<string, unknown>; time?: string } | null = null;
         try {
             const buf = fs.readFileSync(this.path);
-            let at = buf.indexOf(`with ID: ${taskId}`);
-            if (at < 0) at = buf.indexOf(`(task ${taskId}`);
-            if (at >= 0) {
-                const start = buf.lastIndexOf(NEWLINE, at) + 1;
-                const end = buf.indexOf(NEWLINE, at);
-                const line = JSON.parse(buf.subarray(start, end < 0 ? buf.length : end).toString('utf8'));
-                const blocks: ContentBlock[] = Array.isArray(line?.message?.content) ? line.message.content : [];
-                const useId = blocks.find(b => b?.type === 'tool_result')?.tool_use_id;
-                if (useId) {
-                    const callAt = buf.lastIndexOf(`"id":"${useId}"`, start);
-                    if (callAt >= 0) {
-                        const cs = buf.lastIndexOf(NEWLINE, callAt) + 1;
-                        const ce = buf.indexOf(NEWLINE, callAt);
-                        const callLine = JSON.parse(buf.subarray(cs, ce < 0 ? buf.length : ce).toString('utf8'));
-                        const use = (Array.isArray(callLine?.message?.content) ? (callLine.message.content as ContentBlock[]) : []).find(
-                            b => b?.type === 'tool_use' && b.id === useId
-                        );
-                        if (use) found = { name: use.name ?? '', input: use.input ?? {} };
-                    }
+            // Newer notifications name the call that started the job; older
+            // ones only its id, found in that call's result.
+            let useId = knownUse;
+            let start = buf.length;
+            if (!useId) {
+                let at = buf.indexOf(`with ID: ${taskId}`);
+                if (at < 0) at = buf.indexOf(`(task ${taskId}`);
+                if (at >= 0) {
+                    start = buf.lastIndexOf(NEWLINE, at) + 1;
+                    const end = buf.indexOf(NEWLINE, at);
+                    const line = JSON.parse(buf.subarray(start, end < 0 ? buf.length : end).toString('utf8'));
+                    const blocks: ContentBlock[] = Array.isArray(line?.message?.content) ? line.message.content : [];
+                    useId = blocks.find(b => b?.type === 'tool_result')?.tool_use_id;
+                }
+            }
+            if (useId) {
+                const callAt = buf.lastIndexOf(`"id":"${useId}"`, start);
+                if (callAt >= 0) {
+                    const cs = buf.lastIndexOf(NEWLINE, callAt) + 1;
+                    const ce = buf.indexOf(NEWLINE, callAt);
+                    const callLine = JSON.parse(buf.subarray(cs, ce < 0 ? buf.length : ce).toString('utf8'));
+                    const use = (Array.isArray(callLine?.message?.content) ? (callLine.message.content as ContentBlock[]) : []).find(
+                        b => b?.type === 'tool_use' && b.id === useId
+                    );
+                    if (use)
+                        found = {
+                            name: use.name ?? '',
+                            input: use.input ?? {},
+                            time: typeof callLine?.timestamp === 'string' ? callLine.timestamp : undefined,
+                        };
                 }
             }
         } catch {
@@ -856,7 +877,7 @@ function unescapeXml(text: string): string {
 }
 
 /** Background jobs' starting calls, by session file and job ID: looking one up reads the whole file. */
-const backgroundCalls = new Map<string, { name: string; input: Record<string, unknown> } | null>();
+const backgroundCalls = new Map<string, { name: string; input: Record<string, unknown>; time?: string } | null>();
 
 /** The last part of a background job's output file, if it is still there. */
 function readOutputTail(file: string): string {
@@ -865,6 +886,9 @@ function readOutputTail(file: string): string {
     try {
         fd = fs.openSync(file, 'r');
         const size = fs.fstatSync(fd).size;
+        const head = Buffer.alloc(Math.min(size, 2));
+        fs.readSync(fd, head, 0, head.length, 0);
+        if (head.toString() === '{"') return lastAssistantText(fd, size);
         const len = Math.min(size, 8000);
         const buf = Buffer.alloc(len);
         fs.readSync(fd, buf, 0, len, size - len);
@@ -877,6 +901,31 @@ function readOutputTail(file: string): string {
     } finally {
         if (fd !== null) fs.closeSync(fd);
     }
+}
+
+/** A subagent's output file is its JSONL transcript: its last words. */
+function lastAssistantText(fd: number, size: number): string {
+    const len = Math.min(size, 512 * 1024);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    const lines = buf.toString('utf8').split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i].trim();
+        if (!line.startsWith('{') || !line.includes('"assistant"')) continue;
+        try {
+            const rec = JSON.parse(line) as { type?: string; message?: { content?: unknown } };
+            if (rec.type !== 'assistant' || !Array.isArray(rec.message?.content)) continue;
+            const text = (rec.message.content as { type?: string; text?: string }[])
+                .filter(b => b.type === 'text' && typeof b.text === 'string')
+                .map(b => b.text)
+                .join('\n')
+                .trim();
+            if (text) return text;
+        } catch {
+            // A line cut by the read window, or not JSON.
+        }
+    }
+    return '';
 }
 
 const RE_TASK_SUMMARY = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summary>/;

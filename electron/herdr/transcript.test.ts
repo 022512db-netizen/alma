@@ -295,10 +295,16 @@ describe('background subagents', () => {
 describe('agentSettings', () => {
     const reply = (model: string, sidechain = false) =>
         JSON.stringify({ type: 'assistant', isSidechain: sidechain, message: { model, content: [{ type: 'text', text: 'ok' }] } });
-    const stdout = (text: string) => JSON.stringify({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${text}</local-command-stdout>` } });
+    const stdout = (text: string) =>
+        JSON.stringify({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${text}</local-command-stdout>` } });
 
     it('is the latest reply, and the latest /effort', () => {
-        const { transcript } = writeTranscript(stdout('Set effort level to High: deeper reasoning'), reply('claude-sonnet-5-5'), reply('claude-opus-5-5'), reply('claude-haiku-5-5', true));
+        const { transcript } = writeTranscript(
+            stdout('Set effort level to High: deeper reasoning'),
+            reply('claude-sonnet-5-5'),
+            reply('claude-opus-5-5'),
+            reply('claude-haiku-5-5', true)
+        );
         expect(transcript.agentSettings()).toEqual({ model: 'claude-opus-5-5', effort: 'high' });
     });
 
@@ -309,7 +315,11 @@ describe('agentSettings', () => {
     });
 
     it('takes a /model made since the last reply', () => {
-        const { transcript } = writeTranscript(reply('claude-opus-5-5'), stdout('Set model to `Fable 5.1` and saved as your default for new sessions'), reply('<synthetic>'));
+        const { transcript } = writeTranscript(
+            reply('claude-opus-5-5'),
+            stdout('Set model to `Fable 5.1` and saved as your default for new sessions'),
+            reply('<synthetic>')
+        );
         expect(transcript.agentSettings()).toEqual({ model: 'Fable 5.1', effort: null });
     });
 
@@ -331,8 +341,24 @@ describe('task notifications', () => {
         fs.writeFileSync(out, 'building\n\x1b[32mok\x1b[0m\n');
         const note = `<task-notification>\n<task-id>b1x</task-id>\n<output-file>${out}</output-file>\n<status>completed</status>\n<summary>Background command "Build it" completed (exit code 0)</summary>\n</task-notification>`;
         const { transcript } = writeTranscript(
-            JSON.stringify({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'make all', run_in_background: true } }] } }),
-            JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'Command running in background with ID: b1x. Output is being written to: x' }] } }),
+            JSON.stringify({
+                type: 'assistant',
+                uuid: 'a1',
+                message: {
+                    role: 'assistant',
+                    content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'make all', run_in_background: true } }],
+                },
+            }),
+            JSON.stringify({
+                type: 'user',
+                uuid: 'u1',
+                message: {
+                    role: 'user',
+                    content: [
+                        { type: 'tool_result', tool_use_id: 'tu1', content: 'Command running in background with ID: b1x. Output is being written to: x' },
+                    ],
+                },
+            }),
             JSON.stringify({ type: 'user', uuid: 'u2', message: { role: 'user', content: note } })
         );
         const item = transcript.readBefore(-1, 100).items.find(i => i.id === 'u2');
@@ -341,8 +367,61 @@ describe('task notifications', () => {
         expect(item?.tool?.result).toBe('building\nok');
     });
 
+    it('opens a subagent to its prompt and final report, not its raw JSONL transcript', () => {
+        const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-task-')), 'a9.output');
+        dirs.push(path.dirname(out));
+        fs.writeFileSync(out, JSON.stringify({ type: 'attachment', attachment: { type: 'hook_success' } }) + '\n');
+        const note = `<task-notification>\n<task-id>a9</task-id>\n<tool-use-id>tu9</tool-use-id>\n<output-file>${out}</output-file>\n<status>completed</status>\n<summary>Agent "Align widths" finished</summary>\n<result>Pushed a2472887 &amp; done.</result>\n</task-notification>`;
+        const { transcript } = writeTranscript(
+            JSON.stringify({
+                type: 'assistant',
+                uuid: 'a1',
+                timestamp: '2026-11-02T10:00:00.000Z',
+                message: {
+                    role: 'assistant',
+                    content: [
+                        {
+                            type: 'tool_use',
+                            id: 'tu9',
+                            name: 'Agent',
+                            input: { description: 'Align widths', prompt: 'Make them match', run_in_background: true },
+                        },
+                    ],
+                },
+            }),
+            JSON.stringify({
+                type: 'user',
+                uuid: 'u1',
+                message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu9', content: 'Async agent launched' }] },
+            }),
+            JSON.stringify({ type: 'user', uuid: 'u2', timestamp: '2026-11-02T10:04:32.000Z', message: { role: 'user', content: note } })
+        );
+        const item = transcript.readBefore(-1, 100).items.find(i => i.id === 'u2');
+        expect(item?.tool?.name).toBe('Agent');
+        expect(item?.tool?.input).toEqual({ description: 'Align widths', prompt: 'Make them match' });
+        expect(item?.tool?.result).toBe('Pushed a2472887 & done.');
+        expect(item?.tool?.started_at).toBe('2026-11-02T10:00:00.000Z');
+    });
+
+    it("reads a subagent's last words from its JSONL output when the notice has none", () => {
+        const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-task-')), 'a8.output');
+        dirs.push(path.dirname(out));
+        fs.writeFileSync(
+            out,
+            [
+                JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'working' }] } }),
+                JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'All done.' }] } }),
+                JSON.stringify({ type: 'attachment', attachment: { type: 'hook_success' } }),
+            ].join('\n') + '\n'
+        );
+        const note = `<task-notification>\n<task-id>a8</task-id>\n<output-file>${out}</output-file>\n<summary>Agent "x" finished</summary>\n</task-notification>`;
+        const { transcript } = writeTranscript(JSON.stringify({ type: 'user', uuid: 'u2', message: { role: 'user', content: note } }));
+        expect(transcript.readBefore(-1, 100).items.find(i => i.id === 'u2')?.tool?.result).toBe('All done.');
+    });
+
     it('shows the summary unescaped', () => {
-        const raw = '<task-notification>\n<task-id>b1</task-id>\n<summary>Background command "a 2&gt;&amp;1 &amp;&amp; echo &lt;ok&gt;" completed (exit code 0)</summary>\n</task-notification>';
+        const raw =
+            '<task-notification>\n<task-id>b1</task-id>\n<summary>Background command "a 2&gt;&amp;1 &amp;&amp; echo &lt;ok&gt;" completed (exit code 0)</summary>\n</task-notification>';
         expect(userItem('n1', undefined, raw, [])?.text).toBe('Background command "a 2>&1 && echo <ok>" completed (exit code 0)');
     });
 });

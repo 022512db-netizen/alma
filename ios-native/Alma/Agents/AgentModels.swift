@@ -218,6 +218,8 @@ struct HerdrToolCall: Hashable, Sendable {
     var resultImages: [HerdrImage]
     var isError: Bool
     var done: Bool
+    /// A background job's start, so its card can say how long it ran.
+    var startedAt: Date?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string, let name = j["name"]?.string else { return nil }
@@ -229,6 +231,9 @@ struct HerdrToolCall: Hashable, Sendable {
         resultImages = (j["result_images"]?.array ?? []).compactMap(HerdrImage.init)
         isError = j["is_error"]?.bool ?? false
         done = j["done"]?.bool ?? false
+        startedAt = j["started_at"]?.string.flatMap {
+            (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0)) ?? (try? Date.ISO8601FormatStyle().parse($0))
+        }
     }
 
     func string(_ key: String) -> String? { input[key]?.string }

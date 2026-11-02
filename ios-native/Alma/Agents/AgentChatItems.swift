@@ -442,9 +442,14 @@ private struct BackgroundEventCard: View {
                     Text(status.label).foregroundStyle(event.outcome == .failed ? status.tint : Theme.Text.secondary)
                     Text("·")
                     Text(event.sourceName)
-                    if let time {
+                    // An icon says which a bare "4:32" is: how long the job
+                    // ran (timer) or when it ended (clock).
+                    if let ran {
                         Text("·")
-                        Text(time.formatted(date: .omitted, time: .shortened))
+                        Label(ran, systemImage: "timer").labelStyle(.metaIcon)
+                    } else if let time {
+                        Text("·")
+                        Label(time.formatted(date: .omitted, time: .shortened), systemImage: "clock").labelStyle(.metaIcon)
                     }
                 }
                 .font(.caption)
@@ -461,6 +466,13 @@ private struct BackgroundEventCard: View {
         }
     }
 
+    /// "4m 32s": from the call that started the job to its notice.
+    private var ran: String? {
+        guard let start = job?.startedAt, let time, time > start else { return nil }
+        let seconds = Int(time.timeIntervalSince(start).rounded())
+        return Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2))
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         VStack(alignment: .leading, spacing: 12) {
@@ -473,8 +485,14 @@ private struct BackgroundEventCard: View {
             }
             .buttonStyle(.plain)
             if open, let job, hasDetail {
-                ToolDetail(tool: job)
-                    .transition(.opacity)
+                Group {
+                    if job.string("command") == nil, job.string("prompt") != nil || event.source == .agent {
+                        AgentJobDetail(job: job)
+                    } else {
+                        ToolDetail(tool: job)
+                    }
+                }
+                .transition(.opacity)
             }
         }
         .padding(.leading, 12)
@@ -847,14 +865,19 @@ private struct ToolDetail: View {
                 Text(path).font(.caption.monospaced()).foregroundStyle(Theme.Text.secondary).textSelection(.enabled)
             }
             if let result = tool.result, !result.isEmpty, tool.name != "TodoWrite" {
-                ScrollView(.vertical) {
-                    Text(result)
-                        .font(.terminalFace(size: 12))
-                        .foregroundStyle(tool.isError ? Theme.Text.destructive : Theme.Text.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                let text = Text(result)
+                    .font(.terminalFace(size: 12))
+                    .foregroundStyle(tool.isError ? Theme.Text.destructive : Theme.Text.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Short output takes its own height; a ScrollView alone
+                // would always take the whole 260pt and leave a gap.
+                ViewThatFits(in: .vertical) {
+                    text.fixedSize(horizontal: false, vertical: true)
+                    ScrollView(.vertical) { text }.frame(height: 260)
                 }
                 .frame(maxHeight: 260)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -919,5 +942,51 @@ private struct TodoList: View {
                 }
             }
         }
+    }
+}
+
+/// A small leading icon on a caption line, tight to its text.
+private struct MetaIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
+private extension LabelStyle where Self == MetaIconLabelStyle {
+    static var metaIcon: MetaIconLabelStyle { MetaIconLabelStyle() }
+}
+
+/// A subagent's card, opened: what it was asked, then its report as the
+/// message it is — rendered Markdown, not JSON and a monospaced dump.
+private struct AgentJobDetail: View {
+    let job: HerdrToolCall
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let prompt = job.string("prompt"), !prompt.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Task").font(.caption.weight(.semibold)).foregroundStyle(Theme.Text.secondary)
+                    Text(prompt)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.Text.secondary.opacity(0.35)).frame(width: 3)
+                        }
+                }
+            }
+            if let report = job.result?.trimmingCharacters(in: .whitespacesAndNewlines), !report.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Report").font(.caption.weight(.semibold)).foregroundStyle(Theme.Text.secondary)
+                    AssistantText(text: report)
+                }
+            }
+        }
+        .padding(.top, 2)
     }
 }
