@@ -99,7 +99,9 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalDark provides dark, LocalReduceMotion provides reduce) {
                 MaterialTheme(colorScheme = scheme, typography = typography) {
-                    ProvideGlass { RootView(app) }
+                    // ALMA_DEV_INK: stills of the working indicator, for comparing with iOS.
+                    if (DevFlags.env("ALMA_DEV_INK") != null) me.yetone.alma.agents.InkStills()
+                    else ProvideGlass { RootView(app) }
                 }
             }
         }

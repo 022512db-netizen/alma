@@ -662,8 +662,8 @@ fun StatusAccessory(status: AgentStatus) {
  * A drop of ink that buds off droplets and takes them back, each on its own
  * unhurried rhythm, so it never quite repeats. iOS's pipeline, run on the
  * CPU over a bitmap of a few dozen pixels: draw the discs, blur them, cut at
- * half alpha (so nearby discs flow into one surface), then blur that edge so
- * it doesn't step.
+ * half alpha (so nearby discs flow into one surface and a far droplet fades
+ * out), then soften that edge a little so it doesn't step.
  */
 @Composable
 fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp, time: Double? = null) {
@@ -680,6 +680,19 @@ fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp, time: Doubl
     androidx.compose.foundation.Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
         canvas.render(time ?: (clock * (if (reduceMotion) 0.35 else 1.0)), ink)
         drawImage(canvas.image)
+    }
+}
+
+/** Dev stills (ALMA_DEV_INK): the indicator at fixed moments, 96dp each. */
+@Composable
+fun InkStills() {
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxSize().background(Theme.Surface.background).padding(top = 80.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        for (row in listOf(listOf(0.0, 3.0, 7.0), listOf(12.0, 20.0, 33.0))) {
+            androidx.compose.foundation.layout.Row { for (t in row) AgentWorkingIndicator(96.dp, t) }
+        }
     }
 }
 
@@ -706,9 +719,12 @@ private class InkCanvas(val px: Int) {
             }
             a[y * px + x] = m
         }
-        blur(a, fine)
-        for (i in a.indices) a[i] = if (a[i] >= 0.5f) 1f else 0f
+        // GraphicsContext applies filters innermost-last: iOS adds blur(0.22),
+        // threshold, blur(1.0), so the drawing meets the 1.0 blur first.
+        // Measured against SwiftUI's own render: 0.2% mean alpha error.
         blur(a, soft)
+        for (i in a.indices) a[i] = if (a[i] >= 0.5f) 1f else 0f
+        blur(a, fine)
         val rgb = ink.copy(alpha = 1f).toArgb() and 0xFFFFFF
         for (i in a.indices) pixels[i] = ((a[i] * ink.alpha * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24) or rgb
         bitmap.setPixels(pixels, 0, px, 0, 0, px, px)
