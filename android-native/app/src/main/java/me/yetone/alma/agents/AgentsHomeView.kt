@@ -1101,7 +1101,7 @@ private fun RenameTabSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
             IosSection {
                 IosRow(separator = false) {
-                    val style = IosFont.body.copy(color = Theme.Text.primary)
+                    val style = IosFont.body.natural.copy(color = Theme.Text.primary)
                     BasicTextField(
                         label, setLabel, Modifier.weight(1f).focusRequester(focus),
                         textStyle = style,

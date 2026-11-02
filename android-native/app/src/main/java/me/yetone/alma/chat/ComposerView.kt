@@ -107,6 +107,7 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.FileKind
 import me.yetone.alma.design.AlertButton
+import me.yetone.alma.design.natural
 import me.yetone.alma.design.FullScreenCover
 import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosFont
@@ -694,7 +695,7 @@ fun ComposerView(model: ThreadModel) {
                             if (e.type == KeyEventType.KeyDown && canSend) primaryAction()
                             true
                         },
-                    textStyle = IosFont.message.copy(color = Theme.Text.primary),
+                    textStyle = IosFont.message.natural.copy(color = Theme.Text.primary),
                     cursorBrush = SolidColor(Theme.accent),
                     minLines = 1,
                     maxLines = 6,

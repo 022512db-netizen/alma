@@ -74,19 +74,33 @@ fun sysFont(size: Int, weight: FontWeight = FontWeight.Normal, mono: Boolean = f
     lineHeightStyle = tight,
 )
 
+/**
+ * A Dynamic Type text style. A one-line `Text` is as tall as the font
+ * (≈1.193em, as [sysFont]), but wrapped lines step by the style's leading
+ * from Apple's table — measured on iOS 26: footnote 18pt apart, body 22,
+ * subheadline 20. `Font.system(size:)` has no leading, so [sysFont] keeps
+ * the natural pitch. Trimming the first line's top and the last line's
+ * bottom leaves one line at the font's own height.
+ */
+private fun textStyle(size: Int, leading: Int, weight: FontWeight = FontWeight.Normal) =
+    sysFont(size, weight).copy(
+        lineHeight = maxOf(leading.toFloat(), leading(size)).sp,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+    )
+
 /** SwiftUI's text styles (`Font.body`, `.headline`, …). */
 object IosFont {
-    val largeTitle = sysFont(34)
-    val title = sysFont(28)
-    val title2 = sysFont(22)
-    val title3 = sysFont(20)
-    val headline = sysFont(17, FontWeight.SemiBold)
-    val body = sysFont(17)
-    val callout = sysFont(16)
-    val subheadline = sysFont(15)
-    val footnote = sysFont(13)
-    val caption = sysFont(12)
-    val caption2 = sysFont(11)
+    val largeTitle = textStyle(34, 41)
+    val title = textStyle(28, 34)
+    val title2 = textStyle(22, 28)
+    val title3 = textStyle(20, 25)
+    val headline = textStyle(17, 22, FontWeight.SemiBold)
+    val body = textStyle(17, 22)
+    val callout = textStyle(16, 21)
+    val subheadline = textStyle(15, 20)
+    val footnote = textStyle(13, 18)
+    val caption = textStyle(12, 16)
+    val caption2 = textStyle(11, 13)
 
     /** Theme `Font.message` / `Font.code`. */
     val message = body
@@ -100,3 +114,9 @@ val TextStyle.medium get() = weight(FontWeight.Medium)
 val TextStyle.bold get() = weight(FontWeight.Bold)
 val TextStyle.monospaced get() = copy(fontFamily = Mono, letterSpacing = MonoTracking)
 val TextStyle.italic get() = copy(fontStyle = FontStyle.Italic)
+
+/** Lines [lh] apart, each line box whole (no trim) — the hand-measured pitches. */
+fun TextStyle.pitch(lh: TextUnit) = copy(lineHeight = lh, lineHeightStyle = tight)
+
+/** The font's own line height, no text-style leading: text fields (UITextView). */
+val TextStyle.natural get() = copy(lineHeight = (fontSize.value * 1.193f).sp, lineHeightStyle = tight)

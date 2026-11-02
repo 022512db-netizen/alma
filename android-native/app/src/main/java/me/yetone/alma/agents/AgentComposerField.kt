@@ -7,6 +7,7 @@
 
 package me.yetone.alma.agents
 
+import me.yetone.alma.design.natural
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -102,7 +103,7 @@ fun AgentComposerField(
         }
     }
 
-    val style = IosFont.body.copy(color = Theme.Text.primary)
+    val style = IosFont.body.natural.copy(color = Theme.Text.primary)
     BasicTextField(
         state = state,
         modifier = modifier.fillMaxWidth().focusRequester(focus).contentReceiver(receiver)

@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.Hairline
 import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.sysFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Mono
 import me.yetone.alma.design.MonoTracking
@@ -258,7 +259,7 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
 
 private val textBase = 17f
 /** `.paragraph { … .lineSpacing(3) }` over `FontSize(17)`; see [trimLineSpacing]. */
-private val paragraphStyle: TextStyle get() = IosFont.body.copy(lineHeight = (textBase * 1.193f + 3f).sp)
+private val paragraphStyle: TextStyle get() = sysFont(17).copy(lineHeight = (textBase * 1.193f + 3f).sp)
 
 /**
  * SwiftUI's `lineSpacing(3)` goes only between lines; a Compose line height
@@ -287,10 +288,10 @@ private fun headingStyle(level: Int): TextStyle = when (level) {
     1 -> sizeStyle(textBase * 1.35f).copy(fontWeight = FontWeight.SemiBold)
     2 -> sizeStyle(textBase * 1.2f).copy(fontWeight = FontWeight.SemiBold)
     3 -> sizeStyle(textBase * 1.05f).copy(fontWeight = FontWeight.SemiBold)
-    4 -> IosFont.body.copy(fontWeight = FontWeight.SemiBold)
-    else -> IosFont.body
+    4 -> sizeStyle(textBase).copy(fontWeight = FontWeight.SemiBold)
+    else -> sizeStyle(textBase)
 }
-private fun sizeStyle(size: Float) = IosFont.body.copy(fontSize = size.sp, lineHeight = (size * 1.193f).sp)
+private fun sizeStyle(size: Float) = sysFont(17).copy(fontSize = size.sp, lineHeight = (size * 1.193f).sp)
 
 private data class MdCtx(val depth: Int)
 
@@ -527,7 +528,7 @@ private fun MdTable(table: TableBlock) {
                                     TableCell.Alignment.RIGHT -> TextAlign.End
                                     else -> TextAlign.Start
                                 }
-                                MdInlineText(cell, IosFont.body.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal), Modifier.fillMaxWidth(), align)
+                                MdInlineText(cell, sysFont(17).copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal), Modifier.fillMaxWidth(), align)
                             }
                         }
                     }

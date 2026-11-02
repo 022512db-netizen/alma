@@ -293,7 +293,7 @@ private fun AlertTextField(f: AlertField) {
         if (f.value.isEmpty()) T(f.placeholder, IosFont.body, Sys.tertiaryLabel, maxLines = 1)
         BasicTextField(
             f.value, f.onChange, Modifier.fillMaxWidth().focusRequester(focus),
-            textStyle = IosFont.body.copy(color = Sys.label), singleLine = true,
+            textStyle = IosFont.body.natural.copy(color = Sys.label), singleLine = true,
             cursorBrush = SolidColor(Theme.accent),
             keyboardOptions = KeyboardOptions(capitalization = if (f.autocap) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, autoCorrectEnabled = f.autocap),
         )
@@ -548,7 +548,7 @@ fun IosSection(
         if (footer != null) {
             // iOS inherits RootView's foreground (Theme.Text.primary) here, not
             // secondaryLabel; 16pt pitch, and the next header follows closer.
-            T(footer, IosFont.footnote.copy(lineHeight = 16.sp), Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
+            T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
         }
         Spacer(Modifier.height(if (footer != null) 7.5.dp else 20.dp))
     }
@@ -934,7 +934,7 @@ fun ContentUnavailable(
             // Measured: the description takes RootView's foreground, not
             // secondaryLabel; 28pt from title top to description top.
             Spacer(Modifier.height(2.dp))
-            T(description, IosFont.subheadline.copy(lineHeight = 20.sp), Theme.Text.primary, align = TextAlign.Center)
+            T(description, IosFont.subheadline.pitch(20.sp), Theme.Text.primary, align = TextAlign.Center)
         }
         if (actions != null) {
             Spacer(Modifier.height(20.dp))
@@ -995,7 +995,7 @@ fun BorderedButton(
 @Composable
 fun UnavailableActionButton(text: String, onClick: () -> Unit) {
     Box(Modifier.offset(y = (-2).dp).pressable { onClick() }) {
-        T(text, IosFont.subheadline.copy(lineHeight = 20.sp), Theme.Text.primary)
+        T(text, IosFont.subheadline.pitch(20.sp), Theme.Text.primary)
     }
 }
 

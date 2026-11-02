@@ -96,7 +96,7 @@ fun SearchField(query: String, onChange: (String) -> Unit, prompt: String = "Sea
                 if (query.isEmpty()) T(prompt, IosFont.body, if (LocalDark.current) Color(0xFFAAACB0) else Color(0xFF727272), maxLines = 1) // glass vibrancy shifts the placeholder (measured both modes)
                 BasicTextField(
                     query, onChange, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-                    singleLine = true, textStyle = IosFont.body.copy(color = Sys.label),
+                    singleLine = true, textStyle = IosFont.body.natural.copy(color = Sys.label),
                     cursorBrush = SolidColor(Theme.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),

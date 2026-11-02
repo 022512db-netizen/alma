@@ -16,6 +16,7 @@
 
 package me.yetone.alma.artifacts
 
+import me.yetone.alma.design.natural
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -374,7 +375,7 @@ private fun TerminalLineBar(state: TerminalSessionState) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val textColor = Theme.Text.primary
-            val style = IosFont.subheadline.copy(fontFamily = FontFamily.Monospace, color = textColor)
+            val style = IosFont.subheadline.natural.copy(fontFamily = FontFamily.Monospace, color = textColor)
             BasicTextField(
                 state.line,
                 { state.line = it },
