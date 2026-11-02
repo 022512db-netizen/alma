@@ -163,6 +163,8 @@ actor RelayTunnel {
     private var tryingDirect = false
     /// The epoch whose dial is on the relay (see `dropRelayDialIfMacNearby`).
     private var relayDialEpoch: Int?
+    /// The Mac proved this code was replaced: every dial from now on is pointless.
+    private(set) var pairingReplaced = false
     nonisolated let routeSwitch = RouteSwitchMarker()
 
     /// The tunnel closed on purpose to change roads (relay ⇄ direct) within
@@ -251,6 +253,7 @@ actor RelayTunnel {
         case .connecting: return try await waitReady()
         case .idle, .closed: break
         }
+        if pairingReplaced { throw RelayError.pairingReplaced }
         epoch += 1
         Log.relay.info("tunnel dialing (epoch \(self.epoch))")
         let myEpoch = epoch
@@ -312,6 +315,11 @@ actor RelayTunnel {
                 lanFailures.removeAll()
                 fail(reason)
                 throw RelayError.closed(reason)
+            } catch DialError.replaced {
+                guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+                pairingReplaced = true
+                fail(RelayError.pairingReplaced.localizedDescription)
+                throw RelayError.pairingReplaced
             } catch DialError.failed(let reason) {
                 guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
                 // Both roads are down, so the direct failure that sent this
@@ -445,12 +453,15 @@ actor RelayTunnel {
         case unreachable(status: Int?, Error)
         /// The socket opened but the handshake did not complete.
         case failed(String)
+        /// The Mac proved it replaced this pairing code.
+        case replaced
     }
 
     private static func describe(_ error: Error) -> String {
         switch error {
         case DialError.unreachable(let status, let e): "unreachable (status \(status.map(String.init) ?? "none")): \(e.localizedDescription)"
         case DialError.failed(let m): m
+        case DialError.replaced: "pairing replaced"
         default: error.localizedDescription
         }
     }
@@ -546,6 +557,11 @@ actor RelayTunnel {
                         let streamed = (obj[InnerFrame.streamedBodiesField] as? Int) == 1
                         return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c), binary: binary, streamedBodies: streamed)
                     case "err":
+                        if obj["message"] as? String == "pairing-replaced",
+                           let proof = (obj["proof"] as? String).flatMap(Base64URL.decode),
+                           proof == RelayCrypto.pairingReplacedProof(code: code, nonce: myNonce) {
+                            throw DialError.replaced
+                        }
                         throw DialError.failed("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")")
                     default:
                         continue

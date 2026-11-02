@@ -1,4 +1,4 @@
-import { Cloud, Loader2, Wifi, WifiOff } from 'lucide-react';
+import { Cloud, KeyRound, Loader2, Wifi, WifiOff } from 'lucide-react';
 import { useI18n } from '@/hooks/useI18n';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { cn } from '@/lib/utils';
@@ -52,6 +52,7 @@ export function useRouteLook(): (host: HerdrHost) => RouteLook | null {
         if (s.state === 'ready') return s.route === 'direct' ? { icon: Wifi, text: t('herdr.route.direct') } : { icon: Cloud, text: t('herdr.route.relay') };
         if (s.state === 'connecting')
             return { icon: Loader2, spin: true, tone: 'warn', text: s.route === 'relay' ? t('herdr.route.relayReconnecting') : t('herdr.route.connecting') };
+        if (s.repair) return { icon: KeyRound, tone: 'error', text: t('herdr.route.pairAgain') };
         return { icon: WifiOff, tone: 'error', text: t('herdr.route.offline') };
     };
 }

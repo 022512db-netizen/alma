@@ -4836,6 +4836,7 @@
             "connecting": "正在连接…",
             "relayReconnecting": "正在重连 · 经由 Relay",
             "offline": "离线",
+            "pairAgain": "配对码已更换 · 请重新配对",
             "directToast": "已在同一局域网",
             "directToastDetail": "直连你的电脑，更快更流畅。"
         },

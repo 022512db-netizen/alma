@@ -449,6 +449,10 @@ const ALMA_COMMUNITY_URL = 'https://community.alma.now';
 // the custom domain landed, so persisted settings pointing at it are dead —
 // readMobileRelaySettings() transparently maps it to the new default.
 const LEGACY_MOBILE_RELAY_URL = 'https://alma-relay.yetoneful.workers.dev';
+/** How long, and how many, replaced pairing codes keep answering "pair again". */
+const RETIRED_RELAY_CODE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const RETIRED_RELAY_CODE_LIMIT = 3;
+type RetiredRelayCode = { code: string; at: number };
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -4446,7 +4450,14 @@ export class APIServer {
         });
         this.app.post('/api/mobile-relay/regenerate', async (_req, res) => {
             try {
-                await this.mutateMobileRelaySettings(current => ({ ...current, connectCode: generateConnectCode() }));
+                await this.mutateMobileRelaySettings(current => ({
+                    ...current,
+                    connectCode: generateConnectCode(),
+                    // Phones still holding the old code hear "pair again" instead of retrying forever.
+                    ...(current.connectCode
+                        ? { retiredCodes: [...this.readRetiredMobileRelayCodes(), { code: current.connectCode, at: Date.now() }].slice(-RETIRED_RELAY_CODE_LIMIT) }
+                        : {}),
+                }));
                 res.json(this.getMobileRelayPublicStatus());
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
@@ -31871,6 +31882,22 @@ ${result.logs}
         }
     }
 
+    /** Codes replaced lately, newest last; their phones are told to pair again (see MobileRelayConfig.retired). */
+    private readRetiredMobileRelayCodes(): RetiredRelayCode[] {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
+            const list = settings?.mobileRelay?.retiredCodes;
+            if (!Array.isArray(list)) return [];
+            const cutoff = Date.now() - RETIRED_RELAY_CODE_TTL_MS;
+            return list.filter(
+                (entry): entry is RetiredRelayCode => typeof entry?.code === 'string' && entry.code.length > 0 && typeof entry.at === 'number' && entry.at > cutoff
+            );
+        } catch {
+            return [];
+        }
+    }
+
     private async mutateMobileRelaySettings(
         mutate: (current: { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string; e2eEncryption: boolean }) => {
             enabled: boolean;
@@ -31878,6 +31905,7 @@ ${result.logs}
             connectCode: string;
             registrationKey?: string;
             e2eEncryption?: boolean;
+            retiredCodes?: RetiredRelayCode[];
         }
     ): Promise<void> {
         const releaseLock = await this.acquireSettingsLock();
@@ -31968,6 +31996,7 @@ ${result.logs}
     }
 
     private mobileRelayAppliedConfig: string | null = null;
+    private retiredMobileRelays: MobileRelayClient[] = [];
 
     private applyDeviceNameFromSettings(): void {
         try {
@@ -31985,13 +32014,22 @@ ${result.logs}
             const shouldRun = cfg.enabled && cfg.serverUrl.length > 0 && cfg.connectCode.length > 0;
             // The name is in the key so renaming this computer re-registers under the new one.
             const deviceName = macDisplayName();
-            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption, deviceName]) : null;
+            // A retired code's answer is signed with that code, so only E2E pairings keep them.
+            const retiredCodes =
+                shouldRun && cfg.e2eEncryption
+                    ? this.readRetiredMobileRelayCodes()
+                          .map(entry => entry.code)
+                          .filter(code => code !== cfg.connectCode)
+                    : [];
+            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption, deviceName, retiredCodes]) : null;
             if (key === this.mobileRelayAppliedConfig) return;
 
             if (this.mobileRelay) {
                 this.mobileRelay.stop();
                 this.mobileRelay = null;
             }
+            for (const client of this.retiredMobileRelays) client.stop();
+            this.retiredMobileRelays = [];
             this.lanDirect?.stop();
             this.lanDirect = null;
             this.mobileRelayAppliedConfig = key;
@@ -32016,7 +32054,20 @@ ${result.logs}
                 onPushResult: frame => mobilePush?.handleResult(frame),
             });
             this.mobileRelay.start();
-            console.log('[MobileRelay] Client started for', cfg.serverUrl);
+            for (const code of retiredCodes) {
+                const client = new MobileRelayClient({
+                    serverUrl: cfg.serverUrl,
+                    connectCode: code,
+                    registrationKey: cfg.registrationKey,
+                    localPort: this.port,
+                    deviceName,
+                    e2eEncryption: true,
+                    retired: true,
+                });
+                client.start();
+                this.retiredMobileRelays.push(client);
+            }
+            console.log('[MobileRelay] Client started for', cfg.serverUrl, retiredCodes.length ? `(+${retiredCodes.length} retired)` : '');
         } catch (error) {
             console.error('[MobileRelay] Failed to sync from settings:', error);
         }

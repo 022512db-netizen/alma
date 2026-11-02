@@ -74,6 +74,8 @@ export class RelayE2EResponder {
         onError?: (message: string) => void;
         /** Where the phone can reach this desktop directly on the LAN (served at GET /__alma_lan__). */
         lan?: () => { port: number; hosts: string[] } | null;
+        /** The code was replaced: only tell the phone so (see PAIRING_REPLACED), never serve it. */
+        retired?: boolean;
     }) {
         this.localPort = opts.localPort;
         this.drain = opts.drain ?? (() => Promise.resolve());
@@ -83,6 +85,7 @@ export class RelayE2EResponder {
             code: opts.code,
             send: opts.send,
             streamedBodies: true,
+            retired: opts.retired,
             onReady: () => {},
             onFrame: frame => this.onInnerFrame(frame),
             onError: message => {

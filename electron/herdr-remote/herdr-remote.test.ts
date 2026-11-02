@@ -1,3 +1,4 @@
+import { PAIRING_REPLACED_ERROR } from '../../src/lib/relayE2E/session';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../network', () => ({ getProxyNodeAgent: () => undefined }));
@@ -123,5 +124,17 @@ describe('HostTunnel', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('stops dialing once the host says the pairing code was replaced', async () => {
+        const { t, clients } = tunnel(async () => {
+            throw new Error(PAIRING_REPLACED_ERROR);
+        });
+        await expect(t.connect()).rejects.toThrow(PAIRING_REPLACED_ERROR);
+        expect(t.getStatus()).toMatchObject({ state: 'error', repair: true, error: PAIRING_REPLACED_ERROR });
+        await expect(t.connect()).rejects.toThrow(PAIRING_REPLACED_ERROR);
+        await expect(t.fetch('/api/herdr/info')).rejects.toThrow(PAIRING_REPLACED_ERROR);
+        expect(clients.length).toBe(1);
+        t.close();
     });
 });

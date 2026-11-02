@@ -4851,6 +4851,7 @@
             "connecting": "Connecting…",
             "relayReconnecting": "Reconnecting · via relay",
             "offline": "Offline",
+            "pairAgain": "Pairing code changed · pair again",
             "directToast": "On your local Wi-Fi",
             "directToastDetail": "Straight to your computer. Faster and smoother."
         },

@@ -23,6 +23,14 @@ enum RelayCrypto {
         return Base64URL.encode(key.withUnsafeBytes { Data($0) })
     }
 
+    /// What a Mac signs when it answers for a code it replaced (pairingReplacedProof
+    /// in src/lib/relayE2E/crypto.ts). Only the old code's holder can make it,
+    /// so the relay cannot talk the phone into giving up.
+    static func pairingReplacedProof(code: String, nonce: Data) -> Data {
+        let mac = HMAC<SHA256>.authenticationCode(for: Data("alma-pairing-replaced".utf8) + nonce, using: SymmetricKey(data: Data(code.utf8)))
+        return Data(mac)
+    }
+
     static func randomNonce16() -> Data {
         var bytes = [UInt8](repeating: 0, count: 16)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -139,12 +147,15 @@ enum RelayError: Error, LocalizedError, Sendable {
     case peer(String)
     case closed(String)
     case upstream(String)
+    /// The Mac replaced this pairing code; only pairing again helps.
+    case pairingReplaced
 
     var errorDescription: String? {
         switch self {
         case .invalidPairing: return "The pairing link is invalid."
         case .notConnected: return "Not connected to your computer."
         case .timeout: return "Encrypted relay connection timed out."
+        case .pairingReplaced: return "This computer's pairing code was changed. Pair again."
         case .handshake(let m), .crypto(let m), .peer(let m), .closed(let m), .upstream(let m): return m
         }
     }

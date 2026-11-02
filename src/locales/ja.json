@@ -4718,6 +4718,7 @@
             "connecting": "接続中…",
             "relayReconnecting": "再接続中 · Relay 経由",
             "offline": "オフライン",
+            "pairAgain": "ペアリングコードが変更されました · 再ペアリングしてください",
             "directToast": "同じ Wi-Fi に接続中",
             "directToastDetail": "コンピュータへ直接接続。より速く、なめらかに。"
         },

@@ -84,6 +84,17 @@ export async function deriveRoutingToken(code: string): Promise<string> {
     return b64uEncode(new Uint8Array(bits));
 }
 
+/**
+ * Proof that a "pairing replaced" answer comes from the desktop itself: only
+ * someone holding the old code can produce it, so the relay cannot tell a
+ * phone to stop dialing. Bound to the initiator's fresh nonce against replay.
+ */
+export async function pairingReplacedProof(code: string, initiatorNonce: Uint8Array): Promise<string> {
+    const key = await subtle.importKey('raw', enc.encode(code), { name: 'HMAC', hash: HKDF_HASH }, false, ['sign']);
+    const mac = await subtle.sign('HMAC', key, asArrayBuffer(concat(enc.encode('alma-pairing-replaced'), initiatorNonce)));
+    return b64uEncode(new Uint8Array(mac));
+}
+
 export interface EphemeralKeyPair {
     privateKey: CryptoKey;
     publicKeyRaw: Uint8Array;

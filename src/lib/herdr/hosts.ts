@@ -13,6 +13,8 @@ export interface HostTunnelStatus {
     route: HostRoute | null;
     error?: string;
     switching: boolean;
+    /** The computer replaced this pairing code; it has to be paired again. */
+    repair?: boolean;
 }
 
 export interface HerdrHost {

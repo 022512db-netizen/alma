@@ -20,6 +20,7 @@ import {
     b64uEncode,
     deriveSessionKeys,
     generateEphemeralKeyPair,
+    pairingReplacedProof,
     randomNonce16,
     timingSafeEqual,
     type EphemeralKeyPair,
@@ -28,6 +29,11 @@ import {
 import { BINARY_FRAMES_FIELD, STREAMED_BODIES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
 
 export type E2ERole = 'initiator' | 'responder';
+
+/** The `err` a desktop sends for a code it has replaced (with a `proof`, see pairingReplacedProof). */
+export const PAIRING_REPLACED = 'pairing-replaced';
+/** What the initiator fails with once that `err` checks out. Clients match on it to stop redialing. */
+export const PAIRING_REPLACED_ERROR = "This computer's pairing code was changed. Pair again.";
 
 export interface E2ESessionOptions {
     role: E2ERole;
@@ -40,6 +46,8 @@ export interface E2ESessionOptions {
     binaryFrames?: boolean;
     /** Offer (initiator) or accept (responder) streamed request bodies. Default false: the caller must speak them. */
     streamedBodies?: boolean;
+    /** Responder only: this code was replaced, so answer every `hi` with a signed PAIRING_REPLACED. */
+    retired?: boolean;
 }
 
 export class E2ESession {
@@ -55,6 +63,7 @@ export class E2ESession {
     private offerStreamed: boolean;
     /** Both sides agreed on streamed request bodies. */
     private streamed = false;
+    private retired: boolean;
 
     private eph: EphemeralKeyPair | null = null;
     private myNonce = randomNonce16();
@@ -75,6 +84,7 @@ export class E2ESession {
         this.onError = opts.onError;
         this.offerBinary = opts.binaryFrames ?? true;
         this.offerStreamed = opts.streamedBodies ?? false;
+        this.retired = opts.retired ?? false;
     }
 
     /** Initiator only: kick off the handshake once the socket is open. */
@@ -141,6 +151,13 @@ export class E2ESession {
     }
 
     private async onHandshake(msg: Record<string, unknown>): Promise<void> {
+        if (this.role === 'responder' && msg.t === 'hi' && this.state === 'init' && this.retired) {
+            const proof = await pairingReplacedProof(this.code, b64uDecode(String(msg.n)));
+            this.send(JSON.stringify({ t: 'err', message: PAIRING_REPLACED, proof }));
+            this.fail(PAIRING_REPLACED);
+            return;
+        }
+
         if (this.role === 'responder' && msg.t === 'hi' && this.state === 'init') {
             const peerPub = b64uDecode(String(msg.epk));
             const peerNonce = b64uDecode(String(msg.n));
@@ -211,6 +228,13 @@ export class E2ESession {
         }
 
         if (msg.t === 'err') {
+            if (this.role === 'initiator' && msg.message === PAIRING_REPLACED && typeof msg.proof === 'string') {
+                const expected = await pairingReplacedProof(this.code, this.myNonce);
+                if (timingSafeEqual(b64uDecode(msg.proof), b64uDecode(expected))) {
+                    this.fail(PAIRING_REPLACED_ERROR);
+                    return;
+                }
+            }
             this.fail(`Peer rejected handshake: ${String(msg.message || 'unknown')}`);
         }
     }

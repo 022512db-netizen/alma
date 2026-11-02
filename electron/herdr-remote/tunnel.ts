@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import net from 'node:net';
 import os from 'node:os';
 import { RelayE2EClient, type E2EClientState } from '../../src/lib/relayE2E/client';
+import { PAIRING_REPLACED_ERROR } from '../../src/lib/relayE2E/session';
 
 export type HostRoute = 'direct' | 'relay';
 
@@ -18,6 +19,8 @@ export interface HostTunnelStatus {
     error?: string;
     /** The tunnel closed on purpose to change roads; it is back in a moment. */
     switching: boolean;
+    /** The host replaced this pairing code: nothing reaches it until it is paired again. */
+    repair?: boolean;
 }
 
 /** Where the host's LAN-direct server listens, as GET /__alma_lan__ says. */
@@ -136,6 +139,8 @@ export class HostTunnel {
     private lastNetwork: NetworkSnapshot | null = null;
     private tryingDirect = false;
     private switchingUntil = 0;
+    /** Set once the host proved this code was replaced; no more dialing (see PAIRING_REPLACED). */
+    private replaced = false;
     private listeners = new Set<(status: HostTunnelStatus) => void>();
     /** Last time anything used the tunnel; the registry closes idle ones. */
     lastUsed = Date.now();
@@ -173,6 +178,7 @@ export class HostTunnel {
     }
 
     connect(): Promise<void> {
+        if (this.replaced) return Promise.reject(new Error(PAIRING_REPLACED_ERROR));
         if (this.client?.getState() === 'ready') return Promise.resolve();
         if (this.dialing) return this.dialing;
         const epoch = ++this.epoch;
@@ -267,6 +273,11 @@ export class HostTunnel {
                 if (epoch !== this.epoch) throw error;
                 const message = error instanceof Error ? error.message : String(error);
                 this.log(`relay dial ${attempt + 1} failed: ${message}`);
+                if (message === PAIRING_REPLACED_ERROR) {
+                    this.replaced = true;
+                    this.setStatus({ state: 'error', route: null, error: message, repair: true });
+                    throw error;
+                }
                 if (attempt >= RELAY_RETRY_MS.length) {
                     this.setStatus({ state: 'error', route: null, error: message });
                     throw error;

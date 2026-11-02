@@ -46,6 +46,12 @@ export interface MobileRelayConfig {
      * `unsupported` when the relay holds no APNs key). See mobile-push.ts.
      */
     onPushResult?: (frame: MobilePushResultFrame) => void;
+    /**
+     * A code the user replaced. Registered only so a phone still holding it
+     * hears "pairing replaced, pair again" instead of dialing an empty relay
+     * slot forever. Needs e2eEncryption (the answer is signed with the code).
+     */
+    retired?: boolean;
 }
 
 /**
@@ -730,6 +736,7 @@ export class MobileRelayClient {
             send: data => this.sendSocketMessage(id, data),
             drain: () => this.waitForDrain(E2E_BACKPRESSURE_LIMIT),
             lan: this.config.lan,
+            retired: this.config.retired,
             onError: message => console.error('[MobileRelay] E2E tunnel error:', message),
         });
         this.e2eResponders.set(id, responder);
