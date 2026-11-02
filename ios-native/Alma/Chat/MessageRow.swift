@@ -1298,10 +1298,12 @@ struct ToolDetailSheet: View {
 // MARK: - Shimmer
 
 /// A highlight that sweeps across the text, like the desktop's
-/// `.shimmer-text`. The band moves inside the text's own frame and the text
-/// masks it there. Masking the moving band instead carried a squeezed copy
-/// of the glyphs along with it, so a ghost "Thinking…" slid over the real
-/// one, and a fixed travel distance left the end of the label unswept.
+/// `.shimmer-text`. A shader lights the text's own pixels under a band that
+/// travels from fully off the leading edge to fully off the trailing one.
+/// The band used to be a gradient masked by `content`, a second copy of the
+/// text; whenever the two copies were laid out apart (a command changing
+/// under an ancestor's animation, a row resizing) the band lit the other
+/// copy's glyphs and the label showed a blurred double.
 private struct Shimmer: ViewModifier {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1310,20 +1312,17 @@ private struct Shimmer: ViewModifier {
 
     func body(content: Content) -> some View {
         if active && !reduceMotion {
-            content.overlay {
-                TimelineView(.animation) { timeline in
-                    let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
-                    GeometryReader { geo in
-                        let band = max(geo.size.width * 0.4, 32)
-                        LinearGradient(colors: [.clear, .primary.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: band, height: geo.size.height)
-                            // Fully off the leading edge to fully off the trailing one.
-                            .offset(x: -band + phase * (geo.size.width + band))
-                    }
+            TimelineView(.animation) { timeline in
+                let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
+                content.visualEffect { view, proxy in
+                    let width = proxy.size.width
+                    let band = max(width * 0.4, 32)
+                    return view.colorEffect(ShaderLibrary.shimmerBand(
+                        .float(-band / 2 + phase * (width + band)),
+                        .float(band / 2),
+                        .color(Color.primary.opacity(0.75))
+                    ))
                 }
-                .mask(content)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
         } else {
             content

@@ -808,9 +808,6 @@ private struct WorkingBar: View {
     var body: some View {
         HStack(spacing: 10) {
             AlmaBusy()
-            // Swapped at once: the shimmer masks its band with a copy of the
-            // text, and a morph between two commands ran in the text but not
-            // in the copy, so the band showed the other one's glyphs as a ghost.
             Text(activity ?? "Working…")
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)
