@@ -12849,7 +12849,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model, workspaceId, enableArtifacts, reasoningEffort } = req.body;
+            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
@@ -12863,7 +12863,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 console.warn(`[createThread] workspace ${finalWorkspaceId} no longer exists; starting the chat without it`);
                 finalWorkspaceId = undefined;
             }
-            if (!finalWorkspaceId) {
+            // `noProject: true` asks for a chat outside every project (the
+            // phone's "No project" group), so the default project must not
+            // claim it.
+            if (!finalWorkspaceId && noProject !== true) {
                 // Check if there's a default workspace configured in settings
                 const settingsResult = databaseService.getSettings();
                 if (settingsResult?.settingsData) {

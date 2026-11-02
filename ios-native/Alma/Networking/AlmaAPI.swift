@@ -104,11 +104,15 @@ final class AlmaAPI: Sendable {
         return (t, messages)
     }
 
-    func createThread(title: String, model: String?, reasoningEffort: String? = nil, workspaceId: String? = nil) async throws -> ChatThread {
+    /// `noProject`: the chat starts outside every project, even when the Mac
+    /// has a default project that a chat with no `workspaceId` would join.
+    func createThread(title: String, model: String?, reasoningEffort: String? = nil, workspaceId: String? = nil,
+                      noProject: Bool = false) async throws -> ChatThread {
         var body: [String: JSONValue] = ["title": .string(title)]
         if let model { body["model"] = .string(model) }
         if let reasoningEffort { body["reasoningEffort"] = .string(reasoningEffort) }
         if let workspaceId { body["workspaceId"] = .string(workspaceId) }
+        if noProject && workspaceId == nil { body["noProject"] = .bool(true) }
         let r = try check(await backend.post("/api/threads", json: .object(body)))
         guard let t = r.json.flatMap(ChatThread.init) else { throw APIError(status: r.status, message: "Bad thread payload") }
         return t

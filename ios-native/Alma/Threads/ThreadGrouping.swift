@@ -83,6 +83,24 @@ enum ThreadGrouping {
         return out
     }
 
+    /// A group shows this many chats until "Show all" is tapped, as the
+    /// desktop sidebar does (PROJECT_RECENT_THREAD_LIMIT in ProjectSidebar).
+    static let recentLimit = 5
+
+    /// The chats a group card lists, and how many "Show all" would add.
+    /// Folded, the first `recentLimit` show, plus the open chat when it sits
+    /// further down, so the page beside the list keeps its row. `hidden` is
+    /// nil when the group is too short to fold at all.
+    static func folded(_ threads: [ChatThread], revealed: Bool, openId: String?) -> (shown: [ChatThread], hidden: Int?) {
+        guard threads.count > recentLimit else { return (threads, nil) }
+        if revealed { return (threads, threads.count - recentLimit) }
+        var shown = Array(threads.prefix(recentLimit))
+        if let openId, let i = threads.firstIndex(where: { $0.id == openId }), i >= recentLimit {
+            shown.append(threads[i])
+        }
+        return (shown, threads.count - shown.count)
+    }
+
     /// Desktop sidebar pins (slots 1…3), in slot order.
     static func pinned(_ threads: [ChatThread]) -> [ChatThread] {
         threads.filter { ($0.sidebarPinSlot ?? 0) >= 1 && ($0.sidebarPinSlot ?? 0) <= 3 }

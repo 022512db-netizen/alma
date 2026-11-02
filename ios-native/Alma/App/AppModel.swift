@@ -416,9 +416,11 @@ final class AppModel {
 
     /// Opens a new chat before the server row exists; the id returned is
     /// what the navigation path carries.
-    func newDraftThread(workspaceId: String? = nil) -> String {
+    /// `noProject`: a chat in the "No project" group, which the Mac's
+    /// default project must not claim.
+    func newDraftThread(workspaceId: String? = nil, noProject: Bool = false) -> String {
         let id = "draft-\(UUID().uuidString)"
-        threadModels[id] = ThreadModel(draft: id, workspaceId: workspaceId, app: self)
+        threadModels[id] = ThreadModel(draft: id, workspaceId: workspaceId, noProject: noProject, app: self)
         return id
     }
 
@@ -443,9 +445,17 @@ final class AppModel {
         if let draft = m.draftId, threadModels[draft] === m { threadModels[draft] = nil }
     }
 
-    func createThread(title: String, workspaceId: String? = nil) async throws -> ChatThread {
+    func createThread(title: String, workspaceId: String? = nil, noProject: Bool = false) async throws -> ChatThread {
         guard let api else { throw RelayError.notConnected }
-        let t = try await api.createThread(title: title, model: selectedModel, reasoningEffort: reasoningEffort, workspaceId: workspaceId)
+        var t = try await api.createThread(title: title, model: selectedModel, reasoningEffort: reasoningEffort,
+                                           workspaceId: workspaceId, noProject: noProject)
+        // A Mac from before `noProject` still files the chat under its
+        // default project: take it back out.
+        // Not fatal: the row exists, and a retry would make a second one.
+        if noProject, workspaceId == nil, t.workspaceId != nil,
+           (try? await api.updateThread(t.id, fields: ["workspaceId": .null, "skipUpdatedAt": .bool(true)])) != nil {
+            t.workspaceId = nil
+        }
         upsert(t)
         return t
     }

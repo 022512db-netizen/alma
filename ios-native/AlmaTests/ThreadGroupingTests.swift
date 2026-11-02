@@ -33,4 +33,23 @@ final class ThreadGroupingTests: XCTestCase {
         let threads = [thread("a", day: 2, ws: "p"), thread("b", day: 1, ws: "p")]
         XCTAssertEqual(ThreadGrouping.projectOrdered(threads, isFavorited: { $0.id == "b" }).map(\.id), ["b", "a"])
     }
+
+    func testGroupsFoldToTheFirstFive() {
+        let threads = (1...8).map { thread("t\($0)", day: 10 - $0, ws: "p") }
+        let folded = ThreadGrouping.folded(threads, revealed: false, openId: nil)
+        XCTAssertEqual(folded.shown.map(\.id), ["t1", "t2", "t3", "t4", "t5"])
+        XCTAssertEqual(folded.hidden, 3)
+
+        let open = ThreadGrouping.folded(threads, revealed: false, openId: "t7")
+        XCTAssertEqual(open.shown.map(\.id), ["t1", "t2", "t3", "t4", "t5", "t7"])
+        XCTAssertEqual(open.hidden, 2)
+
+        let all = ThreadGrouping.folded(threads, revealed: true, openId: nil)
+        XCTAssertEqual(all.shown.count, 8)
+        XCTAssertEqual(all.hidden, 3)
+
+        let short = ThreadGrouping.folded(Array(threads.prefix(5)), revealed: false, openId: nil)
+        XCTAssertEqual(short.shown.count, 5)
+        XCTAssertNil(short.hidden)
+    }
 }

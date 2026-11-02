@@ -14,6 +14,8 @@ final class ThreadModel {
     let draftId: String?
     /// The project a draft is created under, if any.
     private let draftWorkspaceId: String?
+    /// A draft started in the "No project" group: no default project.
+    private let draftNoProject: Bool
     private unowned let app: AppModel
 
     private(set) var thread: ChatThread?
@@ -48,6 +50,7 @@ final class ThreadModel {
         self.threadId = threadId
         self.draftId = nil
         self.draftWorkspaceId = nil
+        self.draftNoProject = false
         self.app = app
         workspace = WorkspaceModel(threadId: threadId, app: app)
         if let t = app.threads.first(where: { $0.id == threadId }) {
@@ -61,10 +64,11 @@ final class ThreadModel {
     /// A new chat opens instantly: the page is empty and ready to type
     /// into while the server row is created behind it. Sending waits for
     /// that row, and nothing else needs it.
-    init(draft draftId: String, workspaceId: String?, app: AppModel) {
+    init(draft draftId: String, workspaceId: String?, noProject: Bool = false, app: AppModel) {
         self.threadId = draftId
         self.draftId = draftId
         self.draftWorkspaceId = workspaceId
+        self.draftNoProject = noProject
         self.app = app
         workspace = WorkspaceModel(threadId: draftId, app: app)
         loaded = true
@@ -73,7 +77,7 @@ final class ThreadModel {
 
     private func createOnServer() async -> Bool {
         do {
-            let t = try await app.createThread(title: ChatThread.untitled, workspaceId: draftWorkspaceId)
+            let t = try await app.createThread(title: ChatThread.untitled, workspaceId: draftWorkspaceId, noProject: draftNoProject)
             thread = t
             threadId = t.id
             activePath = t.activePath

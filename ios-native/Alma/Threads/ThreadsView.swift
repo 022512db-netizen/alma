@@ -42,6 +42,8 @@ struct ThreadsView: View {
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "threads.collapsedProjects") ?? [])
+    /// Groups showing every chat rather than the recent five ("Show all").
+    @State private var revealed: Set<String> = []
     /// Pull-to-refresh, by hand: the system control would sit above the
     /// title, but the list is what is reloading, so the spinner belongs at
     /// the top of the list, and only the list moves under the fixed
@@ -87,13 +89,27 @@ struct ThreadsView: View {
         UserDefaults.standard.set(Array(collapsed).sorted(), forKey: "threads.collapsedProjects")
     }
 
-    private func newChat(in workspaceId: String?) {
+    /// `noProject`: start it in the "No project" group. A plain nil lets
+    /// the Mac file it under its default project, if one is set.
+    private func newChat(in workspaceId: String?, noProject: Bool = false) {
         // Open the page now; the server row is created behind it so a
         // slow relay never holds the tap.
         Haptics.impact(.light)
         // Whatever was open beside the list on an iPad gives way; on a
         // phone the list only shows with nothing open.
-        path = [app.newDraftThread(workspaceId: workspaceId)]
+        path = [app.newDraftThread(workspaceId: workspaceId, noProject: noProject)]
+    }
+
+    /// A new chat in a group's card: its project, or no project at all.
+    private func newChat(in g: ThreadGrouping.Group) {
+        if g.isProject { newChat(in: g.id) } else { newChat(in: nil, noProject: true) }
+    }
+
+    private func toggleRevealed(_ id: String) {
+        Haptics.selection()
+        withAnimation(Motion.snappy) {
+            if revealed.contains(id) { revealed.remove(id) } else { revealed.insert(id) }
+        }
     }
 
     private func pulled(to y: CGFloat) {
@@ -481,6 +497,7 @@ struct ThreadsView: View {
                     ForEach(projects) { ws in
                         Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
                     }
+                    Button { newChat(in: nil, noProject: true) } label: { Label("No project", systemImage: "tray") }
                     Divider()
                     Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
                 } label: {
@@ -585,8 +602,8 @@ struct ThreadsView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
                     .contextMenu {
-                        if g.isProject && app.status.isOnline {
-                            Button { newChat(in: g.id) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
+                        if app.status.isOnline {
+                            Button { newChat(in: g) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
                         }
                         Button { setCollapsed(g.id, !isCollapsed) } label: {
                             Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
@@ -602,7 +619,13 @@ struct ThreadsView: View {
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
                     if !isCollapsed {
-                        ForEach(g.threads) { t in row(t, showProject: false, inCard: true) }
+                        // The recent five, then "Show all", as on the desktop.
+                        // A search lists every match.
+                        let folded = ThreadGrouping.folded(g.threads, revealed: searching || revealed.contains(g.id), openId: path.first)
+                        ForEach(folded.shown) { t in row(t, showProject: false, inCard: true) }
+                        if let hidden = folded.hidden, !searching {
+                            moreRow(g.id, hidden: hidden, revealed: revealed.contains(g.id))
+                        }
                     }
                 }
             }
@@ -701,6 +724,25 @@ extension ThreadsView {
         }
         // In an iPad's sidebar the system draws the picked row's highlight.
         .listRowBackground(inCard ? AnyView(Theme.Surface.card) : duoSidebar(inCard) ? AnyView(duoRowBackground(t.id)) : split ? nil : AnyView(Color.clear))
+    }
+
+    /// Under a group's chats: unfold the rest, or fold back to the recent five.
+    fileprivate func moreRow(_ id: String, hidden: Int, revealed: Bool) -> some View {
+        Button { toggleRevealed(id) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: revealed ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                Text(revealed ? "Show recent only" : "Show all · \(hidden) more")
+                    .font(.subheadline)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Theme.Text.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableRow)
+        .listRowInsets(Self.cardChatInsets)
+        .listRowBackground(Theme.Surface.card)
     }
 
     /// A Duo opened out (flat or half open): the list beside the page.
