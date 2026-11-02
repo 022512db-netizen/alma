@@ -1740,7 +1740,8 @@ private struct AgentComposer: View {
 /// to the bar. Read from the window, not from the pane: beside
 /// the list the pane's own safe area need not show the bar.
 /// Whether the system stands the navigation bar up along the window's
-/// right edge (iPhone Duo's outer display, held sideways).
+/// right edge (iPhone Duo's outer display, held sideways) and this view
+/// reaches over to it.
 struct RailProbe: UIViewRepresentable {
     @Binding var rail: Bool
 
@@ -1763,8 +1764,15 @@ struct RailProbe: UIViewRepresentable {
         override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); check() }
 
         private func check() {
-            guard let insets = window?.safeAreaInsets else { return }
+            guard let window else { return }
+            let insets = window.safeAreaInsets
+            // Only a view whose right edge runs up to the rail stands beside
+            // it. An open Duo keeps the rail on the window's far right, so
+            // the list column on the left is a plain sidebar: it keeps the
+            // sidebar's margins, or its rows touch the screen's left edge.
+            let right = convert(bounds, to: window).maxX
             let value = insets.right > 40 && insets.left < 1
+                && right >= window.bounds.width - insets.right - 1
             DispatchQueue.main.async { [report] in report(value) }
         }
     }
