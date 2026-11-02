@@ -1,10 +1,120 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { defineConfig } from 'vitepress'
+
+const SITE = 'https://alma.now/docs/'
+
+/** `zh/features/herdr.md` → `zh/features/herdr`, `guide/index.md` → `guide/`: the URL alma.now serves. */
+function cleanPath(relativePath: string): string {
+  return relativePath.replace(/\.md$/, '').replace(/(^|\/)index$/, '$1')
+}
+
+/**
+ * A page's own summary for search results, when its frontmatter has none:
+ * the first paragraph of prose, without Markdown, cut near 155 characters.
+ * Otherwise every page would carry the same site-wide description.
+ */
+function firstParagraph(file: string): string | undefined {
+  let src: string
+  try {
+    src = fs.readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+  src = src.replace(/^---\n[\s\S]*?\n---\n/, '')
+  let inFence = false
+  const para: string[] = []
+  for (const raw of src.split('\n')) {
+    const line = raw.trim()
+    if (line.startsWith('```')) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence) continue
+    if (!line) {
+      if (para.length) break
+      continue
+    }
+    if (/^(#|\||<|:::|!\[|[-*+] |\d+\. |>)/.test(line)) {
+      if (para.length) break
+      continue
+    }
+    para.push(line)
+  }
+  let text = para
+    .join(' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  // Search results fit about 155 Latin characters; a CJK one takes two.
+  const width = (c: string) => (/[\u2e80-\u9fff\uff00-\uffef]/.test(c) ? 2 : 1)
+  const chars = [...text]
+  if (chars.reduce((w, c) => w + width(c), 0) < 16) return undefined
+  let w = 0
+  let end = chars.length
+  for (let i = 0; i < chars.length; i++) {
+    w += width(chars[i])
+    if (w > 155) {
+      end = i
+      break
+    }
+  }
+  if (end < chars.length) {
+    let cut = chars.slice(0, end).join('')
+    const space = cut.lastIndexOf(' ')
+    if (space > cut.length * 0.65) cut = cut.slice(0, space)
+    text = cut.replace(/[\s,;:，、；：。]+$/, '') + '…'
+  }
+  return text
+}
 
 export default defineConfig({
   title: 'Alma Docs',
   description: 'Documentation for Alma, the herdr GUI client for macOS, Windows, Linux and iPhone, and a desktop AI chat app for every major model.',
   base: '/docs/',
   outDir: '../docs',
+  // alma.now serves /docs/x and redirects /docs/x.html to it, so link the
+  // clean URL and skip a redirect on every internal click and crawl.
+  cleanUrls: true,
+
+  transformPageData(pageData, { siteConfig }) {
+    if (pageData.frontmatter.description) return
+    const description = firstParagraph(path.join(siteConfig.srcDir, pageData.relativePath))
+    if (description) pageData.description = description
+  },
+
+  // Per page: a canonical URL, share tags with the page's own title and
+  // summary, and the other language's version of the same page.
+  transformHead({ pageData, siteConfig, title, description }) {
+    if (pageData.isNotFound) return []
+    const rel = cleanPath(pageData.relativePath)
+    const zh = rel.startsWith('zh/') || rel === 'zh/'
+    const enRel = zh ? rel.slice(3) : rel
+    const exists = (r: string) => {
+      const base = path.join(siteConfig.srcDir, r)
+      return r === '' || r.endsWith('/') ? fs.existsSync(path.join(base, 'index.md')) : fs.existsSync(base + '.md')
+    }
+    const head: [string, Record<string, string>][] = [
+      ['link', { rel: 'canonical', href: SITE + rel }],
+      ['meta', { property: 'og:type', content: 'article' }],
+      ['meta', { property: 'og:url', content: SITE + rel }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+      ['meta', { property: 'og:locale', content: zh ? 'zh_CN' : 'en_US' }],
+      ['meta', { name: 'twitter:title', content: title }],
+      ['meta', { name: 'twitter:description', content: description }],
+    ]
+    if (exists(enRel) && exists('zh/' + enRel)) {
+      head.push(
+        ['link', { rel: 'alternate', hreflang: 'en', href: SITE + enRel }],
+        ['link', { rel: 'alternate', hreflang: 'zh-CN', href: SITE + 'zh/' + enRel }],
+        ['link', { rel: 'alternate', hreflang: 'x-default', href: SITE + enRel }],
+      )
+    }
+    return head
+  },
 
   head: [
     ['link', { rel: 'icon', href: '/docs/logo.png' }],
@@ -128,6 +238,7 @@ export default defineConfig({
     zh: {
       label: '中文',
       lang: 'zh-CN',
+      description: 'Alma 文档：macOS、Windows、Linux 和 iPhone 上的 herdr 图形客户端，也是支持所有主流模型的桌面 AI 对话应用。',
       link: '/zh/',
       themeConfig: {
         nav: [
@@ -230,7 +341,7 @@ export default defineConfig({
     ],
 
     footer: {
-      copyright: 'Copyright © 2025 Alma'
+      copyright: 'Copyright © 2025–2026 Alma'
     },
 
     search: {

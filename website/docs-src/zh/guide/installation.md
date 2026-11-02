@@ -1,3 +1,7 @@
+---
+description: 在 macOS（Apple Silicon 与 Intel）、Windows 和 Linux 上下载安装 Alma，以及通过 TestFlight 安装 iPhone 公测版。
+---
+
 # 安装
 
 在你的电脑上安装 Alma。
@@ -20,6 +24,14 @@
 - 下载 `.AppImage` 或 `.deb` 包
 - AppImage：设置为可执行并运行
 - DEB：使用 `dpkg -i alma.deb` 安装
+
+### iPhone（公测）
+
+1. 通过 [TestFlight](https://testflight.apple.com/join/rSzrhtBH) 加入公测并安装 Alma
+2. 在电脑上打开 Alma 的 **设置 › 远程访问**，显示配对码
+3. 用 iPhone 版扫描它
+
+配对后，手机上就有你的对话和 [herdr Agent](/zh/features/herdr)，端到端加密。
 
 ## 首次启动
 

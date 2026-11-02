@@ -1,3 +1,7 @@
+---
+description: Download and install Alma on macOS (Apple Silicon and Intel), Windows and Linux, plus the iPhone beta through TestFlight.
+---
+
 # Installation
 
 ## Download
@@ -50,6 +54,14 @@ Download the package for your distribution from the [Download page](/#download):
   # or on openSUSE:
   sudo zypper install ./alma-x.x.x-linux-x86_64.rpm
   ```
+
+### iPhone (beta)
+
+1. Join the beta on [TestFlight](https://testflight.apple.com/join/rSzrhtBH) and install Alma
+2. On your computer, open Alma's **Settings › Remote Access** and show the pairing code
+3. Scan it with the iPhone app
+
+Once paired, the phone has your chats and your [herdr agents](/features/herdr), end-to-end encrypted.
 
 ## Verify Installation
 
