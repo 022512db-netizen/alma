@@ -12,6 +12,7 @@ import {
     settleBackgroundSubagents,
     validSessionId,
     type HerdrChatItem,
+    userItem,
 } from './transcript';
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -314,5 +315,12 @@ describe('agentSettings', () => {
     it('is nothing for a session that has not answered', () => {
         const { transcript } = writeTranscript(JSON.stringify({ type: 'user', message: { role: 'user', content: 'Set model to `Opus` please' } }));
         expect(transcript.agentSettings()).toEqual({ model: null, effort: null });
+    });
+});
+
+describe('task notifications', () => {
+    it('shows the summary unescaped', () => {
+        const raw = '<task-notification>\n<task-id>b1</task-id>\n<summary>Background command "a 2&gt;&amp;1 &amp;&amp; echo &lt;ok&gt;" completed (exit code 0)</summary>\n</task-notification>';
+        expect(userItem('n1', undefined, raw, [])?.text).toBe('Background command "a 2>&1 && echo <ok>" completed (exit code 0)');
     });
 });

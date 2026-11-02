@@ -774,6 +774,16 @@ const RE_SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 const RE_COMMAND_NAME = /<command-name>([\s\S]*?)<\/command-name>/;
 const RE_COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
 const RE_COMMAND_OUT = /<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>/;
+/** A notification's summary is XML-escaped: `2&gt;&amp;1` is `2>&1`. */
+function unescapeXml(text: string): string {
+    return text
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, '&');
+}
+
 const RE_TASK_SUMMARY = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summary>/;
 // eslint-disable-next-line no-control-regex
 const RE_ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -843,7 +853,7 @@ function singleUserItem(id: string, time: string | undefined, text: string, imag
         return out ? { id, kind: 'notice', time, text: truncate(out, 2000) } : null;
     }
     m = RE_TASK_SUMMARY.exec(text);
-    if (m) return { id, kind: 'notice', time, text: m[1].trim() };
+    if (m) return { id, kind: 'notice', time, text: unescapeXml(m[1]).trim() };
     m = RE_ANY_TAG.exec(text);
     // Other harness records (caveats, hook output) are not the user's words.
     if (m && text.includes(`</${m[1]}>`)) return null;

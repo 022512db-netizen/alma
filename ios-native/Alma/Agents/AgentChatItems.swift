@@ -346,7 +346,14 @@ struct BackgroundEvent: Equatable {
         case "Workflow": source = .workflow
         default: source = .task
         }
-        title = String(m.2).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Older desktops pass the summary on still XML-escaped.
+        title = String(m.2)
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let rest = String(m.3).lowercased()
         let code = rest.firstMatch(of: /exit code (-?\d+)/).flatMap { Int($0.1) }
         if rest.contains("fail") || rest.contains("error") || (code ?? 0) != 0 {
@@ -387,6 +394,10 @@ struct BackgroundEvent: Equatable {
 private struct BackgroundEventCard: View {
     let event: BackgroundEvent
     let time: Date?
+    @State private var open = false
+
+    /// Long enough that two lines may cut it short.
+    private var long: Bool { event.title.count > 70 || event.title.contains("\n") }
 
     private var status: (label: LocalizedStringKey, symbol: String, tint: Color) {
         switch event.outcome {
@@ -402,7 +413,11 @@ private struct BackgroundEventCard: View {
     var body: some View {
         let status = status
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        HStack(alignment: .center, spacing: 12) {
+        Button {
+            guard long else { return }
+            withAnimation(Motion.snappy) { open.toggle() }
+        } label: {
+        HStack(alignment: open ? .top : .center, spacing: 12) {
             // The job's kind in a quiet tile; how it went rides on its
             // corner, as a badge does on an app icon.
             Image(systemName: event.symbol)
@@ -422,7 +437,7 @@ private struct BackgroundEventCard: View {
                 Text(event.title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(2)
+                    .lineLimit(open ? nil : 2)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 5) {
@@ -438,6 +453,13 @@ private struct BackgroundEventCard: View {
                 .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
             }
+            if long {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+                    .padding(.top, open ? 4 : 0)
+            }
         }
         .padding(.leading, 12)
         .padding(.trailing, 14)
@@ -446,10 +468,15 @@ private struct BackgroundEventCard: View {
         .background(Theme.Surface.card, in: shape)
         .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+        .contentShape(shape)
+        }
+        // Not disabled when short: that would grey the card out.
+        .buttonStyle(.plain)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = event.title }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityHint(long ? (open ? "Shows less" : "Shows it all") : "")
     }
 }
 
