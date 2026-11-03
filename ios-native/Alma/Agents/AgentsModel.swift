@@ -675,16 +675,46 @@ final class AgentChatModel {
 
     /// Follows the transcript until the socket closes. Returns true when the
     /// pane moved to another session and the history must be reloaded.
+    private static let silenceLimit: Duration = .seconds(30)
+    @ObservationIgnored private var heard = ContinuousClock.now
+    @ObservationIgnored private var ticks = false
+
     private func follow(_ backend: any Backend) async -> Bool {
         var c = URLComponents()
         c.path = "/ws/herdr/chat"
         c.queryItems = [URLQueryItem(name: "pane", value: paneID), URLQueryItem(name: "from", value: String(end))]
         guard let s = try? await backend.socket(path: c.string ?? c.path) else { return false }
-        defer { Task { await s.close() } }
+        // A Mac that ticks says something every 10s. Over the relay a stream
+        // whose far side is gone stays open and silent (the tunnel's
+        // heartbeat only reaches the relay), and the chat stopped showing new
+        // messages: past this much silence it is dropped, and the reload
+        // fills in what came meanwhile.
+        heard = .now
+        ticks = false
+        let watchdog = Task { [weak self, weak s] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, let self else { return }
+                if self.ticks, ContinuousClock.now - self.heard > Self.silenceLimit {
+                    Log.relay.info("herdr chat stream silent; reopening")
+                    await s?.close()
+                    return
+                }
+            }
+        }
+        defer {
+            watchdog.cancel()
+            Task { await s.close() }
+        }
         for await m in s.messages {
             if Task.isCancelled { return false }
+            heard = .now
             guard case .text(let text) = m, let j = JSONValue.parse(text) else { continue }
             switch j["type"]?.string {
+            case "tick":
+                ticks = true
+                // The Mac has read further than this stream delivered.
+                if let e = j["end"]?.double, Int64(e) > end { return false }
             case "items":
                 let fresh = (j["items"]?.array ?? []).compactMap(HerdrChatItem.init)
                 for item in fresh { upsert(item) }

@@ -177,6 +177,15 @@ const STREAM_POLL_MS = 350;
 /** Background subagents' meta files are read every this many stream ticks (about two seconds). */
 const AGENT_CHECK_TICKS = 6;
 const PING_MS = 20_000;
+/**
+ * A quiet chat stream says it is still there this often. Over the relay the
+ * socket's ping is answered by the tunnel next to this Mac, not by the
+ * phone, and the phone's own heartbeat only reaches the relay: a stream
+ * whose far side the relay lost stayed open on both ends, silent, and the
+ * chat stopped showing new messages until it was reopened. The phone
+ * treats a stream that has said nothing for a while as dead.
+ */
+const CHAT_TICK_MS = 10_000;
 
 export interface HerdrOptions {
     /** Where images and uploads live, e.g. `<userData>/herdr`. */
@@ -969,8 +978,11 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
             /* the stream still works, results just show as new calls */
         }
     }
+    let lastSent = Date.now();
     const send = (message: unknown) => {
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+        if (ws.readyState !== ws.OPEN) return;
+        ws.send(JSON.stringify(message));
+        lastSent = Date.now();
     };
     // Messages typed while the agent works wait in Claude Code's queue; the
     // file only changes when one is added or taken, so it is replayed then.
@@ -1034,6 +1046,7 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
         } catch {
             /* the file may be mid-rotation; try again next tick */
         }
+        if (Date.now() - lastSent >= CHAT_TICK_MS) send({ type: 'tick', end: offset });
         // Forget finished calls so the map stays small on long sessions.
         if (tools.size > 200) for (const [k, v] of tools) if (v.tool?.done) tools.delete(k);
     }, STREAM_POLL_MS);
