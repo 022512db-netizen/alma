@@ -383,7 +383,9 @@ private fun TerminalFontPicker() {
                     },
                     separator = i < faces.lastIndex,
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    // 5.33, not 5: JetBrains Mono's line sits a pixel short of
+                    // SF Mono's, and rows pitched 70.3pt against iOS's 70.7.
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.33.dp)) {
                         T(face.title, IosFont.body, Theme.Text.primary, maxLines = 1)
                         T(
                             TerminalFont.sample,
