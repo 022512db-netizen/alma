@@ -12,6 +12,13 @@ import me.yetone.alma.design.iosBottomInset
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -255,7 +262,9 @@ internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZ
                     onZoom(PageZoom(DevFlags.browserZoom.toFloat(), Offset.Zero))
                 }
             }
-            ScreenStage(live, zoom, onZoom)
+            // A hardware keyboard drives the computer from anywhere on the
+            // page, not only from the typing field.
+            Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom) }
         }
         else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
@@ -322,12 +331,11 @@ private val screenKeys = listOf(
     ScreenKey("", "arrow.down", "down"),
     ScreenKey("", "arrow.left", "left"),
     ScreenKey("", "arrow.right", "right"),
-    ScreenKey("⌘ space", null, "cmd+space"),
-    ScreenKey("⌘ tab", null, "cmd+tab"),
     ScreenKey("⌘ C", null, "cmd+c"),
     ScreenKey("⌘ V", null, "cmd+v"),
     ScreenKey("⌘ Z", null, "cmd+z"),
-    ScreenKey("⌘ W", null, "cmd+w"),
+    ScreenKey("⌘ tab", null, "cmd+tab"),
+    ScreenKey("⌘ space", null, "cmd+space"),
 )
 
 /** A row of keys the software keyboard lacks, then a field whose keys go
@@ -337,6 +345,7 @@ private val screenKeys = listOf(
 fun ScreenKeyboardBar(live: ScreenLiveModel) {
     val focus = LocalFocusManager.current
     val dictating = live.dictation.state != Dictation.State.Idle
+    var moreShown by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(live.dictation.isActive) {
         if (live.dictation.isActive) focus.clearFocus()
@@ -346,13 +355,29 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
     // its background running down under it.
     Column(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea()) {
         Hairline(color = Theme.Surface.separator)
+        AnimatedVisibility(
+            visible = moreShown,
+            enter = expandVertically(Motion.snappy()) + fadeIn(Motion.snappy()),
+            exit = shrinkVertically(Motion.snappy()) + fadeOut(Motion.snappy()),
+        ) {
+            Column {
+                ScreenMoreKeys(live)
+                Hairline(color = Theme.Surface.separator)
+            }
+        }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 8.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth()
+                .padding(start = Theme.Spacing.gutter, top = 8.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ScreenPasteButton(live)
+            for (m in ScreenModifier.entries) ScreenModifierKey(live, m)
+            Box(Modifier.width(1.dp).height(20.dp).background(Theme.Surface.separator))
             for (k in screenKeys) {
                 Box(
                     Modifier.pressable {
@@ -372,6 +397,24 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
                     else T(k.label, IosFont.footnote.medium, Theme.Text.primary, maxLines = 1)
                 }
             }
+            Spacer(Modifier.width(2.dp))
+        }
+        // Pinned outside the scroll: the way to F-keys and shortcuts.
+        Box(
+            Modifier.padding(start = 6.dp, end = Theme.Spacing.gutter)
+                .pressable {
+                    Haptics.selection()
+                    moreShown = !moreShown
+                }
+                .height(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (moreShown) Theme.accent.copy(alpha = 0.16f) else Theme.Surface.composer)
+                .defaultMinSize(minWidth = 34.dp)
+                .semantics { contentDescription = if (moreShown) "Fewer Keys" else "More Keys" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Sym(if (moreShown) "chevron.down" else "ellipsis", IosFont.footnote.semibold, if (moreShown) Theme.accent else Theme.Text.primary)
+        }
         }
 
         // While dictating, the words take the row the field had.
@@ -393,6 +436,7 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
                 LiveTypingField(
                     onType = { live.type(it) },
                     onKey = { live.key(it) },
+                    live = live,
                     onPaste = { live.pastePhoneClipboard() },
                     modifier = Modifier.weight(1f).height(36.dp).clip(CircleShape).background(Theme.Surface.composer)
                         .padding(horizontal = 12.dp),
@@ -429,6 +473,7 @@ fun LiveTypingField(
     onKey: (String) -> Unit,
     modifier: Modifier = Modifier,
     onPaste: (() -> Boolean)? = null,
+    live: ScreenLiveModel? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue("")) }
     val style = IosFont.subheadline
@@ -455,7 +500,17 @@ fun LiveTypingField(
     BasicTextField(
         value = value,
         onValueChange = { flush(it) },
-        modifier = modifier.onPreviewKeyEvent { e ->
+        modifier = modifier.onFocusChanged {
+            // Letting go of the field hands a hardware keyboard back to
+            // the screen, so it keeps driving the computer.
+            if (!it.isFocused) live?.let { m -> m.keysReclaim++ }
+        }.onPreviewKeyEvent { e ->
+            // A physical key goes straight over (shortcuts, arrows, held
+            // repeats), except while an input method is composing on the
+            // phone, and except paste, which carries the phone's clipboard.
+            val pasteChord = e.key == Key.V && (e.isCtrlPressed || e.isMetaPressed) && onPaste != null
+            if (live != null && value.composition == null && !pasteChord && value.text.isEmpty() &&
+                forwardHardwareKey(e, live)) return@onPreviewKeyEvent true
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when {
                 e.key == Key.Backspace && value.text.isEmpty() -> { onKey("Backspace"); true }

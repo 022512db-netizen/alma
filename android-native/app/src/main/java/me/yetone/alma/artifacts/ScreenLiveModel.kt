@@ -456,13 +456,50 @@ class ScreenLiveModel(private val app: AppModel) {
         send(JsonValue.of("type" to "scroll", "x" to x, "y" to y, "dx" to dx.toDouble(), "dy" to dy.toDouble()))
     }
 
+    /** ⌘ ⌃ ⌥ ⇧ held from the keyboard bar for the next key. */
+    var modifiers by mutableStateOf(ScreenModifiers())
+
+    /** Bumped when the typing field lets go, so the hardware-key catcher
+     *  takes the keyboard back. */
+    var keysReclaim by mutableStateOf(0)
+
     fun type(text: String) {
         if (text.isEmpty()) return
+        // With modifiers held, typed characters are key presses (⌘ then
+        // "c" is ⌘C); a character no key makes still goes over as text.
+        if (modifiers.isActive) {
+            val held = modifiers.held
+            val pending = StringBuilder()
+            for (ch in text) {
+                val combo = RemoteKeyMap.comboForCharacter(ch, held)
+                if (combo == null) { pending.append(ch); continue }
+                if (pending.isNotEmpty()) { sendText(pending.toString()); pending.clear() }
+                rawKey(combo)
+            }
+            if (pending.isNotEmpty()) sendText(pending.toString())
+            modifiers = modifiers.consume()
+            return
+        }
+        sendText(text)
+    }
+
+    private fun sendText(text: String) {
         send(JsonValue.of("type" to "text", "text" to text))
     }
 
-    /** A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c", "up". */
+    /** A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c",
+     *  "up". The bar's held modifiers join it, then let go. */
     fun key(name: String) {
+        if (modifiers.isActive) {
+            rawKey(RemoteKeyMap.join(name, modifiers.held))
+            modifiers = modifiers.consume()
+            return
+        }
+        rawKey(name)
+    }
+
+    /** A combo exactly as given: no bar modifiers (a hardware key's repeat). */
+    fun rawKey(name: String) {
         send(JsonValue.of("type" to "key", "key" to name))
     }
 
