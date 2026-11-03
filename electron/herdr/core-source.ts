@@ -759,7 +759,12 @@ export class HerdrCoreSource {
         const now = Date.now();
         const kept = new Set<string>();
         for (const t of terminals) {
-            if (t.status?.state || !(t.state === 'live' || t.state === undefined)) continue;
+            if (!(t.state === 'live' || t.state === undefined)) continue;
+            // A status hc reports stands, except that a Claude Code question
+            // still unanswered in the transcript waits on the person: hc
+            // has called such a turn done, and the phone never asked.
+            const reported = t.status?.state;
+            if (reported && (reported === 'blocked' || this.agentOf(t) !== 'claude')) continue;
             const agent = this.agentOf(t);
             const read = agent ? TURN_READERS[agent] : undefined;
             const session = agent && read ? this.sessionOf(t, agent) : null;
@@ -778,10 +783,24 @@ export class HerdrCoreSource {
                 this.turns.set(t.address, entry);
             }
             if (!entry.turn) continue;
+            if (reported) {
+                if (!entry.turn.asks) {
+                    entry.state = null;
+                    continue;
+                }
+                if (entry.state !== 'blocked') {
+                    entry.state = 'blocked';
+                    entry.since = now;
+                }
+                t.status = { ...t.status, state: 'blocked' };
+                t.status_ms = entry.since;
+                continue;
+            }
             let state: string = entry.turn.state;
             if (state === 'done' && mtime < this.startedAt) state = 'idle';
             // A tool that hasn't answered for a moment may be waiting to be allowed.
-            if (state === 'working' && entry.turn.toolPending && now - mtime > 1_500) {
+            if (entry.turn.asks) state = 'blocked';
+            else if (state === 'working' && entry.turn.toolPending && now - mtime > 1_500) {
                 this.readScreen(t.address);
                 if (this.asking.get(t.address)) state = 'blocked';
             } else this.asking.delete(t.address);

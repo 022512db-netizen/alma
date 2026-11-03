@@ -90,7 +90,7 @@ export class HerdrHub {
     private snapshot: unknown = null;
     /** The last snapshot as herdr gave it, before `paneExtras` were added. */
     private raw: Record<string, unknown> | null = null;
-    private paneExtras: ((paneId: string) => Record<string, unknown> | undefined) | null = null;
+    private paneExtras: ((paneId: string, pane: Record<string, unknown>) => Record<string, unknown> | undefined) | null = null;
     private status = new Map<string, string>();
     private online = false;
     private backendsOnline = { herdr: false, core: false };
@@ -140,8 +140,12 @@ export class HerdrHub {
         return { initial, leave: () => this.listeners.delete(listener) };
     }
 
-    /** Adds fields of Alma's own to each pane of the snapshots sent out, e.g. the latest turn's title. */
-    setPaneExtras(extras: (paneId: string) => Record<string, unknown> | undefined): void {
+    /**
+     * Adds fields of Alma's own to each pane of the snapshots sent out, e.g.
+     * the latest turn's title, or a status the transcript corrects. Status
+     * changes are read after them, so a corrected status pushes too.
+     */
+    setPaneExtras(extras: (paneId: string, pane: Record<string, unknown>) => Record<string, unknown> | undefined): void {
         this.paneExtras = extras;
     }
 
@@ -242,7 +246,7 @@ export class HerdrHub {
         const extras = this.paneExtras;
         if (!extras || !Array.isArray(raw.panes)) return raw;
         const panes = (raw.panes as SnapPane[]).map(p => {
-            const more = extras(p.pane_id);
+            const more = extras(p.pane_id, p as unknown as Record<string, unknown>);
             return more ? { ...p, ...more } : p;
         });
         return { ...raw, panes };

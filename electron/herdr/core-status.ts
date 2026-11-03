@@ -15,6 +15,11 @@ export interface Turn {
     state: TurnState;
     /** A tool call has been made and its result hasn't come: it runs, or waits to be allowed. */
     toolPending: boolean;
+    /**
+     * The pending call is a question for the person (Claude Code's
+     * AskUserQuestion): the agent waits on them whatever else reports it done.
+     */
+    asks?: boolean;
 }
 
 const parse = (line: string): Record<string, unknown> | null => {
@@ -26,7 +31,7 @@ const parse = (line: string): Record<string, unknown> | null => {
     }
 };
 
-type Block = { type?: string; text?: string };
+type Block = { type?: string; text?: string; name?: string };
 const blocks = (content: unknown): Block[] => (Array.isArray(content) ? (content as Block[]) : []);
 
 /**
@@ -60,7 +65,10 @@ export function claudeTurn(lines: string[]): Turn | null {
         }
         if (j.type === 'assistant') {
             const kinds = blocks(message.content).map(b => b.type);
-            if (kinds.includes('tool_use')) return { state: 'working', toolPending: true };
+            if (kinds.includes('tool_use')) {
+                const asks = blocks(message.content).some(b => b.type === 'tool_use' && b.name === 'AskUserQuestion');
+                return { state: 'working', toolPending: true, ...(asks ? { asks } : {}) };
+            }
             // Thinking comes before the answer, with the same stop reason.
             if (message.stop_reason === 'end_turn' && kinds.includes('text')) return { state: 'done', toolPending: false };
             return { state: 'working', toolPending: false };

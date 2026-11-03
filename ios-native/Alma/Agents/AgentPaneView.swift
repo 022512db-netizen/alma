@@ -450,7 +450,7 @@ private struct AgentChatView: View {
                         agents.restartAgent(pane, thenPrompt: restart.thenPrompt)
                     }
                     .transition(.floatUp)
-                } else if pane.agentStatus == .blocked && answered == nil {
+                } else if (pane.agentStatus == .blocked || asksPerson) && answered == nil {
                     AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, notSent: notSent) { prompt in
                         notSent = nil
                         withAnimation(Motion.snappy) { answered = prompt }
@@ -566,7 +566,7 @@ private struct AgentChatView: View {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             guard let text = try? await agents.screen(pane, ansi: true) else { continue }
-            guard let now = PendingPrompt.parse(ANSIText.strip(text)) else { continue }
+            guard let now = PendingPrompt.parse(ANSIText.strip(text))?.aligned(with: pendingCalls) else { continue }
             if !(now.isSameQuestion(as: seen) && now.context == seen.context) { break }
         }
         guard !Task.isCancelled else { return }
@@ -632,6 +632,10 @@ private struct AgentChatView: View {
     private var pendingCalls: [HerdrToolCall] {
         model.items.suffix(40).compactMap { item in item.tool.flatMap { $0.done ? nil : $0 } }
     }
+
+    /// A question the agent asked (AskUserQuestion) still unanswered in the
+    /// transcript: it waits on the person even when herdr calls it done.
+    private var asksPerson: Bool { pendingCalls.contains { $0.name == "AskUserQuestion" } }
 
     /// The bar shows while herdr says working, or while the screen shows a
     /// running spinner it hasn't caught up with.

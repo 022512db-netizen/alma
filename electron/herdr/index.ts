@@ -17,6 +17,7 @@ import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
 import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
 import { isCoreId } from './core-snapshot';
+import { claudeTurn, tailLines } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { ClaudeSessionFinder, claudeConfigDirs } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
@@ -267,9 +268,11 @@ class HerdrService {
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
-        this.hub.setPaneExtras(id => {
+        this.hub.setPaneExtras((id, pane) => {
             const title = this.paneTurns.get(id);
-            return title ? { turn_title: title } : undefined;
+            const asks = this.asksPerson(pane as unknown as PaneSession & { agent_status?: string | null });
+            if (!title && !asks) return undefined;
+            return { ...(title ? { turn_title: title } : {}), ...(asks ? { agent_status: 'blocked' } : {}) };
         });
         this.hub.join(message => {
             if (message.type === 'status') this.statusChanged(message.change);
@@ -479,6 +482,42 @@ class HerdrService {
             console.warn(`[herdr] naming ${paneId}'s turn failed: ${err}`);
             return null;
         }
+    }
+
+    /** Claude Code transcripts by session ID; a miss is looked for again after a while. */
+    private claudeFiles = new Map<string, { file: string | null; at: number }>();
+    /** What each transcript's end said, until the file changes. */
+    private claudeTurns = new Map<string, { mtime: number; asks: boolean }>();
+
+    /**
+     * Whether a Claude Code pane waits on an AskUserQuestion still unanswered
+     * in its transcript. herdr calls such a turn done (the question is a
+     * tool call, not a permission prompt it knows), so the phone never
+     * showed it. herdr-core panes are corrected in HerdrCoreSource.
+     */
+    private asksPerson(p: PaneSession & { agent_status?: string | null }): boolean {
+        if (isCoreId(p.pane_id) || p.agent !== 'claude' || p.agent_status === 'blocked') return false;
+        const s = p.agent_session;
+        if (s?.kind !== 'id' || !s.value) return false;
+        const now = Date.now();
+        let known = this.claudeFiles.get(s.value);
+        if (!known || (!known.file && now - known.at > 30_000) || (known.file && !fs.existsSync(known.file))) {
+            const cwd = p.foreground_cwd || p.cwd || undefined;
+            known = { file: findClaudeTranscript(s.value, cwd) ?? findClaudeTranscript(s.value, cwd, undefined, claudeProcessConfigDirs()), at: now };
+            this.claudeFiles.set(s.value, known);
+        }
+        if (!known.file) return false;
+        let mtime: number;
+        try {
+            mtime = fs.statSync(known.file).mtimeMs;
+        } catch {
+            return false;
+        }
+        const seen = this.claudeTurns.get(known.file);
+        if (seen?.mtime === mtime) return seen.asks;
+        const asks = claudeTurn(tailLines(known.file))?.asks === true;
+        this.claudeTurns.set(known.file, { mtime, asks });
+        return asks;
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */

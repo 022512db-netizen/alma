@@ -24,6 +24,12 @@ describe('claudeTurn', () => {
         });
     });
 
+    it('knows a question waits on the person until its answer comes', () => {
+        const ask = assistant('tool_use', { type: 'text', text: 'One question.' }, { type: 'tool_use', name: 'AskUserQuestion', id: 'q1' });
+        expect(claudeTurn(j(user('design it'), ask))).toEqual({ state: 'working', toolPending: true, asks: true });
+        expect(claudeTurn(j(user('design it'), ask, user([{ type: 'tool_result', tool_use_id: 'q1', content: 'Dark' }])))?.asks).toBeUndefined();
+    });
+
     it('ends the turn on an interruption, and skips notes and side agents', () => {
         expect(claudeTurn(j(user('fix it'), user([{ type: 'text', text: '[Request interrupted by user for tool use]' }])))?.state).toBe('done');
         expect(claudeTurn(j({ type: 'system', subtype: 'turn_duration' }, user('<local-command-stdout>', { isMeta: true })))?.state).toBe('done');
