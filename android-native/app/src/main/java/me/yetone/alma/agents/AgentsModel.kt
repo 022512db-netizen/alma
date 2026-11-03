@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.relay.SocketMessage
@@ -679,6 +680,10 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
     }
 
+    private companion object {
+        const val CHAT_SILENCE_LIMIT_MS = 30_000L
+    }
+
     /** Follows the transcript until the socket closes. Returns true when the
      *  pane moved to another session and the history must be reloaded. */
     private suspend fun follow(backend: Backend): Boolean {
@@ -689,12 +694,30 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         } catch (_: Throwable) {
             return false
         }
+        // A Mac that ticks says something every 10s. Over the relay a stream
+        // whose far side is gone stays open and silent (the tunnel's
+        // heartbeat only reaches the relay), and the chat stopped showing new
+        // messages: past this much silence it is dropped, and the reload
+        // fills in what came meanwhile.
+        var ticks = false
         try {
-            for (m in s.messages) {
+            while (true) {
+                val next = if (ticks) {
+                    withTimeoutOrNull(CHAT_SILENCE_LIMIT_MS) { s.messages.receiveCatching() } ?: return false
+                } else {
+                    s.messages.receiveCatching()
+                }
+                val m = next.getOrNull() ?: return false
                 if (!coroutineContext.isActive) return false
                 val text = (m as? SocketMessage.Text)?.text ?: continue
                 val j = JsonValue.parse(text) ?: continue
                 when (j["type"]?.string) {
+                    "tick" -> {
+                        ticks = true
+                        // The Mac has read further than this stream delivered.
+                        val e = j["end"]?.double?.toLong()
+                        if (e != null && e > end) return false
+                    }
                     "items" -> {
                         val fresh = (j["items"]?.array ?: emptyList()).mapNotNull { HerdrChatItem.from(it) }
                         val list = items.toMutableList()
