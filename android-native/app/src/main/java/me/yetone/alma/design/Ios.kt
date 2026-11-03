@@ -848,7 +848,8 @@ fun IosContextMenu(
 private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading: Boolean = true, trailing: String? = null, onClick: () -> Unit) {
     // Measured on iOS 26 (composer "+"): 42pt rows, the symbol centred 35pt
     // in from the panel's edge in the app's tint, the title at 60pt.
-    val iconColor = if (item.enabled && !item.destructive && !item.checked && color == Sys.label) Theme.accent else color
+    // iOS 26 keeps the tint on a destructive item's glyph: only its title turns red.
+    val iconColor = if (item.enabled && !item.checked && (color == Sys.label || item.destructive)) Theme.accent else color
     Row(
         Modifier.fillMaxWidth().heightIn(min = 42.dp)
             .pressableRow(item.enabled) { onClick() }

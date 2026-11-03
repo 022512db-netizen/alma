@@ -81,6 +81,10 @@ internal object SymIcons {
     val Plus: ImageVector by lazy { icon("plus") { s("M5 12L19 12M12 5L12 19") } }
     val SquarePlus: ImageVector by lazy { icon("square-plus") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM8 12L16 12M12 8L12 16") } }
     val Minus: ImageVector by lazy { icon("minus") { s("M5 12L19 12") } }
+    /** SF `bell`: a dome flaring to a flat rim, the clapper under it. */
+    val Bell: ImageVector by lazy { icon("bell") { s("M12 3.3L12 4.9M5.0 17.3L19.0 17.3Q17.5 15.9 17.3 13.9L17.1 10.3A5.1 5.1 0 0 0 6.9 10.3L6.7 13.9Q6.5 15.9 5.0 17.3ZM9.8 19.7A2.25 2.25 0 0 0 14.2 19.7") } }
+    /** SF `bell.slash`: the bell, struck through from its top left. */
+    val BellSlash: ImageVector by lazy { icon("bell.slash") { s("M12 3.3L12 4.9M8.0 6.6A5.1 5.1 0 0 1 17.1 10.3L17.3 13.9Q17.4 15.0 17.9 15.9M15.6 17.3L5.0 17.3Q6.5 15.9 6.7 13.9L6.9 10.3M9.8 19.7A2.25 2.25 0 0 0 14.2 19.7M3.8 3.6L20.2 20.0") } }
     /** SF `pencil`: a slim solid shaft, a sharp tip, and the eraser cap apart from it. */
     val Pencil: ImageVector by lazy { icon("pencil") { f("M3.60 20.40L6.96 18.95L17.71 8.20L15.80 6.29L5.05 17.04ZM18.41 7.50L19.40 6.51A1.35 1.35 0 0 0 17.49 4.60L16.50 5.59Z") } }
     /** SF `pencil.and.outline`: a pencil across an open ring (Markup). */

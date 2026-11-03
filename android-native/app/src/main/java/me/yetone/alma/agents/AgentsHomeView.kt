@@ -393,7 +393,8 @@ private fun TabListRow(
     mute: MenuItem?,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Box {
+    val anchor = rememberContextMenuAnchor()
+    Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
             leading = listOf(SwipeAction("Rename", "pencil", Sys.gray, rename)),
             trailing = listOf(SwipeAction("Close", "xmark", Sys.red, close)),
@@ -412,15 +413,21 @@ private fun TabListRow(
                 if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
             }
         }
-        IosMenu(
+        IosContextMenu(
             menu, { menu = false },
             listOfNotNull(
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
                 MenuItem("Close Tab", "xmark", destructive = true, action = close),
             ),
-            offset = DpOffset(20.dp, 56.dp),
-        )
+            anchor, previewBackground = Theme.Surface.background,
+        ) {
+            Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
+                TabRow(snapshot, tab, muted)
+                Spacer(Modifier.width(8.dp))
+                Disclosure()
+            }
+        }
     }
 }
 
@@ -544,19 +551,11 @@ private fun WorkspaceBar(
         fun chip(title: String, id: String, waiting: Boolean, item: MenuItem? = null) {
             val on = selected == id
             var shown by remember { mutableStateOf(false) }
-            Box {
-            Row(
-                Modifier
-                    .onGloballyPositioned {
-                        positions[id] = it.positionInParent().x.toInt() + with(density) { HomeMargin.roundToPx() } to it.size.width
-                    }
-                    // Glass, the selected one tinted with the text colour.
-                    .floatingChrome(CircleShape, tint = if (on) Theme.Text.primary else null)
-                    .pressable(onLongClick = if (item == null) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) {
-                        Haptics.selection()
-                        select(id)
-                    }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            val anchor = rememberContextMenuAnchor()
+            @Composable
+            fun face(m: Modifier) = Row(
+                // Glass, the selected one tinted with the text colour.
+                m.floatingChrome(CircleShape, tint = if (on) Theme.Text.primary else null).padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -569,8 +568,22 @@ private fun WorkspaceBar(
                 )
                 if (id in muted) Sym("bell.slash", IosFont.caption2, if (on) Theme.Surface.background else Theme.Text.secondary)
             }
-            if (item != null) IosMenu(shown, { shown = false }, listOf(item), offset = DpOffset(0.dp, 44.dp))
-            }
+            face(
+                Modifier
+                    .onGloballyPositioned {
+                        positions[id] = it.positionInParent().x.toInt() + with(density) { HomeMargin.roundToPx() } to it.size.width
+                    }
+                    .contextMenuAnchor(anchor)
+                    .pressable(onLongClick = if (item == null) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) {
+                        Haptics.selection()
+                        select(id)
+                    },
+            )
+            // iOS lifts the capsule itself and centres its menu under it.
+            if (item != null) IosContextMenu(
+                shown, { shown = false }, listOf(item), anchor,
+                previewBackground = Color.Transparent, previewShape = CircleShape, menuCentered = true,
+            ) { face(Modifier.fillMaxSize()) }
         }
         chip("All", "", false)
         for (ws in snapshot.workspaces(spaceSort)) {
