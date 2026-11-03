@@ -839,7 +839,7 @@ fun AgentScreenWidthMenu(feed: AgentScreenFeed) {
             items.add(MenuItem.Divider)
             items.add(MenuItem.Header("Pane is $cols × $rows"))
         }
-        IosMenu(open, { open = false }, items, alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.DpOffset(0.dp, 48.dp))
+        IosMenu(open, { open = false }, items, alignment = Alignment.TopEnd) // over the button, as iOS 26
     }
 }
 

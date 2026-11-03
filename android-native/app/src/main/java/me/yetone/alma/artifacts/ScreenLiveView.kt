@@ -84,7 +84,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ClipboardManager as ComposeClipboard
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -289,7 +288,7 @@ fun ScreenDisplayMenu(live: ScreenLiveModel, side: Dp = 28.dp, modifier: Modifie
                     live.choose(d.id)
                 }
             },
-            offset = DpOffset(0.dp, side + 6.dp),
+            // iOS 26 grows the menu over its button.
             alignment = Alignment.TopEnd,
         )
     }
