@@ -10,14 +10,22 @@ final class PersonalActivityModel {
     var overview: PersonalOverview?
     var runs: [BackgroundRun] = []
     var approvals: [PersonalApproval] = []
-    /// False when the Mac's Alma has no personal agent: the section hides.
+    /// False when the Mac's Alma has no personal agent.
     var available = false
+    /// The Mac answered 404: its Alma predates the personal agent, so the
+    /// section says to update it instead of silently showing nothing.
+    var needsMacUpdate = false
     var deciding: String?
 
     func load(_ api: AlmaAPI?) async {
         guard let api else { return }
         do {
-            guard let o = try await api.personalOverview() else { available = false; return }
+            guard let o = try await api.personalOverview() else {
+                available = false
+                needsMacUpdate = true
+                return
+            }
+            needsMacUpdate = false
             overview = o
             let a = try await api.personalActivity(limit: 20)
             runs = a.runs
@@ -67,7 +75,30 @@ struct PersonalActivitySection: View {
             #if DEBUG
             .task { if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "rules" { showRules = true } }
             #endif
+        } else if model.needsMacUpdate {
+            updateMacCard
         }
+    }
+
+    private var updateMacCard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            PersonalTile(symbol: "arrow.down.circle.fill", tint: Theme.Personal.teal)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Update Alma on your Mac")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.Personal.ink)
+                Text("Background runs, requests waiting for your OK and their rules show here with Alma v0.4.408 or later on your Mac.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Personal.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .personalGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func approvalCard(_ a: PersonalApproval) -> some View {

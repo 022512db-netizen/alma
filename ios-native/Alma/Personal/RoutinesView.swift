@@ -63,7 +63,7 @@ struct RoutinesView: View {
                     .padding(.horizontal, 4)
                     .padding(.bottom, 18)
                 PersonalActivitySection(model: activity)
-                    .padding(.bottom, activity.available ? 18 : 0)
+                    .padding(.bottom, activity.available || activity.needsMacUpdate ? 18 : 0)
                 if !model.loaded {
                     ForEach(0..<3, id: \.self) { _ in
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
