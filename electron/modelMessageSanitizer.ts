@@ -1,5 +1,7 @@
 import type { ModelMessage } from 'ai';
 
+import { dropHollowAssistantModelMessages } from './assistant-content';
+
 /**
  * Last-line sanitizer for converted model messages.
  *
@@ -108,7 +110,11 @@ export function sanitizeModelMessages(messages: ModelMessage[]): { messages: Mod
         console.warn(`[modelMessageSanitizer] dropped ${dropped.length} corrupted tool-result payload(s): ${dropped.join(', ')}`);
     }
 
-    return { messages: changed ? next : messages, stats: { dropped } };
+    // An assistant message with neither text nor tool calls (reasoning only,
+    // blank text) is rejected by strict providers on every later turn; see
+    // assistant-content.ts.
+    const withoutHollow = dropHollowAssistantModelMessages(changed ? next : messages);
+    return { messages: withoutHollow, stats: { dropped } };
 }
 
 /** Convenience wrapper for call sites that only want the messages. */

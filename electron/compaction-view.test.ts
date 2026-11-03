@@ -193,4 +193,18 @@ describe('buildEffectiveMessages — partially compacted rows (compactedPartsBef
             expect(out[0].parts).toHaveLength(7);
         }
     });
+
+    it('drops a row whose live tail is only an empty last step (no hollow assistant message)', () => {
+        const message = {
+            id: 'a1',
+            role: 'assistant',
+            parts: [{ type: 'step-start' }, toolPart(0), { type: 'step-start' }, { type: 'reasoning', text: 'hmm' }, { type: 'text', text: ' ' }],
+        } as unknown as UIMessage;
+        const out = buildEffectiveMessages([
+            row('u1', 'user', 'go'),
+            { id: 't--a1', message, metadata: { compactedPartsBefore: 2 } },
+            row('ind1', 'assistant', '🗜️', { isCompactionIndicator: true, compactionSummary: 'S1' }),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['u1', 'ind1']);
+    });
 });

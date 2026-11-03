@@ -26,6 +26,8 @@
 
 import type { UIMessage } from 'ai';
 
+import { hasAssistantContentParts } from './assistant-content';
+
 export interface CompactionViewRow {
     id: string;
     message: UIMessage;
@@ -76,6 +78,10 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
         // The boundary swallowed every part: the row is effectively dead.
         summarySlot ??= messages.length;
         if (compactedPartsBefore >= parts.length) continue;
+        // So is an assistant row whose live tail holds nothing but a step-start,
+        // reasoning or blank text: sent as is it is an assistant message with
+        // neither content nor tool calls, which strict providers reject.
+        if (row.message.role === 'assistant' && !hasAssistantContentParts(parts.slice(compactedPartsBefore))) continue;
         pushRow(messages, row, {
             ...row.message,
             parts: parts.slice(compactedPartsBefore),

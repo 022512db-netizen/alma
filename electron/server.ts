@@ -312,6 +312,7 @@ import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
 import { persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
+import { dropHollowAssistantModelMessages, dropHollowAssistantUIMessages } from './assistant-content';
 import { steeredPrompt } from './steerFold';
 import { IMAGE_INPUT_REJECTED, isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
@@ -1343,7 +1344,7 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
     const usedToolCallIds = new Set<string>();
     let duplicateCounter = 0;
 
-    return messages
+    const normalized = messages
         .filter(message => {
             // Skip messages with missing role or parts (corrupted data from channel bridges)
             if (!message.role || !message.parts) {
@@ -1484,6 +1485,14 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
                 parts: normalizedParts,
             };
         });
+
+    // An assistant row left with only step-start / reasoning / blank text (turn
+    // aborted or errored before its first token, a compaction boundary on its
+    // last empty step) reaches strict providers as an assistant message with
+    // neither content nor tool_calls ("Invalid assistant message: content or
+    // tool_calls must be set"), and they 400 the whole request on every later
+    // turn. Drop it here so such threads recover without regenerating anything.
+    return dropHollowAssistantUIMessages(normalized);
 };
 
 /**
@@ -4465,7 +4474,11 @@ export class APIServer {
                     connectCode: generateConnectCode(),
                     // Phones still holding the old code hear "pair again" instead of retrying forever.
                     ...(current.connectCode
-                        ? { retiredCodes: [...this.readRetiredMobileRelayCodes(), { code: current.connectCode, at: Date.now() }].slice(-RETIRED_RELAY_CODE_LIMIT) }
+                        ? {
+                              retiredCodes: [...this.readRetiredMobileRelayCodes(), { code: current.connectCode, at: Date.now() }].slice(
+                                  -RETIRED_RELAY_CODE_LIMIT
+                              ),
+                          }
                         : {}),
                 }));
                 res.json(this.getMobileRelayPublicStatus());
@@ -22100,7 +22113,9 @@ Never:
                 while (attemptCompletionRetryLoop) {
                     // Outer retries append the previous response to this array.
                     // Sanitize again so they cannot reintroduce unpersisted IDs.
-                    currentModelMessages = sanitizeStatelessResponseMessages(currentModelMessages);
+                    // A response step that produced only reasoning comes back as an
+                    // assistant message with no content; strict providers 400 on it.
+                    currentModelMessages = dropHollowAssistantModelMessages(sanitizeStatelessResponseMessages(currentModelMessages));
                     // Step numbers restart at 0 for every streamText call. Left at the
                     // previous call's last step, the spacing gate below compared 0 - 100
                     // and silently disabled mid-turn compaction for the whole continuation.
@@ -31908,7 +31923,8 @@ ${result.logs}
             if (!Array.isArray(list)) return [];
             const cutoff = Date.now() - RETIRED_RELAY_CODE_TTL_MS;
             return list.filter(
-                (entry): entry is RetiredRelayCode => typeof entry?.code === 'string' && entry.code.length > 0 && typeof entry.at === 'number' && entry.at > cutoff
+                (entry): entry is RetiredRelayCode =>
+                    typeof entry?.code === 'string' && entry.code.length > 0 && typeof entry.at === 'number' && entry.at > cutoff
             );
         } catch {
             return [];
@@ -32038,7 +32054,9 @@ ${result.logs}
                           .map(entry => entry.code)
                           .filter(code => code !== cfg.connectCode)
                     : [];
-            const key = shouldRun ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption, deviceName, retiredCodes]) : null;
+            const key = shouldRun
+                ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption, deviceName, retiredCodes])
+                : null;
             if (key === this.mobileRelayAppliedConfig) return;
 
             if (this.mobileRelay) {

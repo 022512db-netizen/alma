@@ -102,3 +102,16 @@ describe('isCleanBase64', () => {
         expect(isCleanBase64('abc中def')).toBe(false);
     });
 });
+
+describe('sanitizeModelMessages — hollow assistant messages', () => {
+    it('drops an assistant message that would go upstream with neither content nor tool calls', () => {
+        const messages = [
+            { role: 'user', content: 'q1' },
+            { role: 'assistant', content: [{ type: 'reasoning', text: 'thinking' }] },
+            { role: 'user', content: 'q2' },
+            { role: 'assistant', content: [{ type: 'text', text: 'answer' }] },
+        ] as ModelMessage[];
+        const result = sanitizeModelMessages(messages);
+        expect(result.messages.map(m => m.role)).toEqual(['user', 'user', 'assistant']);
+    });
+});
