@@ -1218,12 +1218,17 @@ final class Daemon {
                     at: RemoteControl.point(fx: fx, fy: fy, on: d),
                     dx: req.args.double("dx") ?? 0, dy: req.args.double("dy") ?? 0
                 )
-            case "key":
-                if let target { RemoteWindows.ensureFrontmostApp(target) }
-                try RemoteControl.key(try requireStr(req, "key"))
-            case "text":
-                if let target { RemoteWindows.ensureFrontmostApp(target) }
-                try RemoteControl.text(try requireStr(req, "text"))
+            case "key", "text":
+                // A password prompt (an authorization dialog, a sheet's
+                // secure field) or the lock screen has the keyboard: keys
+                // go there, rather than the target window being brought
+                // back in front of the prompt that asked for them.
+                if let target, !RemoteControl.passwordEntry { RemoteWindows.ensureFrontmostApp(target) }
+                if kind == "key" {
+                    try RemoteControl.key(try requireStr(req, "key"))
+                } else {
+                    try RemoteControl.text(try requireStr(req, "text"))
+                }
             default:
                 throw CUError.invalidArg("unknown remote_input kind \"\(kind)\"")
             }

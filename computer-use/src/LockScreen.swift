@@ -100,45 +100,41 @@ enum LockScreen {
             Thread.sleep(forTimeInterval: 0.15)
         }
 
-        var entered = false
+        // Through Accessibility when the field takes the value — checked by
+        // its character count, since an AX set can report success and leave
+        // a secure field empty. Otherwise typed, key by key.
+        var viaAX = false
         if let field {
             AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-            if AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, password as CFString) == .success {
-                entered = AXUIElementPerformAction(field, kAXConfirmAction as CFString) == .success
-                if !entered { pressReturn(); entered = true }
+            if AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, password as CFString) == .success,
+               characterCount(field).map({ $0 == password.utf16.count }) ?? true {
+                viaAX = true
+                if AXUIElementPerformAction(field, kAXConfirmAction as CFString) != .success { pressReturn() }
+            } else {
+                AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, "" as CFString)
             }
         }
-        if !entered {
-            try typeIntoLockScreen(password)
+        if !viaAX {
+            try RemoteControl.typePassword(password)
             pressReturn()
         }
 
         // Unlocking animates; give it a few seconds.
-        for _ in 0..<40 {
+        for i in 0..<40 {
             Thread.sleep(forTimeInterval: 0.1)
             if !isLocked { return .unlocked }
+            // AXConfirm can succeed without submitting: the password still
+            // sits in the field. A wrong one would have been cleared.
+            if viaAX, i == 12, let field, (characterCount(field) ?? 0) > 0 { pressReturn() }
         }
         return .stillLocked
     }
 
-    /// Type `text` as physical key presses: the lock screen's secure field
-    /// takes neither a paste nor an input method's composition.
-    static func typeIntoLockScreen(_ text: String) throws {
-        guard let src = CGEventSource(stateID: .hidSystemState) else {
-            throw CUError.internalError("CGEventSource creation failed")
-        }
-        let presses = try KeyboardLayoutTranslator.keyPresses(for: text)
-        for p in presses {
-            guard
-                let down = CGEvent(keyboardEventSource: src, virtualKey: p.keyCode, keyDown: true),
-                let up = CGEvent(keyboardEventSource: src, virtualKey: p.keyCode, keyDown: false)
-            else { throw CUError.internalError("CGEvent creation failed (unlock)") }
-            down.flags = p.flags
-            up.flags = p.flags
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
-            usleep(12_000)
-        }
+    /// How many characters a (secure) text field holds, when it says.
+    private static func characterCount(_ field: AXUIElement) -> Int? {
+        var n: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(field, kAXNumberOfCharactersAttribute as CFString, &n) == .success else { return nil }
+        return (n as? NSNumber)?.intValue
     }
 
     private static func pressReturn() {

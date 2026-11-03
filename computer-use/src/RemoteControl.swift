@@ -165,6 +165,17 @@ enum RemoteControl {
     static func key(_ combo: String) throws {
         let parsed = try KeyParser.parse(combo)
         lock.lock(); defer { lock.unlock() }
+        if passwordEntry {
+            // Hardware-keyboard keys into a password field: the modifiers
+            // really held, so a secure field reads "shift+p" as "P".
+            guard let src = CGEventSource(stateID: .hidSystemState) else {
+                throw CUError.internalError("CGEventSource creation failed")
+            }
+            let ch = parsed.flags.isDisjoint(with: [.maskCommand, .maskControl])
+                ? KeyboardLayoutTranslator.character(for: parsed.keyCode, flags: parsed.flags) : nil
+            try press(parsed.keyCode, holding: parsed.flags, character: ch, src)
+            return
+        }
         guard let src = CGEventSource(stateID: .combinedSessionState) else {
             throw CUError.internalError("CGEventSource creation failed")
         }
@@ -194,6 +205,14 @@ enum RemoteControl {
     static func text(_ text: String) throws {
         guard !text.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
+        // A password going in (the lock screen, or a secure field focused):
+        // never the paste below, which would leave the password on the
+        // clipboard and which loginwindow ignores anyway, and never a
+        // unicode-only event for a character the layout can type.
+        if passwordEntry {
+            try typeSecurely(text)
+            return
+        }
         guard let src = CGEventSource(stateID: .combinedSessionState) else {
             throw CUError.internalError("CGEventSource creation failed")
         }
@@ -251,6 +270,107 @@ enum RemoteControl {
             post(down)
             post(up)
             idx = end
+        }
+    }
+
+    // MARK: - Password entry
+
+    /// The keys from the phone are a password: the Mac sits behind its
+    /// lock screen, or a secure text field has the keyboard (a password
+    /// field, an authorization dialog — Secure Event Input is on and the
+    /// focused element is a secure field).
+    static var passwordEntry: Bool {
+        if LockScreen.isLocked { return true }
+        guard IsSecureEventInputEnabled() else { return false }
+        return focusedElementIsSecure()
+    }
+
+    private static func focusedElementIsSecure() -> Bool {
+        let system = AXUIElementCreateSystemWide()
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID()
+        else { return false }
+        var sub: CFTypeRef?
+        AXUIElementCopyAttributeValue(focused as! AXUIElement, kAXSubroleAttribute as CFString, &sub)
+        return (sub as? String) == (kAXSecureTextFieldSubrole as String)
+    }
+
+    /// The lock screen's own way in (LockScreen.unlock's fallback).
+    static func typePassword(_ text: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        try typeSecurely(text)
+    }
+
+    /// Type `text` key by key as a person would on the current layout,
+    /// shift and option really pressed around the keys that need them.
+    /// Secure fields (loginwindow's, SecurityAgent's) take neither a paste
+    /// nor an input method's composition, and macOS turns input methods off
+    /// in them, so physical keys are what they read. Characters the layout
+    /// cannot type go as unicode payload events.
+    private static func typeSecurely(_ text: String) throws {
+        guard let src = CGEventSource(stateID: .hidSystemState) else {
+            throw CUError.internalError("CGEventSource creation failed")
+        }
+        for character in text {
+            let s = String(character)
+            if let p = (try? KeyboardLayoutTranslator.keyPresses(for: s))?.first {
+                let printable = character.unicodeScalars.first.map { $0.value >= 0x20 && $0.value != 0x7F } ?? false
+                try press(p.keyCode, holding: p.flags, character: printable ? s : nil, src)
+            } else {
+                guard
+                    let down = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true),
+                    let up = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: false)
+                else { throw CUError.internalError("CGEvent creation failed (unicode)") }
+                setCharacters(s, down, up)
+                post(down)
+                post(up)
+            }
+            usleep(12_000)
+        }
+    }
+
+    private static let modifierKeys: [(flag: CGEventFlags, keyCode: CGKeyCode)] = [
+        (.maskCommand, 0x37), (.maskControl, 0x3B), (.maskAlternate, 0x3A), (.maskShift, 0x38),
+    ]
+
+    /// `keyCode` with `flags` held the way a keyboard holds them: each
+    /// modifier key goes down first and up last, and the key itself carries
+    /// `character`. Flags alone are not enough — an event's characters are
+    /// worked out when it is created, with no shift down, so a secure field
+    /// would read "A" as "a" and a password with a capital never matches.
+    static func press(_ keyCode: CGKeyCode, holding flags: CGEventFlags, character: String?, _ src: CGEventSource) throws {
+        let mods = modifierKeys.filter { flags.contains($0.flag) }
+        var held: CGEventFlags = []
+        for m in mods {
+            held.insert(m.flag)
+            guard let ev = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: true) else { continue }
+            ev.type = .flagsChanged
+            ev.flags = held
+            post(ev)
+        }
+        guard
+            let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true),
+            let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
+        else { throw CUError.internalError("CGEvent creation failed (key)") }
+        down.flags = held
+        up.flags = held
+        if let character { setCharacters(character, down, up) }
+        post(down)
+        post(up)
+        for m in mods.reversed() {
+            held.remove(m.flag)
+            guard let ev = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: false) else { continue }
+            ev.type = .flagsChanged
+            ev.flags = held
+            post(ev)
+        }
+    }
+
+    private static func setCharacters(_ s: String, _ events: CGEvent...) {
+        let utf16 = Array(s.utf16)
+        utf16.withUnsafeBufferPointer { buf in
+            for e in events { e.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress) }
         }
     }
 
