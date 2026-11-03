@@ -175,6 +175,7 @@ import { listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
+import { syncAcpSessionModel, getAcpCurrentModel, type AcpLanguageModelLike } from './acp-session-model';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache } from './acp-launch';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
 import { renderPresentationPreview } from './presentations/preview';
@@ -10995,38 +10996,38 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
                 }
 
-                // If model ID is "default", don't pass it to languageModel() - use the agent's default
-                // Some ACP agents don't support session/set_model method
-
                 let acpModel: any;
-                if (normalizedModelId === 'default') {
-                    console.log('[ACP] Using default model (no model ID passed)');
-                    acpModel = acpProvider.languageModel();
-                } else if (isAgyAcp) {
+                if (isAgyAcp) {
                     // agy-acp has no session/set_model; the model is a session config option
                     // (configId "model") applied via session/set_config_option. Don't hand the id to
                     // languageModel(): the provider would replay it through unstable_setSessionModel
                     // on the next (re)connect and fail the whole session start.
                     acpModel = acpProvider.languageModel();
-                    try {
-                        await setAcpSessionConfigOption(acpProvider, 'model', normalizedModelId);
-                        console.log(`[ACP] Applied agy-acp model config option: ${normalizedModelId}`);
-                    } catch (setOptionError) {
-                        console.warn(`[ACP] Could not set agy-acp model "${normalizedModelId}":`, setOptionError);
+                    if (normalizedModelId !== 'default') {
+                        try {
+                            await setAcpSessionConfigOption(acpProvider, 'model', normalizedModelId);
+                            console.log(`[ACP] Applied agy-acp model config option: ${normalizedModelId}`);
+                        } catch (setOptionError) {
+                            console.warn(`[ACP] Could not set agy-acp model "${normalizedModelId}":`, setOptionError);
+                        }
                     }
                 } else {
-                    acpModel = acpProvider.languageModel(normalizedModelId);
-                    // Explicitly push the selected model to the agent. The ACP provider only applies a
-                    // model to the live session (via unstable_setSessionModel) inside startSession(),
-                    // which already ran during initSession() above — at that point the language model
-                    // carried no modelId (provider.initSession() lazily creates it with modelId=undefined),
-                    // so setModel was skipped. startSession() also early-returns for a persisted/reused
-                    // session, so a mid-thread model switch would never reach the agent either. Without
-                    // this call the agent silently keeps its own default, so picking e.g. "Opus" still ran
-                    // the agent default (Fable). Guarded: some agents don't implement session/set_model.
+                    // Push the selected model to the agent on every turn (a reused, persisted session
+                    // never re-runs the provider's own session setup, so a mid-thread switch would
+                    // otherwise never reach the agent). Current Claude Code adapters only accept a
+                    // model through the "model" config option (session/set_config_option) — they no
+                    // longer implement session/set_model, which is all acp-ai-provider's setModel()
+                    // speaks — so syncAcpSessionModel picks the method the agent advertised and
+                    // re-applies it to any session the provider opens later. The id is deliberately NOT
+                    // handed to languageModel(id): the provider would replay it via session/set_model
+                    // when it opens a new session, which config-option agents reject (failing the turn).
+                    acpModel = acpProvider.languageModel();
+                    const rawModel = acpModel as unknown as AcpLanguageModelLike;
                     try {
-                        await acpProvider.setModel(normalizedModelId);
-                        console.log(`[ACP] Applied session model: ${normalizedModelId}`);
+                        const method = await syncAcpSessionModel(rawModel, normalizedModelId);
+                        console.log(
+                            `[ACP] Session model: requested "${normalizedModelId}" via ${method}; agent reports "${getAcpCurrentModel(rawModel) ?? 'unknown'}"`
+                        );
                     } catch (setModelError) {
                         console.warn(`[ACP] Could not set session model "${normalizedModelId}":`, setModelError);
                     }
