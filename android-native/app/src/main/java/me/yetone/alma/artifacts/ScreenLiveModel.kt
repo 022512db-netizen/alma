@@ -263,6 +263,10 @@ class ScreenLiveModel(private val app: AppModel) {
     private var socket: BackendSocket? = null
     private var socketLoop: Job? = null
     private var holders = 0
+    private var pendingDisconnect: Job? = null
+    /** The window list was asked for while the socket was down: ask again
+     *  once it is back. */
+    private var windowsPending = false
     private var decoding = false
     private var pendingFrame: ByteArray? = null
     private var scrollRemainder = Offset.Zero
@@ -284,13 +288,24 @@ class ScreenLiveModel(private val app: AppModel) {
     /** A view that shows the screen came up; the first one opens the socket. */
     fun retain() {
         holders += 1
+        pendingDisconnect?.cancel()
+        pendingDisconnect = null
         if (holders == 1) connect()
     }
 
-    /** …and went away; the last one closes it. */
+    /** …and went away; the last one closes it — a moment later, so a view
+     *  that steps aside for a sheet (the window picker) and comes straight
+     *  back keeps the picture and the socket instead of reconnecting. */
     fun release() {
         holders = maxOf(0, holders - 1)
-        if (holders == 0) disconnect()
+        if (holders != 0) return
+        pendingDisconnect?.cancel()
+        pendingDisconnect = app.scope.launch {
+            delay(1500)
+            if (!isActive || holders != 0) return@launch
+            pendingDisconnect = null
+            disconnect()
+        }
     }
 
     fun reconnect() {
@@ -348,18 +363,22 @@ class ScreenLiveModel(private val app: AppModel) {
             windowsRequest = app.scope.launch { fakeWindows() }
             return
         }
-        if (socket == null || !connected) {
-            windowsLoading = false
-            windowsError = lastError ?: "Not connected to the computer."
-            return
+        if (socket != null && connected) {
+            windowsPending = false
+            sendOnSocket(JsonValue.of("type" to "windows"))
+        } else {
+            // Reconnecting: ask as soon as the socket is back rather than
+            // leaving the picker with "Not connected".
+            windowsPending = true
         }
-        sendOnSocket(JsonValue.of("type" to "windows"))
         // A desktop that never answers isn't left spinning.
         windowsRequest = app.scope.launch {
             delay(10_000)
             if (!isActive || !windowsLoading) return@launch
             windowsLoading = false
-            windowsError = "The computer didn't answer."
+            val unsent = windowsPending
+            windowsPending = false
+            windowsError = if (unsent) lastError ?: "Not connected to the computer." else "The computer didn't answer."
         }
     }
 
@@ -532,6 +551,10 @@ class ScreenLiveModel(private val app: AppModel) {
      *  lock screen, or before the picture binds) not said at all. */
     private fun applyWindowStatus(json: JsonValue) {
         windowsSupported = (json["windows"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
+        if (windowsPending && windowsSupported && socket != null && connected) {
+            windowsPending = false
+            sendOnSocket(JsonValue.of("type" to "windows"))
+        }
         if (json["windowClosed"]?.bool == true) {
             val had = chosenWindowId != null || window != null
             chosenWindowId = null

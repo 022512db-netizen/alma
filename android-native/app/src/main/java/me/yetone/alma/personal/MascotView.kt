@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import me.yetone.alma.chat.MessageRole
 import me.yetone.alma.chat.PartKind
 import me.yetone.alma.chat.ThreadModel
@@ -46,7 +47,12 @@ enum class MascotMood(val raw: String) {
     Idle("idle"), Listen("listen"), Think("think"), Speak("speak"), Happy("happy"),
     // feelings, read from the conversation (MascotCue)
     Shy("shy"), Angry("angry"), Busy("busy"), Relaxed("relaxed"), Embarrassed("embarrassed"), Nervous("nervous"), Scared("scared"),
-    Tired("tired"), Exhausted("exhausted"), Sob("sob"), Wronged("wronged"), Hurt("hurt"), Like("like"), Smitten("smitten"), Love("love"), Lewd("lewd"),
+    Tired("tired"), Exhausted("exhausted"), Sob("sob"), Wronged("wronged"), Hurt("hurt"), Like("like"), Smitten("smitten"), Love("love"), Lewd("lewd");
+
+    companion object {
+        /** Moods a reply leaves her in until you act, not a two-second flash. */
+        val lingering = setOf(Relaxed, Tired, Exhausted, Sob, Wronged, Hurt, Smitten, Love)
+    }
 }
 
 /**
@@ -91,12 +97,12 @@ object MascotCue {
             listOf("受伤", "好疼", "疼死", "痛死", "摔了", "撞到", "划伤", "流血", "生病", "发烧", "hurt", "ouch", "injur", "painful", "bleeding"),
         ),
         Entry(
-            MascotMood.Exhausted, listOf("😵", "🫠", "😩", "💤"),
+            MascotMood.Exhausted, listOf("😵", "🫠", "😩", "😫"),
             listOf("疲惫", "精疲力尽", "筋疲力尽", "累死", "累瘫", "身体被掏空", "通宵", "熬夜", "撑不住", "exhausted", "burned out", "burnt out", "drained", "all-nighter"),
         ),
         Entry(
-            MascotMood.Tired, listOf("😪", "🥱", "😮‍💨"),
-            listOf("劳累", "好累", "有点累", "累了", "困了", "好困", "加班", "忙了一天", "tired", "sleepy", "long day", "overtime"),
+            MascotMood.Tired, listOf("😪", "🥱", "😮‍💨", "😴", "💤", "🌙", "🛌"),
+            listOf("劳累", "好累", "有点累", "累了", "困了", "好困", "犯困", "困死", "该睡", "睡了", "睡觉", "睡吧", "去睡", "晚安", "哈欠", "加班", "忙了一天", "tired", "sleepy", "go to bed", "bedtime", "good night", "long day", "overtime"),
         ),
         Entry(
             MascotMood.Angry, listOf("😠", "😡", "🤬", "💢", "😤"),
@@ -115,8 +121,8 @@ object MascotCue {
             listOf("紧张", "着急", "急", "赶紧", "马上", "快点", "来不及", "截止", "deadline", "紧急", "千万别", "小心", "确认一下", "需要你确认", "urgent", "asap", "hurry", "nervous", "careful", "please confirm"),
         ),
         Entry(
-            MascotMood.Relaxed, listOf("😌", "☕", "🍵", "🌙", "😴", "🛀", "🌿"),
-            listOf("惬意", "放松", "休息", "慢慢来", "不急", "晚安", "睡吧", "周末", "喝茶", "咖啡", "躺平", "舒服", "悠闲", "relax", "chill", "take it easy", "good night", "weekend", "cozy"),
+            MascotMood.Relaxed, listOf("😌", "☕", "🍵", "🛀", "🌿"),
+            listOf("惬意", "放松", "休息", "慢慢来", "不急", "周末", "喝茶", "咖啡", "躺平", "舒服", "悠闲", "relax", "chill", "take it easy", "weekend", "cozy"),
         ),
         Entry(
             MascotMood.Happy, listOf("😄", "😁", "🎉", "🥳", "✨", "👍", "✅", "😆", "🤩"),
@@ -231,15 +237,21 @@ fun MascotView(
 fun MascotBadge(
     model: ThreadModel?,
     title: String? = null,
-    /** 100 over her conversation; small in the list's Alma row, where she
+    /** 96 over her conversation; small in the list's Alma row, where she
      *  acts out the same conversation. */
-    size: androidx.compose.ui.unit.Dp = 100.dp,
+    size: androidx.compose.ui.unit.Dp = 96.dp,
 ) {
+    val app = me.yetone.alma.app.LocalApp.current
     /**
      * A feeling she is showing for a moment: from what you just said, from
      * what she is saying, or from how the turn ended.
      */
     var flash by remember { mutableStateOf<MascotMood?>(null) }
+    /**
+     * A mood a reply left her in (sleepy, in tears, in love…): it stays
+     * until you do something, rather than flashing for two seconds.
+     */
+    var linger by remember { mutableStateOf<MascotMood?>(null) }
     /** Bumped per [show], so a newer feeling restarts the timer. */
     var flashSeq by remember { mutableIntStateOf(0) }
     var flashFor by remember { mutableLongStateOf(0L) }
@@ -280,6 +292,7 @@ fun MascotBadge(
     val sendTick = model?.sendTick ?: 0
     LaunchedEffect(model, sendTick) {
         // What you just said: praise makes her shy, a snap makes her cross.
+        linger = null
         val m = model ?: return@LaunchedEffect
         if (m.sendTick <= 0) return@LaunchedEffect
         val text = m.messages.lastOrNull { it.role == MessageRole.User }?.plainText ?: return@LaunchedEffect
@@ -295,6 +308,8 @@ fun MascotBadge(
         if (model?.messages?.lastOrNull()?.takeIf { it.role == MessageRole.Assistant }?.parts?.any { it.kind == PartKind.Tool } == true) longRun = true
     }
     val focused = model?.composerFocused == true
+    LaunchedEffect(focused) { if (focused) linger = null }
+    LaunchedEffect(app?.connectionGeneration) { AlmaVitalsModel.watch(app?.api) }
     LaunchedEffect(tick, sendTick, focused, generating) {
         lazing = false
         delay(75_000)
@@ -302,9 +317,13 @@ fun MascotBadge(
     }
     LaunchedEffect(model) {
         val m = model ?: return@LaunchedEffect
+        val scope = this
         var was = m.isGenerating
         snapshotFlow { m.isGenerating }.collect { now ->
+            if (now) linger = null
             if (was && !now) {
+                // A turn can tire her or change her mood: look again.
+                scope.launch { AlmaVitalsModel.refresh(app?.api) }
                 val last = m.messages.lastOrNull()
                 if (m.lastError != null) {
                     show(MascotMood.Embarrassed, 3.0)
@@ -312,7 +331,7 @@ fun MascotBadge(
                     // How the reply ends is how she feels about it; a plain good answer is a smile.
                     val text = last.parts.filter { it.kind == PartKind.Text }.joinToString("\n") { it.text }
                     val f = MascotCue.feeling(text.takeLast(240)) ?: MascotMood.Happy
-                    show(f, if (f == MascotMood.Relaxed) 6.0 else 2.4)
+                    if (f in MascotMood.lingering) linger = f else show(f, 2.4)
                 }
             }
             was = now
@@ -326,6 +345,10 @@ fun MascotBadge(
         flash != null -> flash!!
         model.isGenerating -> if (talking) MascotMood.Speak else if (longRun) MascotMood.Busy else MascotMood.Think
         model.composerFocused -> MascotMood.Listen
+        linger != null -> linger!!
+        // Otherwise her face is how she actually is on the computer: tired
+        // after a long night, sad, in love…
+        AlmaVitalsModel.vitals?.face != null -> AlmaVitalsModel.vitals!!.face!!
         lazing -> MascotMood.Relaxed
         else -> MascotMood.Idle
     }
@@ -340,12 +363,12 @@ fun MascotBadge(
     // In a soft gray disc, like a contact's photo: gray so her white line
     // art never runs into a white page, flat (no shadow), and a touch
     // smaller than the disc so her hair has room. Big on the home page she
-    // gets air around her head (88% of the disc, shoulders on its rim); a
+    // gets air around her head (90/96 of the disc, shoulders on its rim); a
     // list-row avatar stays a close crop. Her face says what is going on;
     // the words are for TalkBack.
     val disc = Theme.Personal.mascotDisc
-    val fig = if (size >= 60.dp) size * 0.88f else size * 0.98f
-    val top = (size - fig) + size * 0.07f
+    val fig = if (size >= 60.dp) size * (90f / 96f) else size * 0.98f
+    val top = (size - fig) + size * 0.042f
     Box(Modifier.size(size).clearAndSetSemantics { contentDescription = tag }) {
         Box(Modifier.matchParentSize().background(disc, CircleShape))
         MascotView(

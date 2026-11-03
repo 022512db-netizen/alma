@@ -9,6 +9,7 @@ import me.yetone.alma.personal.GlassWeight
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalBubble
 import me.yetone.alma.personal.PersonalRoutineCard
+import me.yetone.alma.personal.PersonalRoutineReply
 import me.yetone.alma.personal.RoutineMade
 import me.yetone.alma.personal.PersonalStampView
 import me.yetone.alma.personal.PersonalWorkRow
@@ -738,7 +739,10 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         ) {
             val groups = groupedParts(message)
             val answer = answerStart(groups)
-            if (LocalPersonalChat.current) {
+            val notice = PersonalNotice.from(message.metadata.raw["personal"])
+            if (notice != null && notice.isRoutineReply && !streaming) {
+                PersonalRoutineReply(notice, message.plainText, message.createdAt)
+            } else if (LocalPersonalChat.current) {
                 PersonalBody(message, groups, answer, streaming)
             } else groups.forEach { group ->
                 androidx.compose.runtime.key(group.id) {
@@ -756,8 +760,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (LocalPersonalChat.current && !streaming) {
                 remember(message.parts) { RoutineMade.find(message.parts) }?.let { PersonalRoutineCard(it) }
             }
-            val notice = PersonalNotice.from(message.metadata.raw["personal"])
-            if (notice != null && !streaming) {
+            if (notice != null && !notice.isRoutineReply && !streaming) {
                 PersonalNoticeBar(notice)
             }
             if ((message.metadata.versionCount ?: 1) > 1) {

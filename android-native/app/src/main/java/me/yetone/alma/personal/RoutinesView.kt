@@ -300,25 +300,42 @@ object RoutineSchedule {
     }
 
     private fun cron(s: String): String? {
-        val f = s.split(" ").filter { it.isNotEmpty() }
-        if (f.size != 5) return null
-        val m = f[0].toIntOrNull() ?: return null
-        val (hour, dom, month, dow) = listOf(f[1], f[2], f[3], f[4])
-        if (hour == "*") return if (m == 0) "Hourly" else "Hourly at :%02d".format(m)
-        if (hour.startsWith("*/")) hour.drop(2).toIntOrNull()?.let { return "Every $it hours" }
-        val h = hour.toIntOrNull() ?: return null
-        if (month != "*") return null
-        val time = "%02d:%02d".format(h, m)
-        if (dom == "*" && dow == "*") return "Daily $time"
-        if (dom == "*") {
-            if (dow == "1-5") return "Weekdays $time"
-            if (dow == "0,6" || dow == "6,0") return "Weekends $time"
-            val days = dow.split(",").mapNotNull { it.toIntOrNull() }.map { weekdays[it % 7] }
-            if (days.isEmpty()) return null
-            return days.joinToString(", ") + " " + time
+        val c = CronExpr.parse(s) ?: return null
+        fun hm(h: Int, m: Int) = "%02d:%02d".format(h, m)
+        val time: String
+        val minuteStep = CronExpr.step(c.minutes) ?: if (c.minutes.size == 1) 60 else null
+        val hourStep = CronExpr.step(c.hours) ?: if (c.hours.size == 1) 1 else null
+        if (c.minutes.size == 1 && c.hours.size == 1) {
+            time = hm(c.hours[0], c.minutes[0])
+        } else if (c.minutes.size == 1 && c.hours.size == 24) {
+            time = if (c.minutes[0] == 0) "hourly" else "hourly at :%02d".format(c.minutes[0])
+        } else if (c.minutes.size == 1 && c.hours.size <= 4) {
+            time = c.hours.joinToString(", ") { hm(it, c.minutes[0]) }
+        } else if (minuteStep != null && hourStep != null && (minuteStep == 60 || hourStep == 1)) {
+            // A steady beat: every N minutes (or N hours), maybe inside a window.
+            val every = if (minuteStep == 60) (if (hourStep == 1) "hourly" else "every $hourStep hours")
+            else if (minuteStep == 1) "every minute" else "every $minuteStep min"
+            // A window that is really the whole day is no window.
+            time = if (c.hours.size == 24 || (minuteStep == 60 && c.hours.first() < hourStep && c.hours.last() >= 24 - hourStep)) every
+            else every + " from ${hm(c.hours.first(), c.minutes.first())} to ${hm(c.hours.last(), c.minutes.last())}"
+        } else {
+            return null
         }
-        if (dow == "*") dom.toIntOrNull()?.let { return "Monthly, ${ordinal(it)} $time" }
-        return null
+        if (c.monthsRestricted) return null
+        val days: String? = when {
+            c.domRestricted -> {
+                if (c.dowRestricted || c.days.size != 1) return null
+                "Monthly on the ${ordinal(c.days[0])}"
+            }
+            !c.dowRestricted -> null
+            c.weekdays == listOf(1, 2, 3, 4, 5) -> "Weekdays"
+            c.weekdays == listOf(0, 6) -> "Weekends"
+            else -> c.weekdays.joinToString(", ") { weekdays[it] }
+        }
+        val single = c.minutes.size == 1 && c.hours.size <= 4
+        // "Daily 07:30", "Every 10 min from 09:00 to 19:50"
+        if (days == null) return if (single) "Daily $time" else time.replaceFirstChar { it.uppercase() }
+        return days + (if (single) " " else ", ") + time
     }
 
     private fun ordinal(n: Int): String {
@@ -438,3 +455,81 @@ internal fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesM
 
 @Suppress("unused")
 private fun Instant.ms() = toEpochMilli()
+
+/** A five-field cron expression, read into the values each field allows. */
+class CronExpr private constructor(
+    val minutes: List<Int>, val hours: List<Int>, val days: List<Int>, val months: List<Int>, val weekdays: List<Int>,
+    val domRestricted: Boolean, val dowRestricted: Boolean, val monthsRestricted: Boolean,
+) {
+    companion object {
+        fun parse(s: String): CronExpr? {
+            val f = s.split(" ").filter { it.isNotEmpty() }
+            if (f.size != 5) return null
+            val mi = field(f[0], 0, 59) ?: return null
+            val h = field(f[1], 0, 23) ?: return null
+            val d = field(f[2], 1, 31) ?: return null
+            val mo = field(f[3], 1, 12) ?: return null
+            val w = field(f[4], 0, 7) ?: return null
+            return CronExpr(
+                mi, h, d, mo, w.map { it % 7 }.toSortedSet().toList(),
+                domRestricted = f[2] != "*" && f[2] != "?",
+                dowRestricted = f[4] != "*" && f[4] != "?",
+                monthsRestricted = f[3] != "*",
+            )
+        }
+
+        // "*", "5", "1-5", "*/10", "9-19/2", "1,3,5".
+        private fun field(s: String, lo: Int, hi: Int): List<Int>? {
+            val out = sortedSetOf<Int>()
+            for (part in s.split(",")) {
+                val bits = part.split("/", limit = 2)
+                val step = if (bits.size == 2) bits[1].toIntOrNull() ?: return null else 1
+                if (step <= 0) return null
+                var a = lo
+                var b = hi
+                val range = bits[0]
+                if (range == "*" || range == "?") {
+                } else if (range.contains('-')) {
+                    a = range.substringBefore('-').toIntOrNull() ?: return null
+                    b = range.substringAfter('-').toIntOrNull() ?: return null
+                } else {
+                    a = range.toIntOrNull() ?: return null
+                    b = if (bits.size == 2) hi else a
+                }
+                if (a < lo || b > hi || a > b) return null
+                out.addAll(a..b step step)
+            }
+            return if (out.isEmpty()) null else out.toList()
+        }
+
+        /** The gap when values tick evenly (0,10,…,50 → 10). */
+        fun step(v: List<Int>): Int? {
+            if (v.size < 2) return null
+            val g = v[1] - v[0]
+            for (i in 1 until v.size) if (v[i] - v[i - 1] != g) return null
+            return g
+        }
+    }
+
+    fun matches(day: java.time.LocalDate): Boolean {
+        if (day.monthValue !in months) return false
+        val domOK = day.dayOfMonth in days
+        val dowOK = (day.dayOfWeek.value % 7) in weekdays
+        // Cron: when both day fields are set, either one is enough.
+        if (domRestricted && dowRestricted) return domOK || dowOK
+        return domOK && dowOK
+    }
+
+    fun next(after: java.time.ZonedDateTime): java.time.ZonedDateTime? {
+        val start = after.toLocalDate()
+        for (i in 0 until 400) {
+            val day = start.plusDays(i.toLong())
+            if (!matches(day)) continue
+            for (h in hours) for (m in minutes) {
+                val t = day.atTime(h, m).atZone(after.zone)
+                if (t.isAfter(after)) return t
+            }
+        }
+        return null
+    }
+}

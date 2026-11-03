@@ -178,31 +178,7 @@ fun RoutineSchedule.next(r: Routine, now: ZonedDateTime = ZonedDateTime.now()): 
             val nowMs = now.toInstant().toEpochMilli()
             return DateUtils.getRelativeTimeSpanString(nowMs + (secs * 1000).toLong(), nowMs, DateUtils.MINUTE_IN_MILLIS).toString()
         }
-        Routine.Kind.Cron -> {
-            val f = r.schedule.split(" ").filter { it.isNotEmpty() }
-            if (f.size != 5 || f[2] != "*" || f[3] != "*") return null
-            val m = f[0].toIntOrNull() ?: return null
-            val h = f[1].toIntOrNull() ?: return null
-            if (m !in 0..59 || h !in 0..23) return null
-            val dow = f[4]
-            val days: Set<Int>? = when {
-                dow == "*" -> null
-                dow.contains('-') -> {
-                    val a = dow.substringBefore('-').toIntOrNull(); val b = dow.substringAfter('-').toIntOrNull()
-                    if (a != null && b != null && a <= b) (a..b).map { it % 7 }.toSet() else emptySet()
-                }
-                else -> dow.split(",").mapNotNull { it.toIntOrNull() }.map { it % 7 }.toSet()
-            }
-            if (days?.isEmpty() == true) return null
-            for (d in 0 until 8) {
-                val t = now.toLocalDate().plusDays(d.toLong()).atTime(h, m).atZone(zone)
-                if (!t.isAfter(now)) continue
-                // Sunday is 0, as cron counts.
-                if (days != null && (t.dayOfWeek.value % 7) !in days) continue
-                at = t
-                break
-            }
-        }
+        Routine.Kind.Cron -> at = CronExpr.parse(r.schedule)?.next(now.withZoneSameInstant(zone))
     }
     val t = at ?: return null
     val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.getDefault()).format(t)
@@ -212,4 +188,42 @@ fun RoutineSchedule.next(r: Routine, now: ZonedDateTime = ZonedDateTime.now()): 
     if (day == today.plusDays(1)) return "Tomorrow $time"
     if (ChronoUnit.DAYS.between(now, t) < 7 && t.isAfter(now)) return t.dayOfWeek.getDisplayName(JTextStyle.SHORT, Locale.getDefault()) + " " + time
     return DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()).format(t) + " " + time
+}
+
+/**
+ * What a routine had to say, posted into the conversation after it ran
+ * out of sight: one card, the routine named on top, the message below.
+ */
+@Composable
+fun PersonalRoutineReply(notice: PersonalNotice, text: String, at: java.time.Instant?) {
+    val routine = RoutineMade(notice.jobId ?: "", notice.title ?: "", Routine.Kind.At, "").routine()
+    val look = RoutineLook.of(routine)
+    Box(Modifier.fillMaxWidth().padding(end = 40.dp)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false)
+                .padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(20.dp).background(look.tint, CircleShape), contentAlignment = Alignment.Center) {
+                    Sym(look.symbol, 10.dp, Color.White)
+                }
+                T(
+                    notice.title?.takeIf { it.isNotEmpty() } ?: "Routine",
+                    sysFont(13, FontWeight.Medium), Theme.Personal.muted,
+                    Modifier.weight(1f), maxLines = 1,
+                )
+                at?.let {
+                    T(
+                        it.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)),
+                        sysFont(12).copy(fontFeatureSettings = "tnum"), Theme.Personal.muted,
+                    )
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Theme.Personal.ink) {
+                me.yetone.alma.markdown.MarkdownText(text)
+            }
+        }
+    }
 }

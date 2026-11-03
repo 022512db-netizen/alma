@@ -50,7 +50,14 @@ data class RoutineRun(val id: String, val startedAt: Instant?, val completedAt: 
     companion object {
         fun from(j: JsonValue): RoutineRun? {
             val id = j["id"]?.string ?: return null
-            return RoutineRun(id, Iso.parse(j["startedAt"]?.string), Iso.parse(j["completedAt"]?.string), j["result"]?.string, j["error"]?.string)
+            // Delivery receipts ride in `error`; only a failed one is a failure.
+            val raw = j["error"]?.string
+            val skipped = raw?.startsWith("[Delivery Skipped]") == true
+            return RoutineRun(
+                id, Iso.parse(j["startedAt"]?.string), Iso.parse(j["completedAt"]?.string),
+                if (skipped) "Nothing to say" else j["result"]?.string,
+                if (skipped || raw?.startsWith("[Delivery Success]") == true) null else raw,
+            )
         }
     }
 }
@@ -231,13 +238,19 @@ data class PersonalApproval(val id: String, val threadId: String?, val category:
  * conversation: a run's report, a request for the user's OK, or an
  * incoming message.
  */
-data class PersonalNotice(val type: String, val status: String?, val threadId: String?, val approvalId: String?) {
+data class PersonalNotice(
+    val type: String, val status: String?, val threadId: String?, val approvalId: String?,
+    val title: String? = null, val jobId: String? = null,
+) {
+    /** A routine's reply: it ran out of sight and this is what it had to say. */
+    val isRoutineReply: Boolean get() = type == "routine"
+
     val isPendingApproval: Boolean get() = type == "approval" && approvalId != null && (status ?: "pending") == "pending"
 
     companion object {
         fun from(j: JsonValue?): PersonalNotice? {
             val type = j?.get("type")?.string ?: return null
-            return PersonalNotice(type, j["status"]?.string, j["threadId"]?.string, j["approvalId"]?.string)
+            return PersonalNotice(type, j["status"]?.string, j["threadId"]?.string, j["approvalId"]?.string, j["title"]?.string, j["jobId"]?.string)
         }
     }
 }

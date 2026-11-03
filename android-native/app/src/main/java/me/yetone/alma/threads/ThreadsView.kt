@@ -106,6 +106,7 @@ fun ThreadsView(app: AppModel) {
         fetchedPersonal = id
     }
     var query by remember { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var reordering by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
@@ -159,6 +160,23 @@ fun ThreadsView(app: AppModel) {
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
+    // Set to open on herdr, a cold launch goes straight to the agent that
+    // was open last, over herdr's list (back leads there).
+    LaunchedEffect(Unit) {
+        if (me.yetone.alma.settings.LaunchPage.launched) return@LaunchedEffect
+        me.yetone.alma.settings.LaunchPage.launched = true
+        if (Defaults.string(me.yetone.alma.settings.LaunchPage.KEY) != me.yetone.alma.settings.LaunchPage.HERDR) return@LaunchedEffect
+        if (app.requestedThreadId != null || !path.isEmpty) return@LaunchedEffect
+        val last = Defaults.string(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY).orEmpty()
+        path.set(listOf(AgentRoute.HOME) + (if (last.isEmpty()) emptyList() else listOf(last)))
+    }
+    LaunchedEffect(path.ids) {
+        val ids = path.ids
+        val home = ids.indexOf(AgentRoute.HOME)
+        if (home < 0) return@LaunchedEffect
+        val last = ids.drop(home).lastOrNull { it.startsWith(AgentRoute.PANE_PREFIX) || it.startsWith(AgentRoute.TAB_PREFIX) } ?: ""
+        Defaults.set(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY, last)
+    }
 
     // The list went off screen (a chat pushed over it on a phone, the agents
     // list in its place): every card folds back to the recent five.
@@ -224,8 +242,9 @@ fun ThreadsView(app: AppModel) {
                 val pull = rememberPullToRefreshState()
                 Column(Modifier.fillMaxSize()) {
                     Spacer(Modifier.statusBarsPadding().height(54.dp))
-                    // Chrome above the list: search, the layout switch and, while refreshing, the spinner.
-                    SearchField(query, { query = it }, modifier = Modifier.padding(horizontal = gutter).padding(top = 5.5.dp, bottom = 16.dp))
+                    // Chrome above the list: the layout switch and, while refreshing,
+                    // the spinner. Search floats along the bottom (60a7e7e2).
+                    Spacer(Modifier.height(5.5.dp))
                     if (app.threadsLoaded && app.threads.isNotEmpty()) {
                         SegmentedPicker(
                             ThreadsLayout.entries, layout, { it.label },
@@ -262,12 +281,15 @@ fun ThreadsView(app: AppModel) {
                         modifier = Modifier.weight(1f),
                     ) {
                         val listState = rememberLazyListState()
+                        // Scrolling the list lets go of the search field's keyboard.
+                        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+                        LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress && searchFocused) focusManager.clearFocus() }
                         // Where Alma's row keeps her figure, in window pixels (null: scrolled away).
                         val almaSlot = remember { AlmaSlot() }
                         LazyColumn(
                             Modifier.fillMaxSize().glassSource(),
                             state = listState,
-                            contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + iosBottomInset),
+                            contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + 60.dp + iosBottomInset),
                         ) {
                             if (personalEntryShown && !searching) {
                                 personalEntry(showsGroups, almaSlot) { route -> path.set(listOf(route)) }
@@ -349,6 +371,7 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                 }
+                ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter))
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
@@ -408,18 +431,12 @@ fun ThreadsView(app: AppModel) {
     }
     val page: @Composable (String) -> Unit = { id ->
         if (id == me.yetone.alma.personal.PersonalRoute.THREADS) listColumn()
-        else if (id == me.yetone.alma.personal.PersonalRoute.HOME || id == me.yetone.alma.personal.PersonalRoute.ROUTINES) {
-            // Beside the list: no search circle (the list is on show), no
-            // column button (the split has no way to hide its list), and no
-            // Chat | Routines switch: the list's two Alma rows are it.
-            val routines = me.yetone.alma.personal.PersonalRoute.ROUTINES
+        else if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
+            // Beside the list: no search circle (the list is on show) and no
+            // column button (the split has no way to hide its list).
             me.yetone.alma.personal.PersonalHomeView(app,
                 onSearch = null,
-                onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) },
-                sidebarTab = if (id == routines) me.yetone.alma.personal.PersonalTab.Routines else me.yetone.alma.personal.PersonalTab.Chat,
-                setSidebarTab = { t ->
-                    path.set(listOf(if (t == me.yetone.alma.personal.PersonalTab.Routines) routines else me.yetone.alma.personal.PersonalRoute.HOME))
-                })
+                onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
         }
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
         else if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
@@ -454,50 +471,42 @@ private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
 
 /**
- * Alma's two rows on top of the list beside a page: her conversation (her
- * face, not a chat glyph) and her Routines. They stand in for the Chat |
- * Routines switch the phone floats under her.
+ * Alma's row on top of the list beside a page: her conversation, with her
+ * face rather than a chat glyph. Her page draws its own Chat | Routines.
  */
 private fun LazyListScope.personalEntry(inCard: Boolean, slot: AlmaSlot, open: (String) -> Unit) {
     val home = me.yetone.alma.personal.PersonalRoute.HOME
-    val routines = me.yetone.alma.personal.PersonalRoute.ROUTINES
     if (inCard) {
-        // One card holding both, like a Section of two rows.
+        // A card of its own, like a Section of one row.
         item(key = "card-head-alma") {
             val selection = LocalSidebarSelection.current
             Column {
-                Column(Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))) {
-                    for (id in listOf(home, routines)) {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .background(if (selection == id) Theme.Surface.composer else Theme.Surface.card)
-                                .pressableRow(onClick = { open(id) }).padding(horizontal = gutter),
-                        ) { PersonalEntryRow(id, slot) }
-                    }
-                }
+                Box(
+                    Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                        .background(if (selection == home) Theme.Surface.composer else Theme.Surface.card)
+                        .pressableRow(onClick = { open(home) }).padding(horizontal = gutter),
+                ) { PersonalEntryRow(slot) }
                 Spacer(Modifier.height(cardGap))
             }
         }
     } else {
-        for (id in listOf(home, routines)) {
-            item(key = "alma-entry-$id") {
-                val sidebar = LocalInSidebar.current
-                val selected = LocalSidebarSelection.current == id
-                Box(
-                    (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
-                        .pressableRow(onClick = { open(id) })
-                        .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
-                ) {
-                    PersonalEntryRow(id, slot)
-                }
+        item(key = "alma-entry-$home") {
+            val sidebar = LocalInSidebar.current
+            val selected = LocalSidebarSelection.current == home
+            Box(
+                (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
+                    .pressableRow(onClick = { open(home) })
+                    .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
+            ) {
+                PersonalEntryRow(slot)
             }
         }
     }
 }
 
 @Composable
-private fun PersonalEntryRow(id: String, slot: AlmaSlot) {
-    if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
+private fun PersonalEntryRow(slot: AlmaSlot) {
+    run {
         // Alma herself: the same live figure as over her conversation,
         // acting out the same conversation, then her name.
         Row(
@@ -513,31 +522,6 @@ private fun PersonalEntryRow(id: String, slot: AlmaSlot) {
             DisposableEffect(slot) { onDispose { slot.at = null } }
             T("Alma", IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    } else {
-        PersonalSidebarRow("Routines") {
-            Box(Modifier.fillMaxSize().background(Theme.Palette.muted), contentAlignment = Alignment.Center) {
-                Sym("clock.arrow.circlepath", sysFont(14, FontWeight.Medium), Theme.Text.secondary)
-            }
-        }
-    }
-}
-
-/**
- * A sidebar destination of Alma's own: a round picture, then the name, on
- * the same line and rhythm as the list's group headers.
- */
-@Composable
-private fun PersonalSidebarRow(title: String, modifier: Modifier = Modifier, picture: @Composable () -> Unit) {
-    Row(
-        modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier.size(28.dp).clip(CircleShape)
-                .border(0.5.dp, Theme.Text.primary.copy(alpha = 0.08f), CircleShape),
-        ) { picture() }
-        T(title, IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -906,4 +890,30 @@ private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlo
             me.yetone.alma.personal.MascotBadge(model, size = 36.dp)
         }
     }
+}
+
+/**
+ * The search field floats along the bottom of the list, in reach of the
+ * thumb and out of the way of the list's buttons up top. Under the gesture
+ * bar's band it sinks part way into it (not while typing, when the keyboard
+ * stands there), and it lets go of the keyboard when the list scrolls, on
+ * search, Esc, its button, or when a chat is picked. Port of iOS ListSearch.
+ */
+@Composable
+private fun ListSearchBar(query: String, onChange: (String) -> Unit, openPage: String?, onFocus: (Boolean) -> Unit, modifier: Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(openPage) { if (focused) focus.clearFocus() }
+    val inset = iosBottomInset
+    val sink by androidx.compose.animation.core.animateDpAsState(
+        if (focused) 0.dp else minOf(18.dp, maxOf(0.dp, inset - 8.dp)), label = "sink",
+    )
+    SearchField(
+        query, onChange, hidesKeyboard = true,
+        onFocus = { focused = it; onFocus(it) },
+        modifier = modifier
+            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.ime.union(iosBottomInsets))
+            .offset(y = sink)
+            .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
+    )
 }

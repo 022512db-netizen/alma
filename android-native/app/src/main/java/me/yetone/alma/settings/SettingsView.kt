@@ -225,6 +225,20 @@ private fun SettingsRoot(
                 }
             }
 
+            IosSection(footer = "herdr opens on the agent you had open last.") {
+                var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
+                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                    T("Open at Launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    Box(Modifier.width(160.dp)) {
+                        SegmentedPicker(
+                            listOf(LaunchPage.HOME, LaunchPage.HERDR), launch,
+                            { if (it == LaunchPage.HERDR) "herdr" else "Alma" },
+                            { launch = it; me.yetone.alma.support.Defaults.set(LaunchPage.KEY, it) },
+                        )
+                    }
+                }
+            }
+
             IosSection(header = "Appearance") {
                 // iOS: a 61pt row, the control's top 15pt in (equal-size shots).
                 Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
@@ -476,4 +490,15 @@ private fun SchemeSwatch(scheme: TerminalScheme) {
             scheme.accents.forEach { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(c)) }
         }
     }
+}
+
+/** Where the app opens: Alma's home, or herdr for those who come to drive their agents. */
+object LaunchPage {
+    const val KEY = "launch.page"
+    const val HOME = "home"
+    const val HERDR = "herdr"
+    /** The herdr pane or tab open last, for a launch that opens on herdr. */
+    const val LAST_AGENT_KEY = "launch.lastAgentPage"
+    /** The launch page is opened once a run, not each time the list returns. */
+    var launched = false
 }

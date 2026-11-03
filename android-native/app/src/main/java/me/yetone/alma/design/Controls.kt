@@ -23,6 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
@@ -80,7 +84,13 @@ fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, on
 
 /** `.searchable(placement: .navigationBarDrawer(displayMode: .always))`. */
 @Composable
-fun SearchField(query: String, onChange: (String) -> Unit, prompt: String = "Search", modifier: Modifier = Modifier, height: Dp = 44.dp) {
+fun SearchField(
+    query: String, onChange: (String) -> Unit, prompt: String = "Search", modifier: Modifier = Modifier, height: Dp = 44.dp,
+    /** Floating at the bottom: the button beside it only lets go of the
+     *  keyboard (the query stays), and Esc does too. */
+    hidesKeyboard: Boolean = false,
+    onFocus: (Boolean) -> Unit = {},
+) {
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     // The search bar is navigation-bar chrome: the bar's lighter glass.
@@ -95,7 +105,11 @@ fun SearchField(query: String, onChange: (String) -> Unit, prompt: String = "Sea
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) T(prompt, IosFont.body, if (LocalDark.current) Color(0xFFAAACB0) else Color(0xFF727272), maxLines = 1) // glass vibrancy shifts the placeholder (measured both modes)
                 BasicTextField(
-                    query, onChange, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                    query, onChange, Modifier.fillMaxWidth()
+                        .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
+                        .onPreviewKeyEvent { e ->
+                            if (hidesKeyboard && e.key == androidx.compose.ui.input.key.Key.Escape) { focus.clearFocus(); true } else false
+                        },
                     singleLine = true, textStyle = IosFont.body.copy(color = Sys.label),
                     cursorBrush = SolidColor(Theme.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -110,7 +124,12 @@ fun SearchField(query: String, onChange: (String) -> Unit, prompt: String = "Sea
         }
         if (focused) {
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(height).floatingChrome(CircleShape).pressable { onChange(""); focus.clearFocus() }, contentAlignment = Alignment.Center) {
+            if (hidesKeyboard) {
+                Box(Modifier.size(height).floatingChrome(CircleShape).pressable { focus.clearFocus() }
+                    .semantics { contentDescription = "Hide Keyboard" }, contentAlignment = Alignment.Center) {
+                    Sym("keyboard.chevron.compact.down", 17.dp, Sys.label)
+                }
+            } else Box(Modifier.size(height).floatingChrome(CircleShape).pressable { onChange(""); focus.clearFocus() }, contentAlignment = Alignment.Center) {
                 Sym("xmark", 16.dp, Sys.label)
             }
         }

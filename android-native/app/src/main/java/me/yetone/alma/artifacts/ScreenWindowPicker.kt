@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -140,7 +141,13 @@ fun ScreenTargetPill(
 /** The picker: the entire screen (each display), then the windows. */
 @Composable
 fun ScreenTargetSheet(live: ScreenLiveModel, onDismiss: () -> Unit) {
-    LaunchedEffect(Unit) { live.requestWindows() }
+    // The picker holds the session too: the view under the sheet can go
+    // while it is up, and the socket must stay open for the list and the choice.
+    DisposableEffect(live) {
+        live.retain()
+        live.requestWindows()
+        onDispose { live.release() }
+    }
 
     fun pick(action: () -> Unit) {
         Haptics.selection()
