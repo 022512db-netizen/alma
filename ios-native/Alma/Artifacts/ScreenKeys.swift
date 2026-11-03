@@ -362,6 +362,10 @@ struct HardwareKeyCatcher: UIViewRepresentable {
 
         private func claim() {
             guard window != nil, GCKeyboard.coalesced != nil, !isFirstResponder else { return }
+            // Not from under a sheet (the window picker): its list owns focus.
+            var r: UIResponder? = next
+            while let cur = r, !(cur is UIViewController) { r = cur.next }
+            if (r as? UIViewController)?.presentedViewController != nil { return }
             // Never pull focus from a field someone is typing in.
             if let focused = window?.firstResponderView, focused !== self, focused is UITextInput { return }
             becomeFirstResponder()

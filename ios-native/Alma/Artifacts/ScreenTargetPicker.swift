@@ -104,7 +104,11 @@ struct ScreenTargetPicker: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.Surface.background)
-        .onAppear { live.requestWindows() }
+        // The picker holds the session too: on iPad the view under the sheet
+        // can disappear while it is up, and the socket must stay open for
+        // the window list and for the choice.
+        .onAppear { live.retain(); live.requestWindows() }
+        .onDisappear { live.release() }
     }
 
     private func section<Content: View>(_ title: LocalizedStringKey, busy: Bool = false,

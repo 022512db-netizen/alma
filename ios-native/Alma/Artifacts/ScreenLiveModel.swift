@@ -198,6 +198,10 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var holders = 0
+    @ObservationIgnored private var pendingDisconnect: Task<Void, Never>?
+    /// The window list was asked for while the socket was down: ask again
+    /// once it is back.
+    @ObservationIgnored private var windowsPending = false
     @ObservationIgnored private var decoding = false
     @ObservationIgnored private var pendingFrame: Data?
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
@@ -257,13 +261,25 @@ final class ScreenLiveModel: Identifiable {
     /// A view that shows the screen came up; the first one opens the socket.
     func retain() {
         holders += 1
+        pendingDisconnect?.cancel()
+        pendingDisconnect = nil
         if holders == 1 { connect() }
     }
 
-    /// …and went away; the last one closes it.
+    /// …and went away; the last one closes it — a moment later, so a view
+    /// that steps aside for a sheet (the window picker, on iPad) and comes
+    /// straight back keeps the picture and the socket instead of
+    /// reconnecting under the sheet.
     func release() {
         holders = max(0, holders - 1)
-        if holders == 0 { disconnect() }
+        guard holders == 0 else { return }
+        pendingDisconnect?.cancel()
+        pendingDisconnect = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, !Task.isCancelled, holders == 0 else { return }
+            pendingDisconnect = nil
+            disconnect()
+        }
     }
 
     func reconnect() {
@@ -327,19 +343,28 @@ final class ScreenLiveModel: Identifiable {
         #if DEBUG
         if DevFlags.screenWindows != "" { debugDeliverWindows(); return }
         #endif
-        guard socket != nil, connected else {
-            windowsError = String(localized: "Not connected to the computer.")
-            return
-        }
         windowsLoading = true
         windowsError = nil
-        sendOnSocket(["type": "windows"])
         windowsTimeout?.cancel()
+        if socket != nil, connected {
+            windowsPending = false
+            sendOnSocket(["type": "windows"])
+        } else {
+            // Reconnecting: ask as soon as the socket is back rather than
+            // leaving the picker with "Not connected".
+            windowsPending = true
+        }
         windowsTimeout = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(8))
             guard let self, !Task.isCancelled, windowsLoading else { return }
             windowsLoading = false
-            if windowChoices.isEmpty { windowsError = String(localized: "The computer didn't answer.") }
+            let unsent = windowsPending
+            windowsPending = false
+            if windowChoices.isEmpty {
+                windowsError = unsent
+                    ? String(localized: "Not connected to the computer.")
+                    : String(localized: "The computer didn't answer.")
+            }
         }
     }
 
@@ -568,6 +593,10 @@ final class ScreenLiveModel: Identifiable {
             if let m = json["mode"]?.string { mode = m }
             setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
             windowsSupported = json["windows"]?.bool ?? false
+            if windowsPending, windowsSupported, socket != nil, connected {
+                windowsPending = false
+                sendOnSocket(["type": "windows"])
+            }
             if let w = json["window"].flatMap(ScreenWindowInfo.init) {
                 currentWindow = w
             } else if json["windowClosed"]?.bool == true {
