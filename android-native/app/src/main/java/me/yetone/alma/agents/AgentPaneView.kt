@@ -402,6 +402,14 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
             }
         }
     }
+    /** The latest turn's tool calls with no result yet: a question waiting
+     *  for its answer, a command for its permission. */
+    val pendingCalls = model.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } }
+    /** A question the agent asked (AskUserQuestion) still unanswered in the
+     *  transcript: it waits on the person even when herdr calls it done. */
+    val asksPerson = pendingCalls.any { it.name == "AskUserQuestion" }
+    val latestPending by rememberUpdatedState(pendingCalls)
+
     // A new status ends the wait on an answer, and has the chat read promptly.
     var seenStatus by remember { mutableStateOf(pane.agentStatus) }
     LaunchedEffect(pane.agentStatus) {
@@ -419,7 +427,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
         for (i in 0 until 8) {
             delay(500)
             val text = try { agents.screen(pane, ansi = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { continue }
-            val now = PendingPrompt.parse(ANSIText.strip(text)) ?: continue
+            val now = PendingPrompt.parse(ANSIText.strip(text))?.aligned(latestPending) ?: continue
             if (!(now.isSameQuestion(seen) && now.context == seen.context)) break
         }
         answered = null
@@ -525,7 +533,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 AgentQueuedStack(model.queued)
             }
             val showsRestart = restart != null && restart.phase != AgentRestart.Phase.Done
-            val showsBanner = !showsRestart && pane.agentStatus == AgentStatus.Blocked && answered == null
+            val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson) && answered == null
             val showsTray = !showsRestart && !showsBanner && (showsWorking || subagents.isNotEmpty())
             // The last restart shown, so its bar can leave as it was.
             var lastRestart by remember { mutableStateOf(restart) }
@@ -544,6 +552,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
             AnimatedVisibility(showsBanner, enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentPromptBanner(
                     agents, pane, notSent,
+                    pending = pendingCalls,
                     onAnswer = { p ->
                         notSent = null
                         answered = p
@@ -974,6 +983,9 @@ private fun AgentPromptBanner(
     pane: HerdrPane,
     /** Why the answer before didn't reach the computer. */
     notSent: String? = null,
+    /** The agent's tool calls still waiting, from its transcript: what the
+     *  question says, word for word (`PendingPrompt.aligned`). */
+    pending: List<HerdrToolCall> = emptyList(),
     /** A choice was made: the banner goes at once. */
     onAnswer: (PendingPrompt) -> Unit = {},
     /** The choice didn't go: the banner comes back, saying why if known. */
@@ -984,7 +996,10 @@ private fun AgentPromptBanner(
     pageScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
 ) {
     val scope = rememberCoroutineScope()
-    var prompt by remember { mutableStateOf<PendingPrompt?>(null) }
+    /** The question as read off the screen. */
+    var parsed by remember { mutableStateOf<PendingPrompt?>(null) }
+    /** The question as shown and answered: the screen's, in the transcript's words. */
+    val prompt = parsed?.aligned(pending)
     var screen by remember { mutableStateOf("") }
     var showScreen by remember { mutableStateOf(false) }
     /** The choice just sent, ticked until the agent moves on. */
@@ -1000,7 +1015,7 @@ private fun AgentPromptBanner(
     suspend fun reread() {
         val text = try { agents.screen(pane, ansi = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { return }
         screen = text
-        prompt = PendingPrompt.parse(ANSIText.strip(text))
+        parsed = PendingPrompt.parse(ANSIText.strip(text))
     }
 
     /** Enter on `row`, or the option's number when the cursor can't be seen. */
@@ -1025,14 +1040,15 @@ private fun AgentPromptBanner(
             return null
         }
         screen = text
-        val now = PendingPrompt.parse(ANSIText.strip(text))
+        val read = PendingPrompt.parse(ANSIText.strip(text))
+        val now = read?.aligned(pending)
         if (now == null || !now.isSameQuestion(seen)) {
-            prompt = now
+            parsed = read
             chosen = null
             Haptics.notify(Haptics.Notify.Warning)
             return null
         }
-        if (now != prompt) prompt = now
+        if (read != parsed) parsed = read
         return now
     }
 
@@ -1127,7 +1143,12 @@ private fun AgentPromptBanner(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AgentStatusDot(AgentStatus.Blocked)
-            T(prompt?.question ?: "Waiting for you", IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                prompt?.header?.takeIf { it.isNotEmpty() }?.let { header ->
+                    T(header, IosFont.caption.semibold, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                T(prompt?.question ?: "Waiting for you", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
             Box(
                 Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
                     .pressable { showScreen = true }
@@ -1200,7 +1221,12 @@ private fun AgentPromptBanner(
                                     },
                                 )
                             } else {
-                                T(option.label, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), align = TextAlign.Start)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    T(option.label, IosFont.subheadline, Theme.Text.primary, align = TextAlign.Start)
+                                    option.detail?.let { detail ->
+                                        T(detail, IosFont.caption, Theme.Text.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
+                                    }
+                                }
                             }
                             AnimatedVisibility(
                                 chosen == option.number,

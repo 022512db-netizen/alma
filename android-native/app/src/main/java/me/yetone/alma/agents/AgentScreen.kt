@@ -362,6 +362,8 @@ data class PendingPrompt(
     val cursor: Int? = null,
     /** What the question is about, from the panel above it. */
     val context: Context? = null,
+    /** The short tag over the question (an AskUserQuestion's `header`). */
+    val header: String? = null,
 ) {
     /** What the question is about, from the panel above it: the tool, what
      *  it does and the command, so "Do you want to proceed?" isn't asked blind. */
@@ -387,8 +389,70 @@ data class PendingPrompt(
         val selected: Boolean,
         /** Ticked or not in a multiple-choice question (`[✔]` / `[ ]`); null for a plain choice. */
         val checked: Boolean? = null,
+        /** What the choice means, from the agent's transcript (an
+         *  AskUserQuestion option's `description`). */
+        val detail: String? = null,
     ) {
         val id: String get() = number
+    }
+
+    /** The prompt in the agent's own words. The screen is drawn for a
+     *  terminal, and a panel beside the choices (a question's preview, a
+     *  diff) runs into the rows read off it, so labels and the panel above
+     *  come out garbled. The tool call waiting for the answer, in the
+     *  transcript, holds the question, its choices and what they mean word
+     *  for word. The screen still says which question is up, where the
+     *  cursor is and what is ticked. */
+    fun aligned(calls: List<HerdrToolCall>): PendingPrompt {
+        for (call in calls.asReversed()) {
+            if (call.name != "AskUserQuestion") continue
+            val questions = call.input["questions"]?.array ?: continue
+            // Of a few questions, the one whose choices are on screen.
+            var best: Pair<Int, JsonValue>? = null
+            for (q in questions) {
+                val labels = (q["options"]?.array ?: emptyList()).map { it["label"]?.string ?: "" }
+                if (labels.isEmpty() || labels.size > options.size) continue
+                val score = labels.zip(options).count { (a, b) -> sameStart(a, b.label) }
+                if (score >= maxOf(1, (labels.size + 1) / 2) && score > (best?.first ?: 0)) best = score to q
+            }
+            val question = best?.second ?: continue
+            val choices = question["options"]?.array ?: emptyList()
+            val out = options.mapIndexed { i, option ->
+                val choice = choices.getOrNull(i)
+                if (choice != null) {
+                    option.copy(
+                        label = choice["label"]?.string ?: option.label,
+                        detail = choice["description"]?.string?.takeIf { it.isNotEmpty() },
+                    )
+                } else {
+                    // Claude Code's own rows after them ("Type something", "Chat
+                    // about this"): the column the panel beside them starts at goes.
+                    option.copy(label = ownColumn(option.label))
+                }
+            }
+            return copy(
+                options = out,
+                question = question["question"]?.string ?: this.question,
+                header = question["header"]?.string,
+                // What the screen showed above it was the panel, not a command.
+                context = null,
+            )
+        }
+        // A command waiting for permission: the call has it whole.
+        val ctx = context
+        val seen = ctx?.command?.let(::squeezed)
+        if (ctx != null && !seen.isNullOrEmpty()) {
+            for (call in calls.asReversed()) {
+                if (call.name != "Bash") continue
+                val command = call.string("command") ?: continue
+                val whole = squeezed(command)
+                val n = minOf(24, seen.length, whole.length)
+                if (n < 4 || seen.take(n) != whole.take(n)) continue
+                val description = call.string("description")?.takeIf { it.isNotEmpty() }
+                return copy(context = ctx.copy(command = command, detail = description?.let { listOf(it) } ?: ctx.detail))
+            }
+        }
+        return this
     }
 
     fun row(ofOption: Int): Int {
@@ -416,6 +480,22 @@ data class PendingPrompt(
         private val closing = Regex("""^([❯›>]\s*)?(Submit|Next)$""")
         private val box = Regex("""^\[([ xX✓✔☒])\]\s+""")
         private val bars = setOf("│", "┃", "║")
+
+        private fun squeezed(s: String): String = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+
+        /** Whether a label read off the screen starts as the transcript's does. */
+        private fun sameStart(word: String, seen: String): Boolean {
+            val a = squeezed(word)
+            val b = squeezed(seen)
+            val n = minOf(12, a.length, b.length)
+            return n > 0 && a.take(n) == b.take(n)
+        }
+
+        /** A row's text before a wide gap, past which the panel beside it starts. */
+        private fun ownColumn(label: String): String {
+            val gap = label.indexOf("   ")
+            return if (gap < 0) label else label.substring(0, gap).trim()
+        }
 
         /** The last numbered list (1, 2, …) on screen, and the line above it. */
         fun parse(screen: String): PendingPrompt? {
