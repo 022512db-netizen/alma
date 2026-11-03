@@ -1861,8 +1861,22 @@ struct RailProbe: UIViewRepresentable {
         override func layoutSubviews() { super.layoutSubviews(); check() }
         override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); check() }
 
+        /// A back swipe slides this page in from the left: until it lands,
+        /// its right edge stops short of the rail. Landing moves the page
+        /// without laying this view out again, so the answer read mid-slide
+        /// stuck (the list kept a sidebar's wide margins until a scroll).
+        /// Read again once the transition settles.
+        private var awaitingTransition = false
+
         private func check() {
             guard let window else { return }
+            if !awaitingTransition, let coordinator = owningController?.transitionCoordinator {
+                awaitingTransition = true
+                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                    self?.awaitingTransition = false
+                    self?.check()
+                }
+            }
             let insets = window.safeAreaInsets
             // Only a view whose right edge runs up to the rail stands beside
             // it. An open Duo keeps the rail on the window's far right, so
@@ -1872,6 +1886,15 @@ struct RailProbe: UIViewRepresentable {
             let value = insets.right > 40 && insets.left < 1
                 && right >= window.bounds.width - insets.right - 1
             DispatchQueue.main.async { [report] in report(value) }
+        }
+
+        private var owningController: UIViewController? {
+            var responder: UIResponder? = self
+            while let next = responder?.next {
+                if let controller = next as? UIViewController { return controller }
+                responder = next
+            }
+            return nil
         }
     }
 }
