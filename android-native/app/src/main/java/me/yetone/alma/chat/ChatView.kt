@@ -709,7 +709,13 @@ fun ChatView(app: AppModel, model: ThreadModel) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .onSizeChanged { composerHeight = it.height.toFloat() }
-                    .imePadding().iosBottomSafeArea(),
+                    // ALMA_DEV_KEYBOARD_INSET (dp), as on iOS: this much more
+                    // bottom inset over the 34pt home indicator, a keyboard of
+                    // that plus 34 for headless shots against iOS's stand-in.
+                    .then(
+                        me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEYBOARD_INSET")?.toFloatOrNull()
+                            ?.let { Modifier.windowInsetsPadding(WindowInsets(bottom = (it + 34f).dp)) } ?: Modifier.imePadding(),
+                    ).iosBottomSafeArea(),
             ) { ComposerView(model) }
 
             NavBar(
