@@ -607,18 +607,46 @@ enum TerminalWidthMode: String, CaseIterable, Identifiable {
 /// Terminal output on a fixed grid: lines never wrap, and every character
 /// keeps its column, so boxes and TUIs look as they do on the Mac.
 struct TerminalGrid: View {
-    let raw: String
+    /// The screen's lines, each already cell-aligned.
+    let lines: [AttributedString]
     let fontSize: CGFloat
     let columns: Int
 
     var body: some View {
         let font = TerminalFont.current.uiFont(size: fontSize)
-        Text(TerminalCells.aligned(raw, font: font))
-            .font(Font(font))
-            .lineLimit(nil)
-            .fixedSize(horizontal: true, vertical: true)
-            .frame(minWidth: CGFloat(columns) * TerminalCells.cell(font), alignment: .leading)
-            .textSelection(.enabled)
+        // A Text per line, not one for the screen: a frame usually changes a
+        // line or two, and only those are laid out again. One Text for 50
+        // lines of a Claude Code screen took ~300 ms to lay out on every
+        // frame (pushed every 280 ms), so the phone stopped answering.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines.indices, id: \.self) { i in
+                Text(lines[i])
+                    .font(Font(font))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: true)
+            }
+        }
+        .frame(minWidth: CGFloat(columns) * TerminalCells.cell(font), alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    /// Splits styled text at its line breaks; an empty line keeps a space so
+    /// it still takes a line's height.
+    static func lines(_ text: AttributedString) -> [AttributedString] {
+        var out: [AttributedString] = []
+        var start = text.startIndex
+        var i = text.startIndex
+        let chars = text.characters
+        while i < text.endIndex {
+            let next = chars.index(after: i)
+            if chars[i] == "\n" {
+                out.append(AttributedString(text[start..<i]))
+                start = next
+            }
+            i = next
+        }
+        out.append(AttributedString(text[start..<text.endIndex]))
+        return out.map { $0.characters.isEmpty ? AttributedString(" ") : $0 }
     }
 }
 
@@ -717,6 +745,29 @@ final class AgentScreenFeed {
         if let rows, Int(rows) != self.rows { self.rows = Int(rows) }
     }
 
+    /// The screen as drawn: reflowed to the phone (when `phoneColumns` is
+    /// given) and cell-aligned. Built once per frame and size, not on every
+    /// redraw of the page: typing in the command field or a pinch redrew it
+    /// all for each key, and on a long, wide screen that held up the phone.
+    func styled(paneColumns: Int, phoneColumns: Int?, font: UIFont) -> [AttributedString] {
+        let key = RenderKey(text: text, paneColumns: paneColumns, phoneColumns: phoneColumns, font: font.fontName, size: font.pointSize)
+        if key == renderKey { return rendered }
+        let raw = phoneColumns.map { TerminalReflow.reflow(text, paneColumns: paneColumns, to: $0) } ?? text
+        rendered = TerminalGrid.lines(TerminalCells.aligned(raw, font: font))
+        renderKey = key
+        return rendered
+    }
+
+    private struct RenderKey: Equatable {
+        let text: String
+        let paneColumns: Int
+        let phoneColumns: Int?
+        let font: String
+        let size: CGFloat
+    }
+    @ObservationIgnored private var renderKey: RenderKey?
+    @ObservationIgnored private var rendered: [AttributedString] = []
+
     private func apply(_ raw: String) {
         let trimmed = raw.trimmingTrailingBlankLines()
         guard trimmed != text else { return }
@@ -776,10 +827,11 @@ struct AgentScreenView: View {
         ScrollViewReader { proxy in
             ScrollView(widthMode == .original ? [.horizontal, .vertical] : .vertical) {
                 VStack(alignment: .leading, spacing: 0) {
+                    let font = TerminalFont.current.uiFont(size: shownSize)
                     if widthMode == .reflow {
-                        TerminalGrid(raw: TerminalReflow.reflow(feed.text, paneColumns: columns, to: phoneColumns), fontSize: shownSize, columns: phoneColumns)
+                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: phoneColumns, font: font), fontSize: shownSize, columns: phoneColumns)
                     } else {
-                        TerminalGrid(raw: feed.text, fontSize: shownSize, columns: columns)
+                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: nil, font: font), fontSize: shownSize, columns: columns)
                     }
                     Color.clear.frame(width: 1, height: 1).id("end")
                 }

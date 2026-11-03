@@ -519,17 +519,47 @@ private struct TerminalHost: UIViewRepresentable {
         }
 
         func disconnect() {
+            outputFlush?.cancel()
+            outputFlush = nil
+            pendingOutput = ""
             loop?.cancel()
             loop = nil
             if let s = socket { Task { await s.close() } }
             socket = nil
         }
 
+        /// Output not yet fed: a busy program (a build, `yes`, a TUI
+        /// redrawing) sends many small chunks, and feeding and re-laying the
+        /// view for each one kept the main thread too busy to take a touch.
+        /// They go in together, once per frame.
+        private var pendingOutput = ""
+        private var outputFlush: DispatchWorkItem?
+
+        private func queueOutput(_ data: String) {
+            pendingOutput += data
+            guard outputFlush == nil else { return }
+            let work = DispatchWorkItem { [weak self] in self?.flushOutput() }
+            outputFlush = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16), execute: work)
+        }
+
+        private func flushOutput() {
+            outputFlush?.cancel()
+            outputFlush = nil
+            guard !pendingOutput.isEmpty else { return }
+            let data = pendingOutput
+            pendingOutput = ""
+            terminal?.mirrorFeed(data)
+        }
+
         private func handle(_ json: JSONValue, state: TerminalSessionState) {
-            switch json["type"]?.string {
+            let type = json["type"]?.string
+            // Anything else lands after the output that came before it.
+            if type != "terminal_output" { flushOutput() }
+            switch type {
             case "terminal_output":
                 if let data = json["data"]?.string, !data.isEmpty {
-                    terminal?.mirrorFeed(data)
+                    queueOutput(data)
                 }
                 if state.note != nil { state.note = nil }
             case "terminal_resize":
