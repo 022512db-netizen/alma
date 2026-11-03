@@ -96,6 +96,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "arrow.left" -> SymIcons.ArrowLeft
     "arrow.right" -> SymIcons.ArrowRight
     "arrow.up.circle.fill" -> SymIcons.CircleArrowUpFill
+    "arrow.down.circle.fill" -> SymIcons.CircleArrowDownFill
     "arrow.up.right" -> SymIcons.ArrowUpRight
     "arrow.uturn.forward" -> SymIcons.Redo2
     "arrow.uturn.backward" -> SymIcons.Undo2
@@ -129,6 +130,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "camera" -> SymIcons.Camera
     "camera.fill" -> SymIcons.CameraFill
     "bubble.left" -> SymIcons.MessageCircle
+    "bubble.left.fill" -> SymIcons.MessageCircleFill
     "bubble.left.and.bubble.right", "bubble.left.and.text.bubble.right" -> SymIcons.MessagesSquare
     "at" -> SymIcons.AtSign
     "display.2" -> SymIcons.Monitors

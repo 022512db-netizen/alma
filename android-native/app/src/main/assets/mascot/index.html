@@ -21,10 +21,20 @@
   body.embed #stage { position: absolute; width: 140vw; height: 140vw; left: -20vw; top: -12vw; }
   /* bust: head to chest, the shirt running off the bottom (an avatar disc) */
   body.embed.bust #stage { width: 100vw; height: 100vw; left: 0; top: 1vw; }
+  /* mood symbols (anger mark, sweat, sparkles, notes) float over her, laid on the stage by script */
+  #fx { position: fixed; pointer-events: none; }
+  .bar { flex-wrap: wrap; justify-content: center; max-width: 92vw; border-radius: 22px; }
 </style>
 </head>
 <body>
+<script>
+// Embedded: hide the mood bar before anything loads. The module below
+// sets these too, but only after its images arrive, and a slow WebView
+// showed the bar's buttons in her place until then.
+{ const q = new URLSearchParams(location.search); if (q.has('embed')) { document.body.classList.add('embed'); if (q.has('bust')) document.body.classList.add('bust'); document.documentElement.style.background = 'transparent'; } }
+</script>
 <canvas id="stage"></canvas>
+<canvas id="fx"></canvas>
 <div id="say"></div>
 <div class="bar" id="moods">
   <button data-mood="idle" aria-pressed="true">待机</button>
@@ -32,6 +42,13 @@
   <button data-mood="think">在想</button>
   <button data-mood="speak">说话</button>
   <button data-mood="happy">开心</button>
+  <button data-mood="shy">害羞</button>
+  <button data-mood="angry">愤怒</button>
+  <button data-mood="busy">忙碌</button>
+  <button data-mood="relaxed">惬意</button>
+  <button data-mood="embarrassed">难堪</button>
+  <button data-mood="nervous">紧张</button>
+  <button data-mood="scared">害怕</button>
 </div>
 <script type="module">
 const rig = await (await fetch('rig.json')).json();
@@ -63,6 +80,11 @@ const P = {
   eyeX: new Spring(0, 0.12), eyeY: new Spring(0, 0.12),
   open: new Spring(1, 0.06), smile: new Spring(0, 0.25), mouth: new Spring(0, 0.07),
   lean: new Spring(0, 0.6),
+  // feelings: each eases in and out so one mood melts into the next
+  blush: new Spring(0, 0.5), brow: new Spring(0, 0.25), iris: new Spring(1, 0.18),
+  frown: new Spring(0, 0.25), wave: new Spring(0, 0.25), crook: new Spring(0, 0.3),
+  trem: new Spring(0, 0.3), gloom: new Spring(0, 0.4),
+  anger: new Spring(0, 0.22, 0.6), sweat: new Spring(0, 0.35), spark: new Spring(0, 0.3), note: new Spring(0, 0.4),
 };
 // hair: a damped pendulum pushed by the head's own motion
 const hair = { x: 0, v: 0, prevYaw: 0, prevRoll: 0 };
@@ -74,7 +96,8 @@ const cx = comp.getContext('2d', { willReadFrequently: true });
 // late, and a shared one was already cleared for the other eye by then.
 const scratch = {};
 for (const k of ['L', 'R']) { const c = document.createElement('canvas'); c.width = c.height = 200; scratch[k] = { c, x: c.getContext('2d') }; }
-const DIRTY = { x: 360, y: 500, w: 510, h: 310 };
+let frameT = 0;            // the frame's clock, for marks that wobble
+const DIRTY = { x: 340, y: 440, w: 550, h: 380 };   // brows and gloom lines reach above the eyes
 
 function drawEye(e, open, smile, ex, ey) {
   const { c: tmp, x: tx } = scratch[e === eyes.L ? 'L' : 'R'];
@@ -85,7 +108,11 @@ function drawEye(e, open, smile, ex, ey) {
     tx.globalCompositeOperation = 'source-over';
     tx.drawImage(e.white, 0, 0);
     tx.globalCompositeOperation = 'source-atop';
+    // pupils shrink when she is frightened
+    const ix = icx - e.x + ex * 9, iy = icy - e.y + ey * 6, k = P.iris.v;
+    tx.save(); tx.translate(ix, iy); tx.scale(k, k); tx.translate(-ix, -iy);
     tx.drawImage(e.irisImg, ex * 9, ey * 6);
+    tx.restore();
     tx.globalCompositeOperation = 'source-over';
     tx.drawImage(e.lid, 0, 0);
     cx.save();
@@ -111,12 +138,22 @@ function drawEye(e, open, smile, ex, ey) {
 
 function drawMouth(open, smile) {
   const { cx: mx, cy: my, w } = rig.mouth;
+  const frown = P.frown.v, wave = P.wave.v, crook = P.crook.v, t = frameT;
   cx.save();
   cx.fillStyle = cx.strokeStyle = '#000'; cx.lineCap = 'round'; cx.lineJoin = 'round';
-  const hw = w / 2 + smile * 4 + open * 2;
+  const hw = w / 2 + smile * 4 + open * 2 + wave * 5;
   if (open < 0.08) {
+    // one stroke: ∪ smiling, ∩ cross, ~ wobbling, / a wry half-smile
     cx.lineWidth = 7;
-    cx.beginPath(); cx.moveTo(mx - hw, my - smile * 3); cx.quadraticCurveTo(mx, my + smile * 9, mx + hw, my - smile * 3); cx.stroke();
+    cx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 12 - 1;
+      const y = my - smile * 3 + frown * 5 + (1 - u * u) * (6 * smile - 8 * frown)
+        + wave * 4 * Math.sin(u * Math.PI * 2.5 + t * 6 * wave)
+        - crook * (6 * u + 4 * Math.max(0, u) ** 2);
+      i ? cx.lineTo(mx + u * hw, y) : cx.moveTo(mx + u * hw, y);
+    }
+    cx.stroke();
   } else {
     const h = 4 + open * 22;
     cx.beginPath();
@@ -129,6 +166,40 @@ function drawMouth(open, smile) {
   cx.restore();
 }
 
+// manga marks drawn on her face: blush hatching, knitted brows, shadow lines
+function drawFeelings() {
+  const b = P.blush.v, br = P.brow.v, gm = P.gloom.v;
+  if (b > 0.02) {
+    cx.save();
+    for (const [x, y] of [[470, 738], [785, 738]]) {
+      cx.fillStyle = `rgba(255, 110, 140, ${0.6 * Math.min(1, b)})`;
+      cx.beginPath(); cx.ellipse(x, y, 54, 22, 0, 0, Math.PI * 2); cx.fill();
+      cx.strokeStyle = `rgba(0, 0, 0, ${0.85 * Math.min(1, b)})`; cx.lineWidth = 6; cx.lineCap = 'round';
+      for (let i = -1.5; i <= 1.5; i++) { cx.beginPath(); cx.moveTo(x + i * 20 - 7, y + 12); cx.lineTo(x + i * 20 + 7, y - 12); cx.stroke(); }
+    }
+    cx.restore();
+  }
+  if (br > 0.02) {
+    // brows pulled down toward the nose, over the bangs
+    cx.save(); cx.lineCap = 'round';
+    for (const [x0, y0, x1, y1] of [[408, 470, 552, 526], [838, 470, 696, 526]]) {
+      const ya = y0 + (1 - br) * 34;
+      cx.strokeStyle = '#fff'; cx.lineWidth = 34 * br; cx.beginPath(); cx.moveTo(x0, ya); cx.lineTo(x1, y1); cx.stroke();
+      cx.strokeStyle = '#000'; cx.lineWidth = 20 * br; cx.beginPath(); cx.moveTo(x0, ya); cx.lineTo(x1, y1); cx.stroke();
+    }
+    cx.restore();
+  }
+  if (gm > 0.02) {
+    cx.save(); cx.lineCap = 'round'; cx.lineWidth = 5;
+    cx.strokeStyle = `rgba(52, 70, 140, ${0.6 * Math.min(1, gm)})`;
+    for (let i = 0; i < 16; i++) {
+      const x = 428 + i * 26, len = (40 + ((i * 37) % 5) * 12) * gm;
+      cx.beginPath(); cx.moveTo(x, 448); cx.lineTo(x, 448 + len); cx.stroke();
+    }
+    cx.restore();
+  }
+}
+
 function compose(full) {
   const r = full ? { x: 0, y: 0, w: S, h: S } : DIRTY;
   cx.clearRect(r.x, r.y, r.w, r.h);
@@ -137,6 +208,7 @@ function compose(full) {
   drawEye(eyes.L, open, smile, P.eyeX.v, P.eyeY.v);
   drawEye(eyes.R, open, smile, P.eyeX.v, P.eyeY.v);
   drawMouth(Math.max(0, P.mouth.v), smile);
+  drawFeelings();
   return r;
 }
 
@@ -214,9 +286,12 @@ const U = n => gl.getUniformLocation(prog, n);
 gl.uniform1i(U('uArt'), 0); gl.uniform1i(U('uRig'), 1);
 gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
+const fx = document.getElementById('fx'), fc = fx.getContext('2d');
 function resize() {
   const d = Math.min(devicePixelRatio || 1, 3), r = canvas.getBoundingClientRect();
   canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
+  Object.assign(fx.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  fx.width = canvas.width; fx.height = canvas.height;
 }
 addEventListener('resize', resize); resize();
 
@@ -247,7 +322,8 @@ resize();
 let mouthOff = 0;
 window.alma = {
   setMood: (m) => { if (m !== mood) setMood(m); },
-  pulse: () => { if (mood !== 'speak' || talk) return; P.mouth.t = 0.35 + Math.random() * 0.65; mouthOff = now() + 0.11; },
+  // a syllable: she can talk through any feeling, not only plain speech
+  pulse: () => { if (talk) return; P.mouth.t = 0.35 + Math.random() * 0.65; mouthOff = now() + 0.11; },
   poke,
 };
 if (window.__mood) setMood(window.__mood);
@@ -284,10 +360,18 @@ function behave(t, dt) {
   if (mood === 'think') { if (!following) g = { x: -0.7, y: -0.9 }; roll = 0.07; }
   if (mood === 'happy') { smile = 1; roll = Math.sin(t * 2.2) * 0.05; }
   if (mood === 'speak') { roll = Math.sin(t * 1.3) * 0.025; }
+  const f = feel(t, g);
+  if (f.g) g = f.g;
+  if (f.roll !== undefined) roll = f.roll;
+  if (f.lean !== undefined) lean = f.lean;
+  if (f.smile !== undefined) smile = f.smile;
+  if (f.wide !== undefined) wide = f.wide;
+  for (const k of ['blush', 'brow', 'frown', 'wave', 'crook', 'trem', 'gloom', 'anger', 'sweat', 'spark', 'note']) P[k].t = f[k] ?? 0;
+  P.iris.t = f.iris ?? 1;
   // eyes lead, the head follows part of the way
   P.eyeX.t = g.x; P.eyeY.t = g.y;
-  P.yaw.t = g.x * 0.62 + Math.sin(t * 0.37) * 0.04;
-  P.pitch.t = g.y * 0.45 + Math.sin(t * 0.29 + 1) * 0.03 + (mood === 'listen' ? 0.15 : 0);
+  P.yaw.t = g.x * 0.62 + Math.sin(t * 0.37) * 0.04 + (f.yaw ?? 0);
+  P.pitch.t = g.y * 0.45 + Math.sin(t * 0.29 + 1) * 0.03 + (mood === 'listen' ? 0.15 : 0) + (f.pitch ?? 0);
   P.roll.t = roll + (mood === 'idle' ? Math.sin(t * 0.21) * 0.02 : 0);
   P.lean.t = lean;
   if (mood !== 'happy' && pokeT < t - 0.9) P.smile.t = smile;
@@ -296,14 +380,14 @@ function behave(t, dt) {
   // blink: lids snap shut fast and open a bit slower; sometimes twice
   if (mood === 'happy') { P.open.t = 0; }
   else {
-    if (blinkPhase < 0 && t > nextBlink) { blinkPhase = 0; doubleBlink = Math.random() < 0.18; }
+    if (blinkPhase < 0 && t > nextBlink) { blinkPhase = 0; doubleBlink = Math.random() < (mood === 'nervous' ? 0.6 : 0.18); }
     if (blinkPhase >= 0) {
       blinkPhase += dt;
       P.open.t = blinkPhase < 0.07 ? 0 : wide;
       P.open.set(blinkPhase < 0.07 ? 0.05 : 0.11, 1);
       if (blinkPhase > 0.22) {
         if (doubleBlink) { doubleBlink = false; blinkPhase = -1; nextBlink = t + 0.08; }
-        else { blinkPhase = -1; nextBlink = t + 2.2 + Math.random() * 3.5; }
+        else { blinkPhase = -1; nextBlink = t + (mood === 'nervous' ? 0.7 + Math.random() * 1.2 : mood === 'scared' ? 4 + Math.random() * 3 : 2.2 + Math.random() * 3.5); }
       }
     } else P.open.t = wide;
   }
@@ -320,8 +404,128 @@ function behave(t, dt) {
       P.mouth.t = n >= talk.text.length || /[，。！？、,.!?]/.test(ch ?? '') ? 0 : 0.35 + Math.random() * 0.65;
     }
     if (n > talk.text.length + 14) { talk = { text: LINES[Math.floor(Math.random() * LINES.length)], i: 0, t }; }
-  } else if (embed && mood === 'speak') { if (t > mouthOff) P.mouth.t = 0; }
-  else P.mouth.t = 0;
+  } else if (embed && t < mouthOff + 0.3) { if (t > mouthOff) P.mouth.t = f.mouth ?? 0; }
+  else P.mouth.t = f.mouth ?? 0;
+}
+
+// ---------- feelings ----------
+// each mood is a pose (where she looks, how she holds her head) plus the
+// marks a manga face uses for it; the springs blend one into the next
+let peek = 0, huff = 0, huffDir = 1, dart = { x: 0, y: 0 }, nextDart = 0;
+function feel(t, g) {
+  switch (mood) {
+    case 'shy': {
+      // eyes down and away; every few seconds a quick peek back at you
+      if (t > peek + 3.2) peek = t + Math.random() * 1.5;
+      const peeking = t > peek && t < peek + 0.55;
+      return { g: peeking ? { x: 0.1, y: 0.15 } : { x: 0.55, y: 0.6 }, roll: 0.1, pitch: 0.14, wide: 0.86,
+               smile: 0.25, blush: 1, wave: 0.35, lean: -0.3 };
+    }
+    case 'angry': {
+      // a glare, and now and then a huff: the head snaps aside, "hmph"
+      if (t > huff + 3.6) { huff = t; huffDir = Math.random() < 0.5 ? -1 : 1; }
+      const turned = t - huff < 1.1;
+      return { g: turned ? { x: 0.85 * huffDir, y: -0.1 } : { x: 0, y: 0.05 }, roll: turned ? -0.08 * huffDir : -0.03,
+               pitch: 0.1, wide: 0.6, brow: 1, frown: 1, anger: 1, blush: 0.25 };
+    }
+    case 'busy': {
+      // reading down a page: eyes sweep a line, flick back, next line
+      const ph = (t * 1.6) % 1;
+      const x = ph < 0.82 ? -0.55 + ph / 0.82 * 1.1 : 0.55 - (ph - 0.82) / 0.18 * 1.1;
+      return { g: { x, y: 0.5 }, roll: Math.sin(t * 3.1) * 0.015, pitch: 0.12 + Math.sin(t * 6) * 0.02, wide: 0.9, sweat: 0.55 };
+    }
+    case 'happy':
+      return { pitch: -Math.abs(Math.sin(t * 4.2)) * 0.12, spark: 1, blush: 0.35, smile: 1 };
+    case 'relaxed':
+      // half-lidded, a slow sway, humming
+      return { g: { x: 0.12, y: -0.15 }, roll: Math.sin(t * 0.7) * 0.07, pitch: -0.05, wide: 0.5, smile: 0.7, blush: 0.25, note: 1 };
+    case 'embarrassed':
+      // an awkward half-smile, eyes off to the side, a big sweat drop
+      return { g: { x: -0.6, y: 0.2 }, roll: -0.07, wide: 0.82, crook: 1, sweat: 1, blush: 0.3, gloom: 0.35 };
+    case 'nervous': {
+      if (t > nextDart) { dart = { x: (Math.random() * 2 - 1) * 0.6, y: (Math.random() * 2 - 1) * 0.3 }; nextDart = t + 0.25 + Math.random() * 0.45; }
+      return { g: dart, roll: 0.02, wide: 1.06, wave: 1, trem: 0.35, sweat: 0.7, blush: 0.15 };
+    }
+    case 'scared':
+      // pulled back, staring, pupils pinned small, trembling, mouth agape
+      return { g: { x: Math.sin(t * 9) * 0.04, y: -0.05 }, roll: 0, pitch: -0.12, lean: -1, wide: 1.1, iris: 0.55,
+               wave: 0.5, trem: 1, gloom: 1, sweat: 0.5, mouth: 0.28 + Math.sin(t * 13) * 0.06 };
+  }
+  return {};
+}
+
+// symbols around her head, drawn on the fx layer; they ride on the head
+function headAt(x, y, z = 0.35) {
+  const nx = 625, ny = 930, r = P.roll.v + trem.roll, c = Math.cos(r), s = Math.sin(r);
+  const qx = x - nx, qy = y - ny;
+  const yaw = P.yaw.v * 0.32 + trem.yaw, pitch = P.pitch.v * 0.22;
+  return [nx + c * qx - s * qy + yaw * z * 150 + yaw * 26, ny + s * qx + c * qy + pitch * z * 150 + pitch * 16 + P.lean.v * 10];
+}
+const trem = { yaw: 0, roll: 0 };
+function outline(fill, stroke, wOut, wIn) {
+  fc.lineJoin = fc.lineCap = 'round';
+  fc.strokeStyle = '#fff'; fc.lineWidth = wOut; fc.stroke();
+  if (fill) { fc.fillStyle = fill; fc.fill(); }
+  fc.strokeStyle = stroke; fc.lineWidth = wIn; fc.stroke();
+}
+function drawFx(t) {
+  const k = fx.width / S;
+  fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, fx.width, fx.height);
+  const a = P.anger.v, sw = P.sweat.v, sp = P.spark.v, no = P.note.v;
+  if (a < 0.02 && sw < 0.02 && sp < 0.02 && no < 0.02) return;
+  const big = embed ? 1.35 : 1;
+  const at = (x, y, sc) => { const [hx, hy] = headAt(x, y); fc.setTransform(k * sc, 0, 0, k * sc, hx * k, hy * k); };
+  if (a > 0.02) {
+    // the cross-vein mark, throbbing
+    const beat = 1 + Math.max(0, Math.sin(t * 7)) * 0.12;
+    at(330, 360, Math.min(1.2, a) * beat * big);
+    fc.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const c = Math.cos(i * Math.PI / 2), s = Math.sin(i * Math.PI / 2);
+      const P2 = (x, y) => [c * x - s * y, s * x + c * y];
+      const [ax, ay] = P2(18, -70), [bx, by] = P2(18, -18), [ex, ey] = P2(70, -18);
+      fc.moveTo(ax, ay); fc.quadraticCurveTo(bx, by, ex, ey);
+    }
+    outline(null, '#E5484D', 34, 18);
+  }
+  if (sw > 0.02) {
+    // a drop at the temple, sliding down and starting over
+    const drop = (x, y, size, phase) => {
+      const fall = ((t * 0.35 + phase) % 1);
+      at(x, y + fall * 60, size * Math.min(1, sw) * big);
+      fc.globalAlpha = Math.min(1, sw) * (fall > 0.85 ? (1 - fall) / 0.15 : 1);
+      fc.beginPath(); fc.moveTo(0, -62);
+      fc.bezierCurveTo(10, -30, 34, -6, 34, 16); fc.arc(0, 16, 34, 0, Math.PI); fc.bezierCurveTo(-34, -6, -10, -30, 0, -62);
+      outline('#BFE4FF', '#1D1D1F', 20, 8);
+      fc.globalAlpha = 1;
+    };
+    drop(870, 470, 1.15, 0);
+    if (mood === 'nervous' || mood === 'scared') drop(360, 540, 0.75, 0.45);
+  }
+  if (sp > 0.02) {
+    const star = (x, y, r, ph) => {
+      const tw = 0.6 + 0.4 * Math.abs(Math.sin(t * 3 + ph));
+      at(x, y, r * tw * Math.min(1, sp) * big);
+      fc.beginPath();
+      for (let i = 0; i < 8; i++) { const rr = i % 2 ? 16 : 60, an = i * Math.PI / 4 - Math.PI / 2; fc[i ? 'lineTo' : 'moveTo'](Math.cos(an) * rr, Math.sin(an) * rr); }
+      fc.closePath();
+      outline('#FFD34D', '#1D1D1F', 18, 7);
+    };
+    star(300, 430, 1, 0); star(950, 360, 0.8, 1.7); star(960, 640, 0.6, 3.1);
+  }
+  if (no > 0.02) {
+    // a little note drifting up from her, now and then
+    for (const ph of [0, 0.5]) {
+      const u = (t * 0.3 + ph) % 1;
+      at(300 + Math.sin(u * 6) * 18, 560 - u * 260, 0.9 * Math.min(1, no) * big);
+      fc.globalAlpha = Math.min(1, no) * Math.sin(u * Math.PI);
+      fc.beginPath();
+      fc.ellipse(-14, 40, 24, 17, -0.4, 0, Math.PI * 2);
+      fc.moveTo(8, 34); fc.lineTo(8, -46); fc.quadraticCurveTo(30, -30, 38, -6);
+      outline('#1D1D1F', '#1D1D1F', 22, 9);
+      fc.globalAlpha = 1;
+    }
+  }
 }
 
 // ---------- loop ----------
@@ -329,7 +533,7 @@ let last = now();
 let script = null;
 if (params.has('demo')) { document.body.classList.add('rec'); script = demo(); }
 function frame() {
-  const t = now(); const dt = Math.min(1 / 30, t - last); last = t;
+  const t = now(); const dt = Math.min(1 / 30, t - last); last = t; frameT = t;
   if (script) script(t);
   behave(t, dt);
   for (const s of Object.values(P)) s.step(dt);
@@ -348,11 +552,15 @@ function frame() {
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.uniform1f(U('uYaw'), P.yaw.v * 0.32); gl.uniform1f(U('uPitch'), P.pitch.v * 0.22);
-  gl.uniform1f(U('uRoll'), P.roll.v); gl.uniform1f(U('uSway'), Math.max(-1.2, Math.min(1.2, hair.x)));
+  // trembling rides on top of the springs: too fast to ease
+  const tr = Math.max(0, P.trem.v);
+  trem.yaw = tr * (Math.sin(t * 47) + Math.sin(t * 31)) * 0.012; trem.roll = tr * Math.sin(t * 53) * 0.012;
+  gl.uniform1f(U('uYaw'), P.yaw.v * 0.32 + trem.yaw); gl.uniform1f(U('uPitch'), P.pitch.v * 0.22);
+  gl.uniform1f(U('uRoll'), P.roll.v + trem.roll); gl.uniform1f(U('uSway'), Math.max(-1.2, Math.min(1.2, hair.x)));
   gl.uniform1f(U('uBreath'), (Math.sin(t * 2 * Math.PI / 4.2) + 1) / 2);
   gl.uniform1f(U('uLean'), P.lean.v);
   gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
+  drawFx(t);
   if (!manual) requestAnimationFrame(frame);
 }
 if (manual) {

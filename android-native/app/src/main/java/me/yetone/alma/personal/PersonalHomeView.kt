@@ -1,8 +1,9 @@
 // Home: one long-lived conversation with Alma, opened first. Over it
-// floats a small header: Alma herself in the middle (her face and name,
-// the way a chat shows who you are talking to), search on the left (every
-// other chat and project), and on the right her Routines and "About you"
-// (what Alma remembers). Port of Personal/PersonalHomeView.swift.
+// float, with no bar under them: Alma herself at the top (her face and
+// name, the way a chat shows who you are talking to) with the Chat |
+// Routines switch hanging under her, search on the left (every other chat
+// and project) and "About you" (what Alma remembers) on the right.
+// Port of Personal/PersonalHomeView.swift.
 
 package me.yetone.alma.personal
 
@@ -10,13 +11,21 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -34,13 +43,19 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
+import kotlin.math.roundToInt
 
 object PersonalRoute {
     /** The full chat list, pushed from the search circle. */
     const val THREADS = "alma-route:threads"
     const val MEMORY = "alma-route:memory"
+    /**
+     * The conversation as a page beside the list (a tablet, a foldable open
+     * like a book), where the list rather than the conversation is home.
+     */
+    const val HOME = "alma-route:home"
 
-    fun isPersonalPage(id: String) = id == THREADS || id == MEMORY
+    fun isPersonalPage(id: String) = id == THREADS || id == MEMORY || id == HOME
 }
 
 enum class PersonalTab { Chat, Routines }
@@ -86,11 +101,15 @@ object PersonalThread {
     }
 }
 
-/** Header: 2 top + the 84dp mascot and her 24dp tag (overlapping 4) + 6 bottom. */
-val PersonalHeaderHeight = 112.dp
+/** Header: 2 top + the 84dp mascot + 8 + the 44dp Chat | Routines switch + 6 bottom. */
+val PersonalHeaderHeight = 144.dp
 
+/**
+ * [onSearch] is null beside the list (a tablet, a book-open foldable): the
+ * list is already on show.
+ */
 @Composable
-fun PersonalHomeView(app: AppModel, onSearch: () -> Unit, onMemory: () -> Unit) {
+fun PersonalHomeView(app: AppModel, onSearch: (() -> Unit)?, onMemory: () -> Unit) {
     var tab by remember { mutableStateOf(PersonalTab.Chat) }
     var threadId by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
@@ -195,14 +214,15 @@ fun PersonalHomeView(app: AppModel, onSearch: () -> Unit, onMemory: () -> Unit) 
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "routines", "routine", "rules" -> tab = PersonalTab.Routines
             "memory" -> onMemory()
-            "chats" -> onSearch()
+            "chats" -> onSearch?.invoke()
         }
     }
 
     // The header is laid over whichever page shows, once: Alma is a WebView,
     // and one built per page meant two loading at once (and a blank face on
-    // some GPUs). The chat gets an empty slot of the same height, so it
-    // keeps its room and its fade under the header.
+    // some GPUs). The chat gets an empty slot of the same height, so its
+    // first row starts below the header. The controls float over the rows
+    // like a messenger's: no bar, no band, no fade under them.
     val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(PersonalHeaderHeight)) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -212,26 +232,16 @@ fun PersonalHomeView(app: AppModel, onSearch: () -> Unit, onMemory: () -> Unit) 
                 when (t) {
                     PersonalTab.Chat ->
                         if (id != null) {
-                            key(id) { ChatView(app, app.threadModel(id), header = slot, headerHeight = PersonalHeaderHeight) }
+                            key(id) {
+                                CompositionLocalProvider(LocalPersonalChat provides true) {
+                                    ChatView(app, app.threadModel(id), header = slot, headerHeight = PersonalHeaderHeight)
+                                }
+                            }
                         } else {
                             Starting(failed) { scope.launch { resolve() } }
                         }
                     PersonalTab.Routines ->
-                        Box(Modifier.fillMaxSize()) {
-                            RoutinesView(top = statusTop + PersonalHeaderHeight) { tab = PersonalTab.Chat }
-                            // Cards slide under the header and fade out beneath it.
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .height(statusTop + PersonalHeaderHeight + 16.dp)
-                                    .background(
-                                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                                            0f to Theme.Personal.page,
-                                            0.55f to Theme.Personal.page,
-                                            1f to Theme.Personal.page.copy(alpha = 0f),
-                                        ),
-                                    ),
-                            )
-                        }
+                        RoutinesView(top = statusTop + PersonalHeaderHeight) { tab = PersonalTab.Chat }
                 }
             }
             Box(Modifier.fillMaxWidth().statusBarsPadding()) {
@@ -264,7 +274,7 @@ private fun PersonalHeader(
     app: AppModel,
     tab: PersonalTab,
     threadId: String?,
-    onSearch: () -> Unit,
+    onSearch: (() -> Unit)?,
     onMemory: () -> Unit,
     setTab: (PersonalTab) -> Unit,
 ) {
@@ -273,25 +283,60 @@ private fun PersonalHeader(
             .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassCircleButton("magnifyingglass", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
+            if (onSearch != null) {
+                GlassCircleButton("magnifyingglass", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
+            }
             Spacer(Modifier.weight(1f))
-            GlassCircleButton(
-                if (tab == PersonalTab.Routines) "bubble.left" else "clock.arrow.circlepath",
-                if (tab == PersonalTab.Routines) "Chat" else "Routines",
-            ) { setTab(if (tab == PersonalTab.Routines) PersonalTab.Chat else PersonalTab.Routines) }
             GlassCircleButton("person", "About you", action = onMemory)
         }
-        Box(Modifier.align(Alignment.TopCenter)) {
-            MascotBadge(threadId?.let { app.threadModel(it) }, if (tab == PersonalTab.Routines) "Routines" else null)
-            // Over her, not around her: the WebView would take the tap first.
+        // She is the top of the page; the switch hangs under her.
+        Column(
+            Modifier.align(Alignment.TopCenter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MascotBadge(threadId?.let { app.threadModel(it) })
+            PersonalTabSwitch(tab, setTab)
+        }
+    }
+}
+
+/** Chat | Routines: one frosted capsule, the current page a raised chip. */
+@Composable
+private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
+    val density = LocalDensity.current
+    // Where each item sits, so the chip can slide from one to the other.
+    val bounds = remember { mutableStateMapOf<PersonalTab, Pair<Float, Float>>() }
+    val b = bounds[tab]
+    val x by animateFloatAsState(b?.first ?: 0f, Motion.snappy(), label = "tab-chip-x")
+    val w by animateFloatAsState(b?.second ?: 0f, Motion.snappy(), label = "tab-chip-w")
+    Box(Modifier.personalGlass(CircleShape).padding(3.dp)) {
+        if (b != null) {
             Box(
-                Modifier.matchParentSize()
-                    .pressable(enabled = tab != PersonalTab.Chat, scale = 1f, dim = 1f) {
-                        Haptics.selection()
-                        setTab(PersonalTab.Chat)
-                    }
-                    .semantics { contentDescription = if (tab == PersonalTab.Routines) "Routines" else "Alma" },
+                Modifier.offset { IntOffset(x.roundToInt(), 0) }
+                    .width(with(density) { w.toDp() }).height(38.dp)
+                    .personalChip(CircleShape),
             )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for ((t, title) in listOf(PersonalTab.Chat to "Chat", PersonalTab.Routines to "Routines")) {
+                val on = tab == t
+                Box(
+                    Modifier.height(38.dp)
+                        .onPlaced { c -> bounds[t] = c.positionInParent().x to c.size.width.toFloat() }
+                        .clip(CircleShape)
+                        .pressable(scale = 1f, dim = 1f) {
+                            if (tab == t) return@pressable
+                            Haptics.selection()
+                            setTab(t)
+                        }
+                        .padding(horizontal = 16.dp)
+                        .semantics { selected = on },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T(title, sysFont(15, if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) Theme.Personal.ink else Theme.Personal.muted, maxLines = 1)
+                }
+            }
         }
     }
 }

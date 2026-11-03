@@ -131,7 +131,7 @@ fun RoutinesView(top: Dp, onNew: () -> Unit) {
         ) {
             Box(Modifier.padding(horizontal = 4.dp).padding(bottom = 18.dp)) { Headline(model) }
             PersonalActivitySection(app, activity)
-            if (activity.available) Spacer(Modifier.height(18.dp))
+            if (activity.available || activity.needsMacUpdate) Spacer(Modifier.height(18.dp))
             if (!model.loaded) {
                 repeat(3) {
                     Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(22.dp)).background(Theme.Personal.glassLight))

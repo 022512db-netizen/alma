@@ -5,6 +5,8 @@
 
 package me.yetone.alma.chat
 
+import me.yetone.alma.personal.LocalPersonalChat
+import me.yetone.alma.personal.PersonalStamp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -211,6 +213,8 @@ fun ChatView(
     val ws = model.workspace
     val workspaceId = model.thread?.artifactWorkspace
     val messages = model.messages
+    val personalChat = LocalPersonalChat.current
+    val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages) else emptySet() }
     val imeVisible = WindowInsets.isImeVisible
 
     // The agent is on the Mac's desktop right now: its newest tool call in
@@ -577,7 +581,7 @@ fun ChatView(
                     verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
                 ) {
                     items(head, key = { it.id }) { m ->
-                        MessageRow(m, false, model.isGenerating)
+                        MessageRow(m, false, model.isGenerating, stamped = m.id in stamps)
                     }
                     item(TAIL_KEY) {
                         // The newest exchange, held at least the reading
@@ -603,7 +607,7 @@ fun ChatView(
                                         Box(Modifier.onGloballyPositioned { c ->
                                             memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
                                         }) {
-                                            MessageRow(m, m.id == lastId, model.isGenerating)
+                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps)
                                         }
                                     }
                                 }
@@ -725,8 +729,10 @@ fun ChatView(
             ) { ComposerView(model) }
 
             if (header != null) {
-                // Rows slide under the header and fade out beneath it.
-                Box(
+                // Rows slide under the header and fade out beneath it, except
+                // in the personal conversation, whose controls float over the
+                // rows like a messenger's: no band, no fade.
+                if (!personalChat) Box(
                     Modifier.fillMaxWidth()
                         .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + headerHeight + 16.dp)
                         .background(

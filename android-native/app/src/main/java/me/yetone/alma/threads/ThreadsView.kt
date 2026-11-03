@@ -76,7 +76,13 @@ fun ThreadsView(app: AppModel) {
     val wide = me.yetone.alma.design.isRegularWidth()
     // Home is the personal conversation (search opens this list); off, or
     // in two columns, the list is home as before.
-    val personalHome = !wide && Defaults.string("home.personal") != "false"
+    val personalOn = Defaults.string("home.personal") != "false"
+    val personalHome = !wide && personalOn
+    // Two columns (a tablet, a foldable open like a book): the list stays
+    // home and the personal conversation is its first row, so it is never
+    // out of reach.
+    val personalEntryShown = wide && personalOn
+    val personalId = if (personalOn) me.yetone.alma.personal.PersonalThread.devThread ?: me.yetone.alma.personal.PersonalThread.stored(app.pairing?.id) else null
     var query by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var reordering by remember { mutableStateOf(false) }
@@ -115,8 +121,14 @@ fun ThreadsView(app: AppModel) {
         app.requestedThreadId = null
         showSettings = false
         // The personal conversation is home itself, not a page over it.
-        if (personalHome && id == (me.yetone.alma.personal.PersonalThread.devThread ?: me.yetone.alma.personal.PersonalThread.stored(app.pairing?.id))) {
+        if (personalHome && id == personalId) {
             if (!path.isEmpty) path.set(emptyList())
+            return
+        }
+        // Beside the list it is the pinned Alma row's page.
+        if (personalEntryShown && id == personalId) {
+            val home = listOf(me.yetone.alma.personal.PersonalRoute.HOME)
+            if (path.ids != home) path.set(home)
             return
         }
         val overAgents = id.startsWith(AgentRoute.PANE_PREFIX) || id == AgentRoute.SPACES || id == AgentRoute.ALL_AGENTS
@@ -139,7 +151,9 @@ fun ThreadsView(app: AppModel) {
     val searching = query.isNotBlank()
     val filtered = run {
         val q = query.trim()
-        if (q.isEmpty()) app.threads else app.threads.filter { t ->
+        // Beside the list the personal conversation has its own row on top.
+        val base = if (personalEntryShown && personalId != null) app.threads.filter { it.id != personalId } else app.threads
+        if (q.isEmpty()) base else base.filter { t ->
             t.displayTitle.contains(q, ignoreCase = true) || (app.workspace(t)?.displayName?.contains(q, ignoreCase = true) ?: false)
         }
     }
@@ -226,6 +240,9 @@ fun ThreadsView(app: AppModel) {
                             state = listState,
                             contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + iosBottomInset),
                         ) {
+                            if (personalEntryShown && !searching) {
+                                personalEntry(showsGroups) { path.set(listOf(me.yetone.alma.personal.PersonalRoute.HOME)) }
+                            }
                             when {
                                 !app.threadsLoaded -> items(6) { ThreadRowSkeleton() }
                                 filtered.isEmpty() -> item {
@@ -357,6 +374,14 @@ fun ThreadsView(app: AppModel) {
     }
     val page: @Composable (String) -> Unit = { id ->
         if (id == me.yetone.alma.personal.PersonalRoute.THREADS) listColumn()
+        else if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
+            // Beside the list: no search circle (the list is on show), and
+            // no column button either, since the split has no way to hide
+            // its list.
+            me.yetone.alma.personal.PersonalHomeView(app,
+                onSearch = null,
+                onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
+        }
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
         else if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
         else ChatView(app, app.threadModel(id))
@@ -388,6 +413,40 @@ private class RowActions(
 
 private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
+
+/**
+ * The personal conversation's row, on top of the list beside a page: one
+ * line in the cards' own style (glyph, title), like a sidebar's first
+ * destination rather than a chat with a preview.
+ */
+private fun LazyListScope.personalEntry(inCard: Boolean, open: () -> Unit) {
+    val home = me.yetone.alma.personal.PersonalRoute.HOME
+    if (inCard) {
+        item(key = "card-head-alma") {
+            val selected = LocalSidebarSelection.current == home
+            Column {
+                Box(
+                    Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                        .background(if (selected) Theme.Surface.composer else Theme.Surface.card)
+                        .pressableRow(onClick = open).padding(horizontal = gutter)
+                        .semantics { contentDescription = "Alma, your conversation" },
+                ) { GroupHeader("Alma", "bubble.left.fill", Theme.accent, null, null) }
+                Spacer(Modifier.height(cardGap))
+            }
+        }
+    } else {
+        item(key = "alma-entry") {
+            val sidebar = LocalInSidebar.current
+            val selected = LocalSidebarSelection.current == home
+            Box(
+                (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
+                    .pressableRow(onClick = open)
+                    .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter)
+                    .semantics { contentDescription = "Alma, your conversation" },
+            ) { GroupHeader("Alma", "bubble.left.fill", Theme.accent, null, null) }
+        }
+    }
+}
 
 /** A group card's first item (its title row), rounded on top. */
 private fun LazyListScope.card(id: String, content: @Composable () -> Unit) {

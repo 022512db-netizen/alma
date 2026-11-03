@@ -98,6 +98,9 @@ data class PersonalRules(
     val permissions: Map<String, Mode>,
     val dailyBudgetUsd: Double?,
     val routeEmail: Boolean,
+    val routeTelegram: Boolean,
+    val routeNotifications: Boolean,
+    val mutedApps: List<String>,
     val autoHandle: Boolean,
 ) {
     enum class Mode(val raw: String) { Allow("allow"), Ask("ask"), Never("never") }
@@ -115,6 +118,9 @@ data class PersonalRules(
                 permissions = p,
                 dailyBudgetUsd = j?.get("dailyBudgetUsd")?.double,
                 routeEmail = j?.get("routing")?.get("email")?.bool ?: false,
+                routeTelegram = j?.get("routing")?.get("telegram")?.bool ?: true,
+                routeNotifications = j?.get("routing")?.get("notifications")?.bool ?: false,
+                mutedApps = j?.get("routing")?.get("mutedApps")?.array.orEmpty().mapNotNull { it.string },
                 autoHandle = j?.get("routing")?.get("autoHandle")?.bool ?: true,
             )
         }
@@ -147,6 +153,8 @@ data class PersonalOverview(
     val overBudget: Boolean,
     val running: Int,
     val pendingApprovals: Int,
+    /** Mac notification routing: off, ok, needs_access, unsupported or error. */
+    val notificationStatus: String?,
 ) {
     companion object {
         fun from(j: JsonValue?) = PersonalOverview(
@@ -157,6 +165,7 @@ data class PersonalOverview(
             overBudget = j?.get("today")?.get("over")?.bool ?: false,
             running = j?.get("running")?.int ?: 0,
             pendingApprovals = j?.get("pendingApprovals")?.int ?: 0,
+            notificationStatus = j?.get("notifications")?.get("status")?.string,
         )
     }
 }

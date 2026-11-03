@@ -6,6 +6,10 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.personal.GlassWeight
+import me.yetone.alma.personal.LocalPersonalChat
+import me.yetone.alma.personal.PersonalBubble
+import me.yetone.alma.personal.PersonalStampView
+import me.yetone.alma.personal.PersonalWorkRow
 import me.yetone.alma.personal.PersonalNotice
 import me.yetone.alma.personal.PersonalNoticeBar
 import me.yetone.alma.personal.PersonalNoticeText
@@ -160,8 +164,21 @@ import kotlin.math.roundToInt
 /** `.monospacedDigit()`. */
 private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureSettings = "tnum")
 
+/** [stamped]: the personal look's centered time above this message. */
 @Composable
-fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean) {
+fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false) {
+    if (stamped) {
+        Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
+            PersonalStampView(message.createdAt)
+            MessageBody(message, isLast, generating)
+        }
+    } else {
+        MessageBody(message, isLast, generating)
+    }
+}
+
+@Composable
+private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean) {
     if (message.metadata.isCompactionSummary) {
         // Model-facing context; the indicator row is the reader's view of it.
         return
@@ -719,7 +736,9 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         ) {
             val groups = groupedParts(message)
             val answer = answerStart(groups)
-            groups.forEach { group ->
+            if (LocalPersonalChat.current) {
+                PersonalBody(message, groups, answer, streaming)
+            } else groups.forEach { group ->
                 androidx.compose.runtime.key(group.id) {
                     // A marker, not the row's key: the row keeps its
                     // identity when a later tool call moves the answer on.
@@ -746,6 +765,71 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         }
     }
     if (selecting) SelectTextSheet(message.plainText) { selecting = false }
+}
+
+/** Thinking and tool rows run together; everything else stands alone. */
+private sealed class Run {
+    data class Work(val gs: List<Group>) : Run()
+    data class One(val g: Group) : Run()
+
+    val id: String
+        get() = when (this) {
+            is Work -> "w" + (gs.firstOrNull()?.id ?: "")
+            is One -> g.id
+        }
+}
+
+private fun workRuns(groups: List<Group>): List<Run> {
+    val out = mutableListOf<Run>()
+    for (g in groups) {
+        if (g is Group.Reasoning || g is Group.Tools) {
+            val last = out.lastOrNull()
+            if (last is Run.Work) out[out.size - 1] = Run.Work(last.gs + g) else out.add(Run.Work(listOf(g)))
+        } else {
+            out.add(Run.One(g))
+        }
+    }
+    return out
+}
+
+/**
+ * The messenger look: runs of thinking and tool calls fold into one line
+ * each, and the words she says sit in bubbles.
+ */
+@Composable
+private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: String?, streaming: Boolean) {
+    val runs = workRuns(groups)
+    runs.forEach { run ->
+        androidx.compose.runtime.key(run.id) {
+            when (run) {
+                is Run.Work -> {
+                    val parts = run.gs.flatMap { g ->
+                        when (g) {
+                            is Group.Reasoning -> g.ps
+                            is Group.Tools -> g.ps
+                            else -> emptyList()
+                        }
+                    }
+                    PersonalWorkRow(parts, running = streaming && run.id == runs.lastOrNull()?.id, since = message.createdAt) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            run.gs.forEach { g -> androidx.compose.runtime.key(g.id) { GroupView(message, g, streaming, isLast = false) } }
+                        }
+                    }
+                }
+                is Run.One -> {
+                    val g = run.g
+                    val last = g.id == groups.lastOrNull()?.id
+                    Box(if (g.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
+                        if (g is Group.Text || g is Group.Completion) {
+                            PersonalBubble { GroupView(message, g, streaming, isLast = last) }
+                        } else {
+                            GroupView(message, g, streaming, isLast = last)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

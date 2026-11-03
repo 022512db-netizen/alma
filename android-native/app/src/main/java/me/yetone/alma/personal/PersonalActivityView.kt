@@ -39,15 +39,25 @@ class PersonalActivityModel {
     var overview by mutableStateOf<PersonalOverview?>(null); private set
     var runs by mutableStateOf<List<BackgroundRun>>(emptyList()); private set
     var approvals by mutableStateOf<List<PersonalApproval>>(emptyList()); private set
-    /** False when the computer's Alma has no personal agent: the section hides. */
+    /** False when the computer's Alma has no personal agent. */
     var available by mutableStateOf(false); private set
+    /**
+     * The computer answered 404: its Alma predates the personal agent, so
+     * the section says to update it instead of silently showing nothing.
+     */
+    var needsMacUpdate by mutableStateOf(false); private set
     var deciding by mutableStateOf<String?>(null); private set
 
     suspend fun load(api: AlmaApi?) {
         api ?: return
         try {
             val o = api.personalOverview()
-            if (o == null) { available = false; return }
+            if (o == null) {
+                available = false
+                needsMacUpdate = true
+                return
+            }
+            needsMacUpdate = false
             overview = o
             val (r, a) = api.personalActivity(limit = 20)
             runs = r
@@ -103,7 +113,10 @@ internal fun Hairline0() {
 @Composable
 fun PersonalActivitySection(app: AppModel, model: PersonalActivityModel) {
     val o = model.overview
-    if (!model.available || o == null) return
+    if (!model.available || o == null) {
+        if (model.needsMacUpdate) UpdateMacCard()
+        return
+    }
     var showRules by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (DevFlags.env("ALMA_DEV_SCREEN") == "rules") showRules = true }
     val scope = rememberCoroutineScope()
@@ -219,6 +232,25 @@ fun PersonalActivitySection(app: AppModel, model: PersonalActivityModel) {
     if (showRules) {
         IosSheet(onDismiss = { showRules = false }, background = Theme.Personal.page) {
             PersonalRulesView(app, model)
+        }
+    }
+}
+
+@Composable
+private fun UpdateMacCard() {
+    Row(
+        Modifier.fillMaxWidth().personalGlass(RoundedCornerShape(22.dp))
+            .padding(start = 12.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        PersonalTile("arrow.down.circle.fill", Theme.Personal.teal)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            T("Update Alma on your Mac", sysFont(16, FontWeight.SemiBold), Theme.Personal.ink)
+            T(
+                "Background runs, requests waiting for your OK and their rules show here with Alma v0.4.408 or later on your Mac.",
+                sysFont(13), Theme.Personal.muted,
+            )
         }
     }
 }
@@ -369,11 +401,27 @@ fun PersonalRulesView(app: AppModel, model: PersonalActivityModel) {
             }
             Hairline0()
             Toggle("Route new email through the chat", "Alma decides whether to tell you, and hands real work to a thread.", rules.routeEmail) {
-                JsonValue.of("routing" to JsonValue.of("email" to it, "autoHandle" to rules.autoHandle))
+                JsonValue.of("routing" to JsonValue.of("email" to it))
+            }
+            Hairline0()
+            Toggle("Route Telegram messages through the chat", "Messages the Alma bot won’t answer itself: DMs from others, and group replies or @-mentions for you.", rules.routeTelegram) {
+                JsonValue.of("routing" to JsonValue.of("telegram" to it))
+            }
+            Hairline0()
+            Toggle("Route Mac notifications through the chat", "Other apps’ notifications on your Mac, batched per app. Most are only noted.", rules.routeNotifications) {
+                JsonValue.of("routing" to JsonValue.of("notifications" to it))
+            }
+            val status = model.overview?.notificationStatus
+            if (rules.routeNotifications && (status == "needs_access" || status == "error")) {
+                T(
+                    if (status == "needs_access") "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access."
+                    else "Alma on your Mac couldn’t read notifications. It will keep trying.",
+                    sysFont(13), Sys.orange, Modifier.padding(bottom = 10.dp),
+                )
             }
             Hairline0()
             Toggle("Let routed messages start work", "When off, messages are only noted.", rules.autoHandle) {
-                JsonValue.of("routing" to JsonValue.of("email" to rules.routeEmail, "autoHandle" to it))
+                JsonValue.of("routing" to JsonValue.of("autoHandle" to it))
             }
         }
     }
