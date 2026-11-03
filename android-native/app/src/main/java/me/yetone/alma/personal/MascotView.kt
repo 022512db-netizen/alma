@@ -26,6 +26,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -180,7 +181,15 @@ fun MascotView(mood: MascotMood, pulse: Int, modifier: Modifier = Modifier) {
  * replaces her name in what TalkBack reads (the Routines page).
  */
 @Composable
-fun MascotBadge(model: ThreadModel?, title: String? = null) {
+fun MascotBadge(
+    model: ThreadModel?,
+    title: String? = null,
+    /** 84 over her conversation; small in the list's Alma row, where she
+     *  acts out the same conversation. */
+    size: androidx.compose.ui.unit.Dp = 84.dp,
+    /** What she fades into at her feet: the colour behind her. */
+    fadeTo: Color? = null,
+) {
     /**
      * A feeling she is showing for a moment: from what you just said, from
      * what she is saying, or from how the turn ended.
@@ -288,13 +297,16 @@ fun MascotBadge(model: ThreadModel?, title: String? = null) {
     // are for TalkBack.
     // A WebView draws outside Compose's layers (an offscreen DstIn mask
     // clips it to a sliver), so the fade is the page colour laid over.
-    val page = Theme.Personal.page
-    Box(Modifier.size(84.dp).clearAndSetSemantics { contentDescription = tag }) {
+    val page = fadeTo ?: Theme.Personal.page
+    Box(Modifier.size(size).clearAndSetSemantics { contentDescription = tag }) {
         MascotView(target, tick, Modifier.matchParentSize())
         Box(
             Modifier.matchParentSize().drawWithContent {
                 drawRect(Brush.verticalGradient(0.8f to Color.Transparent, 1f to page))
-            },
+            }
+                // Taps go to whatever she stands in (the list's row), not
+                // into the WebView: seen here, never consumed.
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial) } },
         )
     }
 }

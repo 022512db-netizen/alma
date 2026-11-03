@@ -49,6 +49,13 @@ import me.yetone.alma.personal.personalOverview
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.app.AppModel
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.compositeOver
 import me.yetone.alma.app.RouteBadge
 import me.yetone.alma.app.RouteTitle
 import me.yetone.alma.artifacts.ScreenLiveModel
@@ -127,6 +134,7 @@ fun ThreadsView(app: AppModel) {
     // Cards unfolded past the recent five, for this look at the list only.
     var revealed by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
+    var refreshRound by remember { mutableStateOf(0) }
     var newMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -236,13 +244,17 @@ fun ThreadsView(app: AppModel) {
                             if (!refreshing) {
                                 Haptics.impact(Haptics.Impact.Light)
                                 refreshing = true
+                                val round = ++refreshRound
                                 scope.launch {
                                     val started = System.currentTimeMillis()
                                     app.refreshThreads()
                                     val remaining = 700 - (System.currentTimeMillis() - started)
                                     if (remaining > 0) delay(remaining)
-                                    refreshing = false
+                                    if (round == refreshRound) refreshing = false
                                 }
+                                // A fetch stuck on a stalled link must not leave the
+                                // spinner up: the list still updates when it lands.
+                                scope.launch { delay(15_000); if (round == refreshRound) refreshing = false }
                             }
                         },
                         state = pull,
@@ -250,13 +262,15 @@ fun ThreadsView(app: AppModel) {
                         modifier = Modifier.weight(1f),
                     ) {
                         val listState = rememberLazyListState()
+                        // Where Alma's row keeps her figure, in window pixels (null: scrolled away).
+                        val almaSlot = remember { AlmaSlot() }
                         LazyColumn(
                             Modifier.fillMaxSize().glassSource(),
                             state = listState,
                             contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + iosBottomInset),
                         ) {
                             if (personalEntryShown && !searching) {
-                                personalEntry(showsGroups) { route -> path.set(listOf(route)) }
+                                personalEntry(showsGroups, almaSlot) { route -> path.set(listOf(route)) }
                             }
                             when {
                                 !app.threadsLoaded -> items(6) { ThreadRowSkeleton() }
@@ -326,6 +340,11 @@ fun ThreadsView(app: AppModel) {
                                 else -> items(filtered, key = { it.id }) { t ->
                                     ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == filtered.firstOrNull()?.id, actions)
                                 }
+                            }
+                        }
+                        if (personalEntryShown && !searching) {
+                            AlmaFigure(almaSlot, personalId?.let { app.threadModel(it) }) {
+                                path.set(listOf(me.yetone.alma.personal.PersonalRoute.HOME))
                             }
                         }
                     }
@@ -439,7 +458,7 @@ private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd 
  * face, not a chat glyph) and her Routines. They stand in for the Chat |
  * Routines switch the phone floats under her.
  */
-private fun LazyListScope.personalEntry(inCard: Boolean, open: (String) -> Unit) {
+private fun LazyListScope.personalEntry(inCard: Boolean, slot: AlmaSlot, open: (String) -> Unit) {
     val home = me.yetone.alma.personal.PersonalRoute.HOME
     val routines = me.yetone.alma.personal.PersonalRoute.ROUTINES
     if (inCard) {
@@ -453,7 +472,7 @@ private fun LazyListScope.personalEntry(inCard: Boolean, open: (String) -> Unit)
                             Modifier.fillMaxWidth()
                                 .background(if (selection == id) Theme.Surface.composer else Theme.Surface.card)
                                 .pressableRow(onClick = { open(id) }).padding(horizontal = gutter),
-                        ) { PersonalEntryRow(id) }
+                        ) { PersonalEntryRow(id, slot, if (selection == id) Theme.Surface.composer else Theme.Surface.card) }
                     }
                 }
                 Spacer(Modifier.height(cardGap))
@@ -468,20 +487,35 @@ private fun LazyListScope.personalEntry(inCard: Boolean, open: (String) -> Unit)
                     (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
                         .pressableRow(onClick = { open(id) })
                         .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
-                ) { PersonalEntryRow(id) }
+                ) {
+                    val behind = if (sidebar) Theme.Surface.grouped else Theme.Surface.background
+                    PersonalEntryRow(id, slot, if (sidebar && selected) Sys.fill.compositeOver(behind) else behind)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PersonalEntryRow(id: String) {
+private fun PersonalEntryRow(id: String, slot: AlmaSlot, behind: Color) {
     if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
-        PersonalSidebarRow("Alma", Modifier.semantics(mergeDescendants = true) { contentDescription = "Alma, your conversation" }) {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.alma_avatar), null,
-                Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        // Alma herself: the same live figure as over her conversation,
+        // acting out the same conversation, then her name.
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                .clearAndSetSemantics { contentDescription = "Alma, your conversation" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Her place in the row; [AlmaFigure] draws her over it.
+            Box(
+                Modifier.offset(x = (-4).dp).size(36.dp).onGloballyPositioned { c ->
+                    slot.at = c.boundsInWindow().topLeft
+                    slot.behind = behind
+                },
             )
+            DisposableEffect(slot) { onDispose { slot.at = null } }
+            T("Alma", IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else {
         PersonalSidebarRow("Routines") {
@@ -848,6 +882,33 @@ private fun NothingOpen(title: String, symbol: String?, description: String) {
                 Spacer(Modifier.height(12.dp))
                 ContentUnavailable(title, null, description)
             }
+        }
+    }
+}
+
+
+/** Where the list's Alma row keeps her figure. */
+private class AlmaSlot {
+    var at by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    var behind by mutableStateOf(Color.Transparent)
+}
+
+/**
+ * Alma's live figure for the list's Alma row, drawn over the list rather
+ * than in it: the list is the glass bars' blur source, recorded off screen,
+ * and a WebView's GL drawing has no surface there (it takes the app down).
+ * She follows her row's slot as the list scrolls, clipped to the list.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlot, model: me.yetone.alma.chat.ThreadModel?, open: () -> Unit) {
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Box(Modifier.matchParentSize().clipToBounds().onGloballyPositioned { origin = it.boundsInWindow().topLeft }) {
+        val at = slot.at ?: return@Box
+        Box(
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((at.x - origin.x).toInt(), (at.y - origin.y).toInt()) }
+                .clickable(interactionSource = null, indication = null, onClick = open),
+        ) {
+            me.yetone.alma.personal.MascotBadge(model, size = 36.dp, fadeTo = slot.behind)
         }
     }
 }
