@@ -672,7 +672,9 @@ fun IosMenu(
     // `.automatic` menu order does: measured on the composer's "+", the first
     // item ("Photos & Videos") is the row nearest the button, at the bottom.
     val upward = alignment == Alignment.BottomStart || alignment == Alignment.BottomEnd || alignment == Alignment.BottomCenter
-    val ordered = if (upward) items.asReversed() else items
+    // Sectioned menus keep their order (measured: the brain menu's Model
+    // section stays on top, Effort under it, though it opens upward).
+    val ordered = if (upward && items.none { it.header }) items.asReversed() else items
     val dx = when (alignment) {
         Alignment.TopEnd, Alignment.BottomEnd, Alignment.CenterEnd -> bleed
         Alignment.TopStart, Alignment.BottomStart, Alignment.CenterStart -> -bleed

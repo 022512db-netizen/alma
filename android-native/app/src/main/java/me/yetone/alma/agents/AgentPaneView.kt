@@ -1628,7 +1628,7 @@ private fun AgentComposer(
                                 add(MenuItem("Update Alma on the computer to see which is in use", enabled = false))
                             }
                         },
-                        offset = androidx.compose.ui.unit.DpOffset(0.dp, (-44).dp),
+                        // Over the button, as iOS opens it.
                         alignment = Alignment.BottomStart,
                     )
                 }
