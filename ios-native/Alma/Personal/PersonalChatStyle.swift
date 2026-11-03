@@ -47,13 +47,18 @@ struct PersonalStamp: View {
     }
 }
 
-/// Alma's bubble: the regular glass, flat on the page.
+/// Alma's bubble: the regular glass, flat on the page. `fill` stretches it
+/// to the column, so a card under it (a routine she just made) lines up
+/// with it edge to edge.
 struct PersonalBubble: ViewModifier {
+    var fill = false
+
     func body(content: Content) -> some View {
         content
             .foregroundStyle(Theme.Personal.ink)
             .padding(.horizontal, 15)
             .padding(.vertical, 10)
+            .frame(maxWidth: fill ? .infinity : nil, alignment: .leading)
             .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .regular, shadow: false)
             .padding(.trailing, 40)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -63,6 +63,8 @@ enum Theme {
         static let muted = dyn(0x4C525B, 0xA3A9B2)
         /// Secondary text straight on the page (a touch darker: no card under it).
         static let mutedOnPage = dyn(0x3B424D, 0xB4BAC3)
+        /// The flat light-gray disc the mascot sits in.
+        static let mascotDisc = dyn(0xD5D8DD, 0x2C3038)
         /// Card glass, and the lighter glass of the reader's own bubble.
         static let glass = dynA(0xFFFFFF, 0.66, 0x262A31, 0.78)
         static let glassLight = dynA(0xFFFFFF, 0.42, 0x262A31, 0.48)

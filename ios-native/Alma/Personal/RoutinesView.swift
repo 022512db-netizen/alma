@@ -309,7 +309,7 @@ enum RoutineSchedule {
 
 /// One routine: what it asks Alma, when, how its last runs went; run it
 /// now or remove it.
-private struct RoutineDetailView: View {
+struct RoutineDetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let routine: Routine

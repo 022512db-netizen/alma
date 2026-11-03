@@ -566,6 +566,10 @@ private struct AssistantRow: View {
     private func personalBody(_ groups: [Group]) -> some View {
         let answer = answerStart(groups)
         let runs = Self.workRuns(groups)
+        // A routine she made this turn ends the reply as a card, the last
+        // bubble stretched to the same width so the two line up.
+        let made = streaming ? nil : RoutineMade.find(in: message.parts)
+        let lastText = made == nil ? nil : groups.last { if case .text = $0 { return true }; return false }?.id
         ForEach(runs, id: \.id) { run in
             switch run {
             case .work(let gs):
@@ -580,7 +584,7 @@ private struct AssistantRow: View {
             case .one(let g):
                 SwiftUI.Group {
                     switch g {
-                    case .text, .completion: groupView(g, isLast: g.id == groups.last?.id).modifier(PersonalBubble())
+                    case .text, .completion: groupView(g, isLast: g.id == groups.last?.id).modifier(PersonalBubble(fill: g.id == lastText))
                     default: groupView(g, isLast: g.id == groups.last?.id)
                     }
                 }
@@ -591,6 +595,9 @@ private struct AssistantRow: View {
         }
         if streaming, message.parts.isEmpty {
             ThinkingIndicator()
+        }
+        if let made {
+            PersonalRoutineCard(made: made)
         }
         if let notice, !streaming {
             PersonalNoticeBar(notice: notice)

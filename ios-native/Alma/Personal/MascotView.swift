@@ -10,6 +10,7 @@ enum MascotMood: String {
     case idle, listen, think, speak, happy
     // feelings, read from the conversation (MascotCue)
     case shy, angry, busy, relaxed, embarrassed, nervous, scared
+    case tired, exhausted, sob, wronged, hurt, like, smitten, love, lewd
 }
 
 /// What a line of the conversation makes her feel. Emoji are the strongest
@@ -17,15 +18,33 @@ enum MascotMood: String {
 /// English. Nil when nothing in it is about feelings.
 enum MascotCue {
     private static let table: [(MascotMood, emoji: [String], words: [String])] = [
-        (.shy, ["😳", "☺️", "🥰", "😊", "🙈", "💕", "❤️"],
-         ["害羞", "脸红", "被夸", "爱你", "喜欢你", "好可爱", "真可爱", "你真好", "夸我", "真棒", "好厉害", "太厉害", "谢谢你", "辛苦了", "love you", "you're cute", "so cute", "thank you so much", "you're amazing", "good job", "well done"]),
+        (.shy, ["😳", "☺️", "😊", "🙈"],
+         ["害羞", "脸红", "被夸", "好可爱", "真可爱", "你真好", "夸我", "真棒", "好厉害", "太厉害", "谢谢你", "辛苦了", "you're cute", "so cute", "thank you so much", "you're amazing", "good job", "well done"]),
+        (.love, ["❤️", "💕", "💞", "💖", "🥰", "😘", "💘"],
+         ["爱你", "我爱", "爱情", "恋爱", "心动", "亲亲", "抱抱", "么么哒", "love you", "in love", "kiss", "hugs"]),
+        (.like, ["💗", "👍🏻", "🫶", "💓"],
+         ["喜欢你", "喜欢", "好喜欢", "超喜欢", "i like", "like it", "love it", "fond of"]),
+        (.smitten, ["😍", "🤩"],
+         ["痴迷", "着迷", "迷上", "沉迷", "入迷", "上头", "太美", "好美", "绝美", "obsessed", "smitten", "gorgeous", "stunning"]),
+        (.lewd, ["🤤", "😏", "🫦", "👙"],
+         ["好色", "色色", "涩涩", "色狼", "变态", "流鼻血", "lewd", "pervert", "naughty", "horny"]),
+        (.sob, ["😭"],
+         ["爆哭", "大哭", "哭死", "呜呜呜", "哇哇", "泪崩", "破防", "崩溃", "sobbing", "crying", "in tears"]),
+        (.wronged, ["🥺", "😢", "😞"],
+         ["委屈", "冤枉", "不公平", "凭什么", "又怪我", "不是我的错", "受委屈", "呜呜", "unfair", "not my fault", "wronged"]),
+        (.hurt, ["🤕", "🩹", "🤒", "😣"],
+         ["受伤", "好疼", "疼死", "痛死", "摔了", "撞到", "划伤", "流血", "生病", "发烧", "hurt", "ouch", "injur", "painful", "bleeding"]),
+        (.exhausted, ["😵", "🫠", "😩", "💤"],
+         ["疲惫", "精疲力尽", "筋疲力尽", "累死", "累瘫", "身体被掏空", "通宵", "熬夜", "撑不住", "exhausted", "burned out", "burnt out", "drained", "all-nighter"]),
+        (.tired, ["😪", "🥱", "😮‍💨"],
+         ["劳累", "好累", "有点累", "累了", "困了", "好困", "加班", "忙了一天", "tired", "sleepy", "long day", "overtime"]),
         (.angry, ["😠", "😡", "🤬", "💢", "😤"],
          ["生气", "气死", "可恶", "滚", "闭嘴", "笨蛋", "蠢", "垃圾", "废物", "哼", "烦死", "你怎么又", "shut up", "stupid", "idiot", "useless", "angry", "wtf"]),
         (.embarrassed, ["😅", "🫣", "😓", "🙃", "😬"],
          ["尴尬", "抱歉", "对不起", "不好意思", "我搞错", "我弄错", "是我的错", "翻车", "失误", "说错了", "oops", "my bad", "sorry", "i apologize", "my mistake", "awkward"]),
         (.scared, ["😱", "😨", "😰", "👻", "💀"],
          ["害怕", "吓", "恐怖", "可怕", "鬼", "危险", "rm -rf", "格式化", "删库", "全部删除", "不可恢复", "无法恢复", "scary", "terrif", "dangerous", "irreversible", "can't be undone", "cannot be undone"]),
-        (.nervous, ["😟", "😥", "🥺", "😖"],
+        (.nervous, ["😟", "😥", "😖"],
          ["紧张", "着急", "急", "赶紧", "马上", "快点", "来不及", "截止", "deadline", "紧急", "千万别", "小心", "确认一下", "需要你确认", "urgent", "asap", "hurry", "nervous", "careful", "please confirm"]),
         (.relaxed, ["😌", "☕", "🍵", "🌙", "😴", "🛀", "🌿"],
          ["惬意", "放松", "休息", "慢慢来", "不急", "晚安", "睡吧", "周末", "喝茶", "咖啡", "躺平", "舒服", "悠闲", "relax", "chill", "take it easy", "good night", "weekend", "cozy"]),
@@ -141,7 +160,7 @@ struct MascotBadge: View {
     var title: String?
     /// 84 over her conversation; small in the list's Alma row, where she
     /// acts out the same conversation.
-    var size: CGFloat = 84
+    var size: CGFloat = 100
     @State private var mood: MascotMood = .idle
     /// A feeling she is showing for a moment: from what you just said, from
     /// what she is saying, or from how the turn ended.
@@ -155,13 +174,19 @@ struct MascotBadge: View {
     @State private var lazing = false
 
     var body: some View {
-        // No disc and no name tag: she stands on the page as cut-out art,
-        // the shirt fading out under her. Her face says what is going on;
-        // the words are for VoiceOver.
+        // In a soft gray disc, like a contact's photo: gray so her white
+        // line art never runs into a white page, flat (no shadow), and a
+        // touch smaller than the disc so her hair has room. Her face says
+        // what is going on; the words are for VoiceOver.
+        // Big on the home page she gets air around her head (88% of the
+        // disc, shoulders on its rim); a list-row avatar stays a close crop.
+        let fig = size >= 60 ? size * 0.88 : size * 0.98
         MascotView(mood: mood, pulse: model?.streamTick ?? 0)
+            .frame(width: fig, height: fig)
+            .offset(y: (size - fig) / 2 + size * 0.07)
             .frame(width: size, height: size)
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
+            .background(Theme.Personal.mascotDisc)
+            .clipShape(Circle())
             .accessibilityElement()
             .accessibilityLabel(tag)
         .onChange(of: target) { _, now in mood = now }
