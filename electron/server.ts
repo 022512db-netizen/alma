@@ -115,6 +115,7 @@ import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, 
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
 import { secretsService } from './services/secretsService';
+import { getVitals } from './services/vitalsService';
 import {
     registerProjectCardRoutes,
     renderProjectContext,
@@ -7593,6 +7594,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             } catch (err: unknown) {
                 res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
             }
+        });
+
+        // How Alma feels right now (fatigue + base emotion), for her face in the apps.
+        this.app.get('/api/alma/vitals', (_req, res) => {
+            res.json(getVitals());
         });
 
         // Cron Jobs API

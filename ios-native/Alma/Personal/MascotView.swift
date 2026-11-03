@@ -11,6 +11,9 @@ enum MascotMood: String {
     // feelings, read from the conversation (MascotCue)
     case shy, angry, busy, relaxed, embarrassed, nervous, scared
     case tired, exhausted, sob, wronged, hurt, like, smitten, love, lewd
+
+    /// Moods a reply leaves her in until you act, not a two-second flash.
+    static let lingering: Set<MascotMood> = [.relaxed, .tired, .exhausted, .sob, .wronged, .hurt, .smitten, .love]
 }
 
 /// What a line of the conversation makes her feel. Emoji are the strongest
@@ -34,10 +37,10 @@ enum MascotCue {
          ["委屈", "冤枉", "不公平", "凭什么", "又怪我", "不是我的错", "受委屈", "呜呜", "unfair", "not my fault", "wronged"]),
         (.hurt, ["🤕", "🩹", "🤒", "😣"],
          ["受伤", "好疼", "疼死", "痛死", "摔了", "撞到", "划伤", "流血", "生病", "发烧", "hurt", "ouch", "injur", "painful", "bleeding"]),
-        (.exhausted, ["😵", "🫠", "😩", "💤"],
+        (.exhausted, ["😵", "🫠", "😩", "😫"],
          ["疲惫", "精疲力尽", "筋疲力尽", "累死", "累瘫", "身体被掏空", "通宵", "熬夜", "撑不住", "exhausted", "burned out", "burnt out", "drained", "all-nighter"]),
-        (.tired, ["😪", "🥱", "😮‍💨"],
-         ["劳累", "好累", "有点累", "累了", "困了", "好困", "加班", "忙了一天", "tired", "sleepy", "long day", "overtime"]),
+        (.tired, ["😪", "🥱", "😮‍💨", "😴", "💤", "🌙", "🛌"],
+         ["劳累", "好累", "有点累", "累了", "困了", "好困", "犯困", "困死", "该睡", "睡了", "睡觉", "睡吧", "去睡", "晚安", "哈欠", "加班", "忙了一天", "tired", "sleepy", "go to bed", "bedtime", "good night", "long day", "overtime"]),
         (.angry, ["😠", "😡", "🤬", "💢", "😤"],
          ["生气", "气死", "可恶", "滚", "闭嘴", "笨蛋", "蠢", "垃圾", "废物", "哼", "烦死", "你怎么又", "shut up", "stupid", "idiot", "useless", "angry", "wtf"]),
         (.embarrassed, ["😅", "🫣", "😓", "🙃", "😬"],
@@ -46,8 +49,8 @@ enum MascotCue {
          ["害怕", "吓", "恐怖", "可怕", "鬼", "危险", "rm -rf", "格式化", "删库", "全部删除", "不可恢复", "无法恢复", "scary", "terrif", "dangerous", "irreversible", "can't be undone", "cannot be undone"]),
         (.nervous, ["😟", "😥", "😖"],
          ["紧张", "着急", "急", "赶紧", "马上", "快点", "来不及", "截止", "deadline", "紧急", "千万别", "小心", "确认一下", "需要你确认", "urgent", "asap", "hurry", "nervous", "careful", "please confirm"]),
-        (.relaxed, ["😌", "☕", "🍵", "🌙", "😴", "🛀", "🌿"],
-         ["惬意", "放松", "休息", "慢慢来", "不急", "晚安", "睡吧", "周末", "喝茶", "咖啡", "躺平", "舒服", "悠闲", "relax", "chill", "take it easy", "good night", "weekend", "cozy"]),
+        (.relaxed, ["😌", "☕", "🍵", "🛀", "🌿"],
+         ["惬意", "放松", "休息", "慢慢来", "不急", "周末", "喝茶", "咖啡", "躺平", "舒服", "悠闲", "relax", "chill", "take it easy", "weekend", "cozy"]),
         (.happy, ["😄", "😁", "🎉", "🥳", "✨", "👍", "✅", "😆", "🤩"],
          ["太好了", "哈哈", "开心", "高兴", "成功", "搞定", "完成了", "好耶", "棒", "恭喜", "nice", "great", "awesome", "yay", "done!", "congrat", "haha"]),
     ]
@@ -160,11 +163,16 @@ struct MascotBadge: View {
     var title: String?
     /// 84 over her conversation; small in the list's Alma row, where she
     /// acts out the same conversation.
-    var size: CGFloat = 100
+    var size: CGFloat = 96
+    @Environment(AppModel.self) private var app
     @State private var mood: MascotMood = .idle
+    private var vitals: AlmaVitalsModel { .shared }
     /// A feeling she is showing for a moment: from what you just said, from
     /// what she is saying, or from how the turn ended.
     @State private var flash: MascotMood?
+    /// A mood a reply left her in (sleepy, in tears, in love…): it stays
+    /// until you do something, rather than flashing for two seconds.
+    @State private var linger: MascotMood?
     @State private var flashTask: Task<Void, Never>?
     /// Text arrived in the last moment (a pause in the stream is thinking).
     @State private var talking = false
@@ -178,12 +186,12 @@ struct MascotBadge: View {
         // line art never runs into a white page, flat (no shadow), and a
         // touch smaller than the disc so her hair has room. Her face says
         // what is going on; the words are for VoiceOver.
-        // Big on the home page she gets air around her head (88% of the
+        // Big on the home page she gets air around her head (90/96 of the
         // disc, shoulders on its rim); a list-row avatar stays a close crop.
-        let fig = size >= 60 ? size * 0.88 : size * 0.98
+        let fig = size >= 60 ? size * 90 / 96 : size * 0.98
         MascotView(mood: mood, pulse: model?.streamTick ?? 0)
             .frame(width: fig, height: fig)
-            .offset(y: (size - fig) / 2 + size * 0.07)
+            .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)
             .background(Theme.Personal.mascotDisc)
             .clipShape(Circle())
@@ -201,6 +209,7 @@ struct MascotBadge: View {
         }
         .task(id: model?.sendTick) {
             // What you just said: praise makes her shy, a snap makes her cross.
+            linger = nil
             guard let model, model.sendTick > 0,
                   let text = model.messages.last(where: { $0.role == .user })?.plainText,
                   let f = MascotCue.feeling(in: text) else { return }
@@ -219,14 +228,19 @@ struct MascotBadge: View {
             if !Task.isCancelled { lazing = true }
         }
         .onChange(of: model?.isGenerating ?? false) { was, now in
+            if now { linger = nil }
             guard was, !now, let model else { return }
+            // A turn can tire her or change her mood: look again.
+            Task { await vitals.refresh(app.api) }
             if model.lastError != nil { show(.embarrassed, for: 3); return }
             guard let last = model.messages.last, last.role == .assistant,
                   last.parts.contains(where: { $0.kind == .text }) else { return }
             // How the reply ends is how she feels about it; a plain good answer is a smile.
             let f = MascotCue.feeling(in: String(replyText.suffix(240))) ?? .happy
-            show(f, for: f == .relaxed ? 6 : 2.4)
+            if MascotMood.lingering.contains(f) { linger = f } else { show(f, for: 2.4) }
         }
+        .onChange(of: model?.composerFocused ?? false) { _, now in if now { linger = nil } }
+        .task(id: app.connectionGeneration) { await vitals.watch(app.api) }
     }
 
     private func show(_ feeling: MascotMood, for seconds: Double) {
@@ -256,6 +270,10 @@ struct MascotBadge: View {
         if let flash { return flash }
         if model.isGenerating { return talking ? .speak : longRun ? .busy : .think }
         if model.composerFocused { return .listen }
+        if let linger { return linger }
+        // Otherwise her face is how she actually is on the Mac: tired
+        // after a long night, sad, in love…
+        if let face = vitals.vitals?.face { return face }
         return lazing ? .relaxed : .idle
     }
 
