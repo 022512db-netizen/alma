@@ -358,8 +358,17 @@ final class Highlighter: @unchecked Sendable {
     private func run(_ code: String, language: String, dark isDark: Bool) -> AttributedString {
         let key = Self.key(code, language: language, dark: isDark)
         if let c = cached(key) { return c }
-        guard let hl = engine(dark: isDark) else { return AttributedString(code) }
-        let lang = language.isEmpty ? nil : language
+        // An unlabeled block stays plain. hljs auto-detection runs every
+        // grammar it ships, the heaviest JSC load we create, and it reliably
+        // crashed JavaScriptCore on the simulator (rope resolution in
+        // regExpCreate, then the DFG JIT thread) with a one-line `ls -la`.
+        let lang = language.trimmingCharacters(in: .whitespaces)
+        guard !lang.isEmpty, let hl = engine(dark: isDark) else {
+            var plain = AttributedString(code)
+            plain.font = .code
+            cache.setObject(Entry(plain), forKey: NSNumber(value: key))
+            return plain
+        }
         var ns = hl.highlight(code, as: lang) ?? NSAttributedString(string: code)
         if Self.isMarkdown(lang) { ns = Self.liftQuotes(ns, in: hl) }
         var result = AttributedString(ns)
