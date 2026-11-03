@@ -978,8 +978,21 @@ fun IosSheet(
      *  glass itself, lighter than a List's fill: measured (62,64,67) dark,
      *  (245,245,245) light. */
     clearGlass: Boolean = false,
+    /** `.pageSheet`: a page of its own. On a regular-width window (a
+     *  tablet, an open foldable) it covers the whole screen; there M3's
+     *  sheet is a 640dp card in the middle, which shrinks a remote desktop
+     *  to a postage stamp. A phone gets the usual sheet. */
+    page: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (page && isRegularWidth()) {
+        FullScreenCover(true, onDismiss) {
+            CompositionLocalProvider(LocalSheetGlass provides null, LocalSheetToolbarInset provides 0.dp) {
+                Column(Modifier.fillMaxSize().background(background)) { content() }
+            }
+        }
+        return
+    }
     // `.presentationDetents([.medium, …])` floats: measured on iOS 26, 8pt
     // in from the sides and bottom, every corner rounded, and 51.6% of the
     // screen tall whatever the content (a short list leaves room below).
@@ -1098,6 +1111,12 @@ fun IosSheet(
         }
     }
 }
+
+/** iOS's regular horizontal size class: a window 600dp wide or more (a
+ *  tablet, an open foldable), the width the chats list splits at. Read
+ *  from the configuration, which follows the window as a foldable opens. */
+@Composable
+fun isRegularWidth(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
 /** A full-screen cover: slides up over everything, back closes it. */
 @Composable

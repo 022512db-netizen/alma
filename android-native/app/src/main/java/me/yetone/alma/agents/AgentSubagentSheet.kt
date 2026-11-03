@@ -124,7 +124,7 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
     }
 
     // `.presentationDetents([.medium, .large])`
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true) {
+    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, page = true) {
         NavBar(
             title = { NavTitle(model.agentType ?: tool.string("subagent_type") ?: "Subagent") },
             trailing = { NavTextButton("Done") { onDismiss() } },

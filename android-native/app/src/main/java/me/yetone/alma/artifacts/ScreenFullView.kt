@@ -90,7 +90,15 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     var linkDetail by remember { mutableStateOf(false) }
     /** The sheet choosing the whole screen or one window. */
     var picking by remember { mutableStateOf(false) }
-    val showsKeys = keysShown ?: !landscape
+    /** A foldable propped half open on a desk: the computer's screen on the
+     *  upper half and the keys on the lower one, like a laptop. */
+    val tabletop = me.yetone.alma.support.LocalFold.current?.takeIf { it.tabletop }
+    val showsKeys = keysShown ?: (!landscape || tabletop != null)
+    /** Regular width (a tablet, an open foldable): the window turns with
+     *  the device and has room either way, so no rotate button. */
+    val regular = me.yetone.alma.design.isRegularWidth()
+    val windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val dictating = live.dictation.state != Dictation.State.Idle
 
     DisposableEffect(live) {
@@ -206,10 +214,12 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 }
             }
 
-            ChromeCircle(
-                if (landscape) "rectangle.portrait.rotate" else "rectangle.landscape.rotate",
-                if (landscape) "Turn upright" else "Turn sideways",
-            ) { turn() }
+            if (!regular) {
+                ChromeCircle(
+                    if (landscape) "rectangle.portrait.rotate" else "rectangle.landscape.rotate",
+                    if (landscape) "Turn upright" else "Turn sideways",
+                ) { turn() }
+            }
 
             ScreenMicButton(live, prominent = true, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
 
@@ -248,7 +258,17 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             }
         }
 
-        if (live.bound && showsKeys) {
+        if (tabletop != null && showsKeys) {
+            // Below the fold: the keys at its top edge, the rest of the
+            // lower half the keyboard's own surface, as a laptop's deck.
+            val lower = with(density) { (windowHeight - tabletop.bounds.bottom).coerceAtLeast(0f).toDp() }
+            Column(
+                Modifier.fillMaxWidth().height(lower).background(Theme.Surface.background)
+                    .padding(top = with(density) { tabletop.bounds.height.toDp() }),
+            ) {
+                if (live.bound) Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
+            }
+        } else if (live.bound && showsKeys) {
             Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
             Box(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea())
         } else {

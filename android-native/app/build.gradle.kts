@@ -98,6 +98,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.window:window:1.4.0")
     // Video re-encoding (chat/VideoExport.kt), AVAssetExportSession's stand-in.
     implementation("androidx.media3:media3-transformer:1.5.1")
     implementation("androidx.media3:media3-effect:1.5.1")

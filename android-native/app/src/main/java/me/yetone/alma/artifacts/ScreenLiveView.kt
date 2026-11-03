@@ -342,7 +342,7 @@ fun ScreenDisplayMenu(live: ScreenLiveModel, side: Dp = 28.dp, modifier: Modifie
  *  Settings on the chats list, and from an agent pane's menu. */
 @Composable
 fun ComputerSheet(live: ScreenLiveModel, done: () -> Unit) {
-    IosSheet(onDismiss = done) {
+    IosSheet(onDismiss = done, page = true) {
         Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
             NavBar(
                 title = { NavTitle("Computer") },

@@ -28,10 +28,33 @@ object OrientationLock {
         apply(a, allowed(a))
     }
 
-    private fun isTablet(a: Activity) = a.resources.configuration.smallestScreenWidthDp >= 600
+    /**
+     * A window that turns freely (`isFree`): a tablet, and any foldable.
+     * A foldable is never locked, as iOS never locks the iPhone Duo: open,
+     * its inner display lies landscape, and a portrait answer given while
+     * it was still the folded outer screen set the inner one upright under
+     * a phone held sideways.
+     */
+    private fun isTablet(a: Activity) = a.resources.configuration.smallestScreenWidthDp >= 600 || isFoldable(a)
+
+    private var foldable: Boolean? = null
+
+    /** A hinge-angle sensor is what every Android foldable has; ALMA_DEV_DUO stands one in. */
+    fun isFoldable(a: Activity): Boolean = foldable ?: (
+        DevFlags.env("ALMA_DEV_DUO") != null ||
+            (android.os.Build.VERSION.SDK_INT >= 30 && a.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE))
+        ).also { foldable = it }
 
     /** `supportedInterfaceOrientationsFor`: the iPad (here, a tablet) keeps every orientation. */
     private fun allowed(a: Activity): Int = if (isTablet(a)) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else userOrientation(mask)
+
+    /**
+     * The window changed size (a foldable folded or opened, a tablet's
+     * window resized): what it may show changes with it. Folded back to a
+     * phone-width screen, a phone held sideways turns upright unless a page
+     * allows otherwise.
+     */
+    fun configurationChanged(a: Activity) = apply(a, allowed(a))
 
     /** What the mask allows, honouring the phone's rotation lock the way iOS does. */
     private fun userOrientation(m: Mask): Int = when (m) {

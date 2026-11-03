@@ -27,6 +27,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,7 +73,7 @@ fun ThreadsView(app: AppModel) {
     val path = rememberNavPath()
     // Two columns in a window of regular width (a tablet, an open foldable):
     // the list beside the open page, as on an iPad.
-    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    val wide = me.yetone.alma.design.isRegularWidth()
     var query by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var reordering by remember { mutableStateOf(false) }
@@ -577,7 +580,7 @@ private fun ToolbarButton(
 /** The computer's screen from the chats list: `ComputerSheet`, titled "Computer" with Done. */
 @Composable
 private fun ComputerSheet(live: ScreenLiveModel, done: () -> Unit) {
-    IosSheet(done) {
+    IosSheet(done, page = true) {
         // Nothing scrolls under this bar: iOS draws its glass flat.
         val sheetGlass = LocalSheetGlass.current
         CompositionLocalProvider(LocalSheetGlass provides sheetGlass?.copy(flat = true)) {
@@ -599,8 +602,18 @@ private fun SplitHome(app: AppModel, path: NavPath, list: @Composable () -> Unit
     val keep = if (inAgents) 2 else 1
     val open = path.ids.getOrNull(keep - 1)
     androidx.activity.compose.BackHandler(enabled = inAgents && path.ids.size == 1) { path.set(emptyList()) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Theme.Surface.background)) {
-        val listWidth = if (maxWidth < 820.dp) maxOf(260.dp, maxWidth * 0.4f) else 340.dp
+    // A foldable open like a book: the list fills the left panel and the
+    // page the right, the crease between them rather than across a chat.
+    val fold = me.yetone.alma.support.LocalFold.current?.takeIf { it.book }
+    var originX by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Theme.Surface.background)
+            .then(if (fold != null) Modifier.onGloballyPositioned { originX = it.positionInWindow().x } else Modifier),
+    ) {
+        val crease = fold?.let { with(density) { (it.bounds.left - originX).toDp() to it.bounds.width.toDp() } }
+            ?.takeIf { (left, _) -> left > 200.dp && left < maxWidth - 200.dp }
+        val listWidth = crease?.let { it.first - 8.dp } ?: if (maxWidth < 820.dp) maxOf(260.dp, maxWidth * 0.4f) else 340.dp
         Row(Modifier.fillMaxSize()) {
             // iPadOS 26's sidebar: a panel inset from the window's edges.
             Box(
@@ -621,7 +634,7 @@ private fun SplitHome(app: AppModel, path: NavPath, list: @Composable () -> Unit
                     CompositionLocalProvider(LocalNav provides sidebar, LocalSidebarSelection provides open, LocalInSidebar provides true) { list() }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(8.dp + (crease?.second ?: 0.dp)))
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (open != null) {
                     key(open) {

@@ -790,7 +790,7 @@ fun ChatView(app: AppModel, model: ThreadModel) {
                 showWorkspace = false
                 workspaceTab = devTab
             }
-            IosSheet(onDismiss = close, grabber = false) {
+            IosSheet(onDismiss = close, grabber = false, page = true) {
                 WorkspaceSheet(
                     ws, workspaceTab, { workspaceTab = it },
                     // Same edit from an image opened in the workspace sheet:

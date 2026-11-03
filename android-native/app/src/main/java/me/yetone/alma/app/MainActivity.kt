@@ -49,6 +49,11 @@ object Appearance {
 class MainActivity : ComponentActivity() {
     private val app get() = AlmaApplication.app
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        OrientationLock.configurationChanged(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DevFlags.load(intent)
@@ -98,7 +103,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            CompositionLocalProvider(LocalDark provides dark, LocalReduceMotion provides reduce) {
+            val fold = me.yetone.alma.support.rememberFold(this)
+            CompositionLocalProvider(LocalDark provides dark, LocalReduceMotion provides reduce, me.yetone.alma.support.LocalFold provides fold) {
                 MaterialTheme(colorScheme = scheme, typography = typography) {
                     // ALMA_DEV_INK: stills of the working indicator, for comparing with iOS.
                     if (DevFlags.env("ALMA_DEV_INK") != null) me.yetone.alma.agents.InkStills()

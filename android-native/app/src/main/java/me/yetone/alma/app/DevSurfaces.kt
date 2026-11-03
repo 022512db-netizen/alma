@@ -29,7 +29,7 @@ import java.net.URI
 /** The dev surface ALMA_DEV_SCREEN asks for, or null for the normal app. */
 fun devSurface(): String? {
     val s = DevFlags.env("ALMA_DEV_SCREEN") ?: return null
-    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" }
+    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" || it == "computerfull" }
 }
 
 @Composable
@@ -37,6 +37,7 @@ fun DevSurface(screen: String, app: AppModel) {
     when (screen) {
         "terminal" -> DevTerminalSurface()
         "computer" -> DevComputerSurface(app)
+        "computerfull" -> DevComputerSurface(app, full = true)
         "videoexport" -> DevVideoExport()
         else -> DevMessageSurfaces(screen)
     }
@@ -45,11 +46,13 @@ fun DevSurface(screen: String, app: AppModel) {
 /** The Computer sheet's page with no Mac: a made-up status (one that can
  *  show windows) and the drawn desktop, for the window picker's shots. */
 @Composable
-private fun DevComputerSurface(app: AppModel) {
+private fun DevComputerSurface(app: AppModel, full: Boolean = false) {
     val live = remember { me.yetone.alma.artifacts.ScreenLiveModel(app) }
     LaunchedEffect(live) {
         live.debugReceive(me.yetone.alma.support.JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982, "windows" to true))
     }
+    // computerfull: the full-screen page (its tabletop layout with ALMA_DEV_FOLD=tabletop).
+    if (full) { me.yetone.alma.artifacts.ScreenFullView(live) {}; return }
     Column(Modifier.fillMaxSize().background(Theme.Surface.background).statusBarsPadding()) {
         NavBar(title = { NavTitle("Computer") })
         Box(Modifier.weight(1f)) { me.yetone.alma.artifacts.ScreenLiveView(live) }
