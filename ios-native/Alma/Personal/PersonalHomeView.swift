@@ -74,6 +74,7 @@ struct PersonalHomeView: View {
                 if let threadId {
                     let model = app.threadModel(for: threadId)
                     ChatView(model: model)
+                        .environment(\.personalChat, true)
                         .id(threadId)
                         .transition(.opacity)
                 } else {
@@ -208,48 +209,72 @@ struct PersonalHomeView: View {
                     GlassCircleButton(symbol: columnButton.symbol, label: columnButton.label, action: columnButton.action)
                 }
                 Spacer(minLength: 0)
-                GlassCircleButton(symbol: tab == .routines ? "bubble.left" : "clock.arrow.circlepath",
-                                  label: tab == .routines ? "Chat" : "Routines") {
-                    withAnimation(Motion.snappy) { tab = tab == .routines ? .chat : .routines }
-                }
                 GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
             }
-            .padding(.top, 11)
-            Button {
-                guard tab != .chat else { return }
-                Haptics.selection()
-                withAnimation(Motion.snappy) { tab = .chat }
-            } label: {
-                MascotBadge(model: threadId.map { app.threadModel(for: $0) },
-                            title: tab == .routines ? String(localized: "Routines") : nil)
+            VStack(spacing: 4) {
+                PersonalTabSwitch(tab: $tab)
+                if tab == .chat {
+                    // She keeps her place at the top, under the switch, so
+                    // her face answers what is said.
+                    MascotBadge(model: threadId.map { app.threadModel(for: $0) })
+                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(tab == .routines ? "Routines" : "Alma")
         }
+        .padding(.top, 11)
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
         .padding(.bottom, 6)
     }
 }
 
+/// Chat | Routines: one frosted capsule, the current page a raised chip.
+private struct PersonalTabSwitch: View {
+    @Binding var tab: PersonalTab
+    @Namespace private var chip
+
+    var body: some View {
+        HStack(spacing: 2) {
+            item(.chat, "Chat")
+            item(.routines, "Routines")
+        }
+        .padding(3)
+        .personalGlass(Capsule())
+    }
+
+    private func item(_ t: PersonalTab, _ title: LocalizedStringKey) -> some View {
+        Button {
+            guard tab != t else { return }
+            Haptics.selection()
+            withAnimation(Motion.snappy) { tab = t }
+        } label: {
+            Text(title)
+                .font(.system(size: 15, weight: tab == t ? .semibold : .medium))
+                .foregroundStyle(tab == t ? Theme.Personal.ink : Theme.Personal.muted)
+                .padding(.horizontal, 16)
+                .frame(height: 38)
+                .background {
+                    if tab == t {
+                        Capsule().fill(Theme.Personal.chip)
+                            .shadow(color: Theme.Personal.shadowNear.opacity(2), radius: 1.5, y: 1)
+                            .matchedGeometryEffect(id: "chip", in: chip)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(tab == t ? .isSelected : [])
+    }
+}
+
+/// The controls float over the conversation like Muse's: no bar, no band,
+/// no blur. Rows scroll under them in plain sight; the inset only keeps the
+/// first row from starting beneath them.
 private struct PersonalHeaderBar<H: View>: ViewModifier {
     let header: H
 
-    // Concrete return type: see FloatingChrome for why an opaque type that
-    // depends on `#available` is avoided, and why this starts at 26.1.
-    func body(content: Content) -> AnyView {
-        if #available(iOS 26.1, *) {
-            return AnyView(content.safeAreaBar(edge: .top, spacing: 0) { header })
-        }
-        return AnyView(content.safeAreaInset(edge: .top, spacing: 0) {
-            header.background {
-                // Rows slide under the header and fade out beneath it.
-                LinearGradient(stops: [.init(color: Theme.Personal.page, location: 0.55), .init(color: Theme.Personal.page.opacity(0), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .padding(.bottom, -16)
-                    .ignoresSafeArea(edges: .top)
-            }
-        })
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) { header }
     }
 }
 

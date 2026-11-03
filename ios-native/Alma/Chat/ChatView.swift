@@ -75,6 +75,8 @@ struct ChatView: View {
     /// Whether this visit already asked `ReadMarks` about an unread reply.
     @State private var landingChecked = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.personalChat) private var personalChat
+    private var stamps: Set<String> { personalChat ? PersonalStamp.stamped(model.messages) : [] }
 
     /// How close to the end still counts as "at the bottom" (points).
     private static let bottomSlack: CGFloat = 48
@@ -283,7 +285,7 @@ struct ChatView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                 ForEach(model.messages.prefix(split)) { m in
-                                    MessageRow(message: m, isLast: false, generating: model.isGenerating)
+                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                         .equatable()
                                         .id(m.id)
                                 }
@@ -304,7 +306,7 @@ struct ChatView: View {
                                     }
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
-                                            MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
+                                            MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                                 .equatable()
                                                 .id(m.id)
                                         }
@@ -367,7 +369,7 @@ struct ChatView: View {
                     .padding(.bottom, 8)
                     .readableColumn()
                 }
-                .chatScrollEdges()
+                .chatScrollEdges(floatingTop: personalChat)
                 .background(Theme.Personal.page.ignoresSafeArea())
                 .overlay {
                     // Empty states sit in the middle of the reading area, not

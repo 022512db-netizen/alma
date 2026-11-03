@@ -8,8 +8,22 @@ struct MessageRow: View, Equatable {
     let message: ChatMessage
     let isLast: Bool
     let generating: Bool
+    /// The personal look's centered time above this message.
+    var stamped = false
 
     var body: some View {
+        if stamped {
+            VStack(spacing: Theme.Spacing.messageGap) {
+                PersonalStamp(date: message.createdAt)
+                row
+            }
+        } else {
+            row
+        }
+    }
+
+    @ViewBuilder
+    private var row: some View {
         if message.metadata.isCompactionSummary {
             // Model-facing context; the indicator row is the reader's view of it.
             EmptyView()
@@ -518,10 +532,99 @@ private struct AssistantRow: View {
     @State private var selecting = false
 
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
+    @Environment(\.personalChat) private var personal
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let groups = groupedParts()
+            if personal {
+                personalBody(groups)
+            } else {
+                workLogBody(groups)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .contextMenu {
+            if let thread, !generating {
+                Button {
+                    Haptics.impact(.light)
+                    Task { await thread.retry(assistantMessageId: message.id) }
+                } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                Divider()
+            }
+            MessageMenu(text: message.plainText) { selecting = true }
+        } preview: {
+            MessagePreview(text: message.plainText, user: false)
+        }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.plainText) }
+    }
+
+    /// The messenger look: runs of thinking and tool calls fold into one
+    /// line each, and the words she says sit in bubbles.
+    @ViewBuilder
+    private func personalBody(_ groups: [Group]) -> some View {
+        let answer = answerStart(groups)
+        let runs = Self.workRuns(groups)
+        ForEach(runs, id: \.id) { run in
+            switch run {
+            case .work(let gs):
+                let parts = gs.flatMap { g -> [Part] in
+                    switch g { case .reasoning(let ps), .tools(let ps): return ps; default: return [] }
+                }
+                PersonalWorkRow(parts: parts, running: streaming && run.id == runs.last?.id, since: message.createdAt) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(gs, id: \.id) { g in groupView(g, isLast: false) }
+                    }
+                }
+            case .one(let g):
+                SwiftUI.Group {
+                    switch g {
+                    case .text, .completion: groupView(g, isLast: g.id == groups.last?.id).modifier(PersonalBubble())
+                    default: groupView(g, isLast: g.id == groups.last?.id)
+                    }
+                }
+                .background(alignment: .top) {
+                    if g.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
+                }
+            }
+        }
+        if streaming, message.parts.isEmpty {
+            ThinkingIndicator()
+        }
+        if let notice, !streaming {
+            PersonalNoticeBar(notice: notice)
+        }
+        if (message.metadata.versionCount ?? 1) > 1 {
+            VersionPager(message: message, locked: generating).padding(.leading, -8)
+        }
+    }
+
+    enum Run {
+        case work([Group]), one(Group)
+        var id: String {
+            switch self {
+            case .work(let gs): return "w" + (gs.first?.id ?? "")
+            case .one(let g): return g.id
+            }
+        }
+    }
+
+    static func workRuns(_ groups: [Group]) -> [Run] {
+        var out: [Run] = []
+        for g in groups {
+            switch g {
+            case .reasoning, .tools:
+                if case .work(var gs) = out.last { gs.append(g); out[out.count - 1] = .work(gs) } else { out.append(.work([g])) }
+            default:
+                out.append(.one(g))
+            }
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private func workLogBody(_ groups: [Group]) -> some View {
             let answer = answerStart(groups)
             ForEach(groups, id: \.id) { group in
                 // A marker, not an `.id` on the row: the row keeps its
@@ -540,22 +643,6 @@ private struct AssistantRow: View {
             if (message.metadata.versionCount ?? 1) > 1 {
                 VersionPager(message: message, locked: generating).padding(.leading, -8)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.gutter)
-        .contextMenu {
-            if let thread, !generating {
-                Button {
-                    Haptics.impact(.light)
-                    Task { await thread.retry(assistantMessageId: message.id) }
-                } label: { Label("Retry", systemImage: "arrow.clockwise") }
-                Divider()
-            }
-            MessageMenu(text: message.plainText) { selecting = true }
-        } preview: {
-            MessagePreview(text: message.plainText, user: false)
-        }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.plainText) }
     }
 
     @ViewBuilder
