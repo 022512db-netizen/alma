@@ -75,6 +75,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
             "scheme" -> path.push(SettingsPage.SCHEME)
             "connlog" -> path.push(SettingsPage.LOG)
         }
+        if (DevFlags.env("ALMA_DEV_CONFIRM") == "forget") forgetting = app.pairing ?: app.pairings.firstOrNull()
     }
     // Coming back from the system's notification settings.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { PushCenter.refresh() }

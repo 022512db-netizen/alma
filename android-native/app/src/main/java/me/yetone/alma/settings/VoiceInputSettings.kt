@@ -73,7 +73,7 @@ fun VoiceInputSettings() {
     var resourceID by remember {
         mutableStateOf(DoubaoKeys.resourceID().let { if (it == DoubaoKeys.defaultResource) "" else it })
     }
-    var removing by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_CONFIRM") != null) }
+    var removing by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_CONFIRM") == "remove") }
     val nav = LocalNav.current
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {

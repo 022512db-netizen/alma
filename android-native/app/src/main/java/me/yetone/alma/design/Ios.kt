@@ -229,6 +229,8 @@ fun IosAlert(
  * as iOS 26 shows it for a dialog on a whole page: a narrow glass card that
  * drops in near the top, title and gray message set left, then full-width
  * capsule buttons. No Cancel button and no dim: tapping outside cancels.
+ * It is a popover, so a tail points down out of the card's bottom centre at
+ * the page it was raised from, and a hairline rims the dark glass.
  */
 @Composable
 fun IosConfirmationDialog(
@@ -249,32 +251,71 @@ fun IosConfirmationDialog(
             ) {
                 val dark = LocalDark.current
                 val actions = buttons.filter { it.role != AlertButton.Role.Cancel }
+                val shape = PopoverTailShape
                 Column(
                     Modifier
                         .statusBarsPadding()
                         .padding(top = 10.dp)
                         .width(240.dp)
-                        .shadow(30.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black.copy(alpha = 0.2f))
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.97f) else Color(0xFFF7F7F7).copy(alpha = 0.97f))
+                        .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = 0.2f))
+                        .clip(shape)
+                        .background(if (dark) Color(0xFF181C1D) else Color(0xFFF7F7F7).copy(alpha = 0.97f))
+                        .border(1.dp, if (dark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.06f), shape)
                         .clickable(remember { MutableInteractionSource() }, null) {}
-                        .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp + PopoverTail),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
                         T(title, IosFont.headline, Sys.label)
                         if (!message.isNullOrEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            T(message, IosFont.subheadline, Sys.secondaryLabel)
+                            Spacer(Modifier.height(8.dp))
+                            // Glass lifts the gray: measured 163 on the dark card, not 132.
+                            T(message, IosFont.subheadline, if (dark) Color(0xFFA3A4A4) else Sys.secondaryLabel)
                         }
                     }
                     Spacer(Modifier.height(18.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        actions.forEach { b -> AlertCapsule(b, false, onDismiss, Modifier.fillMaxWidth()) }
+                        actions.forEach { b ->
+                            AlertCapsule(b, false, onDismiss, Modifier.fillMaxWidth(), fill = if (dark) Color.White.copy(alpha = 0.12f) else null)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** How far a popover's tail reaches below its card. */
+private val PopoverTail = 13.dp
+
+/** A 32pt-cornered card with iOS 26's popover tail under its centre:
+ *  29pt across where it leaves the card, eased shoulders, a rounded tip. */
+private val PopoverTailShape = object : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ) = androidx.compose.ui.graphics.Outline.Generic(Path().apply { tailPath(size, density.density) })
+}
+
+private fun Path.tailPath(size: Size, d: Float) {
+    val t = PopoverTail.value * d
+    val b = size.height - t
+    val cx = size.width / 2
+    val body = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, b, androidx.compose.ui.geometry.CornerRadius(32 * d)))
+    }
+    val tail = Path().apply {
+        moveTo(cx - 15 * d, b - 1 * d)
+        lineTo(cx - 15 * d, b)
+        quadraticTo(cx - 12 * d, b, cx - 9.5f * d, b + 3.2f * d)
+        lineTo(cx - 2 * d, b + 11.4f * d)
+        quadraticTo(cx, b + 13.4f * d, cx + 2 * d, b + 11.4f * d)
+        lineTo(cx + 9.5f * d, b + 3.2f * d)
+        quadraticTo(cx + 12 * d, b, cx + 15 * d, b)
+        lineTo(cx + 15 * d, b - 1 * d)
+        close()
+    }
+    op(body, tail, androidx.compose.ui.graphics.PathOperation.Union)
 }
 
 /** The window dim behind a Dialog: iOS alerts dim lightly, popovers not at all. */
@@ -305,7 +346,7 @@ private fun AlertTextField(f: AlertField) {
 }
 
 @Composable
-private fun AlertCapsule(b: AlertButton, prominent: Boolean, dismiss: () -> Unit, modifier: Modifier) {
+private fun AlertCapsule(b: AlertButton, prominent: Boolean, dismiss: () -> Unit, modifier: Modifier, fill: Color? = null) {
     val fg = when {
         prominent -> Color.White
         b.role == AlertButton.Role.Destructive -> Sys.red
@@ -315,7 +356,7 @@ private fun AlertCapsule(b: AlertButton, prominent: Boolean, dismiss: () -> Unit
     val bg = when {
         prominent && b.role == AlertButton.Role.Destructive -> Sys.red
         prominent -> Sys.blue
-        else -> Sys.fill
+        else -> fill ?: Sys.fill
     }
     Box(
         modifier.height(48.dp).clip(CircleShape).background(bg)
