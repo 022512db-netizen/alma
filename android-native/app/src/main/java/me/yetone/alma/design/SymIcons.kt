@@ -65,16 +65,24 @@ internal object SymIcons {
     val CircleCheck: ImageVector by lazy { icon("circle-check") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM16 9L10.5 14.5L8 12") } }
     val CircleCheckFill: ImageVector by lazy { icon("CircleCheckFill") { f("M1.226 12.156L1.285 13.137L1.462 14.245L1.71 15.196L2.098 16.249L2.526 17.133L3.118 18.1L3.8 18.99L4.471 19.709L5.314 20.449L6.112 21.024L7.081 21.587L7.976 21.995L9.037 22.359L9.993 22.586L11.104 22.738L12.087 22.775L13.206 22.707L14.177 22.553L15.262 22.269L16.185 21.929L17.194 21.44L18.033 20.928L18.928 20.252L19.757 19.479L20.406 18.741L21.061 17.83L21.555 16.98L22.021 15.96L22.34 15.03L22.599 13.939L22.732 12.965L22.774 11.844L22.715 10.863L22.538 9.755L22.244 8.66L21.897 7.741L21.401 6.735L20.882 5.9L20.2 5.01L19.529 4.291L18.686 3.551L17.888 2.976L16.919 2.413L16.024 2.005L14.963 1.641L14.007 1.414L12.896 1.262L11.913 1.225L10.794 1.293L9.823 1.447L8.738 1.731L7.815 2.071L6.806 2.56L5.843 3.157L5.063 3.755L4.243 4.521L3.594 5.259L2.939 6.17L2.445 7.02L1.979 8.04L1.66 8.97L1.401 10.061L1.268 11.035ZM15.397 8.397L15.674 8.212L16 8.147L16.326 8.212L16.474 8.291L16.709 8.526L16.836 8.834L16.836 9.166L16.709 9.474L11.103 15.103L10.826 15.288L10.5 15.353L10.174 15.288L10.026 15.209L7.397 12.603L7.212 12.326L7.164 12.166L7.164 11.834L7.291 11.526L7.397 11.397L7.674 11.212L8 11.147L8.166 11.164L8.474 11.291L8.603 11.397L10.5 13.294Z") } }
     /** SF `folder`: a tab, a body and the inner flap line (Lucide's has no flap); traced from iOS, 16×13pt at 15pt. */
+    /** SF `tray`: an in-tray, sloped sides over a box, a notch in its lip. */
+    val Tray: ImageVector by lazy { icon("tray") { s("M2.85 12L6.0 6.4Q6.5 5.45 7.6 5.45L16.4 5.45Q17.5 5.45 18.0 6.4L21.15 12L21.15 16.2A2.35 2.35 0 0 1 18.8 18.55L5.2 18.55A2.35 2.35 0 0 1 2.85 16.2ZM2.85 12L8.6 12Q9.2 12 9.4 12.6A2.7 2.7 0 0 0 14.6 12.6Q14.8 12 15.4 12L21.15 12") } }
     val Folder: ImageVector by lazy { icon("folder") { s("M3.19 15.93L3.19 6.76A1.78 1.78 0 0 1 4.98 4.98L8.07 4.98Q8.79 4.98 9.26 5.57L10.1 6.47L18.66 6.47A2.14 2.14 0 0 1 20.81 8.61L20.81 15.93A2.86 2.86 0 0 1 17.95 18.78L6.05 18.78A2.86 2.86 0 0 1 3.19 15.93ZM5.46 9.14L18.66 9.14") } }
     val FolderFill: ImageVector by lazy { icon("FolderFill") { f("M20.03 20.774L20.464 20.735L21.034 20.575L21.476 20.35L21.825 20.09L22.129 19.779L22.458 19.287L22.629 18.886L22.745 18.404L22.775 18L22.768 7.813L22.691 7.323L22.486 6.768L22.262 6.394L21.94 6.017L21.606 5.738L21.09 5.448L20.677 5.309L20.248 5.237L12.111 5.225L11.722 5.171L11.464 5.058L11.173 4.822L10.142 3.326L9.706 2.869L9.363 2.624L9.126 2.496L8.733 2.344L8.321 2.253L7.93 2.225L4 2.225L3.596 2.255L3.172 2.352L2.768 2.514L2.394 2.738L2.017 3.06L1.738 3.394L1.448 3.91L1.309 4.323L1.232 4.813L1.225 18L1.295 18.618L1.448 19.09L1.738 19.606L2.06 19.983L2.524 20.35L2.91 20.552L3.382 20.705L3.813 20.768Z") } }
-    val FolderPlus: ImageVector by lazy { icon("folder-plus") { s("M12 10L12 16M9 13L15 13M20 20A2 2 0 0 0 22 18L22 8A2 2 0 0 0 20 6L12.1 6A2 2 0 0 1 10.41 5.1L9.6 3.9A2 2 0 0 0 7.93 3L4 3A2 2 0 0 0 2 5L2 18A2 2 0 0 0 4 20Z") } }
+    /** SF `folder.badge.plus`: the folder, its top-right corner given to a
+     *  solid badge with the plus knocked out of it. */
+    val FolderPlus: ImageVector by lazy { icon("folder-badge-plus") {
+        s("M15.3 6.47L10.1 6.47L9.26 5.57Q8.79 4.98 8.07 4.98L4.98 4.98A1.78 1.78 0 0 0 3.19 6.76L3.19 15.93A2.86 2.86 0 0 0 6.05 18.78L17.95 18.78A2.86 2.86 0 0 0 20.81 15.93L20.81 14.0M5.46 9.14L14.7 9.14")
+        f("M15.9 8.9A4 4 0 1 0 23.9 8.9A4 4 0 1 0 15.9 8.9ZM19.25 6.55L20.55 6.55L20.55 8.25L22.25 8.25L22.25 9.55L20.55 9.55L20.55 11.25L19.25 11.25L19.25 9.55L17.55 9.55L17.55 8.25L19.25 8.25Z")
+    } }
     val FolderQuestion: ImageVector by lazy { icon("FolderQuestion") { s("M20 20A2 2 0 0 0 22 18L22 8A2 2 0 0 0 20 6L12.1 6A2 2 0 0 1 10.41 5.1L9.6 3.9A2 2 0 0 0 7.93 3L4 3A2 2 0 0 0 2 5L2 18A2 2 0 0 0 4 20ZM10.254 10.8A1.8 1.8 0 0 1 13.752 11.4C13.752 12.6 11.952 13.2 11.952 13.2M12 15.6L12.006 15.6") } }
     val Wifi: ImageVector by lazy { icon("wifi") { s("M12 20L12.01 20M2 8.82A15 15 0 0 1 22 8.82M5 12.859A10 10 0 0 1 19 12.859M8.5 16.429A5 5 0 0 1 15.5 16.429") } }
     val WifiOff: ImageVector by lazy { icon("wifi-off") { s("M12 20L12.01 20M8.5 16.429A5 5 0 0 1 15.5 16.429M5 12.859A10 10 0 0 1 10.17 10.169M19 12.859A10 10 0 0 0 16.993 11.336M2 8.82A15 15 0 0 1 6.177 6.177M22 8.82A15 15 0 0 0 10.712 5.056M2 2L22 22") } }
     val Plus: ImageVector by lazy { icon("plus") { s("M5 12L19 12M12 5L12 19") } }
     val SquarePlus: ImageVector by lazy { icon("square-plus") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM8 12L16 12M12 8L12 16") } }
     val Minus: ImageVector by lazy { icon("minus") { s("M5 12L19 12") } }
-    val Pencil: ImageVector by lazy { icon("pencil") { s("M21.174 6.812A1 1 0 0 0 17.188 2.825L3.842 16.174A2 2 0 0 0 3.342 17.004L2.021 21.356A0.5 0.5 0 0 0 2.644 21.978L6.997 20.658A2 2 0 0 0 7.827 20.161ZM15 5L19 9") } }
+    /** SF `pencil`: a slim solid shaft, a sharp tip, and the eraser cap apart from it. */
+    val Pencil: ImageVector by lazy { icon("pencil") { f("M3.60 20.40L6.96 18.95L17.71 8.20L15.80 6.29L5.05 17.04ZM18.41 7.50L19.40 6.51A1.35 1.35 0 0 0 17.49 4.60L16.50 5.59Z") } }
     /** SF `pencil.and.outline`: a pencil across an open ring (Markup). */
     val PencilAndOutline: ImageVector by lazy { icon("PencilAndOutline") { s("M16.5 4.21A9 9 0 1 0 18.89 17.79M8.5 15.5L9.3 12.9L18.2 4A1.3 1.3 0 0 1 20 5.8L11.1 14.7Z") } }
     val PencilLine: ImageVector by lazy { icon("pencil-line") { s("M13 21L21 21M15 5L19 9M21.174 6.812A1 1 0 0 0 17.188 2.825L3.842 16.174A2 2 0 0 0 3.342 17.004L2.021 21.356A0.5 0.5 0 0 0 2.644 21.978L6.997 20.658A2 2 0 0 0 7.827 20.161Z") } }
@@ -107,6 +115,14 @@ internal object SymIcons {
     val LayersSlash: ImageVector by lazy { icon("LayersSlash") { s("M12.83 2.18A2 2 0 0 0 11.17 2.18L2.6 6.08A1 1 0 0 0 2.6 7.91L11.18 11.82A2 2 0 0 0 12.84 11.82L21.42 7.92A1 1 0 0 0 21.42 6.09ZM2 12A1 1 0 0 0 2.58 12.91L11.18 16.82A2 2 0 0 0 12.83 16.82L21.41 12.92A1 1 0 0 0 22 12M2 17A1 1 0 0 0 2.58 17.91L11.18 21.82A2 2 0 0 0 12.83 21.82L21.41 17.92A1 1 0 0 0 22 17M2 2L22 22") } }
     val RectangleSlash: ImageVector by lazy { icon("RectangleSlash") { s("M4 6L20 6A2 2 0 0 1 22 8L22 16A2 2 0 0 1 20 18L4 18A2 2 0 0 1 2 16L2 8A2 2 0 0 1 4 6ZM3 3L21 21") } }
     val Images: ImageVector by lazy { icon("images") { s("M22 11L20.704 9.704A2.4 2.4 0 0 0 17.296 9.704L11 16M4 8A2 2 0 0 0 2 10L2 20A2 2 0 0 0 4 22L14 22A2 2 0 0 0 16 20"); sf("M12 7A1 1 0 1 0 14 7A1 1 0 1 0 12 7Z"); s("M10 2L20 2A2 2 0 0 1 22 4L22 14A2 2 0 0 1 20 16L10 16A2 2 0 0 1 8 14L8 4A2 2 0 0 1 10 2Z") } }
+    /** SF `photo.on.rectangle`: a framed photo, its hills solid and a sun,
+     *  over a second frame up and left (only its top-left corner shows). */
+    val PhotoOnRectangle: ImageVector by lazy { icon("photo-on-rectangle") {
+        s("M3.0 16.4L2.9 16.4A2.4 2.4 0 0 1 0.5 14L0.5 4.95A2.4 2.4 0 0 1 2.9 2.55L16.1 2.55A2.4 2.4 0 0 1 18.5 4.95L18.5 5.2")
+        s("M7.5 7L20.9 7A2.6 2.6 0 0 1 23.5 9.6L23.5 18.85A2.6 2.6 0 0 1 20.9 21.45L7.5 21.45A2.6 2.6 0 0 1 4.9 18.85L4.9 9.6A2.6 2.6 0 0 1 7.5 7Z")
+        f("M4.9 18.4L10.3 14.0L13.4 16.6L18.0 12.2L23.5 17.4L23.5 18.85A2.6 2.6 0 0 1 20.9 21.45L7.5 21.45A2.6 2.6 0 0 1 4.9 18.85Z")
+        f("M9.8 11.75A1.9 1.9 0 1 0 13.6 11.75A1.9 1.9 0 1 0 9.8 11.75Z")
+    } }
     val Image: ImageVector by lazy { icon("image") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM7 9A2 2 0 1 0 11 9A2 2 0 1 0 7 9ZM21 15L17.914 11.914A2 2 0 0 0 15.086 11.914L6 21") } }
     val Users: ImageVector by lazy { icon("users") { s("M16 21L16 19A4 4 0 0 0 12 15L6 15A4 4 0 0 0 2 19L2 21M16 3.128A4 4 0 0 1 16 10.872M22 21L22 19A4 4 0 0 0 19 15.13M5 7A4 4 0 1 0 13 7A4 4 0 1 0 5 7Z") } }
     val CircleUserRound: ImageVector by lazy { icon("circle-user-round") { s("M17.925 20.056A6 6 0 0 0 6.074 20.057M8 11A4 4 0 1 0 16 11A4 4 0 1 0 8 11ZM2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z") } }

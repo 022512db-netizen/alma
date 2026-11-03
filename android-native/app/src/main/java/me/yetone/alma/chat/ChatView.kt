@@ -751,8 +751,9 @@ fun ChatView(app: AppModel, model: ThreadModel) {
                                 },
                                 MenuItem("Change Model", "cpu") { showModelPicker = true },
                             ),
-                            alignment = Alignment.TopCenter,
-                            offset = androidx.compose.ui.unit.DpOffset(0.dp, 44.dp),
+                            // iOS hangs it under the lifted title, from the title's leading edge.
+                            alignment = Alignment.TopStart,
+                            offset = androidx.compose.ui.unit.DpOffset((-32).dp, 66.dp),
                         )
                     }
                 },

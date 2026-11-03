@@ -1548,7 +1548,6 @@ private fun AgentComposer(
                         },
                         MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
                     ),
-                    offset = androidx.compose.ui.unit.DpOffset(0.dp, (-44).dp),
                     alignment = Alignment.BottomStart,
                 )
             }

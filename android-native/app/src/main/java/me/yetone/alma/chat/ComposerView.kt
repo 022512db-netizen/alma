@@ -663,8 +663,8 @@ fun ComposerView(model: ThreadModel) {
                         add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
                         if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
                     },
+                    // iOS opens the menu over the button, bottoms level.
                     alignment = Alignment.BottomStart,
-                    offset = androidx.compose.ui.unit.DpOffset(0.dp, (-44).dp),
                 )
             }
 

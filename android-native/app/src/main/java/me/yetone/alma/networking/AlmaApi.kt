@@ -91,11 +91,14 @@ class AlmaApi(val backend: Backend) {
         return t to json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
     }
 
-    suspend fun createThread(title: String, model: String?, reasoningEffort: String? = null, workspaceId: String? = null): ChatThread {
+    /** `noProject`: the chat starts outside every project, even when the
+     *  computer has a default project a chat with no `workspaceId` would join. */
+    suspend fun createThread(title: String, model: String?, reasoningEffort: String? = null, workspaceId: String? = null, noProject: Boolean = false): ChatThread {
         val body = mutableMapOf<String, JsonValue>("title" to JsonValue.Str(title))
         model?.let { body["model"] = JsonValue.Str(it) }
         reasoningEffort?.let { body["reasoningEffort"] = JsonValue.Str(it) }
         workspaceId?.let { body["workspaceId"] = JsonValue.Str(it) }
+        if (noProject && workspaceId == null) body["noProject"] = JsonValue.Bool(true)
         val r = check(backend.post("/api/threads", JsonValue.Obj(body)))
         return ChatThread.from(r.json) ?: throw ApiError(r.status, "Bad thread payload")
     }

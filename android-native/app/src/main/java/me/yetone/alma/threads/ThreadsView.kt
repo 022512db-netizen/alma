@@ -132,10 +132,12 @@ fun ThreadsView(app: AppModel) {
         Defaults.setStringList("threads.collapsedProjects", collapsed.sorted())
     }
 
-    fun newChat(workspaceId: String?) {
+    /** `noProject`: start it in the "No project" group. A plain null lets
+     *  the computer's default project take it. */
+    fun newChat(workspaceId: String?, noProject: Boolean = false) {
         Haptics.impact(Haptics.Impact.Light)
         // The draft replaces whatever was open, as iOS's `path = [draft]`.
-        path.set(listOf(app.newDraftThread(workspaceId)))
+        path.set(listOf(app.newDraftThread(workspaceId, noProject)))
     }
 
     fun copyReference(t: ChatThread) {
@@ -230,7 +232,7 @@ fun ThreadsView(app: AppModel) {
                                                     )
                                                 }
                                                 IosMenu(menu, { menu = false }, buildList {
-                                                    if (g.isProject && app.status.isOnline) add(MenuItem("New Chat in ${g.title}", "square.and.pencil") { newChat(g.id) })
+                                                    if (app.status.isOnline) add(MenuItem("New Chat in ${g.title}", "square.and.pencil") { if (g.isProject) newChat(g.id) else newChat(null, noProject = true) })
                                                     add(MenuItem(if (folded) "Expand" else "Collapse", if (folded) "chevron.down" else "chevron.up") { setCollapsed(g.id, !folded) })
                                                     if (g.isProject && projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
                                                     if (g.isProject && app.status.isOnline) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
@@ -299,9 +301,11 @@ fun ThreadsView(app: AppModel) {
                                     onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
                                 IosMenu(newMenu, { newMenu = false },
                                     projects.map { ws -> MenuItem(ws.displayName, "folder") { newChat(ws.id) } } +
-                                        listOfNotNull(if (projects.isNotEmpty()) MenuItem.Divider else null) +
+                                        MenuItem("No project", "tray") { newChat(null, noProject = true) } +
+                                        MenuItem.Divider +
                                         MenuItem("New Project…", "folder.badge.plus") { creatingProject = true },
-                                    alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.DpOffset(0.dp, 48.dp))
+                                    // iOS 26 opens a bar button's menu over the button, tops level.
+                                    alignment = Alignment.TopEnd)
                             }
                         }
                     },

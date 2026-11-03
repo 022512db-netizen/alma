@@ -29,6 +29,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "checkmark.circle" -> SymIcons.CircleCheck
     "checkmark.circle.fill" -> SymIcons.CircleCheckFill
     "folder" -> SymIcons.Folder
+    "tray" -> SymIcons.Tray
     "folder.fill" -> SymIcons.FolderFill
     "folder.badge.plus" -> SymIcons.FolderPlus
     "folder.badge.questionmark" -> SymIcons.FolderQuestion
@@ -64,7 +65,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "square.stack", "square.stack.3d.up" -> SymIcons.Layers
     "square.stack.3d.up.slash" -> SymIcons.LayersSlash
     "rectangle.slash" -> SymIcons.RectangleSlash
-    "photo.on.rectangle" -> SymIcons.Images
+    "photo.on.rectangle" -> SymIcons.PhotoOnRectangle
     "photo" -> SymIcons.Image
     "person.2" -> SymIcons.Person2
     "person.circle" -> SymIcons.CircleUserRound

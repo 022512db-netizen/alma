@@ -181,7 +181,8 @@ private fun SettingsRoot(
                                 if (active) StatusText(app)
                                 else T("Paired ${dateOnly(p.pairedAt)}", IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
                             }
-                            Spacer(Modifier.width(8.dp))
+                            // HStack(spacing: 12) around Spacer(minLength: 8).
+                            Spacer(Modifier.width(if (active) 32.dp else 20.dp))
                             if (active) Sym("checkmark", 15.dp, Theme.accent)
                         }
                     }
@@ -389,7 +390,8 @@ private fun TerminalFontPicker() {
                             Theme.Text.secondary, maxLines = 1,
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    // HStack(spacing: 12) around Spacer(minLength: 8): 32pt before the check.
+                    Spacer(Modifier.width(32.dp))
                     Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (face == selected) 1f else 0f))
                 }
             }
@@ -423,7 +425,8 @@ private fun TerminalSchemePicker() {
                 T(title, IosFont.body, Theme.Text.primary, maxLines = 1)
                 if (subtitle != null) T(subtitle, IosFont.caption, Theme.Text.secondary, maxLines = 1)
             }
-            Spacer(Modifier.width(8.dp))
+            // HStack(spacing: 12) around Spacer(minLength: 8): 32pt before the check.
+            Spacer(Modifier.width(32.dp))
             Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (choice == value) 1f else 0f))
         }
     }
@@ -464,7 +467,9 @@ private fun SchemeSwatch(scheme: TerminalScheme) {
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
         T("❯ ls", sysFont(9, FontWeight.Medium, mono = true), scheme.foregroundColor, maxLines = 1)
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        // Six dots and their gaps run 51pt, a point past the padding; SwiftUI
+        // lets them overhang rather than squeeze the last one.
+        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             scheme.accents.forEach { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(c)) }
         }
     }

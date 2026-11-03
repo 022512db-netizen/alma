@@ -100,7 +100,8 @@ fun VoiceInputSettings() {
                             T(engine.title, IosFont.body, Theme.Text.primary)
                             T(engine.subtitle, IosFont.footnote, Theme.Text.secondary)
                         }
-                        Spacer(Modifier.width(12.dp))
+                        // HStack(spacing: 12) around Spacer(minLength: 8): 32pt before the check.
+                        Spacer(Modifier.width(32.dp))
                         Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (engine == selected) 1f else 0f))
                     }
                 }

@@ -662,6 +662,11 @@ fun IosMenu(
     // The popup window is grown by `bleed` on every side so the panel's
     // shadow fades out inside it instead of ending on a hard window edge.
     val bleed = 40.dp
+    // A menu that opens upward lists its items from the source up, as iOS's
+    // `.automatic` menu order does: measured on the composer's "+", the first
+    // item ("Photos & Videos") is the row nearest the button, at the bottom.
+    val upward = alignment == Alignment.BottomStart || alignment == Alignment.BottomEnd || alignment == Alignment.BottomCenter
+    val ordered = if (upward) items.asReversed() else items
     val dx = when (alignment) {
         Alignment.TopEnd, Alignment.BottomEnd, Alignment.CenterEnd -> bleed
         Alignment.TopStart, Alignment.BottomStart, Alignment.CenterStart -> -bleed
@@ -669,7 +674,9 @@ fun IosMenu(
     }
     Popup(
         alignment = alignment,
-        offset = with(density) { androidx.compose.ui.unit.IntOffset((offset.x + dx).roundToPx(), (offset.y - bleed).roundToPx()) },
+        // A menu anchored by its bottom (one opening upward) grows the window
+        // downward by `bleed`, so the bleed pushes the other way.
+        offset = with(density) { androidx.compose.ui.unit.IntOffset((offset.x + dx).roundToPx(), (offset.y + if (upward) bleed else -bleed).roundToPx()) },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true, clippingEnabled = false),
     ) {
@@ -679,7 +686,7 @@ fun IosMenu(
         AnimatedVisibility(
             shown,
             enter = fadeIn(tween(120)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.6f,
-                transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, 0f) else TransformOrigin(0f, 0f)),
+                transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, if (upward) 1f else 0f) else TransformOrigin(0f, if (upward) 1f else 0f)),
             exit = fadeOut(tween(100)),
         ) {
             val dark = LocalDark.current
@@ -690,9 +697,12 @@ fun IosMenu(
                 Modifier.width(width)
                     .shadow(24.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
                     .clip(RoundedCornerShape(26.dp))
-                    .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.98f) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
+                    // iOS 26's menu glass, measured dark over the (40,44,52)
+                    // chat: (37,40,44) with a lighter 1pt rim (78,82,91 on top).
+                    .background(if (dark) Color(0xFF25282C) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
+                    .then(if (dark) Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)) else Modifier)
                     .animateContentSize(iosSpring(0.3, 0.9))
-                    .padding(vertical = 8.dp),
+                    .padding(top = 9.dp, bottom = 11.dp),
             ) {
                 androidx.compose.animation.AnimatedContent(
                     open,
@@ -704,10 +714,13 @@ fun IosMenu(
                             MenuRow(sub, Sys.label, bold = true, trailing = "chevron.down") { open = null }
                             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp).background(Sys.label.copy(alpha = 0.05f)))
                         }
-                        (sub?.children ?: items).forEach { item ->
+                        val list = sub?.children ?: ordered
+                        val leading = list.any { it.symbol != null || it.icon != null || it.checked }
+                        list.forEach { item ->
                             when {
                                 item === MenuItem.Divider ->
-                                    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).height(0.5.dp).background(Sys.separator))
+                                    // Measured: inset 24pt, ~31pt from the row centres either side.
+                                    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).height(0.5.dp).background(Sys.separator))
                                 item.header ->
                                     T(item.title, IosFont.footnote, Sys.secondaryLabel, Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 4.dp), maxLines = 1)
                                 else -> {
@@ -716,7 +729,7 @@ fun IosMenu(
                                         item.destructive -> Sys.red
                                         else -> Sys.label
                                     }
-                                    MenuRow(item, color, trailing = if (item.children != null) "chevron.right" else null) {
+                                    MenuRow(item, color, leading = leading, trailing = if (item.children != null) "chevron.right" else null) {
                                         if (item.children != null) open = item else { onDismiss(); item.action() }
                                     }
                                 }
@@ -731,18 +744,23 @@ fun IosMenu(
 }
 
 @Composable
-private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, trailing: String? = null, onClick: () -> Unit) {
+private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading: Boolean = true, trailing: String? = null, onClick: () -> Unit) {
+    // Measured on iOS 26 (composer "+"): 42pt rows, the symbol centred 35pt
+    // in from the panel's edge in the app's tint, the title at 60pt.
+    val iconColor = if (item.enabled && !item.destructive && !item.checked && color == Sys.label) Theme.accent else color
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        Modifier.fillMaxWidth().heightIn(min = 42.dp)
             .pressableRow(item.enabled) { onClick() }
-            .padding(horizontal = 18.dp, vertical = 9.dp),
+            .padding(start = if (leading) 0.dp else 20.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(30.dp)) {
-            when {
-                item.checked -> Sym("checkmark", 15.dp, color)
-                item.symbol != null -> Sym(item.symbol, 16.dp, color)
-                item.icon != null -> item.icon.invoke(color)
+        if (leading) Box(Modifier.width(60.dp)) {
+            Box(Modifier.padding(start = 23.dp).width(24.dp), contentAlignment = Alignment.Center) {
+                when {
+                    item.checked -> Sym("checkmark", 15.dp, color)
+                    item.symbol != null -> Sym(item.symbol, 16.dp, iconColor)
+                    item.icon != null -> item.icon.invoke(iconColor)
+                }
             }
         }
         Column(Modifier.weight(1f)) {

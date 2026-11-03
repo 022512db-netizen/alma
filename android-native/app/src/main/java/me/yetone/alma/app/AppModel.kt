@@ -435,9 +435,11 @@ class AppModel {
 
     fun threadModel(id: String): ThreadModel = threadModels.getOrPut(id) { ThreadModel(id, this) }
 
-    fun newDraftThread(workspaceId: String? = null): String {
+    /** `noProject`: a chat in the "No project" group, which the computer's
+     *  default project must not claim. */
+    fun newDraftThread(workspaceId: String? = null, noProject: Boolean = false): String {
         val id = "draft-${UUID.randomUUID().toString().uppercase()}"
-        threadModels[id] = ThreadModel.draft(id, workspaceId, this)
+        threadModels[id] = ThreadModel.draft(id, workspaceId, this, noProject)
         return id
     }
 
@@ -455,9 +457,15 @@ class AppModel {
         if (d != null && threadModels[d] === m) threadModels.remove(d)
     }
 
-    suspend fun createThread(title: String, workspaceId: String? = null): ChatThread {
+    suspend fun createThread(title: String, workspaceId: String? = null, noProject: Boolean = false): ChatThread {
         val api = api ?: throw RelayError.NotConnected()
-        val t = api.createThread(title, selectedModel, reasoningEffort, workspaceId)
+        var t = api.createThread(title, selectedModel, reasoningEffort, workspaceId, noProject)
+        // A computer from before `noProject` still files the chat under its
+        // default project: take it back out. Not fatal: the row exists, and
+        // a retry would make a second one.
+        if (noProject && workspaceId == null && t.workspaceId != null &&
+            runCatching { api.updateThread(t.id, JsonValue.Obj(mapOf("workspaceId" to JsonValue.Null, "skipUpdatedAt" to JsonValue.Bool(true)))) }.isSuccess
+        ) t = t.copy(workspaceId = null)
         upsert(t)
         return t
     }

@@ -45,6 +45,7 @@ class ThreadModel private constructor(
     val draftId: String?,
     private val draftWorkspaceId: String?,
     private val app: AppModel,
+    private val draftNoProject: Boolean = false,
 ) {
     var threadId by mutableStateOf(threadId); private set
     var thread by mutableStateOf<ChatThread?>(null); private set
@@ -79,8 +80,8 @@ class ThreadModel private constructor(
 
     companion object {
         /** A new chat opens instantly; the server row is created behind it. */
-        fun draft(draftId: String, workspaceId: String?, app: AppModel): ThreadModel {
-            val m = ThreadModel(draftId, draftId, workspaceId, app)
+        fun draft(draftId: String, workspaceId: String?, app: AppModel, noProject: Boolean = false): ThreadModel {
+            val m = ThreadModel(draftId, draftId, workspaceId, app, noProject)
             m.loaded = true
             m.startCreation()
             return m
@@ -103,7 +104,7 @@ class ThreadModel private constructor(
     }
 
     private suspend fun createOnServer(): Boolean = try {
-        val t = app.createThread(ChatThread.UNTITLED, draftWorkspaceId)
+        val t = app.createThread(ChatThread.UNTITLED, draftWorkspaceId, draftNoProject)
         thread = t
         threadId = t.id
         activePath = t.activePath
