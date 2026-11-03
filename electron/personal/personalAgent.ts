@@ -538,6 +538,30 @@ export class PersonalAgent {
 
     // ── dispatch ───────────────────────────────────────────────────────
 
+    /**
+     * A message the user sends to the main conversation while it is busy
+     * never waits on, or bends, the turn in progress: it becomes its own
+     * background run, whose progress and conclusion come back here.
+     * Null when this is not the main conversation or no run can start.
+     */
+    async dispatchWhileBusy(threadId: string, text: string, context: string): Promise<BackgroundRun | null> {
+        const main = this.mainThreadId();
+        const ask = text.trim();
+        if (!main || threadId !== main || !ask) return null;
+        const task = [
+            ask,
+            '',
+            "[The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.]",
+            ...(context ? ['', 'The main conversation so far (latest last), for context only:', context] : []),
+        ].join('\n');
+        try {
+            return await this.dispatch({ title: clip(conclusionOf(ask, 60) || ask, 60), task, sourceThreadId: threadId });
+        } catch (err) {
+            console.warn('[Personal] busy dispatch failed:', err instanceof Error ? err.message : err);
+            return null;
+        }
+    }
+
     async dispatch(input: { title?: string; task: string; model?: string; sourceThreadId?: string }): Promise<BackgroundRun> {
         const host = this.need();
         const task = (input.task ?? '').trim();

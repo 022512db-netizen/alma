@@ -340,7 +340,7 @@ import {
     missingAttachmentNote,
     savedAttachmentNote,
 } from './services/attachmentFiles';
-import { CronService } from './services/cronService';
+import { CronService, recentConversation } from './services/cronService';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
 import { registerPersonalRoutes } from './personal/routes';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
@@ -15838,6 +15838,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             // isn't generating, so an idle thread falls through to a normal turn.
                             // Retries/edits legitimately branch the tree and are exempt.
                             if (shouldAttemptSteerFold({ hasUserMessage: !!userMessage, retryOfMessageId, replaceMessageId })) {
+                                // The personal main conversation never makes the user wait:
+                                // a message sent while it is busy becomes its own run.
+                                if (!source && (await this.forkBusyMainTurn(threadId, userMessage!, userMessageMetadata))) return;
                                 // A generate_response landing on a background-resume turn must fall
                                 // through instead of folding, so generateChatResponse can stop the
                                 // automated turn and give the user a clean fresh turn (b143ea3e).
@@ -16422,6 +16425,54 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * next step boundary. Returns false when the thread has no active generation —
      * the caller should fall back to a normal generate_response turn.
      */
+    /**
+     * A user message for the personal main conversation while it is mid-turn:
+     * shown in the conversation like a steer, but handed to a background run
+     * of its own instead of the turn in progress. That run's progress card and
+     * conclusion come back to the conversation. False to take the normal path
+     * (not the main conversation, not busy, attachments, or no run could start).
+     */
+    private async forkBusyMainTurn(
+        threadId: string,
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
+        userMessageMetadata?: Record<string, unknown>
+    ): Promise<boolean> {
+        const agent = getPersonalAgent();
+        if (!agent || agent.mainThreadId() !== threadId || !this.isGenerationActuallyLive(threadId)) return false;
+        const parts = Array.isArray(userMessage?.parts) ? userMessage.parts : [];
+        if (userMessage.role !== 'user' || !parts.length || parts.some(p => p?.type !== 'text')) return false;
+        const text = parts
+            .map(p => (p as { text?: string }).text ?? '')
+            .join('\n')
+            .trim();
+        if (!text) return false;
+        let context = '';
+        try {
+            context = recentConversation(databaseService.getActivePathMessages(threadId));
+        } catch {
+            /* context is a courtesy */
+        }
+        const run = await agent.dispatchWhileBusy(threadId, text, context);
+        if (!run) return false;
+        const thread = databaseService.getThreadById(threadId);
+        const activePath: string[] = Array.isArray(thread?.metadata?.activePath) ? (thread!.metadata!.activePath as string[]) : [];
+        const [saved] = databaseService.addMessage(
+            threadId,
+            { id: `user-steer-${Date.now()}`, role: 'user', parts: userMessage.parts },
+            {
+                parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                slotId: null,
+                depth: activePath.length,
+                appendToActivePath: true,
+                // Same live-tail rule as a steer: the reply above may still be streaming.
+                metadata: { ...messageOriginMetadata(userMessageMetadata), steering: true, personalDispatch: run.id },
+            }
+        );
+        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+        console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
+        return true;
+    }
+
     steerActiveGeneration(
         threadId: string,
         userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },

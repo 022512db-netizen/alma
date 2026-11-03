@@ -176,6 +176,18 @@ describe('PersonalAgent', () => {
         return { agent, ...h };
     }
 
+    it('turns a message sent to the busy main conversation into its own run', async () => {
+        const { agent, turns } = setup();
+        const run = await agent.dispatchWhileBusy('main', '查一下明天的天气', 'user: hi');
+        expect(run).not.toBeNull();
+        expect(run!.kind).toBe('dispatch');
+        expect(turns[0].threadId).toBe(run!.threadId);
+        expect(turns[0].text).toContain('查一下明天的天气');
+        expect(turns[0].text).toContain('user: hi');
+        expect(await agent.dispatchWhileBusy('other', 'x', '')).toBeNull();
+        expect(await agent.dispatchWhileBusy('main', '   ', '')).toBeNull();
+    });
+
     it('reports a dispatched job back to the main conversation', async () => {
         const { agent, posted, turns, pushes } = setup();
         const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
