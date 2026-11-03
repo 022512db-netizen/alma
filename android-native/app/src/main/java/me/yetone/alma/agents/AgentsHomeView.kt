@@ -566,10 +566,11 @@ private fun WorkspaceBar(
                 )
                 if (id in muted) Sym("bell.slash", IosFont.caption2, if (on) Theme.Surface.background else Theme.Text.secondary)
             }
+            val margin = HomeMargin
             face(
                 Modifier
                     .onGloballyPositioned {
-                        positions[id] = it.positionInParent().x.toInt() + with(density) { HomeMargin.roundToPx() } to it.size.width
+                        positions[id] = it.positionInParent().x.toInt() + with(density) { margin.roundToPx() } to it.size.width
                     }
                     .contextMenuAnchor(anchor)
                     .pressable(onLongClick = if (item == null) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) {
@@ -1020,7 +1021,10 @@ private fun RowScope.FormField(
 /** Where a `.grouped` List's headers and rows start on a phone: the list's
  *  own margin. The space bar's chips and the Needs You cards start here too
  *  (5f61966f), in line with "Chats" and the rows. */
-private val HomeMargin = 20.dp
+// UIKit's layout margin: 16pt on a 402pt phone (measured on the iPhone 17
+// Pro: "Needs You" and the chips at 16.5), 20 from 414 up (Plus/Max).
+private val HomeMargin: androidx.compose.ui.unit.Dp
+    @Composable get() = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 414) 20.dp else 16.dp
 /** Above and below the header of chips and cards: chips centre 60pt
  *  under the title, 52pt from the cards' bottom to the next header
  *  (measured on the latest iOS). */

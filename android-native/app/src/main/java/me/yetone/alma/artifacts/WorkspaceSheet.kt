@@ -358,7 +358,9 @@ fun FileRow(node: FileNode) {
     val kind = FileKind.of(node.name, node.isDirectory)
     val context = LocalContext.current
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.5.dp),
+        // iOS pitches these rows 52.0pt (156px at 3x). Each padding rounds to
+        // whole pixels: 6.5 a side made 157, 6.35 a side 155; one of each, 156.
+        Modifier.fillMaxWidth().padding(top = 6.35.dp, bottom = 6.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -393,7 +395,8 @@ fun FileGlyph(kind: FileKind) {
             .background(if (folder) Theme.accent.copy(alpha = 0.14f) else Theme.Surface.code),
         contentAlignment = Alignment.Center,
     ) {
-        Sym(kind.symbol, 12.dp, if (folder) Theme.accent else Sys.secondaryLabel)
+        // SF's 12pt semibold folder inks 13pt wide; Sym at 12 drew 14.
+        Sym(kind.symbol, 11.1.dp, if (folder) Theme.accent else Sys.secondaryLabel)
     }
 }
 
@@ -463,7 +466,9 @@ fun ChangesListView(ws: WorkspaceModel) {
 @Composable
 fun ChangeRow(group: FileChangeGroup) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.5.dp),
+        // iOS pitches these rows 52.0pt (156px at 3x). Each padding rounds to
+        // whole pixels: 6.5 a side made 157, 6.35 a side 155; one of each, 156.
+        Modifier.fillMaxWidth().padding(top = 6.35.dp, bottom = 6.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
