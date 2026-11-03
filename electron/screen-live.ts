@@ -23,6 +23,12 @@
  *                  the phone may send {type:'unlock'})
  *                  displays: [{id, name, width, height, scale, primary}] — the monitors the phone
  *                  may pick from (reconnect with ?display=<id>); absent where it can't choose
+ *                  windows: true — the phone may control one window instead (reconnect with ?window=<id>)
+ *                  window: {id, app, title, bundleId?} — the picture is that window alone; width/height
+ *                  are then the window's, and input fractions are of the window (absent while locked)
+ *                  windowClosed: true — the requested window is gone; this is the whole display again
+ *                  {type:'windows', windows:[{id, pid, app, bundleId?, title, width, height, displayId,
+ *                  focused?, icon?, thumb?, thumbWidth?, thumbHeight?}], error?}   // reply to {type:'windows'}
  *                  {type:'frame', data, width, height, seq}
  *                  {type:'viewport', width, height}   // pixel size of the JPEG frames
  *                  {type:'error', message}
@@ -33,6 +39,7 @@
  *                  {type:'scroll', x, y, dx, dy}       // dx/dy in Mac points, natural direction
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
+ *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
  *                  {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  */
 
@@ -45,7 +52,7 @@ import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
-import { computerUseManager, type RemoteInputArgs } from './tools/computerUseManager';
+import { computerUseManager, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 
 export interface ScreenLiveOptions {
@@ -53,6 +60,8 @@ export interface ScreenLiveOptions {
     iceServers?: () => Promise<RtcIceServer[]>;
     /** CGDirectDisplayID to show; the main display when omitted. */
     displayId?: number;
+    /** CGWindowID to show alone instead of the whole display (macOS). */
+    windowId?: number;
 }
 
 const FALLBACK_ICE_SERVERS: RtcIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
@@ -76,6 +85,11 @@ const MAX_BUFFERED_BYTES = 1_500_000;
 // Chromium's own display capture is scaled to fit this box before encoding:
 // the display's pixel size (a 2x screen included) up to this edge.
 const VIDEO_MAX_EDGE = 2560;
+// The window picker's snapshots: enough to recognise a window on a phone card.
+const WINDOW_THUMB_WIDTH = 400;
+// While Chromium streams one window itself, a tiny capture now and then
+// still notices it moving, resizing or closing.
+const WINDOW_PROBE_WIDTH = 32;
 const VIDEO_MAX_BITRATE = 12_000_000;
 // Where the bandwidth estimate starts and bottoms out. WebRTC's default
 // start (~300 kbit/s) was tuned for a webcam; a 1080p desktop needs a few
@@ -165,6 +179,24 @@ async function displaySource(display: ReturnType<typeof displayInfo>): Promise<R
     }
 }
 
+/** The desktopCapturer source for one window (same Screen Recording rule as displaySource). */
+async function windowSource(windowId: number, size: { width: number; height: number; scale: number }): Promise<RtcDisplaySource | undefined> {
+    if (process.platform !== 'darwin') return undefined;
+    if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
+    try {
+        const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
+        const match = sources.find(s => s.id.startsWith(`window:${windowId}:`));
+        if (!match) return undefined;
+        const edge = Math.min(VIDEO_MAX_EDGE, Math.round(Math.max(size.width, size.height) * (size.scale || 1)));
+        return { kind: 'display', id: match.id, maxWidth: edge, maxHeight: edge };
+    } catch (e) {
+        console.warn('[screen-live] window sources unavailable:', e instanceof Error ? e.message : e);
+        return undefined;
+    }
+}
+
+const isWindowClosed = (e: unknown) => /window_closed/.test(e instanceof Error ? e.message : String(e));
+
 export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions = {}): void {
     let closed = false;
     let seq = 0;
@@ -200,6 +232,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let displayId = options.displayId;
     let display = displayInfo(displayId);
     let displays: ScreenDisplay[] | undefined;
+    // One window instead of the whole display (macOS): the picture is that
+    // window alone and input fractions are of it. Where it sits and how big
+    // it is come back with every capture.
+    let windowId = process.platform === 'darwin' ? options.windowId : undefined;
+    let windowInfo: { app: string; title: string; bundleId?: string; width: number; height: number; displayId: number } | null = null;
+    let windowsListing = false;
+    // Behind the lock screen there are no windows to show: the display is.
+    const windowMode = () => windowId !== undefined && windowInfo !== null && !locked;
     // Linux has no helper: the desktop's own grabs and input stand in for it (screen-linux.ts).
     const linux = process.platform === 'linux';
     let linuxScreen: LinuxScreen | null = null;
@@ -226,18 +266,63 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
 
     const mode = () => (rtcConnected ? (rtcNative ? 'video' : 'video-jpeg') : 'jpeg');
     const sendStatus = (extra: Record<string, unknown> = {}) => {
+        const win = windowMode() ? windowInfo : null;
+        const shown = win ? displayInfo(win.displayId) : display;
         send({
             type: 'status',
             bound: helper,
-            displayId: display.id,
-            width: display.width,
-            height: display.height,
-            scale: display.scale,
+            displayId: shown.id,
+            width: win ? win.width : display.width,
+            height: win ? win.height : display.height,
+            scale: shown.scale,
             mode: mode(),
             locked,
             ...(displays && displays.length > 0 ? { displays } : {}),
+            ...(!linux && process.platform === 'darwin' && helper ? { windows: true } : {}),
+            ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
             ...extra,
         });
+    };
+
+    /** Where the shown window is now; the phone hears when its size or title changes. */
+    const noteWindow = (w: { app: string; title: string; bundleId?: string; width: number; height: number; displayId: number }) => {
+        const next = { app: w.app, title: w.title, bundleId: w.bundleId, width: Math.round(w.width), height: Math.round(w.height), displayId: w.displayId };
+        const changed =
+            !windowInfo ||
+            windowInfo.width !== next.width ||
+            windowInfo.height !== next.height ||
+            windowInfo.title !== next.title ||
+            windowInfo.displayId !== next.displayId;
+        windowInfo = next;
+        if (changed) sendStatus();
+    };
+
+    /** The window is gone (closed, minimised, its app quit): back to the whole display. */
+    const windowGone = () => {
+        if (windowId === undefined) return;
+        console.log('[screen-live] window closed, showing the display');
+        windowId = undefined;
+        windowInfo = null;
+        if (rtc) stopRtc('closed');
+        sendStatus({ windowClosed: true });
+    };
+
+    const listWindows = async () => {
+        if (windowsListing) return;
+        if (linux || process.platform !== 'darwin' || !helper) {
+            send({ type: 'windows', windows: [], error: 'Choosing a window is only available on macOS' });
+            return;
+        }
+        windowsListing = true;
+        try {
+            const r = await computerUseManager.screenWindows({ icons: true, thumb_width: WINDOW_THUMB_WIDTH });
+            const windows = r.windows.map((w: ScreenWindowRow) => ({ ...w, width: Math.round(w.width), height: Math.round(w.height) }));
+            send({ type: 'windows', windows });
+        } catch (e) {
+            send({ type: 'windows', windows: [], error: e instanceof Error ? e.message : String(e) });
+        } finally {
+            windowsListing = false;
+        }
     };
 
     const announceViewport = (frame: IabFrame) => {
@@ -282,6 +367,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (closed || pumpBusy) return;
         if (rtcConnected && rtcNative) {
             // Chromium streams the display; wake up now and then in case the video path drops.
+            if (windowMode() && windowId !== undefined) {
+                pumpBusy = true;
+                try {
+                    const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: WINDOW_PROBE_WIDTH, quality: 0.3 });
+                    noteWindow(r.window);
+                } catch (e) {
+                    if (isWindowClosed(e)) windowGone();
+                } finally {
+                    pumpBusy = false;
+                }
+            }
             schedule(JPEG_INTERVAL_MS * 4);
             return;
         }
@@ -299,7 +395,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             const maxWidth = rtcConnected ? JPEG_RTC_MAX_WIDTH : JPEG_MAX_WIDTH;
             const quality = rtcConnected ? JPEG_RTC_QUALITY : JPEG_QUALITY;
             let frame: IabFrame;
-            if (linuxScreen) {
+            if (windowId !== undefined && !locked && !linuxScreen) {
+                const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: maxWidth, quality });
+                const buf = await fs.readFile(r.path);
+                frame = { data: buf.toString('base64'), width: r.width, height: r.height };
+                noteWindow(r.window);
+            } else if (linuxScreen) {
                 frame = await linuxScreen.shot({ maxWidth, quality, displayId });
             } else {
                 const r = await computerUseManager.shotDisplay({ out: tmpPath, max_width: maxWidth, quality, display_id: displayId });
@@ -309,9 +410,19 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             captureFailures = 0;
             onFrame(frame);
         } catch (e) {
+            if (isWindowClosed(e)) {
+                pumpBusy = false;
+                windowGone();
+                schedule(0);
+                return;
+            }
             captureFailures += 1;
             const message = e instanceof Error ? e.message : String(e);
-            if (captureFailures === 1) sendError(`Screen capture failed: ${message}`, true);
+            if (captureFailures === 1) {
+                // A window that never captured has sent no status yet.
+                if (windowId !== undefined && !windowInfo) sendStatus();
+                sendError(`Screen capture failed: ${message}`, true);
+            }
             pumpBusy = false;
             schedule(Math.min(5_000, 500 * captureFailures));
             return;
@@ -335,7 +446,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (linuxScreen) await linuxScreen.input(args);
                 else if (!linux) await computerUseManager.remoteInput(args);
             })
-            .catch(e => sendError(e instanceof Error ? e.message : String(e)));
+            .catch(e => {
+                if (isWindowClosed(e)) windowGone();
+                else sendError(e instanceof Error ? e.message : String(e));
+            });
     };
 
     // ---- clipboard ----
@@ -458,8 +572,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     const handleInput = (msg: Record<string, unknown>) => {
-        const display_id = displayId;
+        const win = windowMode() ? windowId : undefined;
+        const display_id = win !== undefined ? windowInfo?.displayId : displayId;
+        const window_id = win;
         switch (msg.type) {
+            case 'windows':
+                void listWindows();
+                break;
             case 'clipboard':
                 acceptClipboard(msg);
                 break;
@@ -467,17 +586,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 const action = String(msg.action || 'click');
                 if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
                 const button = msg.button === 'right' || msg.button === 'middle' ? msg.button : 'left';
-                remote({ kind: 'pointer', action: action as 'click', x: frac(msg.x), y: frac(msg.y), button, display_id });
+                remote({ kind: 'pointer', action: action as 'click', x: frac(msg.x), y: frac(msg.y), button, display_id, window_id });
                 break;
             }
             case 'scroll':
-                remote({ kind: 'scroll', x: frac(msg.x), y: frac(msg.y), dx: num(msg.dx), dy: num(msg.dy), display_id });
+                remote({ kind: 'scroll', x: frac(msg.x), y: frac(msg.y), dx: num(msg.dx), dy: num(msg.dy), display_id, window_id });
                 break;
             case 'text':
-                if (typeof msg.text === 'string' && msg.text) remote({ kind: 'text', text: msg.text, display_id });
+                if (typeof msg.text === 'string' && msg.text) remote({ kind: 'text', text: msg.text, display_id, window_id });
                 break;
             case 'key':
-                if (typeof msg.key === 'string' && msg.key) remote({ kind: 'key', key: msg.key, display_id });
+                if (typeof msg.key === 'string' && msg.key) remote({ kind: 'key', key: msg.key, display_id, window_id });
                 break;
             case 'unlock':
                 if (typeof msg.password === 'string' && msg.password) void unlock(msg.password);
@@ -555,7 +674,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             return;
         }
         // Behind the lock screen only the helper's capture sees anything.
-        const source = locked ? undefined : await displaySource(display);
+        const win = windowMode() ? windowInfo : null;
+        const source = locked
+            ? undefined
+            : win && windowId !== undefined
+              ? await windowSource(windowId, { ...win, scale: displayInfo(win.displayId).scale })
+              : await displaySource(display);
         if (closed || generation !== rtcGeneration) return;
         try {
             const session = await iabRtcBridge.createSession({
@@ -671,8 +795,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         displays = macDisplays();
         // A display the phone remembers but that has since been unplugged: the main one instead.
         if (displayId !== undefined && !displays.some(d => d.id === displayId)) displayId = undefined;
-        sendStatus();
-        schedule(0);
+        if (windowId !== undefined) {
+            // The first capture says where the window is; bring it forward so
+            // what the phone controls is what the Mac shows on top.
+            const wid = windowId;
+            void computerUseManager
+                .focusWindow(wid)
+                .catch(e => {
+                    if (isWindowClosed(e)) windowGone();
+                })
+                .finally(() => schedule(0));
+        } else {
+            sendStatus();
+            schedule(0);
+        }
     }
     watchClipboard();
     watchLock();

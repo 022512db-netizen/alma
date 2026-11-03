@@ -88,6 +88,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     var keysShown by remember { mutableStateOf<Boolean?>(null) }
     /** Tap the status pill: codec, frame rate and path instead of just the rate. */
     var linkDetail by remember { mutableStateOf(false) }
+    /** The sheet choosing the whole screen or one window. */
+    var picking by remember { mutableStateOf(false) }
     val showsKeys = keysShown ?: !landscape
     val dictating = live.dictation.state != Dictation.State.Idle
 
@@ -110,6 +112,12 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         if (DevFlags.dictationSample) {
             delay(2500)
             live.dictation.startSample()
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (DevFlags.screenWindows.isNotEmpty() && DevFlags.screenFull) {
+            delay(1500)
+            picking = true
         }
     }
     LaunchedEffect(Unit) {
@@ -175,7 +183,15 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
 
             Spacer(Modifier.weight(1f))
 
-            if (live.displays.size > 1) {
+            if (live.windowsSupported) {
+                ScreenTargetPill(
+                    live,
+                    modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass),
+                    height = 30.dp,
+                    onChrome = true,
+                    compact = !landscape,
+                ) { picking = true }
+            } else if (live.displays.size > 1) {
                 ScreenDisplayMenu(live, side = 30.dp, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
             }
 
@@ -228,6 +244,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             Box(Modifier.iosBottomSafeArea())
         }
     }
+    if (picking) ScreenTargetSheet(live) { picking = false }
 }
 
 /** Glass over the page's black backdrop: neutral (19,19,19) on iOS 26,

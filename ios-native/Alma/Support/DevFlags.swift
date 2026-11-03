@@ -46,6 +46,15 @@ enum DevFlags {
     nonisolated(unsafe) static let screenFakeFrame = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FAKE_FRAME"] == "1"
     /// Treat the Mac as sitting behind its lock screen (the unlock card).
     nonisolated(unsafe) static let screenLocked = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_LOCKED"] == "1"
+    /// A stand-in Mac that offers window targets, for screenshots without
+    /// one: "picker" (or "1") opens the window picker, "loading" leaves it
+    /// waiting, "empty" answers with no windows, "window" shows a window
+    /// already targeted, "closed" has that window close. Without a pairing
+    /// the Computer page opens on its own.
+    static let screenWindows: String = {
+        let v = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_WINDOWS"] ?? ""
+        return v == "1" ? "picker" : v
+    }()
     /// Float the Mac-screen thumbnail over the chat from the start.
     nonisolated(unsafe) static let screenPIP = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PIP"] == "1"
     /// Float the sidebar-browser thumbnail over the chat from the start.
@@ -88,6 +97,7 @@ enum DevFlags {
     static let autoSendText = ""
     static let screenFakeFrame = false
     static let screenLocked = false
+    static let screenWindows = ""
     static let screenPIP = false
     static let browserPIP = false
     static let screenFull = false

@@ -191,10 +191,36 @@ export type RemoteInputArgs =
           y: number;
           button?: 'left' | 'right' | 'middle';
           display_id?: number;
+          window_id?: number;
       }
-    | { kind: 'scroll'; x: number; y: number; dx: number; dy: number; display_id?: number }
+    | { kind: 'scroll'; x: number; y: number; dx: number; dy: number; display_id?: number; window_id?: number }
     | { kind: 'key'; key: string; display_id?: number }
     | { kind: 'text'; text: string; display_id?: number };
+
+export interface ScreenWindowRow {
+    id: number;
+    pid: number;
+    app: string;
+    bundleId?: string;
+    title: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    displayId: number;
+    focused?: boolean;
+    icon?: string;
+    thumb?: string;
+    thumbWidth?: number;
+    thumbHeight?: number;
+}
+
+export interface ShotWindowResult {
+    path: string;
+    width: number;
+    height: number;
+    window: { x: number; y: number; width: number; height: number; app: string; title: string; bundleId?: string; displayId: number };
+}
 
 type Cmd =
     | 'ping'
@@ -221,6 +247,9 @@ type Cmd =
     | 'shot_display'
     | 'remote_input'
     | 'session_state'
+    | 'screen_windows'
+    | 'shot_window'
+    | 'focus_window'
     | 'lock_screen'
     | 'unlock_screen'
     | 'lens'
@@ -435,6 +464,20 @@ class ComputerUseManager {
      */
     async remoteInput(args: RemoteInputArgs): Promise<{ ok: boolean; display: { id: number; width: number; height: number } }> {
         return this.call('remote_input', args) as Promise<{ ok: boolean; display: { id: number; width: number; height: number } }>;
+    }
+
+    /** Every ordinary on-screen window, front to back, for the phone's window picker. */
+    async screenWindows(args: { icons?: boolean; thumb_width?: number } = {}): Promise<{ windows: ScreenWindowRow[] }> {
+        return this.call('screen_windows', args, 8000) as Promise<{ windows: ScreenWindowRow[] }>;
+    }
+
+    /** One window alone as a JPEG, and where it sits now (remote control of a single window). */
+    async shotWindow(args: { out: string; window_id: number; max_width?: number; quality?: number }): Promise<ShotWindowResult> {
+        return this.call('shot_window', args, SHOT_TIMEOUT_MS) as Promise<ShotWindowResult>;
+    }
+
+    async focusWindow(windowId: number): Promise<{ ok: boolean }> {
+        return this.call('focus_window', { window_id: windowId }, 5000) as Promise<{ ok: boolean }>;
     }
 
     /** Whether the Mac's session sits behind the lock screen. */

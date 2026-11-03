@@ -12,6 +12,8 @@ struct RootView: View {
                 DevMessageSurfaces(screen: screen)
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "terminal" {
                 DevTerminalSurface()
+            } else if app.pairing == nil, DevFlags.screenWindows != "" {
+                DevComputerSurface()
             } else if app.pairing == nil {
                 PairingView()
             } else {
@@ -56,6 +58,21 @@ struct RootView: View {
 }
 
 #if DEBUG
+/// The Computer page against a stand-in Mac, no pairing
+/// (ALMA_DEV_SCREEN_WINDOWS): the window picker without a computer.
+private struct DevComputerSurface: View {
+    @Environment(AppModel.self) private var app
+    @State private var live: ScreenLiveModel?
+
+    var body: some View {
+        ZStack {
+            Theme.Surface.background.ignoresSafeArea()
+            if let live { ComputerSheet(live: live) {} }
+        }
+        .onAppear { if live == nil { live = ScreenLiveModel(app: app) } }
+    }
+}
+
 /// One terminal session against a stand-in server, no pairing:
 /// ALMA_DEV_SCREEN=terminal ALMA_DEV_TERMINAL_URL=http://127.0.0.1:PORT
 /// (the server's `/ws/terminal/dev`), plus ALMA_DEV_TERMINAL_TYPE to type.

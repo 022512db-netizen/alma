@@ -26,6 +26,7 @@ SOURCES=(
     "$SRC_DIR/EventDispatch.swift"
     "$SRC_DIR/RemoteControl.swift"
     "$SRC_DIR/LockScreen.swift"
+    "$SRC_DIR/RemoteWindows.swift"
     "$SRC_DIR/FocusStealth.swift"
     "$SRC_DIR/ActionCursor.swift"
     "$SRC_DIR/AppStateDiff.swift"

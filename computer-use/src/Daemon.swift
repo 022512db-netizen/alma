@@ -1186,7 +1186,17 @@ final class Daemon {
             // purpose — see RemoteControl.swift. Not an agent action, so
             // no lens priming and no forbidden-target gate.
             let kind = try requireStr(req, "kind")
-            let d = RemoteControl.display(req.args.int("display_id"))
+            var d = RemoteControl.display(req.args.int("display_id"))
+            // One window rather than the desktop: fractions are of the
+            // window, wherever it sits now.
+            var target: RemoteWindows.Info?
+            if let wid = req.args.int("window_id") {
+                guard let w = RemoteWindows.find(CGWindowID(wid)) else {
+                    throw CUError.internalError("window_closed: the window is no longer on screen")
+                }
+                target = w
+                d = RemoteControl.Display(id: RemoteWindows.displayID(for: w.bounds), bounds: w.bounds)
+            }
             switch kind {
             case "pointer":
                 guard let fx = req.args.double("x"), let fy = req.args.double("y") else {
@@ -1197,7 +1207,9 @@ final class Daemon {
                     throw CUError.invalidArg("unknown pointer action \"\(actionRaw)\"")
                 }
                 let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
-                try RemoteControl.pointer(action, at: RemoteControl.point(fx: fx, fy: fy, on: d), button: button)
+                let at = RemoteControl.point(fx: fx, fy: fy, on: d)
+                if let target, action != .move, action != .up { RemoteWindows.ensureFront(target, at: at) }
+                try RemoteControl.pointer(action, at: at, button: button)
             case "scroll":
                 guard let fx = req.args.double("x"), let fy = req.args.double("y") else {
                     throw CUError.invalidArg("remote_input scroll requires x and y (0…1 fractions)")
@@ -1207,13 +1219,66 @@ final class Daemon {
                     dx: req.args.double("dx") ?? 0, dy: req.args.double("dy") ?? 0
                 )
             case "key":
+                if let target { RemoteWindows.ensureFrontmostApp(target) }
                 try RemoteControl.key(try requireStr(req, "key"))
             case "text":
+                if let target { RemoteWindows.ensureFrontmostApp(target) }
                 try RemoteControl.text(try requireStr(req, "text"))
             default:
                 throw CUError.invalidArg("unknown remote_input kind \"\(kind)\"")
             }
             return ["ok": true, "display": ["id": Int(d.id), "width": Int(d.bounds.width), "height": Int(d.bounds.height)]]
+
+        case "screen_windows":
+            // The phone's window picker: every ordinary on-screen window,
+            // front to back, with its app's icon and a small snapshot.
+            let wantIcons = req.args.bool("icons") ?? true
+            let thumbWidth = req.args.int("thumb_width") ?? 0
+            var icons: [pid_t: String] = [:]
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            var seenFront = false
+            let list: [[String: Any?]] = RemoteWindows.list().prefix(40).map { w in
+                var row: [String: Any?] = [
+                    "id": Int(w.id), "pid": Int(w.pid), "app": w.app, "bundleId": w.bundleId, "title": w.title,
+                    "x": w.bounds.minX, "y": w.bounds.minY, "width": w.bounds.width, "height": w.bounds.height,
+                    "displayId": Int(RemoteWindows.displayID(for: w.bounds)),
+                ]
+                if w.pid == front, !seenFront { row["focused"] = true; seenFront = true }
+                if wantIcons {
+                    if icons[w.pid] == nil { icons[w.pid] = RemoteWindows.iconPNG(pid: w.pid) ?? "" }
+                    if let icon = icons[w.pid], !icon.isEmpty { row["icon"] = icon }
+                }
+                if thumbWidth > 0, let t = RemoteWindows.thumbnail(w.id, maxWidth: thumbWidth) {
+                    row["thumb"] = t.data
+                    row["thumbWidth"] = t.width
+                    row["thumbHeight"] = t.height
+                }
+                return row
+            }
+            return ["windows": list]
+
+        case "shot_window":
+            // One window for the phone's remote control (screen-live.ts).
+            let out = try requireStr(req, "out")
+            let wid = CGWindowID(try requireInt(req, "window_id"))
+            guard let w = RemoteWindows.find(wid) else {
+                throw CUError.internalError("window_closed: the window is no longer on screen")
+            }
+            let r = try RemoteWindows.capture(wid, outputPath: out, maxWidth: req.args.int("max_width"), quality: req.args.double("quality") ?? 0.6)
+            return [
+                "path": r.path, "width": r.width, "height": r.height,
+                "window": ["x": w.bounds.minX, "y": w.bounds.minY, "width": w.bounds.width, "height": w.bounds.height,
+                           "app": w.app, "title": w.title, "bundleId": w.bundleId as Any?,
+                           "displayId": Int(RemoteWindows.displayID(for: w.bounds))] as [String: Any?],
+            ]
+
+        case "focus_window":
+            let wid = CGWindowID(try requireInt(req, "window_id"))
+            guard let w = RemoteWindows.find(wid) else {
+                throw CUError.internalError("window_closed: the window is no longer on screen")
+            }
+            RemoteWindows.bringForward(w)
+            return ["ok": true]
 
         case "session_state":
             // `wake` lights a sleeping display first, so a phone that just
@@ -1699,6 +1764,11 @@ final class Daemon {
 
     private func requireStr(_ req: Request, _ key: String) throws -> String {
         guard let v = req.args.str(key), !v.isEmpty else { throw CUError.invalidArg("missing \"\(key)\"") }
+        return v
+    }
+
+    private func requireInt(_ req: Request, _ key: String) throws -> Int {
+        guard let v = req.args.int(key) else { throw CUError.invalidArg("missing \"\(key)\"") }
         return v
     }
 

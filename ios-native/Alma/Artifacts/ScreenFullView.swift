@@ -20,6 +20,8 @@ struct ScreenFullView: View {
     @State private var keysShown: Bool?
     /// Tap the status pill: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
+    /// The desktop-or-window picker is up.
+    @State private var pickingTarget = false
 
     private var landscape: Bool { vertical == .compact }
     private var showsKeys: Bool { keysShown ?? !landscape }
@@ -50,6 +52,9 @@ struct ScreenFullView: View {
             }
         }
         .animation(Motion.snappy, value: live.dictation.state != .idle)
+        .sheet(isPresented: $pickingTarget) {
+            ScreenTargetPicker(live: live)
+        }
         .statusBarHidden(landscape)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -134,6 +139,7 @@ struct ScreenFullView: View {
                     .lineLimit(1)
                     .contentTransition(.opacity)
                     .animation(Motion.snappy, value: live.clipboardNotice)
+                    .animation(Motion.snappy, value: live.windowClosedNotice)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         guard live.link != nil else { return }
@@ -156,7 +162,9 @@ struct ScreenFullView: View {
 
             Spacer(minLength: 0)
 
-            if live.displays.count > 1 {
+            if live.windowsSupported {
+                ScreenTargetButton(live: live, floating: true) { pickingTarget = true }
+            } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live, side: 30)
                     .floatingChrome(Circle())
             }
@@ -199,6 +207,7 @@ struct ScreenFullView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? "Connecting…" }
         guard live.bound else { return live.lastError ?? "No display" }
+        if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return "Copied from the computer" }
         return live.pictureStatus(detail: linkDetail)
     }

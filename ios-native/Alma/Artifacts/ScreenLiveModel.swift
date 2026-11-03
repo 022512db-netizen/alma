@@ -36,6 +36,85 @@ struct ScreenDisplayChoice: Identifiable, Equatable {
     }
 }
 
+/// The window the picture is, as the Mac's `status` names it.
+struct ScreenWindowInfo: Equatable {
+    let id: Int
+    let app: String
+    let title: String
+    let bundleId: String?
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.int else { return nil }
+        self.id = id
+        app = json["app"]?.string ?? ""
+        title = json["title"]?.string ?? ""
+        bundleId = json["bundleId"]?.string
+    }
+
+    /// What to call it: the title, or the app's name for a window without one.
+    var name: String { title.isEmpty ? app : title }
+}
+
+/// One of the Mac's windows for the picker, front to back, with the app's
+/// icon and a small snapshot of the window (decoded off the main thread).
+struct ScreenWindowChoice: Identifiable, Equatable, Sendable {
+    let id: Int
+    let pid: Int
+    let app: String
+    let bundleId: String?
+    let title: String
+    let width: Int
+    let height: Int
+    let displayId: Int?
+    let focused: Bool
+    let icon: UIImage?
+    let thumb: UIImage?
+
+    /// Parses and decodes: call it away from the main actor.
+    nonisolated init?(decoding json: JSONValue) {
+        guard let id = json["id"]?.int else { return nil }
+        self.id = id
+        pid = json["pid"]?.int ?? 0
+        let app = json["app"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
+        self.app = app.isEmpty ? "Window" : app
+        bundleId = json["bundleId"]?.string
+        title = json["title"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
+        width = json["width"]?.int ?? 0
+        height = json["height"]?.int ?? 0
+        displayId = json["displayId"]?.int
+        focused = json["focused"]?.bool ?? false
+        icon = Self.image(json["icon"]?.string)
+        thumb = Self.image(json["thumb"]?.string)
+    }
+
+    init(id: Int, app: String, title: String, width: Int, height: Int, focused: Bool = false, icon: UIImage?, thumb: UIImage?) {
+        self.id = id
+        pid = 0
+        self.app = app
+        bundleId = nil
+        self.title = title
+        self.width = width
+        self.height = height
+        displayId = nil
+        self.focused = focused
+        self.icon = icon
+        self.thumb = thumb
+    }
+
+    private nonisolated static func image(_ b64: String?) -> UIImage? {
+        guard let b64, !b64.isEmpty, let data = Data(base64Encoded: b64), let img = UIImage(data: data) else { return nil }
+        return img.preparingForDisplay() ?? img
+    }
+
+    /// What to call it: the title, or the app's name for a window without one.
+    var name: String { title.isEmpty ? app : title }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.id == b.id && a.app == b.app && a.title == b.title && a.width == b.width && a.height == b.height
+            && a.focused == b.focused && a.icon === b.icon && a.thumb === b.thumb
+    }
+}
+
 @MainActor @Observable
 final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
@@ -50,6 +129,31 @@ final class ScreenLiveModel: Identifiable {
     private(set) var displays: [ScreenDisplayChoice] = []
     /// The monitor the phone asked for; nil follows the computer's own pick.
     @ObservationIgnored private var chosenDisplayId: Int?
+
+    // Window targets: the phone may watch and drive one app's window
+    // instead of the whole desktop (`?window=` on the socket). Input
+    // fractions are then fractions of the window, so nothing else changes.
+
+    /// The Mac can stream a single window (older desktops can't: no picker).
+    private(set) var windowsSupported = false
+    /// The window the phone asked for; nil is the whole desktop. Kept while
+    /// the Mac is locked (its status names no window then) and dropped only
+    /// when the Mac says the window closed.
+    private(set) var windowTarget: Int?
+    /// The window the picture is right now, as the Mac reports it.
+    private(set) var currentWindow: ScreenWindowInfo?
+    /// The Mac's windows for the picker, front to back.
+    private(set) var windowChoices: [ScreenWindowChoice] = []
+    private(set) var windowsLoading = false
+    private(set) var windowsError: String?
+    /// True for a moment after the chosen window went away on the Mac.
+    private(set) var windowClosedNotice = false
+    /// The desktop's own size, remembered while a window fills the picture.
+    private(set) var desktopSize: CGSize = .zero
+    /// App icons seen in the window list, so the target button keeps one.
+    @ObservationIgnored private var appIcons: [String: UIImage] = [:]
+    @ObservationIgnored private var windowsTimeout: Task<Void, Never>?
+    @ObservationIgnored private var windowNoticeTask: Task<Void, Never>?
     /// "jpeg", "video" (Chromium screen capture) or "video-jpeg" (video
     /// painted from the helper's screenshots).
     private(set) var mode = "jpeg"
@@ -135,6 +239,113 @@ final class ScreenLiveModel: Identifiable {
         reconnect()
     }
 
+    /// Watch and drive one window: the socket reopens on it.
+    func choose(window choice: ScreenWindowChoice) {
+        guard choice.id != windowTarget else { return }
+        windowTarget = choice.id
+        if let icon = choice.icon { appIcons[choice.bundleId ?? choice.app] = icon }
+        currentWindow = nil
+        displaySize = choice.width > 0 && choice.height > 0
+            ? CGSize(width: choice.width, height: choice.height) : .zero
+        reconnect()
+    }
+
+    /// Back to a whole display (this one, or the one shown now).
+    func chooseDesktop(display id: Int? = nil) {
+        guard windowTarget != nil || (id != nil && id != displayId) else { return }
+        windowTarget = nil
+        currentWindow = nil
+        if let id, id != displayId {
+            chosenDisplayId = id
+            displayId = id
+            displaySize = .zero
+        } else {
+            displaySize = desktopSize
+        }
+        reconnect()
+    }
+
+    /// The app icon for a window the picture may show (from the last list).
+    func icon(forWindow id: Int) -> UIImage? {
+        if let choice = windowChoices.first(where: { $0.id == id }), let icon = choice.icon { return icon }
+        guard let w = currentWindow, w.id == id else { return nil }
+        return appIcons[w.bundleId ?? w.app]
+    }
+
+    /// The window being shown or asked for, by app and title.
+    var targetWindowName: (app: String, title: String)? {
+        guard let id = windowTarget else { return nil }
+        if let w = currentWindow, w.id == id { return (w.app, w.title) }
+        if let c = windowChoices.first(where: { $0.id == id }) { return (c.app, c.title) }
+        return ("Window", "")
+    }
+
+    /// Ask the Mac for its windows; the answer arrives as `windows`.
+    func requestWindows() {
+        guard windowsSupported else { return }
+        #if DEBUG
+        if DevFlags.screenWindows != "" { debugDeliverWindows(); return }
+        #endif
+        guard socket != nil, connected else {
+            windowsError = String(localized: "Not connected to the computer.")
+            return
+        }
+        windowsLoading = true
+        windowsError = nil
+        sendOnSocket(["type": "windows"])
+        windowsTimeout?.cancel()
+        windowsTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard let self, !Task.isCancelled, windowsLoading else { return }
+            windowsLoading = false
+            if windowChoices.isEmpty { windowsError = String(localized: "The computer didn't answer.") }
+        }
+    }
+
+    /// Pull to refresh: ask, and wait for the answer (or give up).
+    func refreshWindows() async {
+        requestWindows()
+        for _ in 0..<90 where windowsLoading {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func receiveWindows(_ json: JSONValue) {
+        let list = json["windows"]?.array ?? []
+        let error = json["error"]?.string
+        Task { @MainActor [weak self] in
+            let choices = await Task.detached(priority: .userInitiated) {
+                list.compactMap(ScreenWindowChoice.init(decoding:))
+            }.value
+            guard let self else { return }
+            windowsTimeout?.cancel()
+            windowChoices = choices
+            for c in choices { if let icon = c.icon { appIcons[c.bundleId ?? c.app] = icon } }
+            windowsError = choices.isEmpty ? error : nil
+            windowsLoading = false
+        }
+    }
+
+    private func noteWindowClosed() {
+        windowTarget = nil
+        currentWindow = nil
+        windowClosedNotice = true
+        Haptics.notify(.warning)
+        windowNoticeTask?.cancel()
+        windowNoticeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(2800))
+            guard !Task.isCancelled else { return }
+            self?.windowClosedNotice = false
+        }
+    }
+
+    private var socketPath: String {
+        var query: [String] = []
+        if let id = chosenDisplayId { query.append("display=\(id)") }
+        if let id = windowTarget { query.append("window=\(id)") }
+        return query.isEmpty ? "/ws/screen" : "/ws/screen?" + query.joined(separator: "&")
+    }
+
     private func connect() {
         guard socketLoop == nil, let backend = app.api?.backend else { return }
         lastError = nil
@@ -143,7 +354,7 @@ final class ScreenLiveModel: Identifiable {
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
-                    let s = try await backend.socket(path: chosenDisplayId.map { "/ws/screen?display=\($0)" } ?? "/ws/screen")
+                    let s = try await backend.socket(path: socketPath)
                     socket = s
                     connected = true
                     lastError = nil
@@ -206,6 +417,100 @@ final class ScreenLiveModel: Identifiable {
     #if DEBUG
     /// Feed a message as if the Mac had sent it (screenshot runs).
     func debugReceive(_ json: JSONValue) { handle(json) }
+
+    /// A stand-in Mac that offers window targets (ALMA_DEV_SCREEN_WINDOWS):
+    /// connected, bound, two displays, and a drawn desktop behind.
+    func debugSeedWindows(targeting: Bool) {
+        connected = true
+        var status: JSONValue = [
+            "type": "status", "bound": true, "width": 1512, "height": 982, "displayId": 1,
+            "windows": true, "mode": "jpeg",
+            "displays": [
+                ["id": 1, "name": "Built-in Retina Display", "width": 1512, "height": 982, "primary": true],
+                ["id": 2, "name": "Studio Display", "width": 2560, "height": 1440],
+            ],
+        ]
+        handle(status)
+        seedFakeFrame()
+        guard targeting, let first = Self.debugWindows().first else { return }
+        windowChoices = Self.debugWindows()
+        windowTarget = first.id
+        status = [
+            "type": "status", "bound": true, "width": .number(Double(first.width)), "height": .number(Double(first.height)),
+            "displayId": 1, "windows": true, "mode": "jpeg",
+            "window": ["id": .number(Double(first.id)), "app": .string(first.app), "title": .string(first.title)],
+        ]
+        handle(status)
+    }
+
+    /// The fake list, after a beat (or never, for a loading screenshot).
+    private func debugDeliverWindows() {
+        if windowChoices.isEmpty { windowsLoading = true }
+        windowsError = nil
+        guard DevFlags.screenWindows != "loading" else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard let self else { return }
+            if DevFlags.screenWindows == "empty" {
+                windowChoices = []
+            } else {
+                windowChoices = Self.debugWindows()
+            }
+            windowsLoading = false
+        }
+    }
+
+    private static func debugWindows() -> [ScreenWindowChoice] {
+        let apps: [(String, String, Int, Int, UInt32, String)] = [
+            ("Safari", "Apple Developer Documentation", 1280, 820, 0x2f80ed, "safari"),
+            ("Xcode", "Alma — ScreenLiveView.swift", 1440, 900, 0x1c7cf4, "hammer.fill"),
+            ("Terminal", "", 760, 480, 0x2b2b2b, "apple.terminal"),
+            ("Notes", "Release checklist", 900, 640, 0xf5c242, "note.text"),
+            ("Messages", "Mia", 820, 620, 0x34c759, "message.fill"),
+            ("Finder", "Downloads", 980, 600, 0x4aa3f0, "folder.fill"),
+        ]
+        return apps.enumerated().map { i, a in
+            ScreenWindowChoice(id: 4100 + i, app: a.0, title: a.1, width: a.2, height: a.3, focused: i == 0,
+                               icon: debugIcon(a.4, symbol: a.5), thumb: debugThumb(a.4, width: a.2, height: a.3, dark: a.0 == "Terminal" || a.0 == "Xcode"))
+        }
+    }
+
+    private static func debugIcon(_ hex: UInt32, symbol: String) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { _ in
+            let rect = CGRect(x: 4, y: 4, width: 56, height: 56)
+            UIColor(hex: hex).setFill()
+            UIBezierPath(roundedRect: rect, cornerRadius: 13).fill()
+            let config = UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+            if let glyph = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                glyph.draw(in: CGRect(x: 32 - glyph.size.width / 2, y: 32 - glyph.size.height / 2, width: glyph.size.width, height: glyph.size.height))
+            }
+        }
+    }
+
+    private static func debugThumb(_ hex: UInt32, width: Int, height: Int, dark: Bool) -> UIImage {
+        let w: CGFloat = 400, h = w * CGFloat(height) / CGFloat(width)
+        return UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { ctx in
+            (dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.98, alpha: 1)).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            (dark ? UIColor(white: 0.2, alpha: 1) : UIColor(white: 0.92, alpha: 1)).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: 22))
+            for (i, c) in [UIColor.systemRed, .systemYellow, .systemGreen].enumerated() {
+                c.setFill()
+                UIBezierPath(ovalIn: CGRect(x: 8 + CGFloat(i) * 12, y: 7, width: 8, height: 8)).fill()
+            }
+            UIColor(hex: hex).withAlphaComponent(0.85).setFill()
+            ctx.fill(CGRect(x: 0, y: 22, width: w * 0.24, height: h - 22))
+            (dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.09)).setFill()
+            var y: CGFloat = 40
+            var i = 0
+            while y < h - 14 {
+                let lw = (w * 0.66) * [0.9, 0.7, 0.82, 0.5, 0.76][i % 5]
+                UIBezierPath(roundedRect: CGRect(x: w * 0.29, y: y, width: lw, height: 7), cornerRadius: 3.5).fill()
+                y += 16
+                i += 1
+            }
+        }
+    }
     #endif
 
     private func handle(_ json: JSONValue) {
@@ -221,6 +526,17 @@ final class ScreenLiveModel: Identifiable {
             }
             if let m = json["mode"]?.string { mode = m }
             setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
+            windowsSupported = json["windows"]?.bool ?? false
+            if let w = json["window"].flatMap(ScreenWindowInfo.init) {
+                currentWindow = w
+            } else if json["windowClosed"]?.bool == true {
+                noteWindowClosed()
+            } else if !locked {
+                // Locked, the picture is the lock screen and the window
+                // comes back after unlocking: keep the choice until then.
+                currentWindow = nil
+            }
+            if currentWindow == nil, !locked, bound, displaySize != .zero { desktopSize = displaySize }
             // A clean status clears a complaint from before, such as the
             // ask to approve sharing, so it isn't shown as a failure later.
             lastError = json["error"]?.string ?? (bound ? nil : lastError)
@@ -246,6 +562,8 @@ final class ScreenLiveModel: Identifiable {
         case "rtc_stats":
             guard rtc != nil else { return }
             link = ScreenLinkStats(json)
+        case "windows":
+            receiveWindows(json)
         case "unlock_result":
             finishUnlock(json)
         case "error":

@@ -126,7 +126,7 @@ enum Capture {
         return Result(path: outputPath, width: scaled.width, height: scaled.height)
     }
 
-    private static func resizeCGImage(_ image: CGImage, to size: CGSize) -> CGImage? {
+    static func resizeCGImage(_ image: CGImage, to size: CGSize) -> CGImage? {
         let width = Int(size.width)
         let height = Int(size.height)
         let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
@@ -263,7 +263,7 @@ enum Capture {
         throw CUError.internalError("SCScreenshotManager requires macOS 14+. Please update macOS.")
     }
 
-    private static func writeJPEG(_ image: CGImage, to path: String, quality: Double = 0.85) throws {
+    static func writeJPEG(_ image: CGImage, to path: String, quality: Double = 0.85) throws {
         let url = URL(fileURLWithPath: path)
         // Ensure the parent directory exists.
         try? FileManager.default.createDirectory(

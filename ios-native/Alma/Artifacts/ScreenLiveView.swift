@@ -17,6 +17,8 @@ struct ScreenLiveView: View {
     @State private var fullScreen = false
     /// Tap the status line: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
+    /// The desktop-or-window picker is up.
+    @State private var pickingTarget = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,9 +42,25 @@ struct ScreenLiveView: View {
         .fullScreenCover(isPresented: $fullScreen) {
             ScreenFullView(live: live) { fullScreen = false }
         }
+        .sheet(isPresented: $pickingTarget) {
+            ScreenTargetPicker(live: live)
+        }
         .onAppear {
             live.retain()
             #if DEBUG
+            if DevFlags.screenWindows != "" {
+                let mode = DevFlags.screenWindows
+                live.debugSeedWindows(targeting: mode == "window" || mode == "closed")
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(900))
+                    if mode == "closed" {
+                        live.debugReceive(["type": "status", "bound": true, "width": 1512, "height": 982,
+                                           "windows": true, "windowClosed": true])
+                    } else if mode != "window" {
+                        pickingTarget = true
+                    }
+                }
+            }
             if DevFlags.dictationSample, !DevFlags.screenFull {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(2500))
@@ -69,10 +87,11 @@ struct ScreenLiveView: View {
                 .frame(width: 6, height: 6)
             Text(statusText)
                 .font(.footnote)
-                .foregroundStyle(live.clipboardNotice ? Theme.Text.primary : Theme.Text.secondary)
+                .foregroundStyle(live.clipboardNotice || live.windowClosedNotice ? Theme.Text.primary : Theme.Text.secondary)
                 .lineLimit(1)
                 .contentTransition(.opacity)
                 .animation(Motion.snappy, value: live.clipboardNotice)
+                .animation(Motion.snappy, value: live.windowClosedNotice)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     guard live.link != nil else { return }
@@ -81,7 +100,9 @@ struct ScreenLiveView: View {
                 }
                 .accessibilityAddTraits(live.link != nil ? .isButton : [])
             Spacer(minLength: 0)
-            if live.displays.count > 1 {
+            if live.windowsSupported {
+                ScreenTargetButton(live: live) { pickingTarget = true }
+            } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live)
             }
             if live.bound, !live.locked {
@@ -120,6 +141,7 @@ struct ScreenLiveView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? "Connecting…" }
         guard live.bound else { return live.lastError ?? "No display" }
+        if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return "Copied from the computer" }
         return live.pictureStatus(detail: linkDetail)
     }

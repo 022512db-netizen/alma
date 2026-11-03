@@ -16128,9 +16128,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // Electron display ids; on Wayland they are small output numbers, 0 included.
                 const displayParam = url.searchParams.get('display');
                 const display = displayParam ? Number(displayParam) : NaN;
+                // One window (CGWindowID) instead of the whole display: the phone's window picker.
+                const windowParam = url.searchParams.get('window');
+                const windowId = windowParam ? Number(windowParam) : NaN;
                 attachScreenLiveSocket(ws, {
                     iceServers: () => this.fetchTurnIceServers(),
                     displayId: Number.isSafeInteger(display) && display >= 0 ? display : undefined,
+                    windowId: Number.isSafeInteger(windowId) && windowId > 0 ? windowId : undefined,
                 });
             } else if (path.startsWith('/ws/simulator/')) {
                 // Live view + remote control of an iOS Simulator or Android emulator on this computer (the phone's Simulator screen).

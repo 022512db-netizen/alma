@@ -223,6 +223,11 @@ internal object SymIcons {
     val AtSign: ImageVector by lazy { icon("at-sign") { s("M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12ZM16 8L16 13A3 3 0 0 0 22 13L22 12A10 10 0 1 0 18 20") } }
     /** `display.2`: a second monitor behind the first. */
     val Monitors: ImageVector by lazy { icon("monitors") { s("M4 8L15 8A2 2 0 0 1 17 10L17 16A2 2 0 0 1 15 18L4 18A2 2 0 0 1 2 16L2 10A2 2 0 0 1 4 8ZM9.5 18L9.5 21M6.5 21L12.5 21M7 8L7 5A2 2 0 0 1 9 3L20 3A2 2 0 0 1 22 5L22 11A2 2 0 0 1 20 13L17 13") } }
+    /** SF `macwindow`: a window with its title bar and three traffic lights. */
+    val MacWindow: ImageVector by lazy { icon("macwindow") {
+        s("M5 4L19 4A2.5 2.5 0 0 1 21.5 6.5L21.5 17.5A2.5 2.5 0 0 1 19 20L5 20A2.5 2.5 0 0 1 2.5 17.5L2.5 6.5A2.5 2.5 0 0 1 5 4ZM2.5 8.6L21.5 8.6")
+        f("M4.6 6.3A0.75 0.75 0 1 0 6.1 6.3A0.75 0.75 0 1 0 4.6 6.3ZM7.1 6.3A0.75 0.75 0 1 0 8.6 6.3A0.75 0.75 0 1 0 7.1 6.3ZM9.6 6.3A0.75 0.75 0 1 0 11.1 6.3A0.75 0.75 0 1 0 9.6 6.3Z")
+    } }
     val Monitor: ImageVector by lazy { icon("monitor") { s("M4 3L20 3A2 2 0 0 1 22 5L22 15A2 2 0 0 1 20 17L4 17A2 2 0 0 1 2 15L2 5A2 2 0 0 1 4 3ZM8 21L16 21M12 17L12 21") } }
     /**
      * SF `display` on iOS 26, traced from the toolbar render: a 25.3x17.6pt

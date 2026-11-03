@@ -6,6 +6,10 @@
 // up. Positions on the wire are fractions (0…1) of the display, so a
 // phone never needs to know the Mac's point size or scale.
 //
+// The picture is the whole display or, on a Mac that offers it, one app's
+// window (`?window=` on the socket): then the fractions are of that window,
+// and the status's size is the window's.
+//
 // The model is shared by the Screen tab and the floating thumbnail over
 // the chat, which may both be up at once: it stays connected while
 // anyone holds it (`retain`/`release`) and goes away after the last.
@@ -96,6 +100,73 @@ data class ScreenDisplayChoice(
     }
 }
 
+/** The window the picture shows, as the status names it. */
+data class ScreenWindowTarget(
+    val id: Long,
+    val app: String,
+    val title: String,
+    val bundleId: String?,
+) {
+    /** What to call it: the title, or the app's name for a window without one. */
+    val label: String get() = title.ifEmpty { app }
+
+    companion object {
+        fun from(json: JsonValue): ScreenWindowTarget? {
+            val id = json["id"]?.long ?: return null
+            val app = json["app"]?.string?.trim().orEmpty()
+            return ScreenWindowTarget(id, app.ifEmpty { "Window" }, json["title"]?.string?.trim().orEmpty(), json["bundleId"]?.string)
+        }
+    }
+}
+
+/** One of the computer's windows for the picker, front to back, with its
+ *  app's icon and a snapshot (both decoded off the main thread). */
+data class ScreenWindowChoice(
+    val id: Long,
+    val pid: Int,
+    val app: String,
+    val bundleId: String?,
+    val title: String,
+    val width: Int,
+    val height: Int,
+    val displayId: Int?,
+    val focused: Boolean,
+    val icon: ImageBitmap?,
+    val thumb: ImageBitmap?,
+) {
+    val label: String get() = title.ifEmpty { app }
+    val target: ScreenWindowTarget get() = ScreenWindowTarget(id, app, title, bundleId)
+
+    companion object {
+        /** Parses and decodes: call off the main thread. */
+        fun decode(json: JsonValue): ScreenWindowChoice? {
+            val id = json["id"]?.long ?: return null
+            val app = json["app"]?.string?.trim().orEmpty()
+            return ScreenWindowChoice(
+                id = id,
+                pid = json["pid"]?.int ?: 0,
+                app = app.ifEmpty { "Window" },
+                bundleId = json["bundleId"]?.string,
+                title = json["title"]?.string?.trim().orEmpty(),
+                width = json["width"]?.int ?: 0,
+                height = json["height"]?.int ?: 0,
+                displayId = json["displayId"]?.int,
+                focused = json["focused"]?.bool ?: false,
+                icon = image(json["icon"]?.string),
+                thumb = image(json["thumb"]?.string),
+            )
+        }
+
+        private fun image(b64: String?): ImageBitmap? {
+            if (b64.isNullOrEmpty()) return null
+            return try {
+                val data = Base64.decode(b64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(data, 0, data.size)?.also { it.prepareToDraw() }?.asImageBitmap()
+            } catch (_: Throwable) { null }
+        }
+    }
+}
+
 class ScreenLiveModel(private val app: AppModel) {
     /** The last JPEG frame of the display (dropped once video draws). */
     var frame: ImageBitmap? by mutableStateOf(null)
@@ -111,6 +182,38 @@ class ScreenLiveModel(private val app: AppModel) {
         private set
     /** The monitor the phone asked for; null follows the computer's own pick. */
     private var chosenDisplayId: Int? = null
+    /** The window the phone asked for; null is the whole display. Kept
+     *  across reconnects and the lock screen (which hides the window), and
+     *  dropped when the Mac says it closed. */
+    private var chosenWindowId: Long? = null
+    /** The Mac can show a single window rather than the whole display (an
+     *  older desktop can't: no picker then). */
+    var windowsSupported by mutableStateOf(DevFlags.screenWindows.isNotEmpty())
+        private set
+    /** The window the picture shows, or the one chosen while the lock
+     *  screen hides it; null for the whole display. */
+    var window: ScreenWindowTarget? by mutableStateOf(null)
+        private set
+    /** The computer's windows, as last listed for the picker. */
+    var windowChoices: List<ScreenWindowChoice> by mutableStateOf(emptyList())
+        private set
+    /** A list was asked for and hasn't come yet. */
+    var windowsLoading by mutableStateOf(false)
+        private set
+    /** At least one list arrived (an empty one means no windows, not "not yet"). */
+    var windowsLoaded by mutableStateOf(false)
+        private set
+    var windowsError: String? by mutableStateOf(null)
+        private set
+    private var windowsRequest: Job? = null
+    /** App icons by app, so the status pill keeps the icon of a window
+     *  that has since left the list. */
+    private val appIcons = HashMap<String, ImageBitmap>()
+    /** True for a moment after the chosen window closed and the picture
+     *  went back to the whole display. */
+    var windowClosedNotice by mutableStateOf(false)
+        private set
+    private var windowClosedTask: Job? = null
     /** "jpeg", "video" (Chromium screen capture) or "video-jpeg" (video
      *  painted from the helper's screenshots). */
     var mode: String by mutableStateOf("jpeg")
@@ -197,11 +300,84 @@ class ScreenLiveModel(private val app: AppModel) {
 
     /** Show another of the computer's monitors: the socket reopens on it. */
     fun choose(display: Int) {
-        if (display == displayId) return
-        chosenDisplayId = display
-        displayId = display
+        if (display == displayId && window == null) return
+        chooseDesktop(display)
+    }
+
+    /** The whole of a display (null: the one the computer picks), leaving
+     *  any window. */
+    fun chooseDesktop(display: Int?) {
+        val target = display ?: displayId
+        if (window == null && chosenWindowId == null && target == displayId) return
+        chosenWindowId = null
+        window = null
+        if (display != null) {
+            chosenDisplayId = display
+            displayId = display
+        }
         displaySize = Size.Zero
         reconnect()
+    }
+
+    /** Only this window: the socket reopens on it, and touches land in it. */
+    fun choose(window: ScreenWindowChoice) {
+        if (window.id == this.window?.id) return
+        chosenWindowId = window.id
+        this.window = window.target
+        window.icon?.let { appIcons[iconKey(window.bundleId, window.app)] = it }
+        // Its display, so a window that closes falls back to the screen it was on.
+        window.displayId?.let { chosenDisplayId = it; displayId = it }
+        displaySize = Size.Zero
+        reconnect()
+    }
+
+    /** The app icon for the window the picture shows, if a list carried it. */
+    val windowIcon: ImageBitmap?
+        get() = window?.let { w -> windowChoices.firstOrNull { it.id == w.id }?.icon ?: appIcons[iconKey(w.bundleId, w.app)] }
+
+    private fun iconKey(bundleId: String?, app: String) = bundleId ?: app
+
+    /** Ask the computer for its windows (the picker opening, or a refresh). */
+    fun requestWindows() {
+        windowsError = null
+        windowsLoading = true
+        windowsRequest?.cancel()
+        if (DevFlags.screenWindows.isNotEmpty()) {
+            windowsRequest = app.scope.launch { fakeWindows() }
+            return
+        }
+        if (socket == null || !connected) {
+            windowsLoading = false
+            windowsError = lastError ?: "Not connected to the computer."
+            return
+        }
+        sendOnSocket(JsonValue.of("type" to "windows"))
+        // A desktop that never answers isn't left spinning.
+        windowsRequest = app.scope.launch {
+            delay(10_000)
+            if (!isActive || !windowsLoading) return@launch
+            windowsLoading = false
+            windowsError = "The computer didn't answer."
+        }
+    }
+
+    private fun receiveWindows(json: JsonValue) {
+        windowsRequest?.cancel()
+        windowsRequest = app.scope.launch {
+            val list = withContext(Dispatchers.Default) {
+                json["windows"]?.array.orEmpty().mapNotNull(ScreenWindowChoice::decode)
+            }
+            if (!isActive) return@launch
+            applyWindows(list, json["error"]?.string)
+        }
+    }
+
+    private fun applyWindows(list: List<ScreenWindowChoice>, error: String?) {
+        for (w in list) w.icon?.let { appIcons[iconKey(w.bundleId, w.app)] = it }
+        windowChoices = list
+        windowsError = error
+        windowsLoading = false
+        windowsLoaded = true
     }
 
     private fun connect() {
@@ -212,7 +388,7 @@ class ScreenLiveModel(private val app: AppModel) {
             var attempt = 0
             while (isActive) {
                 try {
-                    val s = backend.socket(chosenDisplayId?.let { "/ws/screen?display=$it" } ?: "/ws/screen")
+                    val s = backend.socket(socketPath())
                     socket = s
                     connected = true
                     lastError = null
@@ -239,6 +415,15 @@ class ScreenLiveModel(private val app: AppModel) {
         }
     }
 
+    /** `/ws/screen`, with the display and window the phone picked. */
+    private fun socketPath(): String {
+        val query = listOfNotNull(
+            chosenDisplayId?.let { "display=$it" },
+            chosenWindowId?.let { "window=$it" },
+        )
+        return if (query.isEmpty()) "/ws/screen" else "/ws/screen?" + query.joinToString("&")
+    }
+
     private fun disconnect() {
         socketLoop?.cancel()
         socketLoop = null
@@ -250,6 +435,8 @@ class ScreenLiveModel(private val app: AppModel) {
         bound = false
         frame = null
         locked = false
+        windowsRequest?.cancel()
+        windowsLoading = false
         unlockState = ScreenUnlockState.Idle
         autoUnlockTried = false
         dictation.cancel()
@@ -283,6 +470,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
                 json["mode"]?.string?.let { mode = it }
                 applyLocked((json["locked"]?.bool ?: false) || DevFlags.screenLocked)
+                applyWindowStatus(json)
                 // A clean status clears a complaint from before, such as the
                 // ask to approve sharing, so it isn't shown as a failure later.
                 lastError = json["error"]?.string ?: (if (bound) null else lastError)
@@ -316,6 +504,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 link = ScreenLinkStats.from(json)
             }
             "unlock_result" -> finishUnlock(json)
+            "windows" -> receiveWindows(json)
             "error" -> lastError = json["message"]?.string
             "clipboard" -> {
                 // Copied on the Mac while we watch: it is the phone's now too.
@@ -331,6 +520,52 @@ class ScreenLiveModel(private val app: AppModel) {
                 }
             }
         }
+    }
+
+    /** What a status says about the window: shown, closed, or (behind the
+     *  lock screen, or before the picture binds) not said at all. */
+    private fun applyWindowStatus(json: JsonValue) {
+        windowsSupported = (json["windows"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
+        if (json["windowClosed"]?.bool == true) {
+            val had = chosenWindowId != null || window != null
+            chosenWindowId = null
+            window = null
+            if (had) showWindowClosed()
+            return
+        }
+        val shown = json["window"]?.let(ScreenWindowTarget::from)
+        if (shown != null) {
+            window = shown
+            if (chosenWindowId == null) chosenWindowId = shown.id
+            return
+        }
+        // The lock screen hides the window, and it comes back once unlocked:
+        // hold on to it until then.
+        if (locked || !bound) return
+        if (!windowsSupported) chosenWindowId = null
+        // A Mac that never got (or no longer honours) the ask is showing
+        // the whole display.
+        if (chosenWindowId == null) window = null
+    }
+
+    private fun showWindowClosed() {
+        windowClosedNotice = true
+        windowClosedTask?.cancel()
+        windowClosedTask = app.scope.launch {
+            delay(2400)
+            if (!isActive) return@launch
+            windowClosedNotice = false
+        }
+    }
+
+    /** A made-up window list for screenshot runs (ALMA_DEV_SCREEN_WINDOWS):
+     *  "loading" stays on the placeholders, "empty" lists nothing. */
+    private suspend fun fakeWindows() {
+        val mode = DevFlags.screenWindows
+        if (mode == "loading") return
+        delay(900)
+        val list = if (mode == "empty") emptyList() else withContext(Dispatchers.Default) { ScreenFakeWindows.make() }
+        applyWindows(list, null)
     }
 
     // MARK: - WebRTC upgrade

@@ -81,6 +81,9 @@ object DevFlags {
     val screenFakeFrame: Boolean get() = on("ALMA_DEV_SCREEN_FAKE_FRAME")
     /** Treat the Mac as sitting behind its lock screen (the unlock card). */
     val screenLocked: Boolean get() = on("ALMA_DEV_SCREEN_LOCKED")
+    /** Offer the Screen page's window picker with a made-up window list and
+     *  open it: "1" (windows), "loading" (placeholders) or "empty". */
+    val screenWindows: String get() = env("ALMA_DEV_SCREEN_WINDOWS")?.takeIf { it != "0" } ?: ""
     /** Float the Mac-screen thumbnail over the chat from the start. */
     val screenPIP: Boolean get() = on("ALMA_DEV_SCREEN_PIP")
     /** Float the sidebar-browser thumbnail over the chat from the start. */

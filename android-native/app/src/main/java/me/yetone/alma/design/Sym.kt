@@ -134,6 +134,7 @@ fun symbol(name: String): ImageVector = when (name) {
     // Menus render SF symbols monochrome: no hierarchical screen fill.
     "display.menu" -> SymIcons.DisplayOutline
     "desktopcomputer" -> SymIcons.Monitor
+    "macwindow" -> SymIcons.MacWindow
     "mac" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill
     "lock" -> SymIcons.LockOpen

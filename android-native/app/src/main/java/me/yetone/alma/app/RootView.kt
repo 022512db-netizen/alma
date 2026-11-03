@@ -40,7 +40,7 @@ fun RootView(app: AppModel) {
             val pairing = app.pairing
             val dev = remember { devSurface() }
             if (dev != null) {
-                DevSurface(dev)
+                DevSurface(dev, app)
             } else if (pairing == null) {
                 PairingView(app)
             } else {

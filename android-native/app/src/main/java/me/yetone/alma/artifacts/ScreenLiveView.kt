@@ -128,6 +128,8 @@ fun ScreenLiveView(live: ScreenLiveModel) {
     var fullScreen by remember { mutableStateOf(false) }
     /** Tap the status line: codec, frame rate and path instead of just the rate. */
     var linkDetail by remember { mutableStateOf(false) }
+    /** The sheet choosing the whole screen or one window. */
+    var picking by remember { mutableStateOf(false) }
 
     DisposableEffect(live) {
         live.retain()
@@ -137,6 +139,12 @@ fun ScreenLiveView(live: ScreenLiveModel) {
         if (DevFlags.dictationSample && !DevFlags.screenFull) {
             delay(2500)
             live.dictation.startSample()
+        }
+    }
+    LaunchedEffect(live) {
+        if (DevFlags.screenWindows.isNotEmpty() && !DevFlags.screenFull) {
+            delay(1500)
+            picking = true
         }
     }
     LaunchedEffect(live) {
@@ -155,6 +163,7 @@ fun ScreenLiveView(live: ScreenLiveModel) {
             zoomed = zoom.scale > 1,
             onResetZoom = { zoom = PageZoom() },
             onFullScreen = { fullScreen = true },
+            onPickTarget = { picking = true },
         )
         Hairline(color = Theme.Surface.separator)
         Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped)) {
@@ -166,13 +175,22 @@ fun ScreenLiveView(live: ScreenLiveModel) {
     FullScreenCover(visible = fullScreen, onDismiss = { fullScreen = false }) {
         ScreenFullView(live) { fullScreen = false }
     }
+    if (picking) ScreenTargetSheet(live) { picking = false }
 }
 
-/** What the status line says: the link, its trouble, or the clipboard notice. */
-internal fun screenStatusText(live: ScreenLiveModel, linkDetail: Boolean, notice: Boolean): String {
+/** A moment's word that takes the status line: the chosen window closed,
+ *  or the computer's clipboard arrived. */
+internal fun screenNotice(live: ScreenLiveModel): String? = when {
+    live.windowClosedNotice -> "The window was closed"
+    live.clipboardNotice -> "Copied from the computer"
+    else -> null
+}
+
+/** What the status line says: the link, its trouble, or a notice. */
+internal fun screenStatusText(live: ScreenLiveModel, linkDetail: Boolean, notice: String?): String {
     if (!live.connected) return live.lastError ?: "Connecting…"
     if (!live.bound) return live.lastError ?: "No display"
-    if (notice) return "Copied from the computer"
+    if (notice != null) return notice
     return live.pictureStatus(linkDetail)
 }
 
@@ -184,6 +202,7 @@ private fun ScreenStatusLine(
     zoomed: Boolean,
     onResetZoom: () -> Unit,
     onFullScreen: () -> Unit,
+    onPickTarget: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(36.dp).background(Theme.Surface.background)
@@ -195,7 +214,10 @@ private fun ScreenStatusLine(
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             ScreenStatusText(live, linkDetail, onToggleDetail, primaryOnNotice = true)
         }
-        if (live.displays.size > 1) ScreenDisplayMenu(live)
+        // A desktop that can show one window gets the full picker; an older
+        // one only its monitors, when it has several.
+        if (live.windowsSupported) ScreenTargetPill(live, onClick = onPickTarget)
+        else if (live.displays.size > 1) ScreenDisplayMenu(live)
         if (live.bound && !live.locked) ScreenLockButton(live)
         if (zoomed) {
             Box(
@@ -223,11 +245,11 @@ private fun ScreenStatusLine(
  *  a tap shows the link's detail. */
 @Composable
 internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onToggleDetail: () -> Unit, primaryOnNotice: Boolean) {
-    Crossfade(targetState = live.clipboardNotice, animationSpec = Motion.snappy(), label = "status") { notice ->
+    Crossfade(targetState = screenNotice(live), animationSpec = Motion.snappy(), label = "status") { notice ->
         T(
             screenStatusText(live, linkDetail, notice),
             IosFont.footnote,
-            if (notice && primaryOnNotice) Theme.Text.primary else Theme.Text.secondary,
+            if (notice != null && primaryOnNotice) Theme.Text.primary else Theme.Text.secondary,
             modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = live.link != null) {
                 Haptics.selection()
                 onToggleDetail()
