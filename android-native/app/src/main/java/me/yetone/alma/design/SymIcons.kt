@@ -81,6 +81,14 @@ internal object SymIcons {
     val Plus: ImageVector by lazy { icon("plus") { s("M5 12L19 12M12 5L12 19") } }
     val SquarePlus: ImageVector by lazy { icon("square-plus") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM8 12L16 12M12 8L12 16") } }
     val Minus: ImageVector by lazy { icon("minus") { s("M5 12L19 12") } }
+    /** SF `timer`: a dial with its crown and one hand. */
+    val Timer: ImageVector by lazy { icon("timer") { s("M10 2L14 2M12 14L15 11M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z") } }
+    /** SF `waveform.path.ecg`: a heartbeat trace. */
+    val Ecg: ImageVector by lazy { icon("waveform.path.ecg") { s("M2 12L6 12L9 4L15 20L18 12L22 12") } }
+    /** SF `point.3.connected.trianglepath.dotted`: three nodes joined in a triangle. */
+    val Points3: ImageVector by lazy { icon("point.3.connected.trianglepath.dotted") { s("M12 4.5m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M4.8 18.5m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M19.2 18.5m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M10.6 7.6L10.1 8.6M8.7 11.3L8.2 12.3M6.8 15L6.3 16M13.4 7.6L13.9 8.6M15.3 11.3L15.8 12.3M17.2 15L17.7 16M8.2 18.5L9.2 18.5M11.5 18.5L12.5 18.5M14.8 18.5L15.8 18.5") } }
+    /** SF `stop.circle.fill`: a solid disc, a square cut out of it. */
+    val CircleStopFill: ImageVector by lazy { icon("stop.circle.fill") { f("M1.5 12A10.5 10.5 0 1 1 22.5 12A10.5 10.5 0 1 1 1.5 12ZM9.4 8.6L9.4 15.4L14.6 15.4Q15.4 15.4 15.4 14.6L15.4 9.4Q15.4 8.6 14.6 8.6Z") } }
     /** SF `bell`: a dome flaring to a flat rim, the clapper under it. */
     val Bell: ImageVector by lazy { icon("bell") { s("M12 3.3L12 4.9M5.0 17.3L19.0 17.3Q17.5 15.9 17.3 13.9L17.1 10.3A5.1 5.1 0 0 0 6.9 10.3L6.7 13.9Q6.5 15.9 5.0 17.3ZM9.8 19.7A2.25 2.25 0 0 0 14.2 19.7") } }
     /** SF `bell.slash`: the bell, struck through from its top left. */

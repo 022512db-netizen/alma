@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
 import me.yetone.alma.design.*
 import me.yetone.alma.chat.MessageContextMenu
 import me.yetone.alma.chat.MessageMenu
@@ -359,6 +361,7 @@ private fun NoticeView(item: HerdrChatItem, run: Int) {
         if (run > 1) CommandRerunLine(command, run, item.time) else CommandCard(command, item.time)
         return
     }
+    BackgroundEvent.parse(text)?.let { BackgroundEventCard(it, item.time, item.tool); return }
     // A capsule only suits one line: a wrapped notice in one turns into a
     // lozenge with a huge radius.
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -453,16 +456,207 @@ private fun CommandCard(command: SlashCommand, time: java.time.Instant?, initial
             }
         }
     }
+    val anchor = rememberContextMenuAnchor()
     card(
-        Modifier.longPressMenu { menu = true }
+        Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true }
             .clickable(remember { MutableInteractionSource() }, null, enabled = hasArgs) { open = !open },
     )
-    if (menu) {
-        MessageContextMenu(
-            listOf(MenuItem("Copy", "doc.on.doc") { copyToClipboard(context, command.text) }),
-            alignEnd = false,
-            onDismiss = { menu = false },
-        ) { card(Modifier) }
+    IosContextMenu(
+        menu, { menu = false },
+        listOf(MenuItem("Copy", "doc.on.doc") { copyToClipboard(context, command.text) }),
+        anchor, previewBackground = Color.Transparent, previewShape = shape,
+    ) { card(Modifier.fillMaxSize()) }
+}
+
+/** Claude Code's word that something it left running is done:
+ *  `Background command "Run the tests" completed (exit code 0)`. */
+private class BackgroundEvent(val source: Source, val title: String, val outcome: Outcome, val exitCode: Int?) {
+    enum class Source { Command, Monitor, Agent, Workflow, Task }
+    enum class Outcome { Done, Failed, Stopped, Ended }
+
+    val sourceName: String get() = when (source) {
+        Source.Command -> "Background command"
+        Source.Monitor -> "Monitor"
+        Source.Agent -> "Subagent"
+        Source.Workflow -> "Workflow"
+        Source.Task -> "Background task"
+    }
+
+    val symbol: String get() = when (source) {
+        Source.Command -> "terminal"
+        Source.Monitor -> "waveform.path.ecg"
+        Source.Agent -> "person.2"
+        Source.Workflow -> "point.3.connected.trianglepath.dotted"
+        Source.Task -> "gearshape.2"
+    }
+
+    companion object {
+        private val pattern = Regex("^(Background command|Monitor|Agent|Subagent|Workflow|Task|Background task)\\s+\"([\\s\\S]+)\"\\s+([^\"]+)$")
+        private val exit = Regex("exit code (-?\\d+)")
+
+        fun parse(text: String): BackgroundEvent? {
+            val m = pattern.find(text) ?: return null
+            val source = when (m.groupValues[1]) {
+                "Background command" -> Source.Command
+                "Monitor" -> Source.Monitor
+                "Agent", "Subagent" -> Source.Agent
+                "Workflow" -> Source.Workflow
+                else -> Source.Task
+            }
+            // Older desktops pass the summary on still XML-escaped.
+            val title = m.groupValues[2]
+                .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+                .trim()
+            val rest = m.groupValues[3].lowercase()
+            val code = exit.find(rest)?.groupValues?.get(1)?.toIntOrNull()
+            val outcome = when {
+                "fail" in rest || "error" in rest || (code ?: 0) != 0 -> Outcome.Failed
+                "stop" in rest || "kill" in rest || "cancel" in rest || "timed out" in rest -> Outcome.Stopped
+                "complete" in rest || "finish" in rest || "succeed" in rest -> Outcome.Done
+                else -> Outcome.Ended
+            }
+            return BackgroundEvent(source, title, outcome, code?.takeIf { it != 0 })
+        }
+    }
+}
+
+/** A background job's end, as a card of its own: what it was, and how it
+ *  went in a word and a colour, rather than the harness's sentence. */
+@Composable
+private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?, job: HerdrToolCall?) {
+    var open by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shape = RoundedCornerShape(16.dp)
+    val hasDetail = job != null && (job.string("command") != null || !job.result.isNullOrEmpty())
+    // Something to open to: the job's command and output, or a name two
+    // lines may cut short.
+    val long = hasDetail || event.title.length > 70 || '\n' in event.title
+    val (label, statusSymbol, tint) = when (event.outcome) {
+        BackgroundEvent.Outcome.Done -> Triple("Completed", "checkmark.circle.fill", Sys.green)
+        BackgroundEvent.Outcome.Failed -> Triple(event.exitCode?.let { "Failed · exit $it" } ?: "Failed", "xmark.circle.fill", Theme.Text.destructive)
+        BackgroundEvent.Outcome.Stopped -> Triple("Stopped", "stop.circle.fill", Theme.Text.secondary)
+        BackgroundEvent.Outcome.Ended -> Triple("Ended", "checkmark.circle", Theme.Text.secondary)
+    }
+    // From the call that started the job to its notice: "4m 32s".
+    val ran = job?.startedAt?.let { start ->
+        if (time == null || !time.isAfter(start)) null else {
+            // Two units at most, the last one rounded, as Duration's
+            // `.units(maximumUnitCount: 2)` does: 2h 8m 40s is "2h 9m".
+            val sec = (java.time.Duration.between(start, time).toMillis() + 500) / 1000
+            if (sec >= 3600) {
+                val m = (sec + 30) / 60
+                listOfNotNull("${m / 60}h", (m % 60).takeIf { it > 0 }?.let { "${it}m" }).joinToString(" ")
+            } else {
+                listOfNotNull((sec / 60).takeIf { it > 0 }?.let { "${it}m" }, (sec % 60).takeIf { it > 0 || sec == 0L }?.let { "${it}s" }).joinToString(" ")
+            }
+        }
+    }
+    val angle by animateFloatAsState(if (open) 180f else 0f, Motion.snappy(), label = "event-chevron")
+    val card: @Composable (Modifier) -> Unit = { m ->
+        Column(
+            m.fillMaxWidth()
+                .softShadow(shape, 0.14f, 6.dp, 3.dp)
+                .background(Theme.Surface.card, shape)
+                .border(0.5.dp, Color.White.copy(alpha = 0.07f), shape)
+                .padding(start = 12.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)
+                .animateContentSize(Motion.settleSize),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = long) { open = !open },
+                verticalAlignment = if (open) Alignment.Top else Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // The job's kind in a quiet tile; how it went rides on its
+                // corner, as a badge does on an app icon.
+                Box(Modifier.size(34.dp)) {
+                    Box(
+                        Modifier.fillMaxSize().background(Theme.Palette.background.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { Sym(event.symbol, sysFont(14, androidx.compose.ui.text.font.FontWeight.Medium), Theme.Text.secondary) }
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp)
+                            .background(Theme.Surface.card, CircleShape).padding(2.dp),
+                    ) {
+                        // SF's palette rendering: the mark white on the tinted disc.
+                        Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
+                            if (statusSymbol.endsWith(".fill")) Box(Modifier.size(9.dp).background(Color.White, CircleShape))
+                            Sym(statusSymbol, 13.dp, tint)
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    T(
+                        event.title, IosFont.subheadline.medium, Theme.Text.primary, Modifier.fillMaxWidth(),
+                        maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        T(label, IosFont.caption, if (event.outcome == BackgroundEvent.Outcome.Failed) tint else Theme.Text.secondary, maxLines = 1)
+                        T("·", IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                        T(event.sourceName, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                        // An icon says which a bare "4:32" is: how long the
+                        // job ran (timer) or when it ended (clock).
+                        val meta = ran?.let { "timer" to it } ?: time?.let { "clock" to it.shortTime() }
+                        meta?.let { (icon, text) ->
+                            T("·", IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Sym(icon, IosFont.caption2, Theme.Text.secondary)
+                                T(text, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                if (long) Sym(
+                    "chevron.down", IosFont.caption2.semibold, Theme.Text.secondary,
+                    Modifier.padding(top = if (open) 4.dp else 0.dp).rotate(angle),
+                )
+            }
+            if (open && job != null && hasDetail) {
+                if (job.string("command") == null && (job.string("prompt") != null || event.source == BackgroundEvent.Source.Agent)) {
+                    AgentJobDetail(job)
+                } else {
+                    ToolDetail(job)
+                }
+            }
+        }
+    }
+    val anchor = rememberContextMenuAnchor()
+    card(Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true })
+    IosContextMenu(
+        menu, { menu = false },
+        listOfNotNull(
+            MenuItem("Copy", "doc.on.doc") { copyToClipboard(context, event.title) },
+            job?.string("command")?.let { c -> MenuItem("Copy Command", "terminal") { copyToClipboard(context, c) } },
+            job?.result?.takeIf { it.isNotEmpty() }?.let { r -> MenuItem("Copy Output", "text.alignleft") { copyToClipboard(context, r) } },
+        ),
+        anchor, previewBackground = Color.Transparent, previewShape = shape,
+    ) { card(Modifier.fillMaxSize()) }
+}
+
+/** A subagent's card, opened: what it was asked, then its report as the
+ *  message it is — rendered Markdown, not JSON and a monospaced dump. */
+@Composable
+private fun AgentJobDetail(job: HerdrToolCall) {
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        job.string("prompt")?.takeIf { it.isNotEmpty() }?.let { prompt ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                T("Task", IosFont.caption.semibold, Theme.Text.secondary)
+                Row(Modifier.height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(3.dp).fillMaxHeight().background(Theme.Text.secondary.copy(alpha = 0.35f), CircleShape))
+                    T(
+                        prompt, IosFont.subheadline, Theme.Text.secondary, Modifier.padding(start = 7.dp).fillMaxWidth(),
+                        maxLines = 8, overflow = TextOverflow.Ellipsis, align = TextAlign.Start,
+                    )
+                }
+            }
+        }
+        job.result?.trim()?.takeIf { it.isNotEmpty() }?.let { report ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                T("Report", IosFont.caption.semibold, Theme.Text.secondary)
+                AssistantText(report)
+            }
+        }
     }
 }
 

@@ -40,6 +40,11 @@ fun symbol(name: String): ImageVector = when (name) {
     "minus" -> SymIcons.Minus
     "pencil" -> SymIcons.Pencil
     "bell" -> SymIcons.Bell
+    "timer" -> SymIcons.Timer
+    "waveform.path.ecg" -> SymIcons.Ecg
+    "point.3.connected.trianglepath.dotted" -> SymIcons.Points3
+    "stop.circle.fill" -> SymIcons.CircleStopFill
+    "gearshape.2" -> SymIcons.Settings
     "bell.slash" -> SymIcons.BellSlash
     "pencil.line" -> SymIcons.PencilLine
     "pencil.slash" -> SymIcons.PencilOff

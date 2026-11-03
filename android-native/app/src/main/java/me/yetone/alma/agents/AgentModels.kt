@@ -255,6 +255,8 @@ data class HerdrToolCall(
     val resultImages: List<HerdrImage>,
     val isError: Boolean,
     val done: Boolean,
+    /** A background job's start, so its card can say how long it ran. */
+    val startedAt: java.time.Instant? = null,
 ) {
     fun string(key: String): String? = input[key]?.string
 
@@ -270,6 +272,7 @@ data class HerdrToolCall(
                 resultImages = (j["result_images"]?.array ?: emptyList()).mapNotNull { HerdrImage.from(it) },
                 isError = j["is_error"]?.bool ?: false,
                 done = j["done"]?.bool ?: false,
+                startedAt = j["started_at"]?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() },
             )
         }
     }

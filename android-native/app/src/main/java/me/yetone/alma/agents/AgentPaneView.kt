@@ -792,9 +792,10 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
             maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
         )
         ElapsedText(start, IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
+        val stopAnchor = rememberContextMenuAnchor()
         Box {
             Row(
-                Modifier.pressable(onLongClick = {
+                Modifier.contextMenuAnchor(stopAnchor).pressable(onLongClick = {
                     // A stuck agent: the hand is already on Stop.
                     Haptics.impact(Haptics.Impact.Medium)
                     menu = true
@@ -807,12 +808,21 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
                 Sym("stop.fill", IosFont.footnote.semibold, Theme.Text.primary)
                 T("Stop", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
             }
-            IosMenu(
+            IosContextMenu(
                 menu, { menu = false },
                 listOf(MenuItem("Stop", symbol = "stop.fill") { stop() }) +
                     (if (pane.canRestart) listOf(MenuItem.Divider) + restartMenuItems(agents, pane) else emptyList()),
-                alignment = Alignment.BottomEnd,
-            )
+                stopAnchor, previewShape = CircleShape, menuCentered = true,
+            ) {
+                Row(
+                    Modifier.fillMaxSize().background(Theme.Text.primary.copy(alpha = 0.08f)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                ) {
+                    Sym("stop.fill", IosFont.footnote.semibold, Theme.Text.primary)
+                    T("Stop", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -911,10 +921,12 @@ private fun PromptContextView(context: PendingPrompt.Context, showAll: () -> Uni
         T(context.title, IosFont.caption.semibold, Theme.Text.secondary)
         context.detail.forEach { T(it, IosFont.footnote, Theme.Text.primary) }
         context.command?.let { command ->
+            val anchor = rememberContextMenuAnchor()
             Box {
                 T(
                     command, IosFont.footnote.monospaced, Theme.Text.primary,
                     Modifier.fillMaxWidth()
+                        .contextMenuAnchor(anchor)
                         .clip(RoundedCornerShape(10.dp))
                         .pressable(scale = 1f, onLongClick = {
                             Haptics.impact(Haptics.Impact.Medium)
@@ -925,10 +937,17 @@ private fun PromptContextView(context: PendingPrompt.Context, showAll: () -> Uni
                         .semantics { contentDescription = "Shows the screen" },
                     maxLines = 6, overflow = TextOverflow.Ellipsis,
                 )
-                IosMenu(
+                IosContextMenu(
                     copyMenu, { copyMenu = false },
                     listOf(MenuItem("Copy", symbol = "doc.on.doc") { me.yetone.alma.artifacts.Pasteboard.string = command }),
-                )
+                    anchor, previewShape = RoundedCornerShape(10.dp),
+                ) {
+                    T(
+                        command, IosFont.footnote.monospaced, Theme.Text.primary,
+                        Modifier.fillMaxSize().background(Theme.Text.primary.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                        maxLines = 6, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         context.notes.forEach { note ->
@@ -1681,9 +1700,11 @@ private fun AgentComposer(
 @Composable
 private fun SuggestionChip(suggestion: String, sending: Boolean, onEdit: () -> Unit, onSend: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
     Box(Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
+                .contextMenuAnchor(anchor)
                 .floatingChrome(RoundedCornerShape(20.dp))
                 .pressable(enabled = !sending, onLongClick = {
                     Haptics.impact(Haptics.Impact.Medium)
@@ -1701,14 +1722,24 @@ private fun SuggestionChip(suggestion: String, sending: Boolean, onEdit: () -> U
             T(suggestion, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
             Sym("arrow.up.circle.fill", IosFont.title3, Theme.accent)
         }
-        IosMenu(
+        IosContextMenu(
             menu, { menu = false },
             listOf(
                 MenuItem("Send", symbol = "arrow.up") { onSend() },
                 MenuItem("Edit", symbol = "pencil") { onEdit() },
             ),
-            alignment = Alignment.TopStart,
-        )
+            anchor, previewShape = RoundedCornerShape(20.dp),
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Sym("sparkles", IosFont.subheadline, Theme.accent)
+                T(suggestion, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
+                Sym("arrow.up.circle.fill", IosFont.title3, Theme.accent)
+            }
+        }
     }
 }
 
