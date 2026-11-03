@@ -221,6 +221,18 @@ object CJKStrong {
     }
 }
 
+/** Parses shared by every row that shows the same text (see support/Lru.kt). */
+private object MdCache {
+    private val split = me.yetone.alma.support.Lru<String, List<MarkdownBlock>>(400)
+    private val docs = me.yetone.alma.support.Lru<String, org.commonmark.node.Node>(1500)
+    private val code = me.yetone.alma.support.Lru<Triple<String, String, Boolean>, androidx.compose.ui.text.AnnotatedString>(200)
+
+    fun blocks(text: String) = split.getOrPut(text) { MarkdownSplitter.split(text) }
+    fun doc(text: String) = docs.getOrPut(text) { mdParser.parse(CJKStrong.rescue(text)) }
+    fun highlighted(text: String, language: String, dark: Boolean) =
+        code.getOrPut(Triple(text, language, dark)) { Highlighter.attributed(expandTabs(text), language, dark) }
+}
+
 private val mdParser: Parser = Parser.builder()
     .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create()))
     .build()
@@ -235,7 +247,10 @@ val LocalMarkdownSelectable = androidx.compose.runtime.staticCompositionLocalOf 
 @Composable
 fun MarkdownText(text: String, streaming: Boolean = false) {
     val selectable = LocalMarkdownSelectable.current
-    val blocks = MarkdownSplitter.split(text)
+    // A finished reply's split and parses outlive its row (a long chat's rows
+    // are dropped and rebuilt as they scroll); a streaming one changes on
+    // every delta and is only remembered.
+    val blocks = if (streaming) remember(text) { MarkdownSplitter.split(text) } else MdCache.blocks(text)
     // MarkdownUI draws with its own default `.primary` (UIKit label: pure black /
     // white), not the app's foregroundStyle — measured (0,0,0) light, (255,255,255) dark.
     CompositionLocalProvider(LocalContentColor provides Sys.label) {
@@ -245,7 +260,7 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
                 if (block.isCode) {
                     CodeBlockView(block.text, streaming && block.id == blocks.size - 1)
                 } else {
-                    val doc = remember(block.text) { mdParser.parse(CJKStrong.rescue(block.text)) }
+                    val doc = if (streaming) remember(block.text) { mdParser.parse(CJKStrong.rescue(block.text)) } else MdCache.doc(block.text)
                     // Per block, not on the stack: one selection host per block keeps long replies cheap.
                     if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
                 }
@@ -632,7 +647,7 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean) {
         Text(expandTabs(code), fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
     } else {
         val dark = LocalDark.current
-        val s = remember(code, language, dark) { Highlighter.attributed(expandTabs(code), language, dark) }
+        val s = remember(code, language, dark) { MdCache.highlighted(code, language, dark) }
         Text(s, fit, style = IosFont.code, softWrap = false)
     }
 }

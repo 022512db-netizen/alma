@@ -274,7 +274,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
     val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
     val files = message.parts.filter { it.kind == PartKind.File }
-    val parsed = remember(message.plainText) { MessageText.parse(message.plainText) }
+    val parsed = remember(message.plainText) { MessageText.cached(message.plainText) }
 
     val menuItems = buildList {
         if (thread != null && !generating && !message.isOptimistic) {

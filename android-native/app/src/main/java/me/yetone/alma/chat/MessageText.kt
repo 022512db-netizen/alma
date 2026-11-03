@@ -84,6 +84,11 @@ object MessageText {
         val isEmpty: Boolean get() = quote == null && notes.isEmpty() && plain.trim().isEmpty()
     }
 
+    private val cache = me.yetone.alma.support.Lru<String, Parsed>(400)
+
+    /** [parse], kept across a row leaving the composition and coming back. */
+    fun cached(raw: String): Parsed = cache.getOrPut(raw) { parse(raw) }
+
     fun parse(raw: String): Parsed {
         val out = Parsed()
         var text = raw
