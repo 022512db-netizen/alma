@@ -18,7 +18,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.relay.SocketMessage
@@ -537,6 +536,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
 /** One agent pane's conversation: a page of history, older pages on demand,
  *  and live items from /ws/herdr/chat. */
+/** How long a ticking chat stream may stay silent before it counts as dead
+ *  (the computer ticks every 10s). */
+private const val SILENCE_LIMIT_NS = 30_000_000_000L
+
 class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) {
     sealed class Phase {
         data object Loading : Phase()
@@ -680,10 +683,6 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
     }
 
-    private companion object {
-        const val CHAT_SILENCE_LIMIT_MS = 30_000L
-    }
-
     /** Follows the transcript until the socket closes. Returns true when the
      *  pane moved to another session and the history must be reloaded. */
     private suspend fun follow(backend: Backend): Boolean {
@@ -698,26 +697,46 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         // whose far side is gone stays open and silent (the tunnel's
         // heartbeat only reaches the relay), and the chat stopped showing new
         // messages: past this much silence it is dropped, and the reload
-        // fills in what came meanwhile.
+        // fills in what came meanwhile. A Mac that never ticks is older and
+        // is left alone.
+        var heard = System.nanoTime()
         var ticks = false
+        var changed = false
         try {
-            while (true) {
-                val next = if (ticks) {
-                    withTimeoutOrNull(CHAT_SILENCE_LIMIT_MS) { s.messages.receiveCatching() } ?: return false
-                } else {
-                    s.messages.receiveCatching()
+            kotlinx.coroutines.coroutineScope {
+                val reader = launch { changed = read(s) { heard = System.nanoTime(); if (it) ticks = true } }
+                val watchdog = launch {
+                    while (true) {
+                        delay(5_000)
+                        if (ticks && System.nanoTime() - heard > SILENCE_LIMIT_NS) {
+                            me.yetone.alma.support.Log.relay.info("herdr chat stream silent; reopening")
+                            reader.cancel()
+                            return@launch
+                        }
+                    }
                 }
-                val m = next.getOrNull() ?: return false
+                reader.invokeOnCompletion { watchdog.cancel() }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
+        }
+        return changed
+    }
+
+    /** Reads the stream; `heard(tick)` on every message. True when the pane
+     *  moved to another session. */
+    private suspend fun read(s: BackendSocket, heard: (Boolean) -> Unit): Boolean {
+        try {
+            for (m in s.messages) {
                 if (!coroutineContext.isActive) return false
                 val text = (m as? SocketMessage.Text)?.text ?: continue
                 val j = JsonValue.parse(text) ?: continue
-                when (j["type"]?.string) {
-                    "tick" -> {
-                        ticks = true
-                        // The Mac has read further than this stream delivered.
-                        val e = j["end"]?.double?.toLong()
-                        if (e != null && e > end) return false
-                    }
+                val type = j["type"]?.string
+                heard(type == "tick")
+                when (type) {
                     "items" -> {
                         val fresh = (j["items"]?.array ?: emptyList()).mapNotNull { HerdrChatItem.from(it) }
                         val list = items.toMutableList()
@@ -734,8 +753,6 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
         }
         return false
     }
