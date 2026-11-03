@@ -86,7 +86,9 @@ fun ConnectionLogView(app: AppModel) {
                     contentPadding = PaddingValues(bottom = iosBottomInset),
                 ) {
                     items(entries, key = { it.id }) { e ->
-                        Row(e, Modifier.padding(horizontal = Theme.Spacing.gutter, vertical = 6.dp))
+                        // A plain List row: the 6pt insets plus ~1.5pt more each side, and
+                        // a one-line entry still takes the 52pt row (measured on iOS 26).
+                        Row(e, Modifier.padding(horizontal = Theme.Spacing.gutter, vertical = 7.5.dp).heightIn(min = 37.dp))
                     }
                 }
             }
@@ -123,7 +125,7 @@ fun ConnectionLogView(app: AppModel) {
 
 @Composable
 private fun Row(entry: LogEntry, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
         androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             T(LogStore.stamp.format(entry.at), IosFont.caption2.monospaced, Theme.Text.tertiary, maxLines = 1)
             T(
