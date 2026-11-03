@@ -19,6 +19,40 @@ import { squashWhitespace, stripSentPrefix } from './sent-text';
 
 export { stripSentPrefix };
 
+/** Chat commands the bridge answers itself; anything else goes to the model. */
+const WEIXIN_COMMANDS = new Set(['start', 'help', 'new', 'threads', 'thread', 'stop', 'model']);
+
+/**
+ * Parse a WeChat message as a bridge command. Only known commands count, so a
+ * message that merely starts with a path ("/Users/me/x.txt 是什么") still
+ * reaches the model.
+ */
+export function parseWeixinCommand(text: string): { command: string; args: string } | null {
+    const match = text.trim().match(/^\/([A-Za-z]+)(?:\s+([\s\S]*))?$/);
+    if (!match) return null;
+    const command = match[1].toLowerCase();
+    if (!WEIXIN_COMMANDS.has(command)) return null;
+    return { command, args: (match[2] || '').trim() };
+}
+
+/**
+ * A human title for a new WeChat thread. The ilink API carries no contact
+ * nickname, only the openid, so the first message is the best name there is.
+ */
+export function weixinThreadTitle(text: string, media?: Array<Pick<MediaAttachment, 'type'>>): string {
+    const plain = text
+        .replace(/^\[引用:[^\]]*\]\s*/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (plain) {
+        const chars = Array.from(plain);
+        return `WeChat: ${chars.length > 40 ? `${chars.slice(0, 40).join('')}…` : plain}`;
+    }
+    const kind = media?.[0]?.type;
+    const label = kind === 'image' ? '图片' : kind === 'audio' ? '语音' : kind === 'video' ? '视频' : kind ? '文件' : '';
+    return label ? `WeChat: [${label}]` : 'WeChat Chat';
+}
+
 function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
     try {
@@ -57,6 +91,35 @@ function extensionFromMime(mime: string): string {
     return map[mime] || mime.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'bin';
 }
 
+/** Message parts for a WeChat message; media uses the FileUIPart format (type: 'file'). */
+function buildWeixinParts(text: string, media?: MediaAttachment[]): Array<Record<string, unknown>> {
+    const parts: Array<Record<string, unknown>> = [];
+    if (text.trim()) {
+        parts.push({ type: 'text', text });
+    }
+    if (media) {
+        for (const m of media) {
+            parts.push({
+                type: 'file',
+                mediaType: m.mimeType,
+                url: `data:${m.mimeType};base64,${m.buffer.toString('base64')}`,
+                ...(m.fileName ? { filename: m.fileName } : {}),
+            });
+        }
+        // Media-only messages need a text part for the AI SDK
+        if (!text.trim() && media.length > 0) {
+            const desc =
+                media[0].type === 'image'
+                    ? 'What is in this image?'
+                    : media[0].type === 'audio'
+                      ? 'Please transcribe this audio.'
+                      : `Received a ${media[0].type} file${media[0].fileName ? `: ${media[0].fileName}` : ''}.`;
+            parts.unshift({ type: 'text', text: desc });
+        }
+    }
+    return parts;
+}
+
 /**
  * Tracks an in-flight Alma generation triggered by a WeChat message.
  */
@@ -69,8 +132,8 @@ interface PendingGeneration {
     isVoiceInput: boolean; // whether the original message was a voice message
     resolve: (reply: WeixinReply) => void;
     reject: (err: Error) => void;
-    /** Idle watchdog; any delta for the thread counts as activity. */
-    watchdog: ReturnType<typeof setInterval>;
+    /** Idle watchdog; any delta for the thread counts as activity. Absent for an adopted steered turn. */
+    watchdog?: ReturnType<typeof setInterval>;
     startedAt: number;
     lastActivity: number;
     /**
@@ -87,6 +150,18 @@ export class WeixinBridge {
     private settings: WeixinSettings;
     private port: number;
     private pendingGenerations = new Map<string, PendingGeneration>();
+    /**
+     * Threads with an in-flight steer (a message folded into a running turn).
+     * If the steer races the end of the turn the server falls back to a fresh
+     * generation on the same thread, whose completion has no pending entry and
+     * must still be delivered.
+     */
+    private steeredThreads = new Map<string, { conversationId: string; at: number; isVoiceInput: boolean }>();
+    /** Last assistant message delivered per thread; drops duplicate completions. */
+    private lastDeliveredAssistantMsgId = new Map<string, string>();
+    /** Numbered model list from the last `/model`, so `/model <n>` can pick one. */
+    private modelChoices = new Map<string, string[]>();
+    private static readonly STEER_PENDING_MS = 30 * 60 * 1000;
     private reconnectTimer: NodeJS.Timeout | null = null;
     private reconnectAttempts = 0;
     private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -138,6 +213,7 @@ export class WeixinBridge {
             gen.reject(new Error('Bridge stopped'));
         }
         this.pendingGenerations.clear();
+        this.steeredThreads.clear();
         debugLog('[WeixinBridge] Stopped');
     }
 
@@ -297,6 +373,9 @@ export class WeixinBridge {
 
         if (!text.trim() && (!media || media.length === 0)) return {};
 
+        const command = !media || media.length === 0 ? parseWeixinCommand(text) : null;
+        if (command) return this.handleCommand(conversationId, command.command, command.args);
+
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
@@ -313,7 +392,7 @@ export class WeixinBridge {
             );
 
             if (isNew) {
-                databaseService.updateThread(threadId, { title: `WeChat: ${conversationId}` });
+                databaseService.updateThread(threadId, { title: weixinThreadTitle(text, media) });
             }
             if (!isNew && channelWorkspaceId) {
                 const thread = databaseService.getThreadById(threadId);
@@ -328,6 +407,18 @@ export class WeixinBridge {
             if (this.ws?.readyState !== WebSocket.OPEN) return { text: 'Connection to Alma is not available.' };
 
             const isVoiceInput = media?.some(m => m.type === 'audio') ?? false;
+
+            // Already generating: fold the message into the running turn (steering),
+            // as the Telegram bridge does. Starting a second generateAndWait here
+            // used to replace the first one's pending entry, so the first handler
+            // never resolved (its typing loop ran forever) and the server got two
+            // overlapping turns on one thread. The running turn's reply covers both.
+            if (this.pendingGenerations.has(threadId)) {
+                debugLog('[WeixinBridge] Thread busy — steering the running generation:', threadId);
+                this.steer(threadId, conversationId, model, text, media, isVoiceInput);
+                return {};
+            }
+
             return await this.generateAndWait(threadId, conversationId, model, text, media, isVoiceInput);
         } catch (err: any) {
             const errMsg = err instanceof Error ? err.stack || err.message : String(err);
@@ -363,32 +454,9 @@ export class WeixinBridge {
             const previous = this.pendingGenerations.get(threadId);
             if (previous) clearInterval(previous.watchdog);
             this.pendingGenerations.set(threadId, gen);
+            this.steeredThreads.delete(threadId);
 
-            // Build message parts — media uses FileUIPart format (type: 'file')
-            const parts: Array<Record<string, unknown>> = [];
-            if (text.trim()) {
-                parts.push({ type: 'text', text });
-            }
-            if (media) {
-                for (const m of media) {
-                    parts.push({
-                        type: 'file',
-                        mediaType: m.mimeType,
-                        url: `data:${m.mimeType};base64,${m.buffer.toString('base64')}`,
-                        ...(m.fileName ? { filename: m.fileName } : {}),
-                    });
-                }
-                // Media-only messages need a text part for the AI SDK
-                if (!text.trim()) {
-                    const desc =
-                        media[0].type === 'image'
-                            ? 'What is in this image?'
-                            : media[0].type === 'audio'
-                              ? 'Please transcribe this audio.'
-                              : `Received a ${media[0].type} file${media[0].fileName ? `: ${media[0].fileName}` : ''}.`;
-                    parts.unshift({ type: 'text', text: desc });
-                }
-            }
+            const parts = buildWeixinParts(text, media);
 
             const ephemeralContext = `[System: The user is chatting via WeChat (微信). This is a messaging channel with FULL file-sending capability.
 
@@ -410,6 +478,153 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                 })
             );
         });
+    }
+
+    /** Fold a message into the thread's running turn; see handleMessage. */
+    private steer(threadId: string, conversationId: string, model: string, text: string, media: MediaAttachment[] | undefined, isVoiceInput: boolean): void {
+        const gen = this.pendingGenerations.get(threadId);
+        if (gen) {
+            gen.lastActivity = Date.now();
+            if (isVoiceInput) gen.isVoiceInput = true;
+        }
+        this.steeredThreads.set(threadId, { conversationId, at: Date.now(), isVoiceInput });
+        try {
+            this.ws!.send(
+                JSON.stringify({
+                    type: 'steer_generation',
+                    data: { threadId, model, userMessage: { role: 'user', parts: buildWeixinParts(text, media) }, source: 'weixin' },
+                })
+            );
+        } catch (err) {
+            this.steeredThreads.delete(threadId);
+            throw err;
+        }
+    }
+
+    private readSettings(): Record<string, any> {
+        const settingsRow = databaseService.getSettings();
+        return settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+    }
+
+    private currentModel(settings: Record<string, any>): string | undefined {
+        return settings?.weixin?.defaultModel || settings?.chat?.defaultModel;
+    }
+
+    /** Chat commands, with the same semantics as the Telegram / Feishu / Discord bridges. */
+    private async handleCommand(conversationId: string, command: string, args: string): Promise<WeixinReply> {
+        // WeChat DMs only: the mapping key is the sender openid for both chat and user.
+        const userId = conversationId;
+        try {
+            switch (command) {
+                case 'start':
+                case 'help':
+                    return {
+                        text:
+                            '👋 Alma 在此！\n\n' +
+                            '发送任何消息，我会使用 AI 回复。\n\n' +
+                            '命令：\n' +
+                            '/new [标题] - 开始新对话\n' +
+                            '/threads - 列出你的对话\n' +
+                            '/thread <序号> - 切换到某个对话\n' +
+                            '/stop - 停止当前生成\n' +
+                            '/model [序号|模型] - 显示或切换当前模型',
+                    };
+
+                case 'new': {
+                    const title = args || 'New Chat';
+                    const parentThreadId = channelMappingService.getActiveMapping('weixin', conversationId, userId)?.threadId;
+                    const thread = databaseService.createThread(
+                        title,
+                        this.currentModel(this.readSettings()),
+                        getWorkspaceIdForChannel('weixin', conversationId),
+                        undefined,
+                        parentThreadId
+                    );
+                    channelMappingService.setActiveThread('weixin', conversationId, userId, thread.id);
+                    const parentHint = parentThreadId ? `（继承自 ${parentThreadId.slice(0, 8)}…）` : '';
+                    return { text: `✅ 新对话已创建: "${title}"${parentHint}` };
+                }
+
+                case 'threads': {
+                    const mappings = channelMappingService.getUserMappings('weixin', userId);
+                    if (mappings.length === 0) return { text: '还没有对话，直接发消息即可开始。' };
+                    const lines = mappings.map(
+                        (m, i) => `${i + 1}. ${databaseService.getThreadById(m.threadId)?.title || 'Untitled'}${m.isActive ? ' ✅' : ''}`
+                    );
+                    return { text: `📋 你的对话：\n\n${lines.join('\n')}\n\n发送 /thread <序号> 切换。` };
+                }
+
+                case 'thread': {
+                    const num = parseInt(args, 10);
+                    if (!num || num < 1) return { text: '用法：/thread <序号>\n发送 /threads 查看列表。' };
+                    const mappings = channelMappingService.getUserMappings('weixin', userId);
+                    if (num > mappings.length) return { text: `没有第 ${num} 个对话，发送 /threads 查看列表。` };
+                    const mapping = mappings[num - 1];
+                    channelMappingService.setActiveThread('weixin', conversationId, userId, mapping.threadId);
+                    return { text: `✅ 已切换到: "${databaseService.getThreadById(mapping.threadId)?.title || 'Untitled'}"` };
+                }
+
+                case 'stop': {
+                    for (const [threadId, gen] of Array.from(this.pendingGenerations.entries())) {
+                        if (gen.conversationId !== conversationId) continue;
+                        if (this.ws?.readyState === WebSocket.OPEN) {
+                            this.ws.send(JSON.stringify({ type: 'stop_generation', data: { threadId } }));
+                        }
+                        clearInterval(gen.watchdog);
+                        this.pendingGenerations.delete(threadId);
+                        this.steeredThreads.delete(threadId);
+                        // The waiting handler ends quietly; this reply is the answer.
+                        if (!gen.detached) gen.resolve({});
+                        return { text: '🛑 生成已停止' };
+                    }
+                    return { text: '当前没有活跃的生成任务' };
+                }
+
+                case 'model':
+                    return await this.handleModelCommand(conversationId, args);
+            }
+            return {};
+        } catch (err) {
+            debugLog('[WeixinBridge] handleCommand error:', err instanceof Error ? err.message : err);
+            return { text: '❌ 命令执行失败' };
+        }
+    }
+
+    /**
+     * `/model` lists the models (WeChat has no buttons, so they are numbered);
+     * `/model <n>` or `/model <provider:model>` switches, like Telegram's picker,
+     * by writing weixin.defaultModel.
+     */
+    private async handleModelCommand(conversationId: string, args: string): Promise<WeixinReply> {
+        const settings = this.readSettings();
+        const current = this.currentModel(settings) || '未设置';
+        // Lazy: the provider registry is heavy and only /model needs it.
+        const { listModelPickerProviders } = await import('./model-picker-providers');
+        const providers = await listModelPickerProviders();
+        const choices = providers.flatMap(p => p.enabledModels.map(m => `${p.id}:${m}`));
+
+        if (!args) {
+            if (choices.length === 0) return { text: `🤖 当前模型: ${current}\n\n没有可用的模型提供商。` };
+            this.modelChoices.set(conversationId, choices);
+            const lines = choices.map((c, i) => `${i + 1}. ${c}${c === current ? ' ✅' : ''}`);
+            return { text: `🤖 当前模型: ${current}\n\n${lines.join('\n')}\n\n发送 /model <序号> 切换。` };
+        }
+
+        let picked: string | undefined;
+        if (/^\d+$/.test(args)) {
+            const list = this.modelChoices.get(conversationId) ?? choices;
+            picked = list[parseInt(args, 10) - 1];
+            if (!picked) return { text: `没有第 ${args} 个模型，发送 /model 查看列表。` };
+        } else {
+            picked = choices.find(c => c === args) ?? choices.find(c => c.endsWith(`:${args}`));
+            if (!picked) return { text: `找不到模型 "${args}"，发送 /model 查看列表。` };
+        }
+
+        if (!settings.weixin) settings.weixin = {};
+        settings.weixin.defaultModel = picked;
+        databaseService.saveSettings(JSON.stringify(settings));
+        this.settings = { ...this.settings, defaultModel: picked };
+        return { text: `✅ 模型已切换为: ${picked}` };
     }
 
     // ── WebSocket message handling ──
@@ -502,11 +717,45 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         }
     }
 
+    /**
+     * A completion with no pending entry is still ours when a steer is pending:
+     * the server fell back to a fresh turn (the steer raced the end of the
+     * running one) or ran the steered follow-up as its own turn. It is delivered
+     * directly, since no handler is waiting for it.
+     */
+    private adoptSteeredTurn(threadId: string): PendingGeneration | undefined {
+        const steer = this.steeredThreads.get(threadId);
+        if (!steer) return undefined;
+        if (Date.now() - steer.at > WeixinBridge.STEER_PENDING_MS) {
+            this.steeredThreads.delete(threadId);
+            return undefined;
+        }
+        this.steeredThreads.delete(threadId);
+        return {
+            threadId,
+            conversationId: steer.conversationId,
+            accumulatedText: '',
+            earlySentText: '',
+            hadToolCalls: false,
+            isVoiceInput: steer.isVoiceInput,
+            resolve: () => {},
+            reject: () => {},
+            startedAt: steer.at,
+            lastActivity: steer.at,
+            detached: true,
+        };
+    }
+
     private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
-        const gen = this.pendingGenerations.get(data.threadId);
+        if (data.assistantMessageId && this.lastDeliveredAssistantMsgId.get(data.threadId) === data.assistantMessageId) {
+            debugLog('[WeixinBridge] Assistant message already delivered, skipping:', data.assistantMessageId);
+            return;
+        }
+        const gen = this.pendingGenerations.get(data.threadId) ?? this.adoptSteeredTurn(data.threadId);
         if (!gen) return;
         clearInterval(gen.watchdog);
         this.pendingGenerations.delete(data.threadId);
+        if (data.assistantMessageId) this.lastDeliveredAssistantMsgId.set(data.threadId, data.assistantMessageId);
 
         let finalText = gen.accumulatedText.trim();
         const mediaFiles: string[] = [];
@@ -523,6 +772,18 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                     return msg.role === 'assistant';
                 });
             if (lastAssistant) {
+                // A steer that landed before this answer was folded into it: no
+                // follow-up turn is coming, so stop waiting for one.
+                // (The server stores a folded steer as `user-steer-*`; a steer that
+                // raced the end of the turn is not in the thread yet.)
+                if (this.steeredThreads.has(data.threadId)) {
+                    const isUser = (m: any) => (typeof m.message === 'string' ? JSON.parse(m.message) : m.message)?.role === 'user';
+                    const lastUserIdx = messages.reduce((acc: number, m: any, i: number) => (isUser(m) ? i : acc), -1);
+                    const lastUser: any = messages[lastUserIdx];
+                    if (lastUser && String(lastUser.id).startsWith('user-steer-') && lastUserIdx < messages.indexOf(lastAssistant)) {
+                        this.steeredThreads.delete(data.threadId);
+                    }
+                }
                 const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                 const parts = msg.parts || [];
 
@@ -655,7 +916,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
     }
 
     private handleGenerationError(data: { threadId: string; error?: string }): void {
-        const gen = this.pendingGenerations.get(data.threadId);
+        const gen = this.pendingGenerations.get(data.threadId) ?? this.adoptSteeredTurn(data.threadId);
         if (!gen) return;
         clearInterval(gen.watchdog);
         this.pendingGenerations.delete(data.threadId);
