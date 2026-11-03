@@ -503,7 +503,8 @@ export class PersonalAgent {
         }
         const nothing = (result ?? '').trim() === '(no output)' || !!error?.startsWith('[Delivery Skipped]');
         // A routine that already speaks in the main conversation needs no report of itself.
-        const inMain = !!run.threadId && run.threadId === this.settings().threadId;
+        const main = this.settings().threadId;
+        const inMain = !!main && ((!!run.threadId && run.threadId === main) || job.payload?.threadId === main);
         if (this.state.approvals.some(a => a.runId === run!.id && a.status === 'pending')) {
             run.status = 'waiting';
             this.save();

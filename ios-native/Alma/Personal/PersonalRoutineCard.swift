@@ -171,3 +171,41 @@ extension RoutineSchedule {
         return at.formatted(.dateTime.month(.abbreviated).day()) + " " + time
     }
 }
+
+/// What a routine had to say, posted into the conversation after it ran
+/// out of sight: one card, the routine named on top, the message below.
+struct PersonalRoutineReply: View {
+    let notice: PersonalNotice
+    let text: String
+    let at: Date?
+
+    var body: some View {
+        let routine = Routine(made: RoutineMade(id: notice.jobId ?? "", name: notice.title ?? "", kind: .at, schedule: ""))
+        let look = RoutineLook.of(routine)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: look.symbol)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(look.tint, in: Circle())
+                Text(notice.title?.isEmpty == false ? notice.title! : String(localized: "Routine"))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.Personal.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let at {
+                    Text(at.formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(Theme.Personal.muted)
+                }
+            }
+            MarkdownText(text: text, streaming: false)
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .regular, shadow: false)
+        .padding(.trailing, 40)
+        .accessibilityElement(children: .combine)
+    }
+}

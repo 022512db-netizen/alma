@@ -146,6 +146,8 @@ struct PersonalNotice: Equatable, Sendable {
     var status: String?
     var threadId: String?
     var approvalId: String?
+    var title: String?
+    var jobId: String?
 
     init?(_ j: JSONValue?) {
         guard let j, let type = j["type"]?.string else { return nil }
@@ -153,7 +155,12 @@ struct PersonalNotice: Equatable, Sendable {
         status = j["status"]?.string
         threadId = j["threadId"]?.string
         approvalId = j["approvalId"]?.string
+        title = j["title"]?.string
+        jobId = j["jobId"]?.string
     }
+
+    /// A routine's reply: it ran out of sight and this is what it had to say.
+    var isRoutineReply: Bool { type == "routine" }
 
     var isPendingApproval: Bool { type == "approval" && approvalId != nil && (status ?? "pending") == "pending" }
 }

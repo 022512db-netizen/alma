@@ -15,6 +15,7 @@ import { databaseService } from '../database-sqlite';
 import { getAssistantResponseText } from '../assistantOutput';
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
+import { isHeartbeatOkText } from './heartbeatReply';
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
@@ -232,6 +233,47 @@ export interface ActiveGeneration {
     runId?: string;
     attemptId?: string;
     settling?: boolean;
+    /**
+     * A main-session run works in a hidden side thread (threadId) and posts
+     * only its reply, if it has one, into the conversation it belongs to.
+     */
+    deliverThreadId?: string;
+}
+
+/** What a routine's reply carries into the conversation (metadata.personal). */
+export interface RoutineReplyMeta {
+    type: 'routine';
+    jobId: string;
+    runId?: string;
+    title: string;
+    /** The hidden thread the run worked in. */
+    threadId: string;
+}
+
+/** The reply of a background run that has nothing to say. */
+export function isQuietRunReply(text: string): boolean {
+    const t = text.trim();
+    return !t || t === '(no output)' || isHeartbeatOkText(t);
+}
+
+/** The last few things said in a conversation, for a run that works beside it. */
+export function recentConversation(messages: Array<{ message: { role?: string; parts?: unknown } }>, max = 8, clipAt = 400): string {
+    const lines: string[] = [];
+    for (const m of messages.slice(-24)) {
+        const role = m.message?.role;
+        if (role !== 'user' && role !== 'assistant') continue;
+        const parts = Array.isArray(m.message.parts) ? m.message.parts : [];
+        const text = parts
+            .filter((p): p is { type: 'text'; text: string } => (p as { type?: string })?.type === 'text' && typeof (p as { text?: unknown }).text === 'string')
+            .map(p => p.text)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        // Earlier routine prompts are not the conversation.
+        if (!text || /^\[System Event - CronJob /.test(text)) continue;
+        lines.push(`${role}: ${text.length > clipAt ? text.slice(0, clipAt) + '…' : text}`);
+    }
+    return lines.slice(-max).join('\n');
 }
 
 export type StuckVerdict = { kind: 'timeout'; limitSeconds: number } | { kind: 'orphaned'; idleMs: number };
@@ -260,6 +302,8 @@ export class CronService {
     private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
+    /** Posts a routine's reply into a conversation; null while that conversation is busy. */
+    private postToThread: ((threadId: string, text: string, meta: RoutineReplyMeta) => string | null) | null = null;
     // Track active isolated generations: jobId -> threadId
     private activeIsolatedGenerations = new Map<string, ActiveGeneration>();
     private consumedOneShots = new Set<string>();
@@ -490,6 +534,10 @@ export class CronService {
 
     setSendToDiscord(fn: (channelId: string, text: string) => Promise<void>): void {
         this.sendToDiscord = fn;
+    }
+
+    setPostToThread(fn: (threadId: string, text: string, meta: RoutineReplyMeta) => string | null): void {
+        this.postToThread = fn;
     }
 
     /**
@@ -853,6 +901,8 @@ export class CronService {
                 const channel = platform === 'discord' ? 'Discord' : 'Telegram';
                 console.error(`[CronService] ${channel} delivery is unavailable — result not delivered`);
                 this.recordRun(jobId, responseText, `[Delivery Failed] ${channel} bot not configured or active (Settings → ${channel})`);
+            } else if (active?.deliverThreadId) {
+                await this.deliverToThread(job, active, responseText, stillCurrent);
             } else {
                 this.recordRun(jobId, responseText || '(no output)', null);
             }
@@ -864,6 +914,42 @@ export class CronService {
             if (!stillCurrent()) return;
             console.error(`[CronService] Failed to handle isolated job response for ${jobId}:`, err);
             this.failRun(jobId, `Failed to finalize response: ${String(err)}`, active?.runId);
+        }
+    }
+
+    /**
+     * A main-session run's reply, posted into its conversation once that
+     * conversation is free. Nothing to say means nothing is posted.
+     */
+    private async deliverToThread(job: CronJobRecord, active: ActiveGeneration, text: string, stillCurrent: () => boolean): Promise<void> {
+        if (isQuietRunReply(text)) {
+            this.recordRun(job.id, text, '[Delivery Skipped] Nothing to report');
+            return;
+        }
+        const post = this.postToThread;
+        if (!post) {
+            this.recordRun(job.id, text, '[Delivery Failed] The conversation is not reachable');
+            return;
+        }
+        const meta: RoutineReplyMeta = { type: 'routine', jobId: job.id, runId: active.runId, title: job.name, threadId: active.threadId };
+        const deadline = Date.now() + 10 * 60_000;
+        for (;;) {
+            if (!stillCurrent()) return;
+            if (!databaseService.getThreadById(active.deliverThreadId!)) {
+                this.recordRun(job.id, text, '[Delivery Failed] The conversation was deleted');
+                return;
+            }
+            // Never cut into a turn the user is having: wait for it to end.
+            const id = post(active.deliverThreadId!, text, meta);
+            if (id) {
+                this.recordRun(job.id, text, '[Delivery Success]');
+                return;
+            }
+            if (Date.now() >= deadline) {
+                this.recordRun(job.id, text, '[Delivery Failed] The conversation stayed busy');
+                return;
+            }
+            await new Promise(resolve => setTimeout(resolve, 2000));
         }
     }
 
@@ -1095,9 +1181,21 @@ export class CronService {
         }
 
         const rawMessage = job.payload.systemEvent || job.payload.agentTurn || `[CronJob: ${job.name}]`;
-        const messageText = job.payload.deliverTo
-            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to Telegram chat ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary. If there is NOTHING to report, output EXACTLY "(no output)" and nothing else.]`
-            : rawMessage;
+        let context = '';
+        try {
+            context = recentConversation(databaseService.getActivePathMessages(threadId));
+        } catch {
+            /* context is a courtesy */
+        }
+        // The run works out of sight; only its reply reaches the conversation.
+        const messageText = [
+            rawMessage,
+            '',
+            job.payload.deliverTo
+                ? `[System: This is your scheduled routine "${job.name}". Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary. If there is NOTHING to report, output EXACTLY "(no output)" and nothing else.]`
+                : `[System: This is your scheduled routine "${job.name}", running quietly in the background; the user never sees this thread. Do what it asks, silently. Your final reply is posted into your conversation with the user as a message from you, so write exactly that message, in the conversation's language and voice — no meta-commentary, no mention of routines, cron or this thread. If there is nothing worth telling the user right now, reply EXACTLY "(no output)" and nothing else.]`,
+            ...(context ? ['', 'The conversation so far (latest last), for context only:', context] : []),
+        ].join('\n');
 
         // Resolve model for this thread
         const settingsRow2 = databaseService.getSettings();
@@ -1120,9 +1218,12 @@ export class CronService {
             this.consumedOneShots.delete(job.id);
             return;
         }
+        const side = databaseService.createThread(`⏰ Cron: ${job.name}`, model, thread.workspaceId || this.getDefaultWorkspaceId());
+        databaseService.updateThread(side.id, { metadata: { isCron: true, cronFor: threadId } });
         const startedAt = Date.now();
         this.activeIsolatedGenerations.set(job.id, {
-            threadId,
+            threadId: side.id,
+            deliverThreadId: threadId,
             jobId: job.id,
             startedAt,
             lastActivityAt: startedAt,
@@ -1131,19 +1232,18 @@ export class CronService {
             attemptId: randomUUID(),
         });
         this.pendingMainDispatches.delete(job.id);
-        this.runThreads.set(runId, threadId);
-        this.observe(o => o.onRunStart(job, runId, threadId));
+        this.runThreads.set(runId, side.id);
+        this.observe(o => o.onRunStart(job, runId, side.id));
 
-        // Trigger LLM generation via WebSocket (same as isolated mode, but in existing thread)
         socket.send(
             JSON.stringify({
                 type: 'generate_response',
                 data: {
-                    threadId,
+                    threadId: side.id,
                     model,
                     userMessage: {
                         role: 'user',
-                        parts: [{ type: 'text', text: `[System Event - CronJob "${job.name}"]: ${messageText}` }],
+                        parts: [{ type: 'text', text: messageText }],
                     },
                     source: 'cron',
                     userMessageMetadata: {
@@ -1155,7 +1255,7 @@ export class CronService {
             })
         );
 
-        console.log(`[CronService] Main session job "${job.name}" triggered LLM in thread ${threadId} with model ${model}`);
+        console.log(`[CronService] Main session job "${job.name}" running in side thread ${side.id} for ${threadId} with model ${model}`);
         // The run was opened at trigger time; the response handler closes it.
     }
 
@@ -1170,7 +1270,7 @@ export class CronService {
             if (!thread) break;
             const claimed =
                 [...this.pendingMainDispatches].some(([id, info]) => id !== jobId && info.threadId === threadId && info.reserved) ||
-                [...this.activeIsolatedGenerations].some(([id, info]) => id !== jobId && info.threadId === threadId);
+                [...this.activeIsolatedGenerations].some(([id, info]) => id !== jobId && (info.deliverThreadId ?? info.threadId) === threadId);
             if (!thread.isGenerating && !claimed && this.ws?.readyState === WebSocket.OPEN) {
                 // Reserve synchronously: two timers can otherwise both observe
                 // an idle thread before the WS server processes either request.

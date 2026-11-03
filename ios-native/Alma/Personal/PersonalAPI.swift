@@ -45,8 +45,15 @@ struct RoutineRun: Identifiable, Equatable, Sendable {
         self.id = id
         startedAt = j["startedAt"]?.string.flatMap(PersonalDates.parse)
         completedAt = j["completedAt"]?.string.flatMap(PersonalDates.parse)
-        result = j["result"]?.string
-        error = j["error"]?.string
+        // Delivery receipts ride in `error`; only a failed one is a failure.
+        let raw = j["error"]?.string
+        if raw?.hasPrefix("[Delivery Skipped]") == true {
+            result = String(localized: "Nothing to say")
+            error = nil
+        } else {
+            result = j["result"]?.string
+            error = raw?.hasPrefix("[Delivery Success]") == true ? nil : raw
+        }
     }
 }
 

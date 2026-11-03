@@ -537,7 +537,9 @@ private struct AssistantRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let groups = groupedParts()
-            if personal {
+            if let notice, notice.isRoutineReply, !streaming {
+                PersonalRoutineReply(notice: notice, text: message.plainText, at: message.createdAt)
+            } else if personal {
                 personalBody(groups)
             } else {
                 workLogBody(groups)

@@ -53,6 +53,7 @@ describe('one-shot cron lifecycle', () => {
         mocks.busy = false;
         service = new CronService(1);
         service['ws'] = { readyState: 1, send: mocks.send, close: vi.fn() } as unknown as NonNullable<(typeof service)['ws']>;
+        service.setPostToThread(() => 'posted');
     });
     afterEach(() => {
         service.stop();
@@ -148,7 +149,7 @@ describe('one-shot cron lifecycle', () => {
         complete(job.id);
         await vi.advanceTimersByTimeAsync(3000);
         expect(service.getJobRuns(job.id)).toHaveLength(1);
-        expect(service.getJobRuns(job.id)[0]).toMatchObject({ result: 'Reminder delivered', error: null });
+        expect(service.getJobRuns(job.id)[0]).toMatchObject({ result: 'Reminder delivered', error: mode === 'main' ? '[Delivery Success]' : null });
         expect(service.getJobRuns(job.id)[0].completedAt).not.toBeNull();
         expect(service['activeIsolatedGenerations'].has(job.id)).toBe(false);
         expect(service.getJob(job.id)?.runCount).toBe(1);
@@ -167,7 +168,8 @@ describe('one-shot cron lifecycle', () => {
         const second = service['activeIsolatedGenerations'].get(job.id)!;
         expect(second.retryCount).toBe(1);
         expect(second.runId).toBe(first.runId);
-        expect(mode === 'main' ? second.threadId === first.threadId : second.threadId !== first.threadId).toBe(true);
+        expect(second.threadId).not.toBe(first.threadId);
+        expect(second.deliverThreadId).toBe(mode === 'main' ? 'current-thread' : undefined);
         expect(service.getJobRuns(job.id)).toHaveLength(1);
         expect(mocks.send).toHaveBeenCalledTimes(2);
         service['handleWsMessage'](event); // late duplicate from the prior attempt
@@ -180,7 +182,7 @@ describe('one-shot cron lifecycle', () => {
         const info = service['activeIsolatedGenerations'].get(job.id)!;
         service['handleWsMessage']({
             type: 'generation_error',
-            data: { threadId: 'current-thread', error: 'temporary', source: 'cron', cronRunId: info.runId, cronAttemptId: info.attemptId },
+            data: { threadId: info.threadId, error: 'temporary', source: 'cron', cronRunId: info.runId, cronAttemptId: info.attemptId },
         });
         service.removeJob(job.id);
         await vi.advanceTimersByTimeAsync(20_000);
@@ -292,7 +294,10 @@ describe('one-shot cron lifecycle', () => {
         await vi.advanceTimersByTimeAsync(180_000);
         service['handleWsMessage']({ type: 'generation_completed', data: { threadId: 'current-thread', source: 'app', assistantMessageId: 'old-reply' } });
         expect(service.getJobRuns(job.id)[0].completedAt).toBeNull();
-        mocks.getMessage.mockReturnValueOnce({ threadId: 'current-thread', message: { role: 'assistant', parts: [] } });
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: service['activeIsolatedGenerations'].get(job.id)!.threadId,
+            message: { role: 'assistant', parts: [] },
+        });
         complete(job.id);
         await vi.advanceTimersByTimeAsync(0);
         expect(service.getJobRuns(job.id)[0].error).toBe('Generation completed without a text result');
@@ -347,11 +352,62 @@ describe('one-shot cron lifecycle', () => {
         const deliver = vi.fn(async () => {});
         service['sendToTelegram'] = deliver;
         await vi.advanceTimersByTimeAsync(180_000);
-        mocks.getMessage.mockReturnValueOnce({ threadId: 'current-thread', message: { role: 'assistant', parts: [{ type: 'text', text }] } });
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: service['activeIsolatedGenerations'].get(job.id)!.threadId,
+            message: { role: 'assistant', parts: [{ type: 'text', text }] },
+        });
         complete(job.id);
         await vi.advanceTimersByTimeAsync(0);
         expect(deliver).toHaveBeenCalledTimes(text === '(no output)' ? 0 : 1);
         expect(service.getJobRuns(job.id)[0].error).toBe(text === '(no output)' ? '[Delivery Skipped] Nothing to report' : '[Delivery Success]');
+    });
+    it('runs a main-session routine out of sight and posts only its reply into the conversation', async () => {
+        const post = vi.fn(() => 'posted-1');
+        service.setPostToThread(post);
+        const job = add();
+        await vi.advanceTimersByTimeAsync(180_000);
+        const sent = JSON.parse(mocks.send.mock.calls[0][0]).data;
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        expect(sent.threadId).toBe(info.threadId);
+        expect(sent.threadId).not.toBe('current-thread');
+        expect(info.deliverThreadId).toBe('current-thread');
+        expect(sent.userMessage.parts[0].text).not.toContain('[System Event');
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(post).toHaveBeenCalledWith('current-thread', 'Reminder delivered', {
+            type: 'routine',
+            jobId: job.id,
+            runId: info.runId,
+            title: job.name,
+            threadId: info.threadId,
+        });
+        expect(service.getJobRuns(job.id)[0]).toMatchObject({ result: 'Reminder delivered', error: '[Delivery Success]' });
+    });
+    it.each(['(no output)', 'HEARTBEAT_OK'])('posts nothing when the routine has nothing to say (%s)', async text => {
+        const post = vi.fn(() => 'posted-1');
+        service.setPostToThread(post);
+        const job = add();
+        await vi.advanceTimersByTimeAsync(180_000);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: [{ type: 'text', text }] } });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(post).not.toHaveBeenCalled();
+        expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Skipped] Nothing to report');
+    });
+    it('waits for a busy conversation before posting a routine reply', async () => {
+        let busy = true;
+        const post = vi.fn(() => (busy ? null : 'posted-1'));
+        service.setPostToThread(post);
+        const job = add();
+        await vi.advanceTimersByTimeAsync(180_000);
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(service.getJobRuns(job.id)[0].completedAt).toBeNull();
+        busy = false;
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Success]');
     });
     it('queues a busy main-thread reminder with an open receipt, without steering or stopping the user turn', async () => {
         mocks.busy = true;
@@ -387,8 +443,8 @@ describe('one-shot cron lifecycle', () => {
         expect(mocks.send).toHaveBeenCalledTimes(2);
         complete(second.id);
         await vi.advanceTimersByTimeAsync(0);
-        expect(service.getJobRuns(first.id)[0].error).toBeNull();
-        expect(service.getJobRuns(second.id)[0].error).toBeNull();
+        expect(service.getJobRuns(first.id)[0].error).toBe('[Delivery Success]');
+        expect(service.getJobRuns(second.id)[0].error).toBe('[Delivery Success]');
     });
     it('waits for an unavailable socket rather than consuming a reminder without dispatch', async () => {
         Object.defineProperty(service['ws'], 'readyState', { value: 0, configurable: true });

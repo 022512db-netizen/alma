@@ -23967,8 +23967,12 @@ Never:
                     // publish a success first and suppress cron's real retry.
                     // A heartbeat round that ended in HEARTBEAT_OK has nothing to
                     // say: no toast, no phone push, no unread dot.
+                    // A routine's side thread is never shown: its reply reaches
+                    // the user, with its own notification, as a message in the
+                    // conversation it belongs to.
                     const quietCompletion =
-                        Boolean(messageStorageId) && isQuietHeartbeatCompletion(opts?.source, databaseService.getMessageById(messageStorageId)?.message);
+                        (Boolean(messageStorageId) && isQuietHeartbeatCompletion(opts?.source, databaseService.getMessageById(messageStorageId)?.message)) ||
+                        (opts?.source === 'cron' && Boolean((databaseService.getThreadById(threadId)?.metadata as { cronFor?: string } | undefined)?.cronFor));
                     if (!capturedStreamError && !abortController.signal.aborted)
                         this.broadcastThreadSync('generation_completed', {
                             threadId,
@@ -32908,6 +32912,22 @@ ${result.logs}
                     console.error('[CronService] Discord delivery error:', err);
                     throw err; // Propagate so handleIsolatedJobResponse can record the failure
                 }
+            });
+
+            // A routine's reply joins its conversation as one message from
+            // Alma; the run that produced it stays in its hidden thread.
+            this.cronService.setPostToThread((threadId, text, meta) => {
+                const thread = databaseService.getThreadById(threadId);
+                if (!thread || thread.isGenerating || this.activeGenerations.has(threadId)) return null;
+                const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+                const [saved] = databaseService.addMessage(
+                    threadId,
+                    { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
+                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal: meta } }
+                );
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+                setImmediate(() => fireBackgroundReplyNotification(threadId, saved.id));
+                return saved.id;
             });
 
             this.cronService.start();
