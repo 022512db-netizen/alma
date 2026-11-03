@@ -66,6 +66,7 @@ struct ThreadsView: View {
     @State private var listTop: CGFloat = 0
     @State private var pullArmed = false
     @State private var refreshing = false
+    @State private var refreshRound = 0
     private let pullThreshold: CGFloat = 84
     private let refreshRoom: CGFloat = 36
 
@@ -147,6 +148,8 @@ struct ThreadsView: View {
     }
 
     private func startRefresh() {
+        refreshRound += 1
+        let round = refreshRound
         withAnimation(Motion.snappy) { refreshing = true }
         Task {
             let started = Date()
@@ -154,8 +157,19 @@ struct ThreadsView: View {
             // Long enough to read as "it refreshed", even on a fast relay.
             let remaining = 0.7 - Date().timeIntervalSince(started)
             if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
-            withAnimation(Motion.snappy) { refreshing = false }
+            endRefresh(round)
         }
+        // A fetch stuck on a stalled link must not leave the spinner up:
+        // the list still updates when the fetch lands.
+        Task {
+            try? await Task.sleep(for: .seconds(15))
+            endRefresh(round)
+        }
+    }
+
+    private func endRefresh(_ round: Int) {
+        guard round == refreshRound, refreshing else { return }
+        withAnimation(Motion.snappy) { refreshing = false }
     }
 
     /// Two columns: a regular-width window (an iPad, an open iPhone Duo),
@@ -648,9 +662,16 @@ struct ThreadsView: View {
         .renameThreadSheet($rename)
     }
 
+    /// Alma's row, when shown, is the list's top row, and the only one that
+    /// reports the pull. A second probe further down (the first chat, under
+    /// Alma and her Routines) reads as a pull the moment the list lays out,
+    /// and the two together refresh over and over: a spinner that never
+    /// stops.
+    private var personalOnTop: Bool { personalEntryShown && !searching }
+
     @ViewBuilder
     private var rows: some View {
-        if personalEntryShown && !searching {
+        if personalOnTop {
             personalEntry
         }
         if !app.threadsLoaded {
@@ -664,7 +685,7 @@ struct ThreadsView: View {
                 systemImage: query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass",
                 description: Text(query.isEmpty ? "Start one below." : "Try another search.")
             )
-            .pullProbe(true) { pulled(to: $0) }
+            .pullProbe(!personalOnTop) { pulled(to: $0) }
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         } else if showsGroups {
@@ -675,7 +696,7 @@ struct ThreadsView: View {
             if !pinned.isEmpty {
                 Section {
                     GroupHeader(title: "Pinned", symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
-                        .pullProbe(true) { pulled(to: $0) }
+                        .pullProbe(!personalOnTop) { pulled(to: $0) }
                         .listRowInsets(Self.rowInsets)
                         .listRowBackground(Theme.Surface.card)
                     ForEach(pinned) { t in row(t, showProject: true, inCard: true) }
@@ -706,7 +727,7 @@ struct ThreadsView: View {
                             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
                         }
                     }
-                    .pullProbe(pinned.isEmpty && i == 0) { pulled(to: $0) }
+                    .pullProbe(!personalOnTop && pinned.isEmpty && i == 0) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
                     if !isCollapsed {
@@ -801,7 +822,7 @@ extension ThreadsView {
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false) -> some View {
         rowLink(t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id])
-                .pullProbe(probe) { pulled(to: $0) }
+                .pullProbe(probe && !personalOnTop) { pulled(to: $0) }
         }
         .listRowInsets(inCard ? Self.cardChatInsets : Self.chatInsets)
         // The page's first row meets the chrome above it with whitespace,
