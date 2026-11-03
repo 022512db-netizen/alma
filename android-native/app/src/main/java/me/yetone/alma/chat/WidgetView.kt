@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -108,7 +109,7 @@ fun WidgetView(part: Part, html: String) {
     when {
         unsupported -> ToolGroupRow(listOf(part))
         doc != null -> Box {
-            WidgetWebView(doc, { handle(it) }, Modifier.fillMaxWidth().height(max(height, 1f).dp).alpha(if (height > 0) 1f else 0f))
+            WidgetWebView(key, doc, { handle(it) }, Modifier.fillMaxWidth().height(max(height, 1f).dp).alpha(if (height > 0) 1f else 0f))
             if (height == 0f) WidgetPlaceholder()
         }
         else -> WidgetPlaceholder()
@@ -167,6 +168,31 @@ private fun withBridge(document: String): String {
     return if (head != null) document.substring(0, head.range.last + 1) + tag + document.substring(head.range.last + 1) else tag + document
 }
 
+/**
+ * Live web views by widget key. A LazyColumn disposes a row the moment it
+ * scrolls away; destroying its web view there meant every return reloaded
+ * the page — a blank frame, then the chart's entry animation all over again
+ * (the "闪屏" report). Recent ones are kept and re-attached instead.
+ */
+private object WidgetWebViews {
+    private const val MAX = 6
+    private val views = object : LinkedHashMap<String, StaticWebView>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StaticWebView>): Boolean {
+            if (size <= MAX) return false
+            // Still on screen: its AndroidView's onRelease destroys it later.
+            if (!eldest.value.isAttachedToWindow) release(eldest.value)
+            return true
+        }
+    }
+
+    /** A kept view not on screen now; the same widget shown twice gets a second one. */
+    fun take(key: String): StaticWebView? =
+        views[key]?.takeIf { !it.isAttachedToWindow }?.also { (it.parent as? ViewGroup)?.removeView(it) }
+    fun put(key: String, web: StaticWebView) { views[key] = web }
+    fun owns(web: StaticWebView): Boolean = views.containsValue(web)
+    fun release(web: StaticWebView) { web.removeJavascriptInterface("AlmaWidget"); web.destroy() }
+}
+
 /** A web view that never scrolls itself; its frame is the content height. */
 private class StaticWebView(context: Context) : WebView(context) {
     var loaded: String? = null
@@ -178,16 +204,19 @@ private class StaticWebView(context: Context) : WebView(context) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WidgetWebView(document: String, onMessage: (JsonValue) -> Unit, modifier: Modifier) {
+private fun WidgetWebView(key: String, document: String, onMessage: (JsonValue) -> Unit, modifier: Modifier) {
     AndroidView(
         factory = { ctx ->
-            StaticWebView(ctx).apply {
+            WidgetWebViews.take(key)?.also { it.onMessage = onMessage } ?: StaticWebView(ctx).apply {
                 setBackgroundColor(AColor.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                // A widget taller than the screen otherwise rasters only the
+                // visible tiles, and scrolling shows the rest blank for a frame.
+                settings.offscreenPreRaster = true
                 val main = Handler(Looper.getMainLooper())
                 addJavascriptInterface(object {
                     @JavascriptInterface
@@ -211,7 +240,7 @@ private fun WidgetWebView(document: String, onMessage: (JsonValue) -> Unit, modi
                 this.onMessage = onMessage
                 loadDataWithBaseURL(null, withBridge(document), "text/html", "utf-8", null)
                 loaded = document
-            }
+            }.also { WidgetWebViews.put(key, it) }
         },
         update = { web ->
             web.onMessage = onMessage
@@ -220,7 +249,7 @@ private fun WidgetWebView(document: String, onMessage: (JsonValue) -> Unit, modi
                 web.loadDataWithBaseURL(null, withBridge(document), "text/html", "utf-8", null)
             }
         },
-        onRelease = { web -> web.removeJavascriptInterface("AlmaWidget"); web.destroy() },
+        onRelease = { web -> if (!WidgetWebViews.owns(web)) WidgetWebViews.release(web) },
         modifier = modifier,
     )
 }
