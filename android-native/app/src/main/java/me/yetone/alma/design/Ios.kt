@@ -735,7 +735,7 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit) {
                             // Measured: inset 24pt, ~31pt from the row centres either side.
                             Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).height(0.5.dp).background(Sys.separator))
                         item.header ->
-                            T(item.title, IosFont.footnote, Sys.secondaryLabel, Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 4.dp), maxLines = 1)
+                            T(item.title, IosFont.footnote, Sys.secondaryLabel, Modifier.padding(start = 18.dp, end = 18.dp, top = 3.dp, bottom = 11.dp), maxLines = 1)
                         else -> {
                             val color = when {
                                 !item.enabled -> Sys.tertiaryLabel
@@ -894,7 +894,7 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading
             T(item.title, if (bold) IosFont.body.semibold else IosFont.body, color, maxLines = if (item.enabled) 1 else 3)
             if (item.subtitle != null) T(item.subtitle, IosFont.footnote, Sys.secondaryLabel, maxLines = 2)
         }
-        if (trailing != null) Sym(trailing, IosFont.footnote.semibold, Sys.secondaryLabel)
+        if (trailing != null) Sym(trailing, IosFont.body.semibold, color)
     }
 }
 

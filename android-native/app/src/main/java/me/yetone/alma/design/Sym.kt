@@ -69,7 +69,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "terminal" -> SymIcons.AppleTerminal
     "stop.circle" -> SymIcons.CircleStop
     "stop.fill" -> SymIcons.SquareFill
-    "square.stack", "square.stack.3d.up" -> SymIcons.Layers
+    "square.stack" -> SymIcons.SquareStack
+    "square.stack.3d.up" -> SymIcons.Layers
     "square.stack.3d.up.slash" -> SymIcons.LayersSlash
     "rectangle.slash" -> SymIcons.RectangleSlash
     "photo.on.rectangle" -> SymIcons.PhotoOnRectangle

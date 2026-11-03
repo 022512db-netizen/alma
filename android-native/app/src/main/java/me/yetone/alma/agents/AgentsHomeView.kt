@@ -213,7 +213,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             // Nested pickers, as iOS's `Menu { Picker }`.
                             add(
                                 MenuItem(
-                                    "Sort Chats", "arrow.up.arrow.down", subtitle = chatSort.title,
+                                    "Sort Chats", "arrow.up.arrow.down",
                                     children = AgentSort.entries.map { sort ->
                                         MenuItem(sort.title, sort.icon, checked = chatSort == sort) {
                                             chatSort = sort
@@ -225,7 +225,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             if (workspaceID == null) {
                                 add(
                                     MenuItem(
-                                        "Sort Spaces", "arrow.up.arrow.down", subtitle = spaceSort.title,
+                                        "Sort Spaces", "arrow.up.arrow.down",
                                         children = AgentSort.entries.map { sort ->
                                             MenuItem(sort.title, sort.icon, checked = spaceSort == sort) {
                                                 spaceSort = sort
@@ -236,7 +236,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
                                 )
                             }
                         },
-                        offset = DpOffset(55.dp, 52.dp),
+                        // iOS grows a toolbar menu out of its button,
+                        // covering the capsule rather than hanging below it.
+                        offset = DpOffset(63.dp, (-1).dp),
                         alignment = Alignment.TopEnd,
                     )
                 }
@@ -267,7 +269,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                                     )
                                 }
                             },
-                            offset = DpOffset(0.dp, 52.dp),
+                            offset = DpOffset(0.dp, (-1).dp),
                             alignment = Alignment.TopEnd,
                         )
                     }
