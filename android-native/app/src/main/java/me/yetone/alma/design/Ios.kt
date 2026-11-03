@@ -592,10 +592,12 @@ fun IosSection(
         if (footer != null) {
             // iOS inherits RootView's foreground (Theme.Text.primary) here, not
             // secondaryLabel; 16pt pitch, and the next header follows closer.
-            T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
+            // 7.67: with Inter on SF's metrics the footnote sets 0.2pt higher
+            // in its line; footers measured 0.4-1.2pt above iOS at 7.
+            T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, top = 7.67.dp))
         }
         // Measured in Settings: card to card is 58pt across a header on iOS 26.
-        Spacer(Modifier.height(if (footer != null) 7.5.dp else 18.2.dp))
+        Spacer(Modifier.height(if (footer != null) 6.83.dp else 18.2.dp))
     }
 }
 

@@ -427,7 +427,7 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
     var n = parent.firstChild
     while (n != null) {
         when (n) {
-            is org.commonmark.node.Text -> append(n.literal)
+            is org.commonmark.node.Text -> append(breakAfterHyphens(n.literal))
             // The Swift `.markdownTextStyle(\.code)` asks for 0.9em on a muted fill, but only
             // the monospaced variant lands: iOS draws inline code full size, unfilled
             // (`libsqlite3` measured 10.15pt per glyph at 17pt, no background).
@@ -981,3 +981,14 @@ object Highlighter {
         }
     }
 }
+
+/**
+ * UAX #14 lets a line break after a hyphen ("magpie-" / "releases"), and
+ * TextKit does; Android's line breaker only breaks there when it hyphenates,
+ * and turning hyphenation on would also split plain English words, which
+ * iOS never does. A zero-width space after a hyphen between letters gives
+ * the same break. Display only: copying uses the message's own text.
+ */
+private val hyphenInWord = Regex("(?<=\\p{L})-(?=\\p{L})")
+internal fun breakAfterHyphens(s: String): String =
+    if ('-' in s) s.replace(hyphenInWord, "-\u200B") else s

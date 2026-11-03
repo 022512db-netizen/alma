@@ -358,9 +358,9 @@ fun FileRow(node: FileNode) {
     val kind = FileKind.of(node.name, node.isDirectory)
     val context = LocalContext.current
     Row(
-        // iOS pitches these rows 52.0pt (156px at 3x). Each padding rounds to
-        // whole pixels: 6.5 a side made 157, 6.35 a side 155; one of each, 156.
-        Modifier.fillMaxWidth().padding(top = 6.35.dp, bottom = 6.5.dp),
+        // iOS pitches these rows 52.0pt (156px at 3x); with Inter on SF's
+        // metrics (Type.kt) 6.5 a side lands on it.
+        Modifier.fillMaxWidth().padding(vertical = 6.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -466,9 +466,9 @@ fun ChangesListView(ws: WorkspaceModel) {
 @Composable
 fun ChangeRow(group: FileChangeGroup) {
     Row(
-        // iOS pitches these rows 52.0pt (156px at 3x). Each padding rounds to
-        // whole pixels: 6.5 a side made 157, 6.35 a side 155; one of each, 156.
-        Modifier.fillMaxWidth().padding(top = 6.35.dp, bottom = 6.5.dp),
+        // iOS pitches these rows 52.0pt (156px at 3x); with Inter on SF's
+        // metrics (Type.kt) 6.5 a side lands on it.
+        Modifier.fillMaxWidth().padding(vertical = 6.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

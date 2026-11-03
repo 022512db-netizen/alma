@@ -16,6 +16,10 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import me.yetone.alma.R
 
+// The bundled Inter files carry SF Pro's vertical metrics: ascender 1950
+// (hhea and OS/2 typo; Inter ships 1984), descender -494 as both. With
+// Inter's own, every line laid out a pixel taller than SwiftUI's at 3x and
+// its baseline 0.25pt lower, which piled up down a transcript.
 val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_italic, FontWeight.Normal, FontStyle.Italic),
