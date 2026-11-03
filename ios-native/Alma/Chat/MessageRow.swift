@@ -1,6 +1,10 @@
 import SwiftUI
 
-struct MessageRow: View {
+/// Equatable so a re-render of the chat (every streamed delta, every
+/// scroll-driven state change) skips rows whose message did not change: the
+/// fields are value types whose copies compare by identity first, so the
+/// check is cheap next to rebuilding a row of markdown, tool lines and menus.
+struct MessageRow: View, Equatable {
     let message: ChatMessage
     let isLast: Bool
     let generating: Bool

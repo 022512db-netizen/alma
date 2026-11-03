@@ -25,11 +25,26 @@ enum JSONValue: Sendable, Equatable, Hashable {
         case let b as Bool: self = .bool(b)
         case let i as Int: self = .number(Double(i))
         case let d as Double: self = .number(d)
-        case let s as String: self = .string(s)
+        case let s as String: self = .string(Self.native(s))
         case let a as [Any]: self = .array(a.map { JSONValue(any: $0) })
-        case let o as [String: Any]: self = .object(o.mapValues { JSONValue(any: $0) })
+        case let o as [String: Any]:
+            var out: [String: JSONValue] = [:]
+            out.reserveCapacity(o.count)
+            for (k, v) in o { out[Self.native(k)] = JSONValue(any: v) }
+            self = .object(out)
         default: self = .string(String(describing: any!))
         }
+    }
+
+    /// A native UTF-8 copy of a string JSONSerialization handed back as a
+    /// bridged NSString. Bridged strings compare through the slow path
+    /// (Unicode normalization, characterAtIndex) every time, and a long chat
+    /// compares its whole message list on every update: profiled, that was
+    /// most of the main thread while scrolling a long conversation.
+    private static func native(_ s: String) -> String {
+        var c = s
+        c.makeContiguousUTF8()
+        return c
     }
 
     var any: Any {

@@ -88,7 +88,23 @@ enum MessageText {
         var isEmpty: Bool { quote == nil && notes.isEmpty && plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
+    private final class Box { let parsed: Parsed; init(_ p: Parsed) { parsed = p } }
+    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = {
+        let c = NSCache<NSString, Box>(); c.countLimit = 1000; return c
+    }()
+
+    /// `parse`, remembered by text: a user row runs it on every render and
+    /// it compiles half a dozen regexes, which on a long thread added up to
+    /// a visible stall each time rows scrolled back in.
     static func parse(_ raw: String) -> Parsed {
+        let key = raw as NSString
+        if let hit = cache.object(forKey: key) { return hit.parsed }
+        let parsed = parseUncached(raw)
+        cache.setObject(Box(parsed), forKey: key)
+        return parsed
+    }
+
+    private static func parseUncached(_ raw: String) -> Parsed {
         var out = Parsed()
         var text = raw
         if let (q, rest) = takeQuote(text) { out.quote = q; text = rest }

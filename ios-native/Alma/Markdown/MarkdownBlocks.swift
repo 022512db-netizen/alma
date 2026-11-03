@@ -104,18 +104,55 @@ enum CJKStrong {
     }
 }
 
-struct MarkdownText: View {
+/// Parsed markdown, kept between renders. A long conversation realizes
+/// its rows again every time they scroll back into view, and each row used
+/// to split its text, rewrite it (CJK emphasis, link favicons) and run
+/// cmark over every block on the main thread before it could draw: on a
+/// thread of a few hundred long replies that was most of a frame per row,
+/// and scrolling stuttered (alma-releases#148). A cached parse is also the
+/// same value on every render, so MarkdownUI's own views compare equal and
+/// skip their bodies instead of rebuilding the block tree.
+@MainActor
+enum MarkdownCache {
+    private final class Blocks { let value: [MarkdownBlock]; init(_ v: [MarkdownBlock]) { value = v } }
+    private final class Content { let value: MarkdownContent; init(_ v: MarkdownContent) { value = v } }
+    private static let blocks: NSCache<NSString, Blocks> = { let c = NSCache<NSString, Blocks>(); c.countLimit = 400; return c }()
+    private static let contents: NSCache<NSString, Content> = { let c = NSCache<NSString, Content>(); c.countLimit = 3000; return c }()
+
+    /// The top-level blocks of `text`. A streaming text changes on every
+    /// tick, so it is split afresh and never stored.
+    static func blocks(_ text: String, streaming: Bool) -> [MarkdownBlock] {
+        if streaming { return MarkdownSplitter.split(text) }
+        let key = text as NSString
+        if let hit = blocks.object(forKey: key) { return hit.value }
+        let value = MarkdownSplitter.split(text)
+        blocks.setObject(Blocks(value), forKey: key)
+        return value
+    }
+
+    /// One prose block, rewritten and parsed. `store: false` for the block
+    /// still being streamed into, which will not be asked for again.
+    static func content(_ block: String, store: Bool = true) -> MarkdownContent {
+        let key = block as NSString
+        if let hit = contents.object(forKey: key) { return hit.value }
+        let value = MarkdownContent(WebLinks.decorate(CJKStrong.rescue(block)))
+        if store { contents.setObject(Content(value), forKey: key) }
+        return value
+    }
+}
+
+struct MarkdownText: View, Equatable {
     let text: String
     var streaming = false
 
     var body: some View {
-        let blocks = MarkdownSplitter.split(text)
+        let blocks = MarkdownCache.blocks(text, streaming: streaming)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { block in
                 if block.isCode {
                     CodeBlockView(source: block.text, streaming: streaming && block.id == blocks.count - 1)
                 } else {
-                    Markdown(WebLinks.decorate(CJKStrong.rescue(block.text)))
+                    Markdown(MarkdownCache.content(block.text, store: !(streaming && block.id == blocks.count - 1)))
                         .markdownTheme(.alma)
                         .markdownImageProvider(AlmaImageProvider())
                         .markdownInlineImageProvider(AlmaInlineImageProvider())
@@ -232,45 +269,102 @@ struct HighlightedCode: View {
     let language: String
     let streaming: Bool
     @Environment(\.colorScheme) private var scheme
+    /// The colours that arrived for `key`, kept in case the shared cache has
+    /// let them go by the next render.
+    @State private var done: (key: Int, text: AttributedString)?
 
     var body: some View {
-        if streaming || code.count > 20_000 {
+        if streaming || code.utf8.count > 20_000 {
             Text(code).font(.code)
         } else {
-            Text(Highlighter.shared.attributed(code, language: language, dark: scheme == .dark))
+            let dark = scheme == .dark
+            let key = Highlighter.key(code, language: language, dark: dark)
+            // Highlighting is JavaScript (highlight.js in a JSContext) and
+            // took tens of milliseconds per block on the main thread, each
+            // time a row scrolled back in. A block the cache does not have
+            // shows plain for a frame and takes its colours from a background
+            // queue; the glyphs are the same monospaced font either way, so
+            // nothing moves when they land.
+            let ready = done?.key == key ? done?.text : Highlighter.shared.cached(key)
+            Text(ready ?? AttributedString(code))
                 .font(.code)
+                .task(id: ready == nil ? key : 0) {
+                    guard ready == nil else { return }
+                    let text = await Highlighter.shared.highlight(code, language: language, dark: dark)
+                    if !Task.isCancelled { done = (key, text) }
+                }
         }
     }
 }
 
+/// highlight.js in two JSContexts, used only on `queue`: the contexts are
+/// made there (evaluating the 1 MB script used to hold up the first frame
+/// that showed code) and every run is serialized there. JavaScriptCore on
+/// the main thread under SwiftUI's update stack also crashed in its
+/// collector while that script loaded (EXC_BAD_ACCESS in
+/// JSString::visitChildren, many times on the simulator); off it, the
+/// main thread never enters JSC.
 final class Highlighter: @unchecked Sendable {
     static let shared = Highlighter()
-    private let light: Highlightr
-    private let dark: Highlightr
-    private var cache: [Int: AttributedString] = [:]
-    private let lock = NSLock()
+    private final class Entry { let text: AttributedString; init(_ t: AttributedString) { text = t } }
+    private let cache: NSCache<NSNumber, Entry> = { let c = NSCache<NSNumber, Entry>(); c.countLimit = 1000; return c }()
+    private static let queueKey = DispatchSpecificKey<Bool>()
+    private let queue: DispatchQueue = {
+        let q = DispatchQueue(label: "alma.highlighter", qos: .userInitiated)
+        q.setSpecific(key: Highlighter.queueKey, value: true)
+        return q
+    }()
+    // Touched only on `queue`.
+    private var lightHL: Highlightr?
+    private var darkHL: Highlightr?
 
-    private init() {
-        light = Highlightr()!
-        light.setTheme(to: "xcode")
-        dark = Highlightr()!
-        dark.setTheme(to: "atom-one-dark")
+    private init() {}
+
+    private func engine(dark: Bool) -> Highlightr? {
+        if dark {
+            if darkHL == nil { darkHL = Highlightr(); darkHL?.setTheme(to: "atom-one-dark") }
+            return darkHL
+        }
+        if lightHL == nil { lightHL = Highlightr(); lightHL?.setTheme(to: "xcode") }
+        return lightHL
     }
 
-    func attributed(_ code: String, language: String, dark isDark: Bool) -> AttributedString {
+    static func key(_ code: String, language: String, dark: Bool) -> Int {
         var h = Hasher()
-        h.combine(code); h.combine(language); h.combine(isDark)
-        let key = h.finalize()
-        lock.lock(); defer { lock.unlock() }
-        if let c = cache[key] { return c }
-        let hl = isDark ? dark : light
+        h.combine(code); h.combine(language); h.combine(dark)
+        return h.finalize()
+    }
+
+    /// The colours for `key` if they are already known; never highlights.
+    func cached(_ key: Int) -> AttributedString? {
+        cache.object(forKey: NSNumber(value: key))?.text
+    }
+
+    /// The highlighted code, computed on the highlighter's queue without
+    /// blocking the caller.
+    func highlight(_ code: String, language: String, dark: Bool) async -> AttributedString {
+        await withCheckedContinuation { c in
+            queue.async { c.resume(returning: self.run(code, language: language, dark: dark)) }
+        }
+    }
+
+    /// The highlighted code, waiting for the highlighter's queue.
+    func attributed(_ code: String, language: String, dark isDark: Bool) -> AttributedString {
+        if let c = cached(Self.key(code, language: language, dark: isDark)) { return c }
+        if DispatchQueue.getSpecific(key: Self.queueKey) == true { return run(code, language: language, dark: isDark) }
+        return queue.sync { run(code, language: language, dark: isDark) }
+    }
+
+    private func run(_ code: String, language: String, dark isDark: Bool) -> AttributedString {
+        let key = Self.key(code, language: language, dark: isDark)
+        if let c = cached(key) { return c }
+        guard let hl = engine(dark: isDark) else { return AttributedString(code) }
         let lang = language.isEmpty ? nil : language
         var ns = hl.highlight(code, as: lang) ?? NSAttributedString(string: code)
         if Self.isMarkdown(lang) { ns = Self.liftQuotes(ns, in: hl) }
         var result = AttributedString(ns)
         result.font = .code
-        if cache.count > 200 { cache.removeAll() }
-        cache[key] = result
+        cache.setObject(Entry(result), forKey: NSNumber(value: key))
         return result
     }
 

@@ -124,8 +124,6 @@ struct ChatView: View {
 
     /// The tail is the last user message and everything after it.
     private var tailStart: Int { model.messages.lastIndex(where: { $0.role == .user }) ?? 0 }
-    private var head: ArraySlice<ChatMessage> { model.messages.prefix(tailStart) }
-    private var tail: ArraySlice<ChatMessage> { model.messages.suffix(from: min(tailStart, model.messages.count)) }
     /// The measured counterpart of the hold below (for the pin and the log
     /// only — it never sizes anything): how much of the reading area the
     /// newest exchange leaves empty under itself.
@@ -198,11 +196,12 @@ struct ChatView: View {
     /// reader sees as "I touched it and the text flew" (Been, iOS 27, a
     /// last reply full of quotes). The simulator never does it, so the
     /// phone's connection log has to carry the numbers.
-    private func noteUnrequested(_ what: String) {
+    private func noteUnrequested(_ what: @autoclosure () -> String) {
         guard model.loaded, !model.isGenerating, !dragging, !scrollMemo.scrolling,
               Date() >= scrollMemo.resizedUntil, Date() >= scrollMemo.quietSince,
               scrollMemo.jumpLogs < 30 else { return }
         scrollMemo.jumpLogs += 1
+        let what = what()
         Log.view.error("unrequested move \(what) \(model.threadId.suffix(8)) viewport=\(Int(viewport)) tail=\(Int(tailHeight)) follow=\(follow) atBottom=\(atBottom) holdTail=\(holdTail)")
     }
 
@@ -242,6 +241,9 @@ struct ChatView: View {
     }
 
     var body: some View {
+        // Found once per render: both halves below need it, and each lookup
+        // walks the whole conversation.
+        let split = tailStart
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -280,8 +282,9 @@ struct ChatView: View {
                         // overlap anything.
                         VStack(alignment: .leading, spacing: 0) {
                             LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                ForEach(head) { m in
+                                ForEach(model.messages.prefix(split)) { m in
                                     MessageRow(message: m, isLast: false, generating: model.isGenerating)
+                                        .equatable()
                                         .id(m.id)
                                 }
                                 ZStack(alignment: .top) {
@@ -300,8 +303,9 @@ struct ChatView: View {
                                         return holdTail ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
                                     }
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                        ForEach(tail) { m in
+                                        ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
                                             MessageRow(message: m, isLast: m.id == model.messages.last?.id, generating: model.isGenerating)
+                                                .equatable()
                                                 .id(m.id)
                                         }
                                         if model.isGenerating, model.messages.last?.role != .assistant {
@@ -353,7 +357,7 @@ struct ChatView: View {
                             scrollMemo.overscrolled = frame.maxY < viewport - 0.5
                             if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
                             if !near, pulledUp, !settling, follow {
-                                pinToBubble = false
+                                if pinToBubble { pinToBubble = false }
                                 withAnimation(Motion.snappy) { follow = false }
                             }
                             if near, !dragging, !follow { withAnimation(Motion.snappy) { follow = true } }
@@ -397,8 +401,10 @@ struct ChatView: View {
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 6)
                         .onChanged { value in
-                            dragging = true
-                            pinToBubble = false
+                            // Every touch-move lands here; a write of the
+                            // same value still re-renders the whole chat.
+                            if !dragging { dragging = true }
+                            if pinToBubble { pinToBubble = false }
                             if value.translation.height > 0, follow { withAnimation(Motion.snappy) { follow = false } }
                         }
                         .onEnded { _ in
@@ -418,8 +424,8 @@ struct ChatView: View {
                 // and coming to rest at the end resumes it.
                 .onScrollDrag { held in
                     if held {
-                        dragging = true
-                        pinToBubble = false
+                        if !dragging { dragging = true }
+                        if pinToBubble { pinToBubble = false }
                         if follow { follow = false }
                     } else {
                         dragging = false
@@ -461,7 +467,12 @@ struct ChatView: View {
                     // Never under a finger: a pin mid-drag fights the reader.
                     if follow, !dragging { pin(proxy) }
                 }
-                .onAppear { rescueProxy = proxy }
+                .onAppear {
+                    rescueProxy = proxy
+                    #if DEBUG
+                    ScrollStress.startIfAsked()
+                    #endif
+                }
                 .task(id: landingKey) {
                     guard model.loaded, !model.messages.isEmpty else { return }
                     let fromNotification = app.landOnAnswerThreadId == model.threadId
