@@ -529,7 +529,7 @@ struct ThreadsView: View {
         // On a phone an open page covers the list, whether or not the root
         // of the stack hears about it.
         .onChange(of: path.isEmpty) { _, empty in if !empty, !usesSplit { forgetRevealed() } }
-        .modifier(ListSearch(query: $query))
+        .modifier(ListSearch(query: $query, openPage: path.last))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
@@ -1091,6 +1091,8 @@ private struct ColumnResizeHandle: View {
 /// under the bar, so the list keeps a field of its own.
 private struct ListSearch: ViewModifier {
     @Binding var query: String
+    /// The page on top of the stack: a new one means a chat was picked.
+    var openPage: String?
     @FocusState private var focused: Bool
     /// The window's bottom safe-area inset: the home indicator's band.
     @State private var bottomSafe: CGFloat = 0
@@ -1107,8 +1109,11 @@ private struct ListSearch: ViewModifier {
             // has no hide key, so the field needs ways to let go of its own:
             // scrolling the list, the search key, Esc, and the button below.
             .scrollDismissesKeyboard(.immediately)
-            // Picking a chat from the results lets go of the field too.
-            .simultaneousGesture(TapGesture().onEnded { if focused { focused = false } })
+            // Picking a chat from the results lets go of the field too. Not
+            // by a tap gesture on the list: a recognized tap there cancels
+            // the touch the list's own row selection waits for, and tapping a
+            // chat opened nothing.
+            .onChange(of: openPage) { _, _ in if focused { focused = false } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack(spacing: 10) {
                     field
