@@ -720,7 +720,7 @@ fun ComposerView(model: ThreadModel) {
                     showsStop,
                     transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
                     label = "send-symbol",
-                ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up", IosFont.body.bold, fg) }
+                ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", IosFont.body.bold, fg) }
             }
         }
     }

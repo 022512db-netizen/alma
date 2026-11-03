@@ -138,6 +138,11 @@ internal object SymIcons {
     val Delete: ImageVector by lazy { icon("delete") { s("M10 5A2 2 0 0 0 8.656 5.519L2.328 11.259A1 1 0 0 0 2.328 12.74L8.656 18.481A2 2 0 0 0 10 19L20 19A2 2 0 0 0 22 17L22 7A2 2 0 0 0 20 5ZM12 9L18 15M18 9L12 15") } }
     val ArrowUpDown: ImageVector by lazy { icon("arrow-up-down") { s("M21 16L17 20L13 16M17 20L17 4M3 8L7 4L11 8M7 4L7 20") } }
     val ArrowUp: ImageVector by lazy { icon("arrow-up") { s("M5 12L12 5L19 12M12 19L12 5") } }
+    /** The send button's arrow (`arrow.up` at `.body.bold`): measured on iOS 26 as
+     *  13.3pt wide, 16pt tall, strokes 2.67pt. */
+    val ArrowUpBold: ImageVector by lazy {
+        icon("arrow-up-bold") { addPath(addPathNodes("M6.4 10.6L12 5L17.6 10.6M12 19L12 5"), stroke = Ink, strokeLineWidth = 2.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
+    }
     val ArrowDown: ImageVector by lazy { icon("arrow-down") { s("M12 5L12 19M19 12L12 19L5 12") } }
     val ArrowLeft: ImageVector by lazy { icon("arrow-left") { s("M12 19L5 12L12 5M19 12L5 12") } }
     val ArrowRight: ImageVector by lazy { icon("arrow-right") { s("M5 12L19 12M12 5L19 12L12 19") } }

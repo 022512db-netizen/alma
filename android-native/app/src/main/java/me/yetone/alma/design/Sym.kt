@@ -80,6 +80,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "doc.questionmark" -> SymIcons.FileQuestion
     "delete.left" -> SymIcons.Delete
     "arrow.up.arrow.down" -> SymIcons.ArrowUpDown
+    "arrow.up.bold" -> SymIcons.ArrowUpBold
     "arrow.up" -> SymIcons.ArrowUp
     "arrow.down" -> SymIcons.ArrowDown
     "arrow.left" -> SymIcons.ArrowLeft

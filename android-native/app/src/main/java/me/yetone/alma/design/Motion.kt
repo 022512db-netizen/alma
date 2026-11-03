@@ -196,8 +196,8 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     // Light content glass (the agents chips) reads 253 on iOS, toolbar glass 255.
     val base = if (!dark) (if (toolbar) Color.White else Color(0xFFFCFCFC)) else if (toolbar) Color(0xFF2A303A) else Color(0xFF181A1D)
     // The lift, fitted on the light Recents toolbar and the Agents back
-    // button (iOS 26): a Gaussian of ~12% black, sigma ~18pt, dropped ~13pt.
-    // Skia's sigma is 0.577 * radius, so 31dp.
+    // button (iOS 26), then swept against their edge profiles: ~9.5% black,
+    // blur radius 37dp (Skia sigma = 0.577 * radius, ~21pt), dropped 12dp.
     val clipped = this.softShadow(shape, if (dark) 0f else 0.095f, 37.dp, 12.dp).clip(shape)
     when {
         tint != null && tint.alpha >= 0.99f -> clipped.background(tint)
@@ -223,7 +223,15 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     }.then(
         // The rim: toolbar glass's reads (63,72,93) across its middle; content
         // glass (chips, cards) a dimmer, greyer (50,56,65).
-        if (dark) Modifier.border(
+        // A mid-tone tint (the accent send button) has a bright 1pt rim on
+        // iOS 26, the tint pushed toward cyan: dark (96,174,239) rims
+        // (79,211,246), light (114,152,159) rims (152,199,203).
+        if (tint != null && tint.alpha >= 0.99f && tint.luminance() >= 0.05f) Modifier.border(
+            1.dp,
+            androidx.compose.ui.graphics.lerp(tint, if (dark) Color(0xFF3CFFFF) else Color(0xFFC8FFFF), 0.45f),
+            shape,
+        )
+        else if (dark) Modifier.border(
             1.dp,
             Brush.verticalGradient(
                 if (toolbar) listOf(Color(0xFF47526B), Color(0xFF3A4253)) else listOf(Color(0xFF3A414D), Color(0xFF2F343D)),
