@@ -1198,7 +1198,21 @@ fun UnavailableActionButton(text: String, onClick: () -> Unit) {
 
 /** `Label(title, systemImage:)`: symbol then text, 8pt apart. */
 @Composable
-fun IosLabel(text: String, symbol: String, style: TextStyle = IosFont.body, color: Color = Color.Unspecified) {
+fun IosLabel(text: String, symbol: String, style: TextStyle = IosFont.body, color: Color = Color.Unspecified, listRow: Boolean = false) {
+    if (listRow) {
+        // A `Label` as a List row: the icon centred in a leading column and
+        // the title on the row's text inset. Measured on Settings' Add a
+        // Device: the plus 17pt wide from 3.3pt in, the title 40.7pt in.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The glyph overhangs; the row keeps the title's height.
+            Box(Modifier.width(23.6.dp).height(20.dp), contentAlignment = Alignment.Center) {
+                Sym(symbol, 20.6.dp, color, Modifier.wrapContentSize(unbounded = true))
+            }
+            Spacer(Modifier.width(17.1.dp))
+            T(text, style, color, maxLines = 1)
+        }
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Sym(symbol, style, color)
         T(text, style, color, maxLines = 1)

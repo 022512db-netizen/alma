@@ -189,7 +189,7 @@ private fun SettingsRoot(
                     }
                 }
                 IosRow(onClick = add, separator = false) {
-                    IosLabel("Add a Device", "plus", IosFont.body, Theme.Text.primary)
+                    IosLabel("Add a Device", "plus", IosFont.body, Theme.Text.primary, listRow = true)
                 }
             }
 

@@ -43,7 +43,11 @@ private val tight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeight
 private fun tracking(size: Int): TextUnit = when {
     size <= 11 -> 0.06f / 11
     size == 12 -> 0f
-    size == 13 -> -0.08f / 13
+    // Inter at 13 sets ~3% wider than SF Text (measured: Settings' footer
+    // line "while you're away from your computer." is 231pt on iOS, 238 in
+    // Inter at Apple's -0.08), which moved footers' line breaks; the extra
+    // -0.19pt a glyph closes it. 15 and 17 measure within 1% as they are.
+    size == 13 -> -0.27f / 13
     size == 14 -> -0.15f / 14
     size == 15 -> -0.23f / 15
     size == 16 -> -0.31f / 16
