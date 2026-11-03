@@ -410,6 +410,21 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 </div>
             </Card>
 
+            {/* herdr agent notifications */}
+            <Card id="settings-general-herdr-notifications" className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('herdr.notify.settingTitle')}</h3>
+                <div className="flex items-center justify-between">
+                    <div className="flex-1 mr-4">
+                        <span className="text-sm font-medium">{t('herdr.notify.setting')}</span>
+                        <p className="text-xs text-muted-foreground mt-1">{t('herdr.notify.settingDesc')}</p>
+                    </div>
+                    <Switch
+                        checked={settings.general.herdrNotifications !== false}
+                        onCheckedChange={checked => handleGeneralUpdate('herdrNotifications', checked)}
+                    />
+                </div>
+            </Card>
+
             {/* Permission Request */}
             <Card id="settings-general-permissions" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.general.permissionRequest.title')}</h3>

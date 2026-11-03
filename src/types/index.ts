@@ -35,6 +35,9 @@ export interface AppSettings {
         // Download a newly found version in the background, then prompt to
         // restart. Default: false (the user starts downloads).
         autoDownloadUpdates?: boolean;
+        // Desktop notifications when a herdr agent asks or finishes a turn.
+        // Default: true. Read by the main process (electron/herdr/desktop-alerts.ts).
+        herdrNotifications?: boolean;
     };
 
     // Chat settings

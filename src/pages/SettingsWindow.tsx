@@ -121,7 +121,7 @@ export function SettingsWindow() {
     // Searchable keywords per settings section (EN + 中文), matched together
     // with the localized section name. Curated: covers what each pane contains.
     const SETTINGS_SEARCH_KEYWORDS: Record<string, string> = {
-        general: 'tool model vision coding agent app icon language default 通用 工具模型 视觉 语言 图标',
+        general: 'tool model vision coding agent app icon language default notification herdr 通用 工具模型 视觉 语言 图标 通知 智能体',
         providers: 'api key base url model openai anthropic gemini copilot provider 供应商 密钥 模型',
         agents: 'agent subagent profile crew 智能体 代理',
         channels: 'telegram discord feishu lark weixin wechat bot channel 频道 飞书 微信',

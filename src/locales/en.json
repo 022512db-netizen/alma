@@ -4794,7 +4794,10 @@
             "needsYou": "Needs your input",
             "finished": "Finished",
             "open": "Open",
-            "tab": "Tab {{n}}"
+            "tab": "Tab {{n}}",
+            "settingTitle": "Agent notifications",
+            "setting": "Notify when an agent asks or finishes",
+            "settingDesc": "Show a desktop notification when a herdr agent needs your input or finishes a turn. Turn off if your agent (for example Claude Code) already notifies you."
         },
         "toggle": {
             "label": "Sidebar",
