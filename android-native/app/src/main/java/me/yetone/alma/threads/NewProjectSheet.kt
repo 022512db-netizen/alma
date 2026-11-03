@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
@@ -236,7 +235,7 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
                         if (isRoot && l?.parent != null) add(MenuItem("Enclosing Folder", "arrow.up") { o.onUp(l) })
                         add(MenuItem("Home", icon = threadMenuIcon("house")) { o.onHome() })
                         add(MenuItem("Show Hidden Folders", icon = threadMenuIcon("eye"), checked = o.showHidden) { o.setShowHidden(!o.showHidden) })
-                    }, alignment = Alignment.TopEnd, offset = DpOffset(0.dp, 48.dp))
+                    }, alignment = Alignment.TopEnd) // over the button, as iOS 26 opens it
                 }
             },
         )

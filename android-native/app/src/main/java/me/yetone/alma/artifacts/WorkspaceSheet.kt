@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -202,7 +201,7 @@ private fun WorkspaceRoot(
                             MenuItem("Show Hidden Files", checked = ws.showHidden) { ws.showHidden = !ws.showHidden },
                             MenuItem("Refresh", "arrow.clockwise") { scope.launch { ws.loadAll() } },
                         ),
-                        offset = DpOffset(0.dp, 50.dp),
+                        // iOS 26 grows a bar button's menu over the button.
                     )
                 }
             },

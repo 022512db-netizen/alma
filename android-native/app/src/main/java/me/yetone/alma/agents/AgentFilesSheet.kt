@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -183,7 +182,7 @@ private fun AgentFilesRoot(model: AgentFilesModel, title: String, onDismiss: () 
                             MenuItem("Show Hidden Files", checked = model.showHidden) { scope.launch { model.setShowHidden(!model.showHidden) } },
                             MenuItem("Refresh", "arrow.clockwise") { scope.launch { model.loadFiles() } },
                         ),
-                        offset = DpOffset(0.dp, 50.dp),
+                        // iOS 26 grows a bar button's menu over the button.
                     )
                 }
             },
