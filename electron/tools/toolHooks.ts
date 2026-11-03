@@ -13,6 +13,7 @@ import { isToolPermissionDeniedError } from './toolErrors';
 import { cleanToolResult, redactToolResult } from './toolResultCleaner';
 import { restoreSecretRefs } from './secretRedaction';
 import { beginDiagnosticOperation } from '../services/responsivenessDiagnostics';
+import { getPersonalAgent } from '../personal/personalAgent';
 
 export interface ToolExecutionContext {
     threadId: string;
@@ -325,6 +326,22 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
                 finishDiagnostic('blocked');
                 return visionBlock;
+            }
+
+            // Background runs (routines, dispatched work, routed messages)
+            // follow the user's rules: what they may do, what needs an OK
+            // first, and the daily budget. Inside the hooks so subagents of
+            // a run, which inherit its source, are held to the same rules.
+            const personalBlock = await getPersonalAgent()
+                ?.gate(toolName, effectiveInput, capturedContext)
+                .catch(err => {
+                    console.error('[Personal] gate failed:', err);
+                    return null;
+                });
+            if (personalBlock) {
+                rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
+                finishDiagnostic('blocked');
+                return personalBlock;
             }
 
             try {

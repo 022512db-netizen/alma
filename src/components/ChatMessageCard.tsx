@@ -31,6 +31,7 @@ import { getCompletionPartText, isAttemptCompletionToolName } from '@/lib/comple
 import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import { EndResourceCards, deriveEndResourcesFromMessage, mergeEndResources } from '@/components/ChatMessageEndResources';
+import { PersonalNoticeActions } from '@/components/personal/PersonalNoticeActions';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import type { WebSearchResultItem } from '@/types/chat';
 import { collectWebSearchResults } from '@/lib/webSearchUtils';
@@ -2741,6 +2742,8 @@ const ChatMessageContent = memo(function ChatMessageContent({
                     {message.message.role === 'assistant' && allEndResources.length > 0 && !isStreaming && (
                         <EndResourceCards resources={allEndResources} workspacePath={workspacePath} />
                     )}
+                    {/* Approve / decline for a request a background run is holding (personal agent). */}
+                    {message.metadata?.personal?.type === 'approval' && !isStreaming && <PersonalNoticeActions meta={message.metadata.personal} />}
                 </MessageContent>
             </Message>
             {imageMenuPortal}

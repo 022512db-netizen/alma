@@ -51,6 +51,7 @@ final class RoutinesModel {
 struct RoutinesView: View {
     @Environment(AppModel.self) private var app
     @State private var model = RoutinesModel()
+    @State private var activity = PersonalActivityModel()
     @State private var open: Routine?
     /// "New": the chat is where a routine is made.
     var onNew: () -> Void = {}
@@ -61,6 +62,8 @@ struct RoutinesView: View {
                 headline
                     .padding(.horizontal, 4)
                     .padding(.bottom, 18)
+                PersonalActivitySection(model: activity)
+                    .padding(.bottom, activity.available ? 18 : 0)
                 if !model.loaded {
                     ForEach(0..<3, id: \.self) { _ in
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -84,11 +87,26 @@ struct RoutinesView: View {
             .padding(.top, 12)
             .padding(.bottom, 32)
             .animation(Motion.snappy, value: model.routines)
+            .animation(Motion.snappy, value: activity.approvals)
+        }
+        // Background runs move while this page is open; keep it current.
+        .task(id: app.connectionGeneration) {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                if Task.isCancelled { break }
+                await activity.load(app.api)
+            }
         }
         .scrollIndicators(.hidden)
-        .refreshable { await model.load(app.api) }
+        .refreshable {
+            async let routines: Void = model.load(app.api)
+            async let personal: Void = activity.load(app.api)
+            _ = await (routines, personal)
+        }
         .task(id: app.connectionGeneration) {
+            async let personal: Void = activity.load(app.api)
             await model.load(app.api)
+            await personal
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "routine" { open = model.routines.first }
             #endif

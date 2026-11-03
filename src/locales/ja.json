@@ -1,4 +1,13 @@
 {
+    "personal": {
+        "notice": {
+            "approved": "許可しました。実行を続けています。",
+            "denied": "断りました。",
+            "expired": "このリクエストは期限切れです。",
+            "approve": "許可",
+            "deny": "断る"
+        }
+    },
     "timeClues": {
         "title": "時間の手がかり",
         "description": "会話で触れた日付。手がかりから元のメッセージを確認できます。",
@@ -630,6 +639,62 @@
         }
     },
     "settings": {
+        "personal": {
+            "unavailable": "パーソナルエージェントを利用できません。Alma を再起動してください。",
+            "kind": {
+                "routine": "ルーティン",
+                "dispatch": "依頼",
+                "inbound": "メッセージ"
+            },
+            "status": {
+                "running": "実行中",
+                "waiting": "確認待ち",
+                "done": "完了",
+                "failed": "失敗",
+                "skipped": "スキップ"
+            },
+            "mode": {
+                "allow": "許可",
+                "ask": "先に確認",
+                "never": "しない"
+            },
+            "cat": {
+                "web": "Web の検索と閲覧",
+                "webHint": "Web 検索、ページ取得",
+                "browser": "ブラウザ操作",
+                "browserHint": "ページ上のクリックと入力",
+                "files": "ファイル変更とコマンド実行",
+                "filesHint": "ファイル書き込み、シェルコマンド",
+                "send": "あなたとしてメッセージを送る",
+                "sendHint": "メール、チャット、投稿",
+                "spend": "購入・支払い・予約",
+                "spendHint": "注文、支払い、予約"
+            },
+            "heading": "パーソナルエージェント",
+            "intro": "ルーティン、メインの会話から任せた作業、転送されたメッセージはバックグラウンドで動きます。結果はメインの会話に報告され、以下のルールに従います。",
+            "main": "メインの会話",
+            "openMain": "開く",
+            "noMain": "まだ設定されていません。iPhone で Alma を開くか、パーソナルホームから始めてください。",
+            "waiting": "あなたの確認待ち",
+            "deny": "断る",
+            "approve": "許可",
+            "rules": "バックグラウンドでできること",
+            "rulesHint": "「先に確認」はその操作を止め、メインの会話とスマートフォンで確認します。許可すると再開します。",
+            "budget": "1 日の予算",
+            "spentToday": "今日の使用額：{{spent}}",
+            "overBudget": "明日までバックグラウンド実行を停止しています。",
+            "noLimit": "上限なし",
+            "budgetHint": "バックグラウンド実行のモデル費用のみ。空欄で上限なし。",
+            "report": "結果をメインの会話に報告",
+            "reportHint": "短い結論と実行へのリンク。",
+            "routeEmail": "新着メールをメインの会話に通す",
+            "routeEmailHint": "知らせるべきか判断し、実際の作業はスレッドに任せます。",
+            "autoHandle": "転送メッセージで作業を始める",
+            "autoHandleHint": "オフの場合は記録のみ。頼むまで何も実行しません。",
+            "runs": "バックグラウンド実行",
+            "noRuns": "まだバックグラウンド実行はありません。",
+            "title": "パーソナルエージェント"
+        },
         "plugins": {
             "providerSetupHint": "Provider プラグインをインストールしたら、{link} で設定を完了してください。",
             "providersPageLink": "Providers ページ",

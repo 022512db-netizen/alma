@@ -1,4 +1,13 @@
 {
+    "personal": {
+        "notice": {
+            "approved": "已同意，运行继续中。",
+            "denied": "已拒绝。",
+            "expired": "这个请求已过期。",
+            "approve": "同意",
+            "deny": "拒绝"
+        }
+    },
     "timeClues": {
         "title": "时间线索",
         "description": "对话里提到的日期，点开即可回到原文。",
@@ -658,6 +667,62 @@
         }
     },
     "settings": {
+        "personal": {
+            "unavailable": "个人代理不可用。请重启 Alma 后再试。",
+            "kind": {
+                "routine": "定时任务",
+                "dispatch": "派发",
+                "inbound": "消息"
+            },
+            "status": {
+                "running": "运行中",
+                "waiting": "等你确认",
+                "done": "完成",
+                "failed": "失败",
+                "skipped": "已跳过"
+            },
+            "mode": {
+                "allow": "允许",
+                "ask": "先问我",
+                "never": "从不"
+            },
+            "cat": {
+                "web": "搜索和阅读网页",
+                "webHint": "网页搜索、抓取页面",
+                "browser": "使用浏览器",
+                "browserHint": "在页面上点击和输入",
+                "files": "修改文件和运行命令",
+                "filesHint": "写文件、Shell 命令",
+                "send": "以你的名义发消息",
+                "sendHint": "邮件、聊天、发帖",
+                "spend": "购买、付款或预订",
+                "spendHint": "下单、付款、订座订票"
+            },
+            "heading": "个人代理",
+            "intro": "定时任务、从主对话派发的工作和转来的消息都在后台运行。它们会把结果汇报到你的主对话，并遵守下面的规则。",
+            "main": "主对话",
+            "openMain": "打开",
+            "noMain": "还没有设置。在手机上打开 Alma，或从个人主页开始一个。",
+            "waiting": "等你确认",
+            "deny": "拒绝",
+            "approve": "同意",
+            "rules": "后台运行可以做什么",
+            "rulesHint": "“先问我”会暂停这一步，在主对话和手机上问你。你同意后运行会继续。",
+            "budget": "每日预算",
+            "spentToday": "今天已花费：{{spent}}",
+            "overBudget": "后台运行已暂停，明天恢复。",
+            "noLimit": "不限",
+            "budgetHint": "只计算后台运行的模型费用。留空表示不限。",
+            "report": "把结果汇报到主对话",
+            "reportHint": "一句简短结论，附运行的链接。",
+            "routeEmail": "新邮件先进主对话",
+            "routeEmailHint": "由它判断要不要告诉你，真正的事交给一个线程处理。",
+            "autoHandle": "允许转来的消息直接开工",
+            "autoHandleHint": "关闭时只记录消息，你开口之前什么都不会运行。",
+            "runs": "后台运行",
+            "noRuns": "还没有任何后台运行。",
+            "title": "个人代理"
+        },
         "plugins": {
             "providerSetupHint": "安装 Provider 插件后，请前往 {link} 完成后续配置。",
             "providersPageLink": "Providers 页面",

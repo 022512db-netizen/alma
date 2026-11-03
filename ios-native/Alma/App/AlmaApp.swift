@@ -25,7 +25,12 @@ struct AlmaApp: App {
                 .onAppear { Appearance.apply(appearance) }
                 .onChange(of: appearance) { _, raw in Appearance.apply(raw) }
                 .onOpenURL { url in
-                    if let link = PairingLink.parse(url.absoluteString) { app.pendingPairingLink = link }
+                    if let link = PairingLink.parse(url.absoluteString) {
+                        app.pendingPairingLink = link
+                    } else if url.scheme == "alma", url.host == "thread", let id = url.pathComponents.dropFirst().first, id != "new" {
+                        // A tapped `alma://thread/<id>` link in a message.
+                        app.requestedThreadId = id
+                    }
                 }
         }
         .onChange(of: scenePhase) { _, phase in

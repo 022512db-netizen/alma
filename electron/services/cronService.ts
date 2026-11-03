@@ -73,6 +73,19 @@ export interface CronJobRunRecord {
 // cron state too: sharing ~/.config/alma/cron with the real app meant every
 // dev instance loaded the user's jobs and fired them a second time.
 // (Same dev-only gate as devUserDataOverride.ts.)
+export interface CronRunObserver {
+    /** A reason to skip this run (e.g. the daily budget), or null to run it. */
+    beforeRun(job: { id: string; name: string }): string | null;
+    onRunStart(job: { id: string; name: string }, runId: string, threadId: string): void;
+    onRunEnd(
+        job: { id: string; name: string; payload?: { threadId?: string } },
+        runId: string,
+        result: string | null,
+        error: string | null,
+        threadId?: string
+    ): void;
+}
+
 const CRON_DIR =
     !app.isPackaged && process.env.ALMA_USER_DATA_DIR ? path.join(process.env.ALMA_USER_DATA_DIR, 'cron') : path.join(os.homedir(), '.config', 'alma', 'cron');
 const JOBS_FILE = path.join(CRON_DIR, 'jobs.json');
@@ -258,11 +271,38 @@ export class CronService {
     // In-memory stores backed by JSON files
     private jobs: CronJobRecord[] = [];
     private runs: CronJobRunRecord[] = [];
+    /** Watches runs for the personal agent (budget, the run list, reports). */
+    private observer: CronRunObserver | null = null;
+    /** Run id → the thread it ran in, until the run closes. */
+    private runThreads = new Map<string, string>();
+
     constructor(
         port: number,
         private readonly onStateChanged?: () => void
     ) {
         this.port = port;
+    }
+
+    setObserver(observer: CronRunObserver | null): void {
+        this.observer = observer;
+    }
+
+    private skipReason(job: CronJobRecord): string | null {
+        try {
+            return this.observer?.beforeRun(job) ?? null;
+        } catch (error) {
+            console.error('[CronService] Run observer failed:', error);
+            return null;
+        }
+    }
+
+    private observe(fn: (o: CronRunObserver) => void): void {
+        if (!this.observer) return;
+        try {
+            fn(this.observer);
+        } catch (error) {
+            console.error('[CronService] Run observer failed:', error);
+        }
     }
 
     private notifyStateChanged(): void {
@@ -1006,6 +1046,13 @@ export class CronService {
             this.endStuckRun(job.id, activeGen, verdict, now);
         }
 
+        const skip = this.skipReason(job);
+        if (skip) {
+            console.log(`[CronService] Job "${job.name}" skipped: ${skip}`);
+            this.recordRun(job.id, null, `[Skipped] ${skip}`);
+            return;
+        }
+
         console.log(`[CronService] Executing job "${job.name}" (${job.executionMode})`);
 
         try {
@@ -1084,6 +1131,8 @@ export class CronService {
             attemptId: randomUUID(),
         });
         this.pendingMainDispatches.delete(job.id);
+        this.runThreads.set(runId, threadId);
+        this.observe(o => o.onRunStart(job, runId, threadId));
 
         // Trigger LLM generation via WebSocket (same as isolated mode, but in existing thread)
         socket.send(
@@ -1178,6 +1227,9 @@ export class CronService {
             runId: runId ?? this.startRun(job.id),
             attemptId: randomUUID(),
         });
+        const openRunId = this.activeIsolatedGenerations.get(job.id)!.runId!;
+        this.runThreads.set(openRunId, threadId);
+        this.observe(o => o.onRunStart(job, openRunId, threadId));
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.deliverTo
@@ -1278,6 +1330,12 @@ export class CronService {
             this.saveRunsSync();
         } catch (err) {
             console.error('[CronService] Failed to record run:', err);
+        }
+        if (closedId) {
+            const runThread = this.runThreads.get(closedId);
+            this.runThreads.delete(closedId);
+            const job = this.jobs.find(j => j.id === jobId) ?? { id: jobId, name: 'Routine', payload: {} };
+            this.observe(o => o.onRunEnd(job, closedId!, result, error, runThread));
         }
         return closedId;
     }

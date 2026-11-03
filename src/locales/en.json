@@ -1,4 +1,13 @@
 {
+    "personal": {
+        "notice": {
+            "approved": "Approved. The run is continuing.",
+            "denied": "Declined.",
+            "expired": "This request expired.",
+            "approve": "Approve",
+            "deny": "Decline"
+        }
+    },
     "timeClues": {
         "title": "Time clues",
         "description": "Dates mentioned in your conversations. Follow a clue back to its source.",
@@ -660,6 +669,62 @@
         }
     },
     "settings": {
+        "personal": {
+            "unavailable": "The personal agent is not available. Restart Alma and try again.",
+            "kind": {
+                "routine": "Routine",
+                "dispatch": "Dispatched",
+                "inbound": "Message"
+            },
+            "status": {
+                "running": "Running",
+                "waiting": "Waiting for you",
+                "done": "Done",
+                "failed": "Failed",
+                "skipped": "Skipped"
+            },
+            "mode": {
+                "allow": "Allow",
+                "ask": "Ask first",
+                "never": "Never"
+            },
+            "cat": {
+                "web": "Search and read the web",
+                "webHint": "Web search, fetching pages",
+                "browser": "Use the browser",
+                "browserHint": "Clicking and typing on pages",
+                "files": "Change files and run commands",
+                "filesHint": "Writing files, shell commands",
+                "send": "Send messages as you",
+                "sendHint": "Email, chat, posts",
+                "spend": "Buy, pay or book",
+                "spendHint": "Orders, payments, reservations"
+            },
+            "heading": "Personal agent",
+            "intro": "Routines, work dispatched from your main conversation and routed messages run in the background. They report back to your main conversation and follow these rules.",
+            "main": "Main conversation",
+            "openMain": "Open",
+            "noMain": "Not set yet. Open Alma on your phone, or start one from the Personal home.",
+            "waiting": "Waiting for your OK",
+            "deny": "Decline",
+            "approve": "Approve",
+            "rules": "What background runs may do",
+            "rulesHint": "“Ask first” holds the step and asks you in the main conversation and on your phone. The run resumes when you approve.",
+            "budget": "Daily budget",
+            "spentToday": "Spent today: {{spent}}",
+            "overBudget": "Background runs are paused until tomorrow.",
+            "noLimit": "No limit",
+            "budgetHint": "Model costs of background runs only. Leave empty for no limit.",
+            "report": "Report results to the main conversation",
+            "reportHint": "A short conclusion with a link to the run.",
+            "routeEmail": "Route new email through the main conversation",
+            "routeEmailHint": "It decides whether to tell you, and hands real work to a thread.",
+            "autoHandle": "Let routed messages start work",
+            "autoHandleHint": "When off, messages are only noted; nothing runs until you ask.",
+            "runs": "Background runs",
+            "noRuns": "Nothing has run in the background yet.",
+            "title": "Personal agent"
+        },
         "plugins": {
             "providerSetupHint": "After installing a Provider plugin, head to the {link} to finish setting it up.",
             "providersPageLink": "Providers page",

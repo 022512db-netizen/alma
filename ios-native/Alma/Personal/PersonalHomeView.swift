@@ -72,6 +72,7 @@ struct PersonalHomeView: View {
         .personalHeader { header }
         .toolbar(.hidden, for: .navigationBar)
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
+        .task(id: SyncKey(threadId: threadId, online: app.status.isOnline)) { await syncMain() }
         .onChange(of: app.threads.map(\.id)) { _, ids in
             // Missing from a list is not proof it was deleted: a refresh
             // that started before it was created comes back without it.
@@ -83,7 +84,7 @@ struct PersonalHomeView: View {
         #if DEBUG
         .task {
             switch ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] {
-            case "routines", "routine": tab = .routines
+            case "routines", "routine", "rules": tab = .routines
             case "memory": onMemory()
             case "chats": onSearch()
             default: break
@@ -93,6 +94,28 @@ struct PersonalHomeView: View {
     }
 
     private struct ResolveKey: Equatable { let loaded: Bool; let online: Bool; let pairing: String? }
+    private struct SyncKey: Equatable { let threadId: String?; let online: Bool }
+
+    /// The Mac's personal agent reports background results into one main
+    /// conversation; it should be this one. If the Mac already has a main
+    /// conversation that still exists (set from another phone or the Mac
+    /// itself), home follows it, so every device reads the same place.
+    /// A Mac without the personal agent (404) is left alone.
+    private func syncMain() async {
+        guard let id = threadId, !id.hasPrefix("draft-"), app.status.isOnline, let api = app.api else { return }
+        guard let overview = try? await api.personalOverview() else { return }
+        let pairing = app.pairing?.id
+        if let main = overview.threadId, main != id {
+            var exists = app.threads.contains(where: { $0.id == main })
+            if !exists { exists = (try? await api.thread(main)) != nil }
+            if exists {
+                PersonalThread.store(main, for: pairing)
+                threadId = main
+                return
+            }
+        }
+        if overview.threadId != id { _ = try? await api.setPersonalMain(id) }
+    }
 
     private var starting: some View {
         VStack(spacing: 10) {
@@ -140,6 +163,14 @@ struct PersonalHomeView: View {
             }
             guard PersonalThread.stored(for: pairing) == stored else { return await resolve() }
             threadId = nil
+        }
+        // The Mac may already have a main conversation: use it rather than
+        // starting a second one.
+        if let main = try? await api.personalOverview()?.threadId, main != stored, (try? await api.thread(main)) != nil {
+            PersonalThread.store(main, for: pairing)
+            failed = nil
+            threadId = main
+            return
         }
         do {
             let id = try await PersonalThread.create(app)

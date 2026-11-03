@@ -340,6 +340,8 @@ import {
     savedAttachmentNote,
 } from './services/attachmentFiles';
 import { CronService } from './services/cronService';
+import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
+import { registerPersonalRoutes } from './personal/routes';
 import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
 import { agentTracingService } from './services/agentTracingService';
@@ -972,7 +974,9 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // same text as the desktop toast, delivered through the relay + APNs.
         // Not gated on the focused window — a window left open on the thread
         // while the user walked away is the case the phone exists for.
-        firePhoneReplyNotification(threadId, title, preview);
+        // A background run's result reaches the phone as its report in the
+        // main conversation; a second push from the run's own thread is noise.
+        if (!getPersonalAgent()?.ownsNotification(threadId)) firePhoneReplyNotification(threadId, title, preview);
 
         if (focusedOnThread) return;
         // Headless has no renderer, so no notifications manager -- and that is a
@@ -3153,6 +3157,8 @@ export class APIServer {
     }
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
+    /** The personal agent: main conversation, background runs, their rules. */
+    private personalAgent: PersonalAgent | null = null;
     private threadArchiver: ThreadArchiver | null = null;
     private activityRecorderService: ActivityRecorderService | null = null;
     private activityStore: ActivityStore | null = null;
@@ -7259,6 +7265,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
         // 邮箱 Channel (原料仓): accounts, inbox items, confirm-gated send.
         registerEmailRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
+        registerPersonalRoutes(this.app, () => this.personalAgent);
         try {
             emailChannelManager.initialize((type, data) => this.broadcastThreadSync(type, data));
         } catch (err) {
@@ -15420,6 +15427,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (pluginManager.getActiveThreadId() === data.id) pluginManager.setActiveThreadId(null);
             pluginHooks.trigger('thread.deleted', { threadId: data.id }).catch(err => console.error('[Plugins] Error in thread.deleted hook:', err));
         }
+        // The personal agent follows runs it owns (completion, cost, failure)
+        // and routes new mail. Never on the critical path of the broadcast.
+        if (this.personalAgent && (type === 'generation_completed' || type === 'generation_error' || type === 'inbox_item_new')) {
+            try {
+                if (type === 'inbox_item_new') this.routeInboxItemToPersonal(data);
+                else this.personalAgent.onThreadEvent(type, data);
+            } catch (err) {
+                console.warn('[Personal] event failed:', err);
+            }
+        }
         // Team channels: the same event goes to connected members. TeamCore
         // drops everything that is not a registered channel, so private
         // threads never leave this process.
@@ -18490,6 +18507,15 @@ ${memoryList}`;
                     console.warn('[Harness] resumable-mission fold-in failed:', err);
                 }
             }
+        }
+
+        // The main conversation is told its role; a background run its rules.
+        try {
+            const personalContext = this.personalAgent?.contextFor(threadId, opts?.source);
+            if (personalContext)
+                opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
+        } catch (err) {
+            console.warn('[Personal] context failed:', err);
         }
 
         // Step 1: If new message mode, save the user message to the database
@@ -26616,6 +26642,13 @@ Never:
                         console.error('[HeartbeatService] Init failed:', e);
                     }
 
+                    // The personal agent first: cron reports its runs to it.
+                    try {
+                        this.initializePersonalAgent();
+                    } catch (e) {
+                        console.error('[Personal] Init failed:', e);
+                    }
+
                     // Start cron job service
                     try {
                         this.initializeCronService();
@@ -32634,10 +32667,137 @@ ${result.logs}
         }
     }
 
+    // ── Personal agent ──────────────────────────────────────
+    private initializePersonalAgent(): void {
+        const agent = new PersonalAgent(personalStateDir(!app.isPackaged ? process.env.ALMA_USER_DATA_DIR : null));
+        const userTurn = (text: string) => ({ role: 'user' as const, parts: [{ type: 'text' as const, text }] });
+        const defaultModel = (): string | null => {
+            try {
+                return parseStoredSettings(databaseService.getSettings())?.chat?.defaultModel || null;
+            } catch {
+                return null;
+            }
+        };
+        agent.attach({
+            threadExists: id => !!databaseService.getThreadById(id),
+            threadMetadata: id => {
+                const t = databaseService.getThreadById(id);
+                return t ? { ...((t.metadata ?? {}) as Record<string, unknown>), title: t.title } : null;
+            },
+            threadModel: id => databaseService.getThreadById(id)?.model || null,
+            defaultModel,
+            isGenerating: id => this.activeGenerations.has(id),
+            postNotice: (threadId, text, meta) => {
+                const thread = databaseService.getThreadById(threadId);
+                if (!thread || this.activeGenerations.has(threadId)) return null;
+                const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+                const [saved] = databaseService.addMessage(
+                    threadId,
+                    { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
+                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal: meta } }
+                );
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+                return saved.id;
+            },
+            updateNoticeMeta: (messageId, meta) => {
+                const updated = databaseService.updateMessageMetadata(messageId, { personal: meta });
+                if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+            },
+            createThread: (title, model, metadata) => {
+                const thread = databaseService.createThread(title, model, databaseService.getOrCreateDefaultWorkspace().id);
+                const updated =
+                    databaseService.updateThread(thread.id, { metadata: { ...((thread.metadata ?? {}) as Record<string, unknown>), ...metadata } }) ?? thread;
+                this.broadcastThreadSync('thread_created', updated);
+                return thread.id;
+            },
+            startTurn: async (threadId, model, text, source, metadata) => {
+                // A run that is still going takes the message as a steer.
+                if (this.activeGenerations.has(threadId) && this.steerActiveGeneration(threadId, userTurn(text), metadata)) return;
+                await this.generateChatResponse(threadId, model, userTurn(text), { source, userMessageMetadata: metadata });
+            },
+            messageText: messageId => {
+                const parts = databaseService.getMessageById(messageId)?.message?.parts;
+                if (!Array.isArray(parts)) return null;
+                return parts
+                    .filter((p: any) => p?.type === 'text' && typeof p.text === 'string')
+                    .map((p: any) => p.text)
+                    .join('\n')
+                    .trim();
+            },
+            pushPhone: (threadId, title, body) => firePhoneReplyNotification(threadId, title, body),
+            costOf: (model, usage) => {
+                if (!isCapabilitiesCacheReady()) {
+                    initializeCapabilitiesCache().catch(() => {});
+                    return 0;
+                }
+                const pricing = this.resolveModelPricing(model);
+                if (!pricing) return 0;
+                return calculateCost(
+                    {
+                        inputTokens: usage.inputTokens ?? 0,
+                        outputTokens: usage.outputTokens ?? 0,
+                        cachedInputTokens: usage.cachedInputTokens ?? 0,
+                        cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
+                    },
+                    pricing
+                ).totalCost;
+            },
+            smallText: async (system, prompt) => {
+                try {
+                    const toolModelResult = await getEffectiveToolModel();
+                    if (!toolModelResult.model) return null;
+                    const parsed = parseModelString(toolModelResult.model);
+                    if (!parsed) return null;
+                    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                    if (!aiModel) return null;
+                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                    return result.text?.trim() || null;
+                } catch (err) {
+                    console.warn('[Personal] triage model failed:', err instanceof Error ? err.message : err);
+                    return null;
+                }
+            },
+            recentThreads: () => {
+                const channelIds = this.getChannelThreadIds();
+                return databaseService
+                    .getAllThreads()
+                    .filter(t => {
+                        const m = (t.metadata ?? {}) as Record<string, unknown>;
+                        return !m.isCron && !m.personalRun && !channelIds.has(t.id);
+                    })
+                    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+                    .slice(0, 12)
+                    .map(t => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt ?? undefined }));
+            },
+            broadcast: (type, data) => this.broadcastThreadSync(type, data),
+        });
+        this.personalAgent = agent;
+        setPersonalAgent(agent);
+    }
+
+    /** New mail goes to the main conversation for triage (Settings → Personal agent → Route email). */
+    private routeInboxItemToPersonal(data: { id?: string } | undefined): void {
+        const agent = this.personalAgent;
+        if (!agent || !data?.id) return;
+        const s = agent.settings();
+        if (!s.routing.email || !agent.mainThreadId()) return;
+        const item = databaseService.getInboxItemById(data.id);
+        if (!item) return;
+        agent
+            .inbound({
+                source: 'email',
+                from: item.fromAddr ?? undefined,
+                subject: item.subject ?? undefined,
+                text: (item.bodyText || item.snippet || '').slice(0, 20000),
+            })
+            .catch(err => console.warn('[Personal] email routing failed:', err instanceof Error ? err.message : err));
+    }
+
     // ── Cron Job Service ────────────────────────────────────
     private initializeCronService(): void {
         try {
             this.cronService = new CronService(this.port, () => this.broadcastThreadSync('cron_state_changed', {}));
+            if (this.personalAgent) this.cronService.setObserver(this.personalAgent.cronObserver());
 
             // Resolve current settings at delivery time (tokens can change after
             // startup). HTTP/API errors must reach the run receipt, not be swallowed.
@@ -33992,6 +34152,64 @@ Return a JSON array of 4-5 suggestion strings.`;
     }
 
     // Usage statistics endpoint
+    /**
+     * Per-token pricing for a `providerId:modelId` string: models.dev, the
+     * provider's own catalog, subscription logins at $0, user overrides on top.
+     * Needs the capabilities cache (isCapabilitiesCacheReady) for models.dev.
+     */
+    private resolveModelPricing(
+        modelString: string,
+        providerMap?: Map<string, ReturnType<typeof databaseService.getAllProviders>[number]>
+    ): ReturnType<typeof getModelPricingSync> {
+        providerMap ??= new Map(databaseService.getAllProviders().map(p => [p.id, p]));
+        // Parse model string to extract provider ID and model ID
+        // Plugin providers use format: plugin:pluginId:providerLocalId:modelId
+        // Regular providers use format: providerId:modelId
+        const parsedModel = parseModelString(modelString);
+        const pId = parsedModel?.providerId || '';
+        const mId = parsedModel?.modelId || modelString;
+
+        // Determine the provider type for pricing lookup
+        // For plugin providers, use the SDK type (openai/anthropic/google)
+        // For regular providers, use their type from the database
+        let providerTypeForPricing: string = '';
+        const isPluginProv = providerRegistry.isPluginProvider(pId);
+        const provider = providerMap.get(pId);
+
+        if (isPluginProv) {
+            // Plugin provider is currently registered - use its SDK type
+            try {
+                providerTypeForPricing = providerRegistry.getSDKType(pId);
+            } catch {
+                // Fallback to trying model lookup without provider type
+                providerTypeForPricing = '';
+            }
+        } else if (provider) {
+            // Regular database provider - use its type
+            providerTypeForPricing = provider.type;
+        }
+        // If provider not found, providerTypeForPricing stays empty and we'll try to match model ID directly
+
+        // models.dev first (the provider-prefixed entry knows a coding
+        // plan bills nothing per token), then whatever the provider's
+        // own catalog reported at fetch time, then the user's unit
+        // prices from Model Options on top — those were ignored here,
+        // so a model without public pricing sat at $0 forever.
+        const storedModel = provider ? ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === mId) : undefined;
+        // A plugin provider you sign in to (ChatGPT/Codex, Cursor,
+        // SuperGrok, Antigravity) bills by subscription, not per
+        // token; its SDK type is `openai`/`anthropic`, so models.dev
+        // would answer with the vendor's API list price and a
+        // ChatGPT Plus user saw dollars next to Codex while a Coding
+        // Plan model read "Included" — same kind of plan, two answers.
+        const subscriptionLogin = isPluginProv && providerRegistry.getAuthType(pId) === 'oauth';
+        const autoPricing = subscriptionLogin
+            ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+            : (getModelPricingSync(mId, providerTypeForPricing || undefined) ?? storedModel?.capabilities?.pricing);
+        const userPricing = isPluginProv ? getPluginProviderCapabilityOverrides(pId)[mId]?.pricing : storedModel?.capabilityOverrides?.pricing;
+        return userPricing ? { ...autoPricing, ...userPricing } : autoPricing;
+    }
+
     private async getUsageStats(req: express.Request, res: express.Response) {
         try {
             const { period, startDate, endDate, providerId, modelId } = req.query;
@@ -34075,52 +34293,7 @@ Return a JSON array of 4-5 suggestion strings.`;
             if (pricingCacheReady) {
                 for (const row of aggregatedData.byModelAndDate) {
                     if (row.model && !pricingCache.has(row.model)) {
-                        // Parse model string to extract provider ID and model ID
-                        // Plugin providers use format: plugin:pluginId:providerLocalId:modelId
-                        // Regular providers use format: providerId:modelId
-                        const parsedModel = parseModelString(row.model);
-                        const pId = parsedModel?.providerId || '';
-                        const mId = parsedModel?.modelId || row.model;
-
-                        // Determine the provider type for pricing lookup
-                        // For plugin providers, use the SDK type (openai/anthropic/google)
-                        // For regular providers, use their type from the database
-                        let providerTypeForPricing: string = '';
-                        const isPluginProv = providerRegistry.isPluginProvider(pId);
-                        const provider = providerMap.get(pId);
-
-                        if (isPluginProv) {
-                            // Plugin provider is currently registered - use its SDK type
-                            try {
-                                providerTypeForPricing = providerRegistry.getSDKType(pId);
-                            } catch {
-                                // Fallback to trying model lookup without provider type
-                                providerTypeForPricing = '';
-                            }
-                        } else if (provider) {
-                            // Regular database provider - use its type
-                            providerTypeForPricing = provider.type;
-                        }
-                        // If provider not found, providerTypeForPricing stays empty and we'll try to match model ID directly
-
-                        // models.dev first (the provider-prefixed entry knows a coding
-                        // plan bills nothing per token), then whatever the provider's
-                        // own catalog reported at fetch time, then the user's unit
-                        // prices from Model Options on top — those were ignored here,
-                        // so a model without public pricing sat at $0 forever.
-                        const storedModel = provider ? ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === mId) : undefined;
-                        // A plugin provider you sign in to (ChatGPT/Codex, Cursor,
-                        // SuperGrok, Antigravity) bills by subscription, not per
-                        // token; its SDK type is `openai`/`anthropic`, so models.dev
-                        // would answer with the vendor's API list price and a
-                        // ChatGPT Plus user saw dollars next to Codex while a Coding
-                        // Plan model read "Included" — same kind of plan, two answers.
-                        const subscriptionLogin = isPluginProv && providerRegistry.getAuthType(pId) === 'oauth';
-                        const autoPricing = subscriptionLogin
-                            ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-                            : (getModelPricingSync(mId, providerTypeForPricing || undefined) ?? storedModel?.capabilities?.pricing);
-                        const userPricing = isPluginProv ? getPluginProviderCapabilityOverrides(pId)[mId]?.pricing : storedModel?.capabilityOverrides?.pricing;
-                        pricingCache.set(row.model, userPricing ? { ...autoPricing, ...userPricing } : autoPricing);
+                        pricingCache.set(row.model, this.resolveModelPricing(row.model, providerMap));
                     }
                 }
             }

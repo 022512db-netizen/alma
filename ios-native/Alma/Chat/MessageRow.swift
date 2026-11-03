@@ -517,6 +517,8 @@ private struct AssistantRow: View {
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
 
+    private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let groups = groupedParts()
@@ -531,6 +533,9 @@ private struct AssistantRow: View {
             }
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
+            }
+            if let notice, !streaming {
+                PersonalNoticeBar(notice: notice)
             }
             if (message.metadata.versionCount ?? 1) > 1 {
                 VersionPager(message: message, locked: generating).padding(.leading, -8)
@@ -557,7 +562,10 @@ private struct AssistantRow: View {
     private func groupView(_ group: Group, isLast: Bool) -> some View {
         switch group {
         case .text(let p):
-            MarkdownText(text: MessageText.stripToolPlaceholderLines(p.text), streaming: streaming && p.state == "streaming")
+            // A personal-agent notice links its run with a mention; the bar
+            // below the text opens it instead.
+            let text = notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text)
+            MarkdownText(text: MessageText.stripToolPlaceholderLines(text), streaming: streaming && p.state == "streaming")
         case .reasoning(let parts):
             let stamped = parts.compactMap(\.reasoningDuration)
             // Some providers (DeepSeek through OpenAI-compatible proxies) close

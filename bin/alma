@@ -692,6 +692,14 @@ Usage:
   alma activity digest [--lookback MIN] [--max-analyzed N]  Rich markdown digest with OCR excerpts (for AI use)
   alma activity report [date|today|yesterday] [--force] [--skeleton] [--json]  Thematic day-level work journal (PRs, people, decisions)
 
+  alma personal                        Personal agent: main conversation, today's spend, waiting approvals
+  alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
+  alma personal runs [--kind K] [-n N] Background runs (routines, dispatched work, routed messages)
+  alma personal run <id>               One run in detail
+  alma personal approve|deny <id>      Answer a held request (only when the user said so)
+  alma personal inbound --source S [--from F] [--subject S] <text>   Route an outside message through the main conversation
+  alma personal rules                  What background runs may do, the daily budget, routing
+  alma personal main <threadId>        Make a thread the main conversation
   alma cron list                        List cron jobs
   alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --timeout 30m sets its run time limit)
   alma cron update <id> [--timeout ..]  Edit a cron job (--timeout 30m | 0 for no limit | default)
@@ -4677,6 +4685,116 @@ Environment:
     }
 
     // ── Cron Jobs ────────────────────────────────────────────
+    if (cmd === 'personal') {
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const money = n => (typeof n === 'number' ? `$${n.toFixed(2)}` : 'no limit');
+        const MODE_LABEL = { allow: 'allowed', ask: 'ask first', never: 'never' };
+        const CAT_LABEL = { web: 'search and read the web', browser: 'use your browser', files: 'change files on this Mac', send: 'send messages or email as you', spend: 'buy, pay or book' };
+        const runLine = r => {
+            const when = formatDate(r.startedAt);
+            const cost = r.costUsd ? `  ${money(r.costUsd)}` : '';
+            const what = r.error ? `error: ${r.error}` : r.summary || '';
+            return `${r.id}  ${r.status.padEnd(7)}  ${r.kind.padEnd(8)}  ${when}  ${r.title}${cost}${what ? `\n            ${what.slice(0, 200)}` : ''}`;
+        };
+
+        if (!sub || sub === 'status') {
+            const o = await api('GET', '/api/personal');
+            console.log(`Main conversation: ${o.threadId ?? '(none yet — open Alma on the phone, or `alma personal main <threadId>`)'}`);
+            console.log(`Today: ${money(o.today.spentUsd)} of ${money(o.today.budgetUsd)}${o.today.over ? '  (budget reached: background runs are paused)' : ''}`);
+            console.log(`Running: ${o.running}   Waiting for the user: ${o.pendingApprovals}`);
+            if (o.pendingApprovals) {
+                const { approvals } = await api('GET', '/api/personal/approvals');
+                for (const a of approvals) console.log(`  ${a.id}  ${CAT_LABEL[a.category] ?? a.category}: ${a.action.slice(0, 160)}`);
+            }
+            return;
+        }
+        if (sub === 'dispatch') {
+            const title = flag('--title');
+            const model = flag('--model');
+            const task = rest.join(' ').trim();
+            if (!task) {
+                console.error('Usage: alma personal dispatch [--title "<short title>"] "<full task>"');
+                process.exit(1);
+            }
+            const run = await api('POST', '/api/personal/dispatch', { title, task, model, sourceThreadId: process.env.ALMA_THREAD_ID || undefined });
+            console.log(`Dispatched "${run.title}" (run ${run.id}) to thread ${run.threadId}. Its conclusion will be posted to the main conversation when it finishes.`);
+            return;
+        }
+        if (sub === 'runs') {
+            const kind = flag('--kind');
+            const n = flag('-n') ?? flag('--limit') ?? '20';
+            const q = new URLSearchParams({ limit: String(n) });
+            if (kind) q.set('kind', kind);
+            const { runs } = await api('GET', `/api/personal/runs?${q}`);
+            if (!runs.length) console.log('No background runs yet.');
+            for (const r of runs) console.log(runLine(r));
+            return;
+        }
+        if (sub === 'run') {
+            if (!rest[0]) {
+                console.error('Usage: alma personal run <id>');
+                process.exit(1);
+            }
+            console.log(JSON.stringify(await api('GET', `/api/personal/runs/${encodeURIComponent(rest[0])}`), null, 2));
+            return;
+        }
+        if (sub === 'approve' || sub === 'deny') {
+            if (!rest[0]) {
+                console.error(`Usage: alma personal ${sub} <request id>`);
+                process.exit(1);
+            }
+            const a = await api('POST', `/api/personal/approvals/${encodeURIComponent(rest[0])}`, { decision: sub });
+            console.log(sub === 'approve' ? `Approved ${a.id}: the run resumes.` : `Declined ${a.id}.`);
+            return;
+        }
+        if (sub === 'inbound') {
+            const source = flag('--source') ?? 'external';
+            const from = flag('--from');
+            const subject = flag('--subject');
+            const url = flag('--url');
+            const threadKey = flag('--key');
+            const text = rest.join(' ').trim();
+            if (!text && !subject) {
+                console.error('Usage: alma personal inbound --source <telegram|sms|…> [--from F] [--subject S] [--key K] "<text>"');
+                process.exit(1);
+            }
+            const { run, decision } = await api('POST', '/api/personal/inbound', { source, from, subject, url, threadKey, text });
+            console.log(`${decision.action}${decision.interrupt ? ' (interrupts the user)' : ''}: ${decision.summary || decision.reason}${run.threadId ? `  → thread ${run.threadId}` : ''}`);
+            return;
+        }
+        if (sub === 'rules') {
+            const o = await api('GET', '/api/personal');
+            const s = o.settings;
+            console.log('Background runs may:');
+            for (const c of Object.keys(CAT_LABEL)) console.log(`  ${CAT_LABEL[c].padEnd(32)} ${MODE_LABEL[s.permissions[c]] ?? s.permissions[c]}`);
+            console.log(`Daily budget: ${money(s.dailyBudgetUsd)}  (spent today ${money(o.today.spentUsd)})`);
+            console.log(`Report results to the main conversation: ${s.reportResults ? 'on' : 'off'}`);
+            console.log(`Route new email: ${s.routing.email ? 'on' : 'off'}   Hand off to threads by itself: ${s.routing.autoHandle ? 'on' : 'off'}`);
+            console.log('Change these in Alma (Settings → Personal agent, or Routines → Rules on the phone).');
+            return;
+        }
+        if (sub === 'main') {
+            const threadId = rest[0] || process.env.ALMA_THREAD_ID;
+            if (!threadId) {
+                console.error('Usage: alma personal main <threadId>');
+                process.exit(1);
+            }
+            await api('PUT', '/api/personal/main', { threadId });
+            console.log(`Main conversation is now ${threadId}.`);
+            return;
+        }
+        console.error(`Unknown subcommand: alma personal ${sub}. Try "alma help".`);
+        process.exit(1);
+    }
+
     if (cmd === 'cron') {
         const subcmd = args[1];
 

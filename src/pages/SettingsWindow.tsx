@@ -39,6 +39,7 @@ import { ActivityRecorderSettings } from '@/components/settings/ActivityRecorder
 import { ComputerUseSettings } from '@/components/settings/ComputerUseSettings';
 import { AppshotsSettings } from '@/components/settings/AppshotsSettings';
 import { PermissionsSettings } from '@/components/settings/PermissionsSettings';
+import { PersonalAgentSettings } from '@/components/settings/PersonalAgentSettings';
 import { PhoneSettings } from '@/components/phone/PhoneSettings';
 import { MobileRelaySettings } from '@/components/settings/MobileRelaySettings';
 import { TeamSettings } from '@/components/settings/TeamSettings';
@@ -72,6 +73,7 @@ import {
     Activity,
     Cpu,
     Shield,
+    UserRoundCheck,
     Camera,
     Smartphone,
     KeyRound,
@@ -150,6 +152,7 @@ export function SettingsWindow() {
         network: 'network proxy http socks 网络 代理',
         keybindings: 'keyboard shortcut hotkey binding 快捷键 键位',
         data: 'data export import backup database 数据 导出 导入 备份',
+        personal: 'personal agent background run routine budget approval dispatch routing 个人 后台 预算 审批 派发 路由',
         permissions: 'permission tool approval allow 权限 批准',
         usage: 'usage statistics tokens cost 用量 统计 花费',
         about: 'about version update release 关于 版本 更新',
@@ -342,6 +345,12 @@ export function SettingsWindow() {
             name: t('settings.data.title'),
             icon: <HardDrive size={18} strokeWidth={1.6} />,
             component: DataSettings,
+        },
+        {
+            id: 'personal',
+            name: t('settings.personal.title', 'Personal agent'),
+            icon: <UserRoundCheck size={18} strokeWidth={1.6} />,
+            component: PersonalAgentSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'permissions',

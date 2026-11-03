@@ -79,6 +79,10 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
 
     /// The one-time system prompt. Returns whether the reader said yes.
     func request() async -> Bool {
+        #if DEBUG
+        // Screenshot runs launch with a dev screen; the system prompt would cover it.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] != nil { return false }
+        #endif
         let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         Log.app.info("notification permission \(granted ? "granted" : "declined")")
         await refresh()

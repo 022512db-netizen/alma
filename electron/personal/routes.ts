@@ -1,0 +1,123 @@
+/**
+ * HTTP surface of the personal agent (`alma personal …`, the phone, the
+ * desktop Settings page). Everything goes through PersonalAgent.
+ */
+
+import type { Application, Response } from 'express';
+import type { PersonalAgent, RunKind } from './personalAgent';
+import { PersonalError } from './personalAgent';
+
+export function registerPersonalRoutes(app: Application, agent: () => PersonalAgent | null): void {
+    const fail = (res: Response, err: unknown) => {
+        if (err instanceof PersonalError) return res.status(err.status).json({ error: err.message });
+        console.error('[Personal] request failed:', err);
+        return res.status(500).json({ error: err instanceof Error ? err.message : 'Personal agent request failed' });
+    };
+    const need = (): PersonalAgent => {
+        const a = agent();
+        if (!a) throw new PersonalError(503, 'Personal agent is not ready');
+        return a;
+    };
+
+    app.get('/api/personal', (_req, res) => {
+        try {
+            res.json(need().overview());
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.put('/api/personal/main', (req, res) => {
+        try {
+            const threadId = typeof req.body?.threadId === 'string' ? req.body.threadId : '';
+            if (!threadId) throw new PersonalError(400, 'threadId is required');
+            need().setMainThread(threadId);
+            res.json(need().overview());
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.put('/api/personal/settings', (req, res) => {
+        try {
+            const body = req.body && typeof req.body === 'object' ? req.body : {};
+            need().updateSettings(body);
+            res.json(need().overview());
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.get('/api/personal/runs', (req, res) => {
+        try {
+            const limit = Number(req.query.limit) || 50;
+            const kind =
+                typeof req.query.kind === 'string' && ['routine', 'dispatch', 'inbound'].includes(req.query.kind) ? (req.query.kind as RunKind) : undefined;
+            res.json({ runs: need().listRuns(limit, kind), approvals: need().pendingApprovals() });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.get('/api/personal/runs/:id', (req, res) => {
+        try {
+            const run = need().getRun(req.params.id);
+            if (!run) throw new PersonalError(404, 'No such run');
+            res.json(run);
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.get('/api/personal/approvals', (_req, res) => {
+        try {
+            res.json({ approvals: need().pendingApprovals() });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.post('/api/personal/approvals/:id', async (req, res) => {
+        try {
+            const decision = req.body?.decision;
+            if (decision !== 'approve' && decision !== 'deny') throw new PersonalError(400, 'decision must be "approve" or "deny"');
+            const approval = await need().decideApproval(req.params.id, decision === 'approve');
+            res.json(approval);
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.post('/api/personal/dispatch', async (req, res) => {
+        try {
+            const b = req.body ?? {};
+            const run = await need().dispatch({
+                title: typeof b.title === 'string' ? b.title : undefined,
+                task: typeof b.task === 'string' ? b.task : '',
+                model: typeof b.model === 'string' ? b.model : undefined,
+                sourceThreadId: typeof b.sourceThreadId === 'string' ? b.sourceThreadId : undefined,
+            });
+            res.json(run);
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    app.post('/api/personal/inbound', async (req, res) => {
+        try {
+            const b = req.body ?? {};
+            const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+            const out = await need().inbound({
+                source: str(b.source) ?? 'external',
+                from: str(b.from),
+                subject: str(b.subject),
+                text: typeof b.text === 'string' ? b.text : '',
+                url: str(b.url),
+                threadKey: str(b.threadKey),
+            });
+            res.json(out);
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+}

@@ -183,7 +183,18 @@ function shouldSkipApprovalForChannelSource(input: ToolApprovalRequestInput): bo
     if (!source) {
         return false;
     }
-    return source.startsWith('telegram') || source === 'discord' || source === 'feishu' || source === 'lark' || source === 'cron' || source === 'heartbeat';
+    return (
+        source.startsWith('telegram') ||
+        source === 'discord' ||
+        source === 'feishu' ||
+        source === 'lark' ||
+        source === 'cron' ||
+        source === 'heartbeat' ||
+        // Personal-agent runs: nobody is at a dialog; their own rules gate them
+        // (electron/personal, checked in toolHooks before every call).
+        source === 'dispatch' ||
+        source === 'routed'
+    );
 }
 
 function shouldSkipApprovalForCronThread(threadId?: string): boolean {

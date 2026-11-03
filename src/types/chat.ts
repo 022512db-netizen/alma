@@ -106,6 +106,7 @@ export interface MemoryRetrievalProgressData {
 export interface BroadcastMessage {
     type:
         | 'cron_state_changed'
+        | 'personal_state_changed'
         | 'sync_connected'
         | 'thread_created'
         | 'thread_updated'

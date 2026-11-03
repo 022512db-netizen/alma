@@ -178,6 +178,21 @@ export interface AssistantEndResource {
 }
 
 export interface ChatMessageMetadata {
+    /**
+     * A notice the personal agent posted into the main conversation: a
+     * background run's report, an approval request, or an incoming message.
+     * Clients draw it as a card (electron/personal/personalAgent.ts).
+     */
+    personal?: {
+        type: 'report' | 'approval' | 'inbound';
+        runId?: string;
+        kind?: 'routine' | 'dispatch' | 'inbound';
+        status?: string;
+        threadId?: string;
+        title?: string;
+        approvalId?: string;
+        category?: 'web' | 'browser' | 'files' | 'send' | 'spend';
+    };
     /** Server repair revision for interrupted streaming tool/reasoning parts. */
     _stuckStateFixed?: number;
     /** Origin of the message; automation must not advance user participation time. */
