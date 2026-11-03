@@ -13,8 +13,10 @@ enum PersonalRoute {
     /// The conversation as a page beside the list (an iPad, a Duo), where
     /// the list rather than the conversation is home.
     static let home = "alma-route:home"
+    /// Her Routines as a page beside the list, the list's second row.
+    static let routines = "alma-route:routines"
 
-    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home }
+    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home || id == routines }
 }
 
 enum PersonalTab: Hashable { case chat, routines }
@@ -62,7 +64,14 @@ struct PersonalHomeView: View {
     /// navigation bar there either, so Alma floats over the conversation
     /// the same as on a phone.
     var columnButton: PersonalColumnButton?
-    @State private var tab: PersonalTab = .chat
+    /// Beside the list, the list picks Chat or Routines (its two rows), so
+    /// the page draws no switch of its own.
+    var sidebarTab: Binding<PersonalTab>?
+    @State private var ownTab: PersonalTab = .chat
+    private var tab: PersonalTab {
+        get { sidebarTab?.wrappedValue ?? ownTab }
+        nonmutating set { if let sidebarTab { sidebarTab.wrappedValue = newValue } else { ownTab = newValue } }
+    }
     @State private var threadId: String?
     @State private var failed: String?
 
@@ -214,7 +223,7 @@ struct PersonalHomeView: View {
             // She is the top of the page; the switch hangs under her.
             VStack(spacing: 8) {
                 MascotBadge(model: threadId.map { app.threadModel(for: $0) })
-                PersonalTabSwitch(tab: $tab)
+                if sidebarTab == nil { PersonalTabSwitch(tab: $ownTab) }
             }
             .padding(.top, -11)
         }
