@@ -465,7 +465,7 @@ struct ThreadsView: View {
         // On a phone an open page covers the list, whether or not the root
         // of the stack hears about it.
         .onChange(of: path.isEmpty) { _, empty in if !empty, !usesSplit { forgetRevealed() } }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+        .modifier(ListSearch(query: $query))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
@@ -992,5 +992,44 @@ private struct ColumnResizeHandle: View {
             }
             .accessibilityLabel("Resize list")
             .accessibilityHint("Drag sideways to resize; double-tap for the standard width.")
+    }
+}
+
+/// The search field floats along the bottom of the list, in reach of the
+/// thumb and out of the way of the list's buttons up top. The system's
+/// search won't go there in a sidebar (an iPad, an open Duo): it pins it
+/// under the bar, so the list keeps a field of its own.
+private struct ListSearch: ViewModifier {
+    @Binding var query: String
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search", text: $query)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear Search")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .contentShape(Capsule())
+            .onTapGesture { focused = true }
+            .floatingChrome(Capsule(), interactive: false)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+        }
     }
 }
