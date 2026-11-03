@@ -81,6 +81,8 @@ internal object SymIcons {
     val Plus: ImageVector by lazy { icon("plus") { s("M5 12L19 12M12 5L12 19") } }
     val SquarePlus: ImageVector by lazy { icon("square-plus") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM8 12L16 12M12 8L12 16") } }
     val Minus: ImageVector by lazy { icon("minus") { s("M5 12L19 12") } }
+    /** SF `character.cursor.ibeam`: a capital A, a text cursor beside it. */
+    val CharacterCursor: ImageVector by lazy { icon("character.cursor.ibeam") { s("M3.2 18.5L8 5.5L12.8 18.5M5 13.7L11 13.7M17.6 5L17.6 19M15.4 4.2Q17.6 4.2 17.6 5.4Q17.6 4.2 19.8 4.2M15.4 19.8Q17.6 19.8 17.6 18.6Q17.6 19.8 19.8 19.8") } }
     /** SF `timer`: a dial with its crown and one hand. */
     val Timer: ImageVector by lazy { icon("timer") { s("M10 2L14 2M12 14L15 11M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z") } }
     /** SF `waveform.path.ecg`: a heartbeat trace. */

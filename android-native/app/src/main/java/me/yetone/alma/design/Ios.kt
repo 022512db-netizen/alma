@@ -783,6 +783,12 @@ fun IosContextMenu(
     /** A button's menu centres under it; a list row's starts at its leading edge. */
     menuCentered: Boolean = false,
     width: Dp = 250.dp,
+    /** `.contextMenu { } preview: { }`: the preview keeps its own size (up to
+     *  the screen less [inset]), over the source, its top [previewTop] from
+     *  the source's, at the leading inset or, with [previewEnd], the trailing. */
+    ownSize: Boolean = false,
+    previewEnd: Boolean = false,
+    previewTop: Dp = 0.dp,
     preview: @Composable () -> Unit,
 ) {
     if (!expanded) return
@@ -799,6 +805,7 @@ fun IosContextMenu(
         val density = LocalDensity.current
         val b = with(density) { anchor.bounds.let { it.copy(left = it.left - expand.toPx(), right = it.right + expand.toPx()) } }
         val bottomLimit = with(density) { (WindowInsets.navigationBars.getBottom(this) + 12.dp.roundToPx()) }
+        val topLimit = with(density) { (WindowInsets.statusBars.getTop(this) + 8.dp.roundToPx()) }
         Layout(
             content = {
                 Box(
@@ -821,6 +828,24 @@ fun IosContextMenu(
             val W = c.maxWidth; val H = c.maxHeight
             val gap = 16.dp.roundToPx(); val inset0 = inset.roundToPx()
             val scrim = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(W, H))
+            if (ownSize) {
+                val pv = measurables[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = W - 2 * inset0, maxHeight = H))
+                val menu = measurables[2].measure(androidx.compose.ui.unit.Constraints(maxWidth = W, maxHeight = H))
+                val px = if (previewEnd) W - inset0 - pv.width else inset0
+                var top = (b.top.roundToInt() + previewTop.roundToPx()).coerceAtLeast(topLimit)
+                val over = top + pv.height + gap + menu.height - (H - bottomLimit)
+                if (over > 0) top = (top - over).coerceAtLeast(topLimit)
+                return@Layout layout(W, H) {
+                    scrim.place(0, 0)
+                    pv.placeWithLayer(px, top) { scaleX = lift; scaleY = lift }
+                    val mx = when {
+                        menuCentered -> px + pv.width / 2 - menu.width / 2
+                        previewEnd -> px + pv.width - menu.width
+                        else -> px
+                    }
+                    menu.place(mx.coerceAtMost(W - menu.width - inset0).coerceAtLeast(inset0), top + pv.height + gap)
+                }
+            }
             // The source laid out at its own size and shrunk to the card's
             // width, the way iOS shows it (a 402pt row at 370pt: x0.92).
             val bw = b.width.roundToInt().coerceAtLeast(1); val bh = b.height.roundToInt().coerceAtLeast(0)

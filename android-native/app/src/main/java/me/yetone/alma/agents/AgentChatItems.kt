@@ -209,18 +209,19 @@ val HerdrChatItem.imageURLs: List<String>
 @Composable
 private fun AssistantText(text: String) {
     var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
     var selecting by remember { mutableStateOf(false) }
     val items = MessageMenu(text) { selecting = true }
     // A long press is the message's menu (Copy, Select Text, Share), so the
     // markdown hosts no selection of its own; Select Text picks any part.
     CompositionLocalProvider(LocalMarkdownSelectable provides false) {
-        Column(Modifier.fillMaxWidth().longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MarkdownText(text)
             HerdrMedia.imagePaths(text).forEach { key(it) { RemoteImage(HerdrMedia.url(it)) } }
         }
     }
     if (menu) {
-        MessageContextMenu(items, alignEnd = false, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
+        MessageContextMenu(items, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
     }
     if (selecting) SelectTextSheet(text) { selecting = false }
 }
@@ -237,6 +238,7 @@ private fun UserBubble(item: HerdrChatItem) {
             val text = item.text
             if (!text.isNullOrEmpty()) {
                 var menu by remember { mutableStateOf(false) }
+                val anchor = rememberContextMenuAnchor()
                 var selecting by remember { mutableStateOf(false) }
                 val items = MessageMenu(text) { selecting = true }
                 // Links drawn in the bubble's own colour, underlined, behind
@@ -245,12 +247,12 @@ private fun UserBubble(item: HerdrChatItem) {
                     text,
                     IosFont.message,
                     Theme.Bubble.userText,
-                    Modifier.longPressMenu { menu = true }
+                    Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true }
                         .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
                 if (menu) {
-                    MessageContextMenu(items, alignEnd = true, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
+                    MessageContextMenu(items, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
                 }
                 if (selecting) SelectTextSheet(text) { selecting = false }
             }

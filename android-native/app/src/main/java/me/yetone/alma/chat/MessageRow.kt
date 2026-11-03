@@ -7,6 +7,10 @@ package me.yetone.alma.chat
 
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
+import me.yetone.alma.design.ContextMenuAnchor
+import me.yetone.alma.design.IosContextMenu
+import me.yetone.alma.design.contextMenuAnchor
+import me.yetone.alma.design.rememberContextMenuAnchor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -267,6 +271,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
     val files = message.parts.filter { it.kind == PartKind.File }
     val parsed = remember(message.plainText) { MessageText.parse(message.plainText) }
@@ -287,7 +292,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
     }
 
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).longPressMenu { menu = true },
+        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { menu = true },
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.End,
     ) {
@@ -327,7 +332,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
         }
     }
     if (menu) {
-        MessageContextMenu(menuItems, alignEnd = true, onDismiss = { menu = false }) {
+        MessageContextMenu(menuItems, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) {
             MessagePreview(parsed.plain, user = true)
         }
     }
@@ -689,6 +694,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
 
     val menuItems = buildList {
@@ -704,7 +710,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
 
     CompositionLocalProvider(LocalMarkdownSelectable provides false) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).longPressMenu { menu = true },
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { menu = true },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val groups = groupedParts(message)
@@ -727,7 +733,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         }
     }
     if (menu) {
-        MessageContextMenu(menuItems, alignEnd = false, onDismiss = { menu = false }) {
+        MessageContextMenu(menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) {
             MessagePreview(message.plainText, user = false)
         }
     }
@@ -822,66 +828,18 @@ internal fun Modifier.longPressMenu(onLongPress: () -> Unit): Modifier = pointer
  * `.contextMenu(menuItems:preview:)` shows.
  */
 @Composable
-internal fun MessageContextMenu(items: List<MenuItem>, alignEnd: Boolean, onDismiss: () -> Unit, preview: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        var shown by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { shown = true }
-        val dim by animateFloatAsState(if (shown) 0.35f else 0f, tween(200), label = "menu-dim")
-        Box(
-            Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = dim))
-                .clickable(remember { MutableInteractionSource() }, null) { onDismiss() },
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedVisibility(
-                shown,
-                enter = fadeIn(tween(150)) + scaleIn(Motion.spring(0.35, 0.8), initialScale = 0.92f),
-            ) {
-                Column(
-                    Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
-                    horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.clip(RoundedCornerShape(18.dp))) { preview() }
-                    ContextMenuPanel(items, onDismiss)
-                }
-            }
-        }
-    }
+internal fun MessageContextMenu(items: List<MenuItem>, alignEnd: Boolean, anchor: ContextMenuAnchor, onDismiss: () -> Unit, preview: @Composable () -> Unit) {
+    // iOS `.contextMenu { } preview: { }` on a message: the preview stands
+    // over the message, its text where the message's was (the preview's
+    // 16pt padding above it), the menu centred under it.
+    IosContextMenu(
+        true, onDismiss, items, anchor,
+        previewBackground = Color.Transparent, previewShape = RoundedCornerShape(18.dp),
+        menuCentered = true, ownSize = true, previewEnd = alignEnd, previewTop = if (alignEnd) 0.dp else (-16).dp,
+        preview = preview,
+    )
 }
 
-@Composable
-private fun ContextMenuPanel(items: List<MenuItem>, onDismiss: () -> Unit) {
-    val dark = LocalDark.current
-    Column(
-        Modifier.width(250.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.98f) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
-            .clickable(remember { MutableInteractionSource() }, null) {}
-            .padding(vertical = 8.dp),
-    ) {
-        items.forEach { item ->
-            if (item === MenuItem.Divider) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).height(0.5.dp).background(Sys.separator))
-            } else {
-                val color = when {
-                    !item.enabled -> Sys.tertiaryLabel
-                    item.destructive -> Sys.red
-                    else -> Sys.label
-                }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                        .pressableRow(item.enabled) { onDismiss(); item.action() }
-                        .padding(horizontal = 18.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.width(30.dp)) { item.symbol?.let { Sym(it, 16.dp, color) } }
-                    T(item.title, IosFont.body, color, Modifier.weight(1f), maxLines = 1)
-                }
-            }
-        }
-    }
-}
 
 /**
  * What a long press lifts: the message at reading size, cut off with a

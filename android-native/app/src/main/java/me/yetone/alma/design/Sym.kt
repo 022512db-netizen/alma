@@ -121,7 +121,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "cpu" -> SymIcons.Cpu
     "clock" -> SymIcons.Clock
     "calendar" -> SymIcons.Calendar
-    "character.cursor.ibeam" -> SymIcons.TextCursorInput
+    "character.cursor.ibeam" -> SymIcons.CharacterCursor
     "camera" -> SymIcons.Camera
     "camera.fill" -> SymIcons.CameraFill
     "bubble.left" -> SymIcons.MessageCircle
