@@ -139,6 +139,9 @@ struct MascotBadge: View {
     let model: ThreadModel?
     /// Shown in the tag instead of her name (the Routines page).
     var title: String?
+    /// 84 over her conversation; small in the list's Alma row, where she
+    /// acts out the same conversation.
+    var size: CGFloat = 84
     @State private var mood: MascotMood = .idle
     /// A feeling she is showing for a moment: from what you just said, from
     /// what she is saying, or from how the turn ended.
@@ -156,7 +159,7 @@ struct MascotBadge: View {
         // the shirt fading out under her. Her face says what is going on;
         // the words are for VoiceOver.
         MascotView(mood: mood, pulse: model?.streamTick ?? 0)
-            .frame(width: 84, height: 84)
+            .frame(width: size, height: size)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
             .accessibilityElement()

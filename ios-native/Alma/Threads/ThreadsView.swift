@@ -785,7 +785,7 @@ extension ThreadsView {
     fileprivate var personalEntry: some View {
         let inCard = showsGroups
         let row = rowLink(PersonalRoute.home) {
-            PersonalEntryRow()
+            PersonalEntryRow(model: PersonalThread.stored(for: app.pairing?.id).map { app.threadModel(for: $0) })
                 .pullProbe(true) { pulled(to: $0) }
         }
         .accessibilityLabel("Alma, your conversation")
@@ -1178,18 +1178,16 @@ enum LaunchPage: String {
     static let key = "launch.page"
 }
 
-/// The list's Alma row: her picture, cut out like the page's mascot (no
-/// disc around her, the shirt fading out under her), then her name.
+/// The list's Alma row: Alma herself, the same live figure as over her
+/// conversation and acting out the same conversation, then her name.
 struct PersonalEntryRow: View {
+    let model: ThreadModel?
+
     var body: some View {
         HStack(spacing: 10) {
-            Image("AlmaAvatar")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 1)],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(width: 34, height: 34)
+            MascotBadge(model: model, size: 36)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             Text("Alma")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.Text.primary)
