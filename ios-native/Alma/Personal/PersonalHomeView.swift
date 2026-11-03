@@ -46,12 +46,22 @@ enum PersonalThread {
     }
 }
 
+struct PersonalColumnButton {
+    let symbol: String
+    let label: LocalizedStringKey
+    let action: () -> Void
+}
+
 struct PersonalHomeView: View {
     @Environment(AppModel.self) private var app
-    /// nil beside the list (an iPad, a Duo): the list is already on show,
-    /// and the page keeps its navigation bar for the column's buttons.
+    /// nil beside the list (an iPad, a Duo): the list is already on show.
     var onSearch: (() -> Void)?
     var onMemory: () -> Void
+    /// Beside the list, the column's own button (show or hide the list, or
+    /// back to it on a folded Duo) in search's place: the page has no
+    /// navigation bar there either, so Alma floats over the conversation
+    /// the same as on a phone.
+    var columnButton: PersonalColumnButton?
     @State private var tab: PersonalTab = .chat
     @State private var threadId: String?
     @State private var failed: String?
@@ -75,7 +85,7 @@ struct PersonalHomeView: View {
             }
         }
         .personalHeader { header }
-        .toolbar(onSearch == nil ? .automatic : .hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
         .task(id: SyncKey(threadId: threadId, online: app.status.isOnline)) { await syncMain() }
         .onChange(of: app.threads.map(\.id)) { _, ids in
@@ -194,6 +204,8 @@ struct PersonalHomeView: View {
             HStack(spacing: 8) {
                 if let onSearch {
                     GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: onSearch)
+                } else if let columnButton {
+                    GlassCircleButton(symbol: columnButton.symbol, label: columnButton.label, action: columnButton.action)
                 }
                 Spacer(minLength: 0)
                 GlassCircleButton(symbol: tab == .routines ? "bubble.left" : "clock.arrow.circlepath",

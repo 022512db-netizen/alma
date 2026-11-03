@@ -237,7 +237,7 @@ struct ThreadsView: View {
         if id == PersonalRoute.threads {
             threadList
         } else if id == PersonalRoute.home {
-            PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) })
+            PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton)
         } else if id == PersonalRoute.memory {
             MemoryView()
         } else if AgentRoute.isAgentPage(id) {
@@ -383,6 +383,22 @@ struct ThreadsView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
+    }
+
+    /// The personal page has no navigation bar: the column's button that
+    /// `duoLeading` (or the split view's own toggle) would have put there.
+    private var personalColumnButton: PersonalColumnButton? {
+        if Self.folds {
+            if duo.collapsed { return PersonalColumnButton(symbol: "chevron.backward", label: "Back") { duoBack() } }
+            if duo.layout == .book { return nil }
+            return PersonalColumnButton(symbol: "sidebar.left", label: duo.sidebarShown ? "Hide Sidebar" : "Show Sidebar") {
+                DuoHomeController.current?.toggleSidebar()
+            }
+        }
+        let hidden = columns == .detailOnly
+        return PersonalColumnButton(symbol: "sidebar.left", label: hidden ? "Show Sidebar" : "Hide Sidebar") {
+            withAnimation { columns = hidden ? .all : .detailOnly }
+        }
     }
 
     private func duoBack() { path = inAgents ? [AgentRoute.home] : [] }
@@ -750,26 +766,16 @@ extension ThreadsView {
     @ViewBuilder
     fileprivate var personalEntry: some View {
         let inCard = showsGroups
+        // One line in the cards' own style (glyph, title), like a
+        // sidebar's first destination rather than a chat with a preview.
         let row = rowLink(PersonalRoute.home) {
-            HStack(spacing: 12) {
-                Image("AppIcon-Display")
-                    .resizable().scaledToFit()
-                    .frame(width: 36, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Alma").font(.body.weight(.semibold)).foregroundStyle(Theme.Text.primary)
-                    Text("Your conversation, background work and routines")
-                        .font(.subheadline).foregroundStyle(Theme.Text.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 2)
-            .pullProbe(true) { pulled(to: $0) }
+            GroupHeader(title: "Alma", symbol: "bubble.left.fill", tint: Theme.accent, count: nil, collapsed: nil)
+                .pullProbe(true) { pulled(to: $0) }
         }
-        .listRowInsets(inCard ? Self.rowInsets : Self.chatInsets)
+        .accessibilityLabel("Alma, your conversation")
+        .listRowInsets(Self.rowInsets)
         .listRowSeparator(.hidden)
-        .listRowBackground(inCard ? AnyView(Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.home)) : split ? nil : AnyView(Color.clear))
+        .listRowBackground(inCard ? AnyView(path.first == PersonalRoute.home ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.home)) : split ? nil : AnyView(Color.clear))
         if inCard { Section { row } } else { row }
     }
 
