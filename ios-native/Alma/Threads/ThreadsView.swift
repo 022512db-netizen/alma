@@ -237,9 +237,7 @@ struct ThreadsView: View {
         if id == PersonalRoute.threads {
             threadList
         } else if id == PersonalRoute.home {
-            PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton, sidebarTab: personalTab)
-        } else if id == PersonalRoute.routines {
-            PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton, sidebarTab: personalTab)
+            PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton)
         } else if id == PersonalRoute.memory {
             MemoryView()
         } else if AgentRoute.isAgentPage(id) {
@@ -781,44 +779,20 @@ extension ThreadsView {
         }
     }
 
-    /// The personal page's Chat | Routines, as the list's two rows.
-    private var personalTab: Binding<PersonalTab> {
-        Binding(get: { path.first == PersonalRoute.routines ? .routines : .chat },
-                set: { tab in steady { path = [tab == .routines ? PersonalRoute.routines : PersonalRoute.home] } })
-    }
-
-    /// Alma's two rows on top of the list beside a page: her conversation
-    /// (her face, not a chat glyph) and her Routines. They stand in for the
-    /// Chat | Routines switch the phone floats under her.
+    /// Alma's row on top of the list beside a page: her conversation, with
+    /// her face rather than a chat glyph.
     @ViewBuilder
     fileprivate var personalEntry: some View {
         let inCard = showsGroups
-        let rows = SwiftUI.Group {
-            personalRow(PersonalRoute.home, inCard: inCard) {
-                PersonalSidebarRow(title: "Alma") {
-                    Image("AlmaAvatar").resizable().interpolation(.high)
-                }
+        let row = rowLink(PersonalRoute.home) {
+            PersonalEntryRow()
                 .pullProbe(true) { pulled(to: $0) }
-            }
-            .accessibilityLabel("Alma, your conversation")
-            personalRow(PersonalRoute.routines, inCard: inCard) {
-                PersonalSidebarRow(title: "Routines") {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Theme.Text.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Theme.Palette.muted)
-                }
-            }
         }
-        if inCard { Section { rows } } else { rows }
-    }
-
-    private func personalRow<Label: View>(_ id: String, inCard: Bool, @ViewBuilder label: () -> Label) -> some View {
-        rowLink(id, label: label)
-            .listRowInsets(Self.rowInsets)
-            .listRowSeparator(.hidden)
-            .listRowBackground(inCard ? AnyView(path.first == id ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(id)) : split ? nil : AnyView(Color.clear))
+        .accessibilityLabel("Alma, your conversation")
+        .listRowInsets(Self.rowInsets)
+        .listRowSeparator(.hidden)
+        .listRowBackground(inCard ? AnyView(path.first == PersonalRoute.home ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.home)) : split ? nil : AnyView(Color.clear))
+        if inCard { Section { row } } else { row }
     }
 
     /// `inCard`: the row sits in a group card (Projects layout) rather than
@@ -1204,25 +1178,25 @@ enum LaunchPage: String {
     static let key = "launch.page"
 }
 
-/// A sidebar destination of Alma's own: a round picture, then the name,
-/// on the same line and rhythm as the list's group headers.
-struct PersonalSidebarRow<Picture: View>: View {
-    let title: LocalizedStringKey
-    @ViewBuilder let picture: () -> Picture
-
+/// The list's Alma row: her picture, cut out like the page's mascot (no
+/// disc around her, the shirt fading out under her), then her name.
+struct PersonalEntryRow: View {
     var body: some View {
         HStack(spacing: 10) {
-            picture()
-                .frame(width: 28, height: 28)
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(Theme.Text.primary.opacity(0.08), lineWidth: 0.5))
-            Text(title)
+            Image("AlmaAvatar")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(width: 34, height: 34)
+            Text("Alma")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
     }
 }

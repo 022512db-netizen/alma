@@ -76,6 +76,39 @@ struct ChatView: View {
     @State private var landingChecked = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.personalChat) private var personalChat
+    private var titleButton: some View {
+        Button {
+            Haptics.selection()
+            showModelPicker = true
+        } label: {
+            VStack(spacing: 1) {
+                Text(ChatThread.displayTitle(model.title)).font(.headline).lineLimit(1)
+                HStack(spacing: 3) {
+                    if let m = app.models.first(where: { $0.id == (model.thread?.model ?? app.selectedModel) }) {
+                        Text(m.name).lineLimit(1)
+                    } else {
+                        Text("Model")
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            // Leave room for the back button and the trailing item
+            // on both sides so the title stays centred and truncates
+            // with an ellipsis instead of sliding under them.
+            .frame(maxWidth: paneWidth > 0 ? max(120, paneWidth - 176) : 220)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableRow)
+        // Tap switches the model; hold for the chat itself.
+        .contextMenu {
+            Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
+                .disabled(!app.status.isOnline || model.thread == nil)
+            Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
+        }
+    }
+
     private var stamps: Set<String> { personalChat ? PersonalStamp.stamped(model.messages) : [] }
 
     /// How close to the end still counts as "at the bottom" (points).
@@ -610,41 +643,14 @@ struct ChatView: View {
             ImageLightboxView(item: item, dismiss: { lightbox.item = nil }, onEdit: applyImageEdit)
                 .presentationBackground(.clear)
         }
-        .navigationTitle(ChatThread.displayTitle(model.title))
+        // Alma's own conversation shows her, not a title.
+        .navigationTitle(personalChat ? "" : ChatThread.displayTitle(model.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                // ChatGPT-style: the title is the model switch.
-                Button {
-                    Haptics.selection()
-                    showModelPicker = true
-                } label: {
-                    VStack(spacing: 1) {
-                        Text(ChatThread.displayTitle(model.title)).font(.headline).lineLimit(1)
-                        HStack(spacing: 3) {
-                            if let m = app.models.first(where: { $0.id == (model.thread?.model ?? app.selectedModel) }) {
-                                Text(m.name).lineLimit(1)
-                            } else {
-                                Text("Model")
-                            }
-                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    }
-                    // Leave room for the back button and the trailing item
-                    // on both sides so the title stays centred and truncates
-                    // with an ellipsis instead of sliding under them.
-                    .frame(maxWidth: paneWidth > 0 ? max(120, paneWidth - 176) : 220)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressableRow)
-                // Tap switches the model; hold for the chat itself.
-                .contextMenu {
-                    Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
-                        .disabled(!app.status.isOnline || model.thread == nil)
-                    Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
-                }
+                // ChatGPT-style: the title is the model switch. Alma's own
+                // conversation has her at the top instead.
+                if !personalChat { titleButton }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // Only once the chat has delegated: most never do.

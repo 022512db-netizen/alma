@@ -13,10 +13,8 @@ enum PersonalRoute {
     /// The conversation as a page beside the list (an iPad, a Duo), where
     /// the list rather than the conversation is home.
     static let home = "alma-route:home"
-    /// Her Routines as a page beside the list, the list's second row.
-    static let routines = "alma-route:routines"
 
-    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home || id == routines }
+    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home }
 }
 
 enum PersonalTab: Hashable { case chat, routines }
@@ -64,14 +62,11 @@ struct PersonalHomeView: View {
     /// navigation bar there either, so Alma floats over the conversation
     /// the same as on a phone.
     var columnButton: PersonalColumnButton?
-    /// Beside the list, the list picks Chat or Routines (its two rows), so
-    /// the page draws no switch of its own.
-    var sidebarTab: Binding<PersonalTab>?
-    @State private var ownTab: PersonalTab = .chat
-    private var tab: PersonalTab {
-        get { sidebarTab?.wrappedValue ?? ownTab }
-        nonmutating set { if let sidebarTab { sidebarTab.wrappedValue = newValue } else { ownTab = newValue } }
-    }
+    @State private var tab: PersonalTab = .chat
+    /// iPhone Duo held sideways stands the navigation bar up along the
+    /// right edge. There Chat | Routines go down that rail, like the list's
+    /// buttons do, instead of floating under Alma.
+    @State private var rail = false
     @State private var threadId: String?
     @State private var failed: String?
 
@@ -95,7 +90,20 @@ struct PersonalHomeView: View {
             }
         }
         .personalHeader { header }
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(rail ? .visible : .hidden, for: .navigationBar)
+        .toolbar {
+            if rail {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    railButton(.chat, "Chat", symbol: "bubble.left.and.bubble.right")
+                    railButton(.routines, "Routines", symbol: "alarm")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: onMemory) { Image(systemName: "person") }
+                        .accessibilityLabel("About you")
+                }
+            }
+        }
+        .background(RailProbe(rail: $rail))
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
         .task(id: SyncKey(threadId: threadId, online: app.status.isOnline)) { await syncMain() }
         .onChange(of: app.threads.map(\.id)) { _, ids in
@@ -209,21 +217,34 @@ struct PersonalHomeView: View {
         }
     }
 
+    /// The current page's button is filled, the other outlined.
+    private func railButton(_ t: PersonalTab, _ label: LocalizedStringKey, symbol: String) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { tab = t }
+        } label: {
+            Image(systemName: tab == t ? symbol + ".fill" : symbol)
+        }
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(tab == t ? .isSelected : [])
+    }
+
     private var header: some View {
         ZStack(alignment: .top) {
             HStack(spacing: 8) {
                 if let onSearch {
                     GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: onSearch)
-                } else if let columnButton {
+                } else if let columnButton, !rail {
+                    // On the rail the bar's own back button does this.
                     GlassCircleButton(symbol: columnButton.symbol, label: columnButton.label, action: columnButton.action)
                 }
                 Spacer(minLength: 0)
-                GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
+                if !rail { GlassCircleButton(symbol: "person", label: "About you", action: onMemory) }
             }
             // She is the top of the page; the switch hangs under her.
             VStack(spacing: 8) {
                 MascotBadge(model: threadId.map { app.threadModel(for: $0) })
-                if sidebarTab == nil { PersonalTabSwitch(tab: $ownTab) }
+                if !rail { PersonalTabSwitch(tab: $tab) }
             }
             .padding(.top, -11)
         }
