@@ -10,8 +10,11 @@ enum PersonalRoute {
     /// The full chat list, pushed from the search circle.
     static let threads = "alma-route:threads"
     static let memory = "alma-route:memory"
+    /// The conversation as a page beside the list (an iPad, a Duo), where
+    /// the list rather than the conversation is home.
+    static let home = "alma-route:home"
 
-    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory }
+    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home }
 }
 
 enum PersonalTab: Hashable { case chat, routines }
@@ -45,7 +48,9 @@ enum PersonalThread {
 
 struct PersonalHomeView: View {
     @Environment(AppModel.self) private var app
-    var onSearch: () -> Void
+    /// nil beside the list (an iPad, a Duo): the list is already on show,
+    /// and the page keeps its navigation bar for the column's buttons.
+    var onSearch: (() -> Void)?
     var onMemory: () -> Void
     @State private var tab: PersonalTab = .chat
     @State private var threadId: String?
@@ -70,7 +75,7 @@ struct PersonalHomeView: View {
             }
         }
         .personalHeader { header }
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(onSearch == nil ? .automatic : .hidden, for: .navigationBar)
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
         .task(id: SyncKey(threadId: threadId, online: app.status.isOnline)) { await syncMain() }
         .onChange(of: app.threads.map(\.id)) { _, ids in
@@ -86,7 +91,7 @@ struct PersonalHomeView: View {
             switch ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] {
             case "routines", "routine", "rules": tab = .routines
             case "memory": onMemory()
-            case "chats": onSearch()
+            case "chats": onSearch?()
             default: break
             }
         }
@@ -187,7 +192,9 @@ struct PersonalHomeView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             HStack(spacing: 8) {
-                GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: onSearch)
+                if let onSearch {
+                    GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: onSearch)
+                }
                 Spacer(minLength: 0)
                 GlassCircleButton(symbol: tab == .routines ? "bubble.left" : "clock.arrow.circlepath",
                                   label: tab == .routines ? "Chat" : "Routines") {

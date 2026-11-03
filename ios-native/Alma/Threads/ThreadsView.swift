@@ -37,6 +37,11 @@ struct ThreadsView: View {
             if !path.isEmpty { path = [] }
             return
         }
+        // Beside the list it is the pinned Alma row's page.
+        if personalEntryShown, id == PersonalThread.stored(for: app.pairing?.id) {
+            if path != [PersonalRoute.home] { path = [PersonalRoute.home] }
+            return
+        }
         // An agent's notification opens it over the agents list.
         // The agents' indexes, opened from the agents page's menu, too.
         let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents
@@ -73,7 +78,9 @@ struct ThreadsView: View {
 
     private var filtered: [ChatThread] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        let base = app.threads
+        // Beside the list the personal conversation has its own row on top.
+        let personal = personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil
+        let base = personal.map { id in app.threads.filter { $0.id != id } } ?? app.threads
         guard !q.isEmpty else { return base }
         return base.filter { t in
             t.displayTitle.localizedCaseInsensitiveContains(q)
@@ -229,6 +236,8 @@ struct ThreadsView: View {
     private func page(_ id: String) -> some View {
         if id == PersonalRoute.threads {
             threadList
+        } else if id == PersonalRoute.home {
+            PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) })
         } else if id == PersonalRoute.memory {
             MemoryView()
         } else if AgentRoute.isAgentPage(id) {
@@ -305,6 +314,9 @@ struct ThreadsView: View {
     /// keeps the list beside the page.
     @AppStorage("home.personal") private var personalHome = true
     private var personalHomeShown: Bool { personalHome && !usesSplit }
+    /// Two columns (an iPad, a Duo): the list stays home and the personal
+    /// conversation is its first row, so it is never out of reach.
+    private var personalEntryShown: Bool { personalHome && usesSplit }
 
     @ViewBuilder
     private var rootPage: some View {
@@ -605,6 +617,9 @@ struct ThreadsView: View {
 
     @ViewBuilder
     private var rows: some View {
+        if personalEntryShown && !searching {
+            personalEntry
+        }
         if !app.threadsLoaded {
             ForEach(0..<6, id: \.self) { _ in
                 ThreadRowSkeleton()
@@ -729,6 +744,33 @@ extension ThreadsView {
         } else {
             NavigationLink(value: id, label: label)
         }
+    }
+
+    /// The personal conversation's row, on top of the list beside a page.
+    @ViewBuilder
+    fileprivate var personalEntry: some View {
+        let inCard = showsGroups
+        let row = rowLink(PersonalRoute.home) {
+            HStack(spacing: 12) {
+                Image("AppIcon-Display")
+                    .resizable().scaledToFit()
+                    .frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Alma").font(.body.weight(.semibold)).foregroundStyle(Theme.Text.primary)
+                    Text("Your conversation, background work and routines")
+                        .font(.subheadline).foregroundStyle(Theme.Text.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+            .pullProbe(true) { pulled(to: $0) }
+        }
+        .listRowInsets(inCard ? Self.rowInsets : Self.chatInsets)
+        .listRowSeparator(.hidden)
+        .listRowBackground(inCard ? AnyView(Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.home)) : split ? nil : AnyView(Color.clear))
+        if inCard { Section { row } } else { row }
     }
 
     /// `inCard`: the row sits in a group card (Projects layout) rather than
