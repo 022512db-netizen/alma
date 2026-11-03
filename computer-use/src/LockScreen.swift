@@ -10,8 +10,8 @@ import IOKit.pwr_mgt
 /// shareable display available"), so the picture comes from the older
 /// display capture instead, which still sees the lock screen. Unlocking is
 /// what remote-desktop apps do: wake the display, put the password in
-/// loginwindow's password field (through Accessibility, falling back to
-/// typing it), and watch the session flag flip. The password is used once
+/// loginwindow's password field (typed key by key, after a click raises
+/// the lock UI), and watch the session flag flip. The password is used once
 /// and never stored or logged here.
 enum LockScreen {
 
@@ -91,43 +91,62 @@ enum LockScreen {
         guard AXIsProcessTrusted() else { throw CUError.axDenied() }
 
         wake()
-        // The password field appears a beat after the display lights.
+        // macOS 26's lock screen comes up idle (clock only): an Accessibility
+        // "Confirm" never reaches loginwindow's login action until the UI is
+        // raised, which a click on its background does — it shows and
+        // focuses the password field, as a person's click would.
         var field: AXUIElement?
-        for _ in 0..<20 {
+        for attempt in 0..<16 {
+            if attempt % 5 == 0 { raisePasswordPrompt() }
+            Thread.sleep(forTimeInterval: 0.2)
             field = passwordField()
             if field != nil { break }
-            nudgePasswordPrompt()
-            Thread.sleep(forTimeInterval: 0.15)
         }
-
-        // Through Accessibility when the field takes the value — checked by
-        // its character count, since an AX set can report success and leave
-        // a secure field empty. Otherwise typed, key by key.
-        var viaAX = false
         if let field {
             AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-            if AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, password as CFString) == .success,
-               characterCount(field).map({ $0 == password.utf16.count }) ?? true {
-                viaAX = true
-                if AXUIElementPerformAction(field, kAXConfirmAction as CFString) != .success { pressReturn() }
-            } else {
-                AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, "" as CFString)
-            }
         }
-        if !viaAX {
-            try RemoteControl.typePassword(password)
-            pressReturn()
-        }
+        Thread.sleep(forTimeInterval: 0.25)
+
+        // Typed key by key. Writing AXValue reports success while the field
+        // stays empty (on macOS 26 it is hosted out of process), and then
+        // nothing is submitted at all — which left the Mac "still locked".
+        clearField()
+        try RemoteControl.typePassword(password)
+        Thread.sleep(forTimeInterval: 0.1)
+        pressReturn()
 
         // Unlocking animates; give it a few seconds.
-        for i in 0..<40 {
+        for i in 0..<50 {
             Thread.sleep(forTimeInterval: 0.1)
             if !isLocked { return .unlocked }
-            // AXConfirm can succeed without submitting: the password still
-            // sits in the field. A wrong one would have been cleared.
-            if viaAX, i == 12, let field, (characterCount(field) ?? 0) > 0 { pressReturn() }
+            // Return landed before the field took the last key: the password
+            // still sits there. A wrong one would have been cleared.
+            if i == 15, let field, (characterCount(field) ?? 0) > 0 { pressReturn() }
         }
         return .stillLocked
+    }
+
+    /// Click the lock screen's background, between the clock and the user
+    /// picture: loginwindow raises its UI and focuses the password field.
+    private static func raisePasswordPrompt() {
+        let b = CGDisplayBounds(CGMainDisplayID())
+        let p = CGPoint(x: b.midX, y: b.minY + b.height * 0.55)
+        try? RemoteControl.pointer(.click, at: p, button: .left)
+    }
+
+    /// Empty the field before typing, in case an earlier try left text:
+    /// ⌘A, then Delete.
+    private static func clearField() {
+        guard let src = CGEventSource(stateID: .hidSystemState) else { return }
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: src, virtualKey: 0x00, keyDown: down)
+            e?.flags = .maskCommand
+            e?.post(tap: .cghidEventTap)
+        }
+        for down in [true, false] {
+            CGEvent(keyboardEventSource: src, virtualKey: 0x33, keyDown: down)?.post(tap: .cghidEventTap)
+        }
+        Thread.sleep(forTimeInterval: 0.05)
     }
 
     /// How many characters a (secure) text field holds, when it says.
@@ -141,14 +160,6 @@ enum LockScreen {
         guard let src = CGEventSource(stateID: .hidSystemState) else { return }
         CGEvent(keyboardEventSource: src, virtualKey: 0x24, keyDown: true)?.post(tap: .cghidEventTap)
         CGEvent(keyboardEventSource: src, virtualKey: 0x24, keyDown: false)?.post(tap: .cghidEventTap)
-    }
-
-    /// The lock screen sometimes shows only the clock until a key or click;
-    /// a Shift tap brings up the password prompt without typing anything.
-    private static func nudgePasswordPrompt() {
-        guard let src = CGEventSource(stateID: .hidSystemState) else { return }
-        CGEvent(keyboardEventSource: src, virtualKey: 0x38, keyDown: true)?.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: src, virtualKey: 0x38, keyDown: false)?.post(tap: .cghidEventTap)
     }
 
     /// loginwindow's secure text field, if it is up.
