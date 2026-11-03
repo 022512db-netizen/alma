@@ -1,0 +1,89 @@
+// Under a notice the computer's personal agent posted into the main
+// conversation: open the run it is about, and, for a request that waits
+// for the user's OK, Approve / Decline. Once decided, the computer rewrites
+// the notice's metadata and the buttons become a one-line status.
+// Port of Personal/PersonalNoticeBar.swift.
+
+package me.yetone.alma.personal
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.*
+import me.yetone.alma.support.ErrorText
+import me.yetone.alma.support.Haptics
+
+object PersonalNoticeText {
+    private val runLink = Regex("""\s*@\[[^\]\n]{1,200}\]\(alma://thread/[^\s()]+\)""")
+
+    fun stripRunLink(text: String): String = runLink.replace(text, "")
+}
+
+@Composable
+fun PersonalNoticeBar(notice: PersonalNotice) {
+    val app = LocalApp.current ?: return
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val enabled = !busy && app.status.isOnline
+
+    fun decide(approve: Boolean) {
+        val id = notice.approvalId ?: return
+        val api = app.api ?: return
+        Haptics.impact(Haptics.Impact.Light)
+        busy = true
+        failed = null
+        scope.launch {
+            try { api.decidePersonal(id, approve) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+                failed = ErrorText.of(e, "Couldn't send your answer.")
+                Haptics.notify(Haptics.Notify.Error)
+            }
+            busy = false
+        }
+    }
+
+    @Composable
+    fun Pill(title: String, primary: Boolean, action: () -> Unit) {
+        Box(
+            Modifier.height(34.dp).clip(CircleShape)
+                .background(if (primary) Theme.Personal.primary else Theme.Surface.code)
+                .pressable(enabled = enabled, onClick = action)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            T(title, IosFont.subheadline.semibold, if (primary) Theme.Personal.onPrimary else Theme.Text.primary, maxLines = 1)
+        }
+    }
+
+    val settled = if (notice.type == "approval" && notice.status != null && notice.status != "pending") {
+        when (notice.status) {
+            "approved" -> "Approved. The run is continuing."
+            "denied" -> "Declined."
+            else -> "This request expired."
+        }
+    } else null
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (notice.isPendingApproval) {
+                Pill("Approve", true) { decide(true) }
+                Pill("Decline", false) { decide(false) }
+            }
+            notice.threadId?.let { id ->
+                Pill(if (notice.type == "approval") "Open the run" else "Open", false) {
+                    Haptics.selection()
+                    app.requestedThreadId = id
+                }
+            }
+        }
+        settled?.let { T(it, IosFont.footnote, Theme.Text.secondary) }
+        failed?.let { T(it, IosFont.footnote, Theme.Text.destructive) }
+    }
+}

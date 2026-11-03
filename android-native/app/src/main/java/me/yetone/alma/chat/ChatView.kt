@@ -132,7 +132,13 @@ private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: 
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun ChatView(app: AppModel, model: ThreadModel) {
+fun ChatView(
+    app: AppModel,
+    model: ThreadModel,
+    /** Home's own header (Alma, search, routines) in place of the navigation bar. */
+    header: (@Composable () -> Unit)? = null,
+    headerHeight: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
@@ -389,7 +395,7 @@ fun ChatView(app: AppModel, model: ThreadModel) {
     }
 
     // The reading area changed (the keyboard, the composer growing, rotation).
-    val topBarPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp).toPx() }
+    val topBarPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)).toPx() }
     val measuredViewport = max(0f, listHeight - topBarPx - composerHeight)
     LaunchedEffect(measuredViewport) {
         if (measuredViewport <= 0f || measuredViewport == viewport) return@LaunchedEffect
@@ -554,10 +560,10 @@ fun ChatView(app: AppModel, model: ThreadModel) {
         LocalAnswerAnchors provides answerAnchors,
     ) {
         Box(
-            Modifier.fillMaxSize().background(Theme.Surface.background)
+            Modifier.fillMaxSize().background(Theme.Personal.page)
                 .onSizeChanged { paneWidth = with(density) { it.width.toDp().value } },
         ) {
-            val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp
+            val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)
             val bottomPad = with(density) { composerHeight.toDp() }
             key(rescueGeneration) {
                 LazyColumn(
@@ -699,9 +705,9 @@ fun ChatView(app: AppModel, model: ThreadModel) {
                     .height(with(density) { composerHeight.toDp() } + 16.dp)
                     .background(
                         androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0f to Theme.Surface.background.copy(alpha = 0f),
-                            0.12f to Theme.Surface.background,
-                            1f to Theme.Surface.background,
+                            0f to Theme.Personal.page.copy(alpha = 0f),
+                            0.12f to Theme.Personal.page,
+                            1f to Theme.Personal.page,
                         ),
                     ),
             )
@@ -718,7 +724,21 @@ fun ChatView(app: AppModel, model: ThreadModel) {
                     ).iosBottomSafeArea(),
             ) { ComposerView(model) }
 
-            NavBar(
+            if (header != null) {
+                // Rows slide under the header and fade out beneath it.
+                Box(
+                    Modifier.fillMaxWidth()
+                        .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + headerHeight + 16.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Theme.Personal.page,
+                                0.55f to Theme.Personal.page,
+                                1f to Theme.Personal.page.copy(alpha = 0f),
+                            ),
+                        ),
+                )
+                Box(Modifier.fillMaxWidth().statusBarsPadding()) { header() }
+            } else NavBar(
                 principal = true,
                 title = {
                     // ChatGPT-style: the title is the model switch; hold for the chat itself.
@@ -775,7 +795,7 @@ fun ChatView(app: AppModel, model: ThreadModel) {
                         }
                     }
                 },
-                scrollEdge = Theme.Surface.background,
+                scrollEdge = Theme.Personal.page,
                 hardEdge = true,
             )
         }

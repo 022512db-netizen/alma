@@ -5,6 +5,11 @@
 
 package me.yetone.alma.chat
 
+import me.yetone.alma.personal.GlassWeight
+import me.yetone.alma.personal.PersonalNotice
+import me.yetone.alma.personal.PersonalNoticeBar
+import me.yetone.alma.personal.PersonalNoticeText
+import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import me.yetone.alma.design.ContextMenuAnchor
@@ -319,11 +324,10 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
                 T(
                     mentionText(parsed.segments),
                     IosFont.message,
-                    Theme.Bubble.userText,
+                    Theme.Personal.ink,
                     Modifier
-                        .clip(RoundedCornerShape(Theme.Radius.bubble))
-                        .background(Theme.Bubble.user)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Light, shadow = false)
+                        .padding(horizontal = 15.dp, vertical = 10.dp),
                 )
             }
             if ((message.metadata.versionCount ?: 1) > 1) {
@@ -727,6 +731,10 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (streaming && message.parts.isEmpty()) {
                 ThinkingIndicator()
             }
+            val notice = PersonalNotice.from(message.metadata.raw["personal"])
+            if (notice != null && !streaming) {
+                PersonalNoticeBar(notice)
+            }
             if ((message.metadata.versionCount ?: 1) > 1) {
                 VersionPager(message, locked = generating, modifier = Modifier.offset(x = (-8).dp))
             }
@@ -743,7 +751,12 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
 @Composable
 private fun GroupView(message: ChatMessage, group: Group, streaming: Boolean, isLast: Boolean) {
     when (group) {
-        is Group.Text -> MarkdownText(MessageText.stripToolPlaceholderLines(group.p.text), streaming && group.p.state == "streaming")
+        is Group.Text -> {
+            // A personal-agent notice links its run with a mention; the bar
+            // below the text opens it instead.
+            val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text else PersonalNoticeText.stripRunLink(group.p.text)
+            MarkdownText(MessageText.stripToolPlaceholderLines(raw), streaming && group.p.state == "streaming")
+        }
         is Group.Reasoning -> {
             val stamped = group.ps.mapNotNull { it.reasoningDuration }
             // Some providers (DeepSeek through OpenAI-compatible proxies) close

@@ -176,6 +176,8 @@ class AppModel {
      */
     private fun askForNotificationsOnce() {
         PushCenter.refresh()
+        // Screenshot runs open on a page: a permission prompt would cover it.
+        if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_SCREEN") != null) return
         if (notificationStatus != NotificationStatus.NotDetermined || Defaults.bool("notifications.asked")) return
         Defaults.set("notifications.asked", true)
         scope.launch {

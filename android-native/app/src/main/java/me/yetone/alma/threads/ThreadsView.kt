@@ -74,6 +74,9 @@ fun ThreadsView(app: AppModel) {
     // Two columns in a window of regular width (a tablet, an open foldable):
     // the list beside the open page, as on an iPad.
     val wide = me.yetone.alma.design.isRegularWidth()
+    // Home is the personal conversation (search opens this list); off, or
+    // in two columns, the list is home as before.
+    val personalHome = !wide && Defaults.string("home.personal") != "false"
     var query by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var reordering by remember { mutableStateOf(false) }
@@ -111,6 +114,11 @@ fun ThreadsView(app: AppModel) {
         val id = app.requestedThreadId ?: return
         app.requestedThreadId = null
         showSettings = false
+        // The personal conversation is home itself, not a page over it.
+        if (personalHome && id == (me.yetone.alma.personal.PersonalThread.devThread ?: me.yetone.alma.personal.PersonalThread.stored(app.pairing?.id))) {
+            if (!path.isEmpty) path.set(emptyList())
+            return
+        }
         val overAgents = id.startsWith(AgentRoute.PANE_PREFIX) || id == AgentRoute.SPACES || id == AgentRoute.ALL_AGENTS
         val target = if (overAgents) listOf(AgentRoute.HOME, id) else listOf(id)
         if (path.ids != target) path.set(target)
@@ -119,7 +127,8 @@ fun ThreadsView(app: AppModel) {
 
     // The list went off screen (a chat pushed over it on a phone, the agents
     // list in its place): every card folds back to the recent five.
-    val listCovered = path.ids.isNotEmpty() && (!wide || path.ids.first() == AgentRoute.HOME)
+    val listCovered = if (personalHome) path.ids.firstOrNull() != me.yetone.alma.personal.PersonalRoute.THREADS || path.ids.size > 1
+        else path.ids.isNotEmpty() && (!wide || path.ids.first() == AgentRoute.HOME)
     LaunchedEffect(listCovered) { if (listCovered && revealed.isNotEmpty()) revealed = emptySet() }
     fun toggleRevealed(id: String) {
         Haptics.selection()
@@ -174,7 +183,7 @@ fun ThreadsView(app: AppModel) {
     val listColumn: @Composable () -> Unit = {
             // In a sidebar the panel behind is the background (iOS's sidebar glass).
             val sidebar = LocalInSidebar.current
-            Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(Theme.Surface.background))) {
+            Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(if (personalHome) Theme.Personal.page else Theme.Surface.background))) {
                 val pull = rememberPullToRefreshState()
                 Column(Modifier.fillMaxSize()) {
                     Spacer(Modifier.statusBarsPadding().height(54.dp))
@@ -292,11 +301,15 @@ fun ThreadsView(app: AppModel) {
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
-                    title = if (sidebar) null else ({ RouteTitle(app, "Alma") }),
+                    title = if (sidebar) null else ({ RouteTitle(app, if (personalHome) "Chats" else "Alma") }),
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
                     // Settings and the computer's screen share one glass group, as on iOS.
                     leading = {
+                        if (personalHome && path.canPop) {
+                            NavCircleButton("chevron.left", "Back") { path.pop() }
+                            Spacer(Modifier.width(8.dp))
+                        }
                         // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
                         NavButtonGroup(spacing = 8.4.dp) {
                             NavGroupIcon("gearshape", contentDescription = "Settings", width = 49.dp) { showSettings = true }
@@ -343,11 +356,17 @@ fun ThreadsView(app: AppModel) {
             }
     }
     val page: @Composable (String) -> Unit = { id ->
-        if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
+        if (id == me.yetone.alma.personal.PersonalRoute.THREADS) listColumn()
+        else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
+        else if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
         else ChatView(app, app.threadModel(id))
     }
 
-    if (wide) SplitHome(app, path, listColumn, page) else NavStack(path, root = listColumn, page = page)
+    if (wide) SplitHome(app, path, listColumn, page) else NavStack(path, root = if (personalHome) ({
+        me.yetone.alma.personal.PersonalHomeView(app,
+            onSearch = { path.push(me.yetone.alma.personal.PersonalRoute.THREADS) },
+            onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
+    }) else listColumn, page = page)
 
     if (showSettings) SettingsView(app) { showSettings = false }
     if (reordering) ProjectOrderView(app) { reordering = false }

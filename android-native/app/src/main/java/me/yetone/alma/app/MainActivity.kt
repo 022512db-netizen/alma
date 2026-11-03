@@ -122,6 +122,11 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         if (PushCenter.handleTap(app, intent)) return
         val data = intent?.dataString ?: return
-        PairingLink.parse(data)?.let { app.pendingPairingLink = it }
+        PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
+        // A tapped `alma://thread/<id>` link in a message (a personal notice's run).
+        if (data.startsWith("alma://thread/")) {
+            val id = data.removePrefix("alma://thread/").substringBefore('?').substringBefore('#')
+            if (id.isNotEmpty() && id != "new") app.requestedThreadId = id
+        }
     }
 }

@@ -1,0 +1,297 @@
+// Home: one long-lived conversation with Alma, opened first. Over it
+// floats a small header: Alma herself in the middle (her face and name,
+// the way a chat shows who you are talking to), search on the left (every
+// other chat and project), and on the right her Routines and "About you"
+// (what Alma remembers). Port of Personal/PersonalHomeView.swift.
+
+package me.yetone.alma.personal
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.ChatView
+import me.yetone.alma.design.*
+import me.yetone.alma.networking.ApiError
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.ErrorText
+import me.yetone.alma.support.Haptics
+
+object PersonalRoute {
+    /** The full chat list, pushed from the search circle. */
+    const val THREADS = "alma-route:threads"
+    const val MEMORY = "alma-route:memory"
+
+    fun isPersonalPage(id: String) = id == THREADS || id == MEMORY
+}
+
+enum class PersonalTab { Chat, Routines }
+
+/** Which thread is "the" conversation, per paired computer. */
+object PersonalThread {
+    private fun key(pairingId: String?) = "personal.thread.${pairingId ?: "none"}"
+    fun stored(pairingId: String?): String? = Defaults.string(key(pairingId))
+    fun store(id: String, pairingId: String?) = Defaults.set(key(pairingId), id)
+
+    /**
+     * Debug screenshot runs talk to the reader's real computer: they never
+     * create the conversation or register it as the main one there.
+     * `ALMA_DEV_PERSONAL_THREAD=<id>` opens an existing thread as home.
+     */
+    val readOnly: Boolean get() = DevFlags.isDevLaunch
+    val devThread: String? get() = DevFlags.env("ALMA_DEV_PERSONAL_THREAD")?.takeIf { it.isNotEmpty() }
+
+    /**
+     * One creation per computer at a time, owned by no view: home can be
+     * rebuilt (pairing, window size) while the request is in flight, and a
+     * second view must join it rather than make a second conversation. It
+     * is not cancelled with the view either, so the id is always stored.
+     */
+    private val inflight = HashMap<String, Deferred<String>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    suspend fun create(app: AppModel): String {
+        val pairing = app.pairing?.id
+        val k = key(pairing)
+        inflight[k]?.let { return it.await() }
+        val task = scope.async {
+            try {
+                val t = app.createThread("Alma")
+                store(t.id, pairing)
+                t.id
+            } finally {
+                inflight.remove(k)
+            }
+        }
+        inflight[k] = task
+        return task.await()
+    }
+}
+
+/** Header: 2 top + the 84dp mascot and her 24dp tag (overlapping 4) + 6 bottom. */
+val PersonalHeaderHeight = 112.dp
+
+@Composable
+fun PersonalHomeView(app: AppModel, onSearch: () -> Unit, onMemory: () -> Unit) {
+    var tab by remember { mutableStateOf(PersonalTab.Chat) }
+    var threadId by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    /**
+     * Open the stored conversation straight away; once the thread list is
+     * in, make sure it still exists, and create it the first time.
+     */
+    suspend fun resolve() {
+        val pairing = app.pairing?.id
+        PersonalThread.devThread?.let { threadId = it; failed = null; return }
+        val stored = PersonalThread.stored(pairing)
+        if (threadId == null && stored != null) threadId = stored
+        if (!app.threadsLoaded) return
+        if (stored != null && app.threads.any { it.id == stored }) {
+            threadId = stored
+            return
+        }
+        val api = app.api
+        if (!app.status.isOnline || api == null) return
+        if (stored != null) {
+            // Only the computer saying "no such thread" means it is gone;
+            // any other failure keeps the conversation we have.
+            try {
+                api.thread(stored)
+                threadId = stored
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: ApiError) {
+                if (e.status != 404) return
+            } catch (_: Throwable) {
+                return
+            }
+            if (PersonalThread.stored(pairing) != stored) return resolve()
+            threadId = null
+        }
+        // The computer may already have a main conversation: use it rather
+        // than starting a second one.
+        val main = runCatching { api.personalOverview()?.threadId }.getOrNull()
+        if (main != null && main != stored && runCatching { api.thread(main) }.isSuccess) {
+            PersonalThread.store(main, pairing)
+            failed = null
+            threadId = main
+            return
+        }
+        if (PersonalThread.readOnly) {
+            failed = "A debug launch doesn't create the conversation. Pass ALMA_DEV_PERSONAL_THREAD to open one."
+            return
+        }
+        try {
+            val id = PersonalThread.create(app)
+            failed = null
+            threadId = id
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (threadId == stored) threadId = null
+            failed = ErrorText.of(e, "Couldn't create the conversation.")
+        }
+    }
+
+    /**
+     * The computer's personal agent reports background results into one
+     * main conversation; it should be this one. If the computer already has
+     * a main conversation that still exists (set from another phone or the
+     * computer itself), home follows it, so every device reads the same
+     * place. A computer without the personal agent (404) is left alone.
+     */
+    suspend fun syncMain() {
+        val id = threadId ?: return
+        if (id.startsWith("draft-") || !app.status.isOnline) return
+        val api = app.api ?: return
+        val overview = runCatching { api.personalOverview() }.getOrNull() ?: return
+        val pairing = app.pairing?.id
+        val main = overview.threadId
+        if (main != null && main != id && PersonalThread.devThread == null) {
+            var exists = app.threads.any { it.id == main }
+            if (!exists) exists = runCatching { api.thread(main) }.isSuccess
+            if (exists) {
+                PersonalThread.store(main, pairing)
+                threadId = main
+                return
+            }
+        }
+        if (PersonalThread.readOnly) return
+        if (overview.threadId != id) runCatching { api.setPersonalMain(id) }
+    }
+
+    LaunchedEffect(app.threadsLoaded, app.status.isOnline, app.pairing?.id) { resolve() }
+    LaunchedEffect(threadId, app.status.isOnline) { syncMain() }
+    // Missing from a list is not proof it was deleted: a refresh that
+    // started before it was created comes back without it. resolve() asks
+    // the computer about this one thread first.
+    val ids = app.threads.map { it.id }
+    LaunchedEffect(ids) {
+        val id = threadId ?: return@LaunchedEffect
+        if (app.threadsLoaded && id !in ids && !id.startsWith("draft-")) resolve()
+    }
+    LaunchedEffect(Unit) {
+        when (DevFlags.env("ALMA_DEV_SCREEN")) {
+            "routines", "routine", "rules" -> tab = PersonalTab.Routines
+            "memory" -> onMemory()
+            "chats" -> onSearch()
+        }
+    }
+
+    // The header is laid over whichever page shows, once: Alma is a WebView,
+    // and one built per page meant two loading at once (and a blank face on
+    // some GPUs). The chat gets an empty slot of the same height, so it
+    // keeps its room and its fade under the header.
+    val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(PersonalHeaderHeight)) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    CompositionLocalProvider(LocalApp provides app) {
+        Box(Modifier.fillMaxSize().background(Theme.Personal.page)) {
+            AnimatedContent(tab to threadId, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "personal-tab") { (t, id) ->
+                when (t) {
+                    PersonalTab.Chat ->
+                        if (id != null) {
+                            key(id) { ChatView(app, app.threadModel(id), header = slot, headerHeight = PersonalHeaderHeight) }
+                        } else {
+                            Starting(failed) { scope.launch { resolve() } }
+                        }
+                    PersonalTab.Routines ->
+                        Box(Modifier.fillMaxSize()) {
+                            RoutinesView(top = statusTop + PersonalHeaderHeight) { tab = PersonalTab.Chat }
+                            // Cards slide under the header and fade out beneath it.
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(statusTop + PersonalHeaderHeight + 16.dp)
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            0f to Theme.Personal.page,
+                                            0.55f to Theme.Personal.page,
+                                            1f to Theme.Personal.page.copy(alpha = 0f),
+                                        ),
+                                    ),
+                            )
+                        }
+                }
+            }
+            Box(Modifier.fillMaxWidth().statusBarsPadding()) {
+                PersonalHeader(app, tab, threadId, onSearch, onMemory) { tab = it }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Starting(failed: String?, retry: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (failed != null) {
+            T("Couldn't start the conversation", IosFont.headline, Theme.Personal.ink)
+            T(failed, IosFont.subheadline, Theme.Personal.muted, align = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            PrimaryCapsule("Try Again", 44.dp, Modifier.padding(horizontal = 0.dp).widthIn(min = 120.dp), onClick = retry)
+        } else {
+            Spinner(20.dp, Theme.Personal.muted)
+        }
+    }
+}
+
+@Composable
+private fun PersonalHeader(
+    app: AppModel,
+    tab: PersonalTab,
+    threadId: String?,
+    onSearch: () -> Unit,
+    onMemory: () -> Unit,
+    setTab: (PersonalTab) -> Unit,
+) {
+    Box(
+        Modifier.fillMaxWidth().height(PersonalHeaderHeight)
+            .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassCircleButton("magnifyingglass", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
+            Spacer(Modifier.weight(1f))
+            GlassCircleButton(
+                if (tab == PersonalTab.Routines) "bubble.left" else "clock.arrow.circlepath",
+                if (tab == PersonalTab.Routines) "Chat" else "Routines",
+            ) { setTab(if (tab == PersonalTab.Routines) PersonalTab.Chat else PersonalTab.Routines) }
+            GlassCircleButton("person", "About you", action = onMemory)
+        }
+        Box(Modifier.align(Alignment.TopCenter)) {
+            MascotBadge(threadId?.let { app.threadModel(it) }, if (tab == PersonalTab.Routines) "Routines" else null)
+            // Over her, not around her: the WebView would take the tap first.
+            Box(
+                Modifier.matchParentSize()
+                    .pressable(enabled = tab != PersonalTab.Chat, scale = 1f, dim = 1f) {
+                        Haptics.selection()
+                        setTab(PersonalTab.Chat)
+                    }
+                    .semantics { contentDescription = if (tab == PersonalTab.Routines) "Routines" else "Alma" },
+            )
+        }
+    }
+}

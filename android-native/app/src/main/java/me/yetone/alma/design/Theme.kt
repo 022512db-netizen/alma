@@ -102,6 +102,54 @@ object Theme {
         val gutter = 16.dp
         val messageGap = 18.dp
     }
+
+    /**
+     * The personal look (home with Alma, Routines, About you): a cool grey
+     * page with frosted glass resting on it. Port of Theme.Personal.
+     */
+    object Personal {
+        object P {
+            val page = dyn(0xE4E7EC, 0x111317)
+            val ink = dyn(0x1D1D1F, 0xF2F3F5)
+            val muted = dyn(0x4C525B, 0xA3A9B2)
+            val mutedOnPage = dyn(0x3B424D, 0xB4BAC3)
+            val glass = dyn(hex(0xFFFFFF, 0.66f), hex(0x262A31, 0.78f))
+            val glassLight = dyn(hex(0xFFFFFF, 0.42f), hex(0x262A31, 0.48f))
+            val glassEdge = dyn(hex(0xFFFFFF, 0.75f), hex(0xFFFFFF, 0.07f))
+            val shadow = dyn(hex(0x1F2D46, 0.08f), hex(0x000000, 0.35f))
+            val shadowNear = dyn(hex(0x1F2D46, 0.05f), hex(0x000000, 0.25f))
+            val well = dyn(hex(0xFFFFFF, 0.86f), hex(0xFFFFFF, 0.06f))
+            val chip = dyn(0xFFFFFF, 0x3A3F48)
+            val hairline = dyn(hex(0x3C465A, 0.15f), hex(0xFFFFFF, 0.08f))
+            val primary = dyn(0x1D1D1F, 0xF2F3F5)
+            val onPrimary = dyn(0xFFFFFF, 0x111317)
+            val graphite = dyn(0x24292F, 0x4A525C)
+        }
+
+        val page: Color @Composable @ReadOnlyComposable get() = P.page.value
+        val ink: Color @Composable @ReadOnlyComposable get() = P.ink.value
+        val muted: Color @Composable @ReadOnlyComposable get() = P.muted.value
+        val mutedOnPage: Color @Composable @ReadOnlyComposable get() = P.mutedOnPage.value
+        val glass: Color @Composable @ReadOnlyComposable get() = P.glass.value
+        val glassLight: Color @Composable @ReadOnlyComposable get() = P.glassLight.value
+        val glassEdge: Color @Composable @ReadOnlyComposable get() = P.glassEdge.value
+        val shadow: Color @Composable @ReadOnlyComposable get() = P.shadow.value
+        val shadowNear: Color @Composable @ReadOnlyComposable get() = P.shadowNear.value
+        val well: Color @Composable @ReadOnlyComposable get() = P.well.value
+        val chip: Color @Composable @ReadOnlyComposable get() = P.chip.value
+        val hairline: Color @Composable @ReadOnlyComposable get() = P.hairline.value
+        val primary: Color @Composable @ReadOnlyComposable get() = P.primary.value
+        val onPrimary: Color @Composable @ReadOnlyComposable get() = P.onPrimary.value
+        val graphite: Color @Composable @ReadOnlyComposable get() = P.graphite.value
+
+        val blue = hex(0x2F7BF6)
+        val amber = hex(0xF0A531)
+        val violet = hex(0x7A68DE)
+        val coral = hex(0xE3654A)
+        val teal = hex(0x3FA796)
+        val navy = hex(0x1D3E8A)
+        val red = hex(0xE5534B)
+    }
 }
 
 /**

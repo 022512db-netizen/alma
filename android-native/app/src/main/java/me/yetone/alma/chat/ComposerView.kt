@@ -5,6 +5,7 @@
 
 package me.yetone.alma.chat
 
+import me.yetone.alma.design.sysFont
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import android.Manifest
@@ -32,7 +33,6 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,6 +45,12 @@ import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import me.yetone.alma.personal.personalGlass
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,7 +124,6 @@ import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.bold
-import me.yetone.alma.design.floatingChrome
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
@@ -636,50 +641,29 @@ fun ComposerView(model: ThreadModel) {
                 attachments.forEach { a -> AttachmentThumb(a) { remove(a) } }
             }
         }
+        // One glass capsule: the field, then + and send inside it.
+        val capsule = RoundedCornerShape(26.dp)
+        val strokeAlpha by animateFloatAsState(if (dropTargeted) 1f else 0f, Motion.snappy(), label = "drop")
         Row(
             Modifier.fillMaxWidth()
                 .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp,
-                    top = if (attachments.isEmpty() && model.editing == null) 6.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    top = if (attachments.isEmpty() && model.editing == null) 6.dp else 0.dp)
+                .heightIn(min = 52.dp)
+                .personalGlass(capsule)
+                .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), capsule)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequester.requestFocus() }
+                .padding(8.dp)
+                .animateContentSize(Motion.snappy()),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Box {
-                Box(
-                    Modifier.size(36.dp).floatingChrome(CircleShape).pressable { showMenu = true },
-                    contentAlignment = Alignment.Center,
-                ) { Sym("plus", IosFont.body.medium, Theme.Text.primary) }
-                val pasteable = showMenu && clipboardImages().isNotEmpty()
-                IosMenu(
-                    expanded = showMenu,
-                    onDismiss = { showMenu = false },
-                    items = buildList {
-                        add(MenuItem("Photos & Videos", "photo.on.rectangle", enabled = hasVision) {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                        })
-                        add(MenuItem("Take Photo", "camera", enabled = hasVision) {
-                            if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) showCamera = true
-                            else photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        })
-                        add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
-                        if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
-                    },
-                    // iOS opens the menu over the button, bottoms level.
-                    alignment = Alignment.BottomStart,
-                )
-            }
-
             // The model lives in the title; the field is just a field.
-            val composerShape = RoundedCornerShape(Theme.Radius.composer)
-            val strokeAlpha by animateFloatAsState(if (dropTargeted) 1f else 0f, Motion.snappy(), label = "drop")
             Box(
-                Modifier.weight(1f)
-                    .floatingChrome(composerShape)
-                    .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), composerShape)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.weight(1f).heightIn(min = 36.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (text.isEmpty()) {
-                    T(if (model.editing == null) "Message" else "Edit message", IosFont.message, Sys.tertiaryLabel, maxLines = 1)
+                    T(if (model.editing == null) "Message Alma" else "Edit message", IosFont.message, Sys.tertiaryLabel, maxLines = 1)
                 }
                 BasicTextField(
                     value = text,
@@ -698,31 +682,59 @@ fun ComposerView(model: ThreadModel) {
                             if (e.type == KeyEventType.KeyDown && canSend) primaryAction()
                             true
                         },
-                    textStyle = IosFont.message.copy(color = Theme.Text.primary),
+                    textStyle = IosFont.message.copy(color = Theme.Personal.ink),
                     cursorBrush = SolidColor(Theme.accent),
                     minLines = 1,
                     maxLines = 6,
                 )
             }
 
-            val active = model.isGenerating || canSend
-            val fg by animateColorAsState(if (active) Theme.Palette.primaryForeground else Theme.Text.secondary, Motion.snappy(), label = "send-fg")
-            Box(
-                // iOS's .glassButton(.circle) lays out wider than the 36pt disc it draws:
-                // measured 6pt clear before it and 5pt after (field ends 14pt short, 21pt to the edge).
-                Modifier.padding(start = 6.dp, end = 5.dp).size(36.dp)
-                    .floatingChrome(CircleShape, tint = if (active) Theme.accent else null)
-                    .pressable(enabled = active) { primaryAction() }
-                    .semantics { contentDescription = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send" },
-                contentAlignment = Alignment.Center,
+            Box {
+                Box(
+                    Modifier.size(36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("plus", sysFont(19), Theme.Personal.ink) }
+                val pasteable = showMenu && clipboardImages().isNotEmpty()
+                IosMenu(
+                    expanded = showMenu,
+                    onDismiss = { showMenu = false },
+                    items = buildList {
+                        add(MenuItem("Photos & Videos", "photo.on.rectangle", enabled = hasVision) {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        })
+                        add(MenuItem("Take Photo", "camera", enabled = hasVision) {
+                            if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) showCamera = true
+                            else photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        })
+                        add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
+                        if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
+                    },
+                    // iOS opens the menu over the button, bottoms level.
+                    alignment = Alignment.BottomEnd,
+                )
+            }
+
+            AnimatedVisibility(
+                model.isGenerating || canSend,
+                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
+                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
             ) {
-                AnimatedContent(
-                    showsStop,
-                    transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
-                    label = "send-symbol",
-                ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", IosFont.body.bold, fg) }
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(Theme.Personal.primary)
+                        .pressable { primaryAction() }
+                        .semantics { contentDescription = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        showsStop,
+                        transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
+                        label = "send-symbol",
+                    ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), Theme.Personal.onPrimary) }
+                }
             }
         }
+        // Alma's character listens while the composer has the keyboard.
+        LaunchedEffect(focused) { model.composerFocused = focused }
     }
 
     FullScreenCover(showCamera, onDismiss = { showCamera = false }) {

@@ -299,4 +299,15 @@ internal object SymIcons {
     val Infinity: ImageVector by lazy { icon("infinity") { s("M6 16c5 0 7-8 12-8a4 4 0 0 1 0 8c-5 0-7-8-12-8a4 4 0 1 0 0 8") } }
     val History: ImageVector by lazy { icon("history") { s("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2") } }
     val ListPlus: ImageVector by lazy { icon("list-plus") { s("M16 5H3M11 12H3M16 19H3M18 9v6M21 12h-6") } }
+    val User: ImageVector by lazy { icon("user") { s("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0") } }
+    val Plane: ImageVector by lazy { icon("plane") { s("M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z") } }
+    val Sun: ImageVector by lazy { icon("sun") { s("M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41") } }
+    val Moon: ImageVector by lazy { icon("moon") { s("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z") } }
+    val Heart: ImageVector by lazy { icon("heart") { s("M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z") } }
+    val Utensils: ImageVector by lazy { icon("utensils") { s("M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7") } }
+    val Archive: ImageVector by lazy { icon("archive") { s("M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4") } }
+    val GitBranch: ImageVector by lazy { icon("git-branch") { s("M6 3v12M15 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M18 9a9 9 0 0 1-9 9") } }
+    val Pin: ImageVector by lazy { icon("pin") { s("M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z") } }
+    val Gauge: ImageVector by lazy { icon("gauge") { s("M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0") } }
+    val Pause: ImageVector by lazy { icon("pause") { s("M14 4h4v16h-4zM6 4h4v16H6z") } }
 }

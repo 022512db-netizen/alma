@@ -58,6 +58,8 @@ class ThreadModel private constructor(
     var streamTick by mutableIntStateOf(0); private set
     var turnEndTick by mutableIntStateOf(0); private set
     var sendTick by mutableIntStateOf(0); private set
+    /** The composer has the keyboard (Alma's character listens). */
+    var composerFocused by mutableStateOf(false)
 
     data class EditTarget(val id: String, val text: String)
     var editing by mutableStateOf<EditTarget?>(null); private set

@@ -157,7 +157,20 @@ fun symbol(name: String): ImageVector = when (name) {
     "brain" -> BrainSymbol.Brain
     "checklist" -> SymIcons.ListChecks
     "shippingbox" -> SymIcons.Package
-    "envelope" -> SymIcons.Mail
+    "envelope", "envelope.fill" -> SymIcons.Mail
+    "person", "person.fill" -> SymIcons.User
+    "airplane" -> SymIcons.Plane
+    "sun.max.fill", "sun.max" -> SymIcons.Sun
+    "moon.fill", "moon" -> SymIcons.Moon
+    "heart.fill", "heart" -> SymIcons.Heart
+    "fork.knife" -> SymIcons.Utensils
+    "archivebox.fill", "archivebox" -> SymIcons.Archive
+    "arrow.triangle.branch" -> SymIcons.GitBranch
+    "pin.fill", "pin" -> SymIcons.Pin
+    "gauge.with.dots.needle.33percent" -> SymIcons.Gauge
+    "pause.fill" -> SymIcons.Pause
+    "book.fill" -> SymIcons.Book
+    "clock.fill" -> SymIcons.Clock
     "signpost.right" -> SymIcons.Signpost
     "diamond" -> SymIcons.Diamond
     "paperclip" -> SymIcons.Paperclip
