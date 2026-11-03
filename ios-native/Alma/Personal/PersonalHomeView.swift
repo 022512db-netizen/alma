@@ -211,15 +211,12 @@ struct PersonalHomeView: View {
                 Spacer(minLength: 0)
                 GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
             }
-            VStack(spacing: 4) {
+            // She is the top of the page; the switch hangs under her.
+            VStack(spacing: 8) {
+                MascotBadge(model: threadId.map { app.threadModel(for: $0) })
                 PersonalTabSwitch(tab: $tab)
-                if tab == .chat {
-                    // She keeps her place at the top, under the switch, so
-                    // her face answers what is said.
-                    MascotBadge(model: threadId.map { app.threadModel(for: $0) })
-                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
-                }
             }
+            .padding(.top, -11)
         }
         .padding(.top, 11)
         .padding(.horizontal, Theme.Spacing.gutter)
