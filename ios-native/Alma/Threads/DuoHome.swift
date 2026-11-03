@@ -244,16 +244,29 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private func animatePaneFrames(from frames: [(UIView, CGRect)]) {
         guard !frames.isEmpty else { return }
         view.layoutIfNeeded()
-        let panes = frames.compactMap { pane, previous -> UIView? in
-            guard pane.window != nil else { return nil }
-            let target = pane.convert(pane.bounds, to: view)
-            guard target.width > 0, target.height > 0 else { return nil }
-            pane.transform = CGAffineTransform(translationX: previous.midX - target.midX, y: previous.midY - target.midY)
+        Self.glide(frames, in: view)
+    }
+
+    /// Each pane glides from where it was to where it now lies. The glide
+    /// lives on the layer's presentation only; the view's own transform
+    /// stays identity. Set on the view, a layout pass during the glide
+    /// (closing the Duo from half open brings several, as the window moves
+    /// to the outer display) gave the pane its frame through the scale,
+    /// and the bounds kept that size once the transform was undone: the
+    /// page came out wider than the screen.
+    static func glide(_ frames: [(UIView, CGRect)], in container: UIView) {
+        for (pane, previous) in frames {
+            guard pane.window != nil else { continue }
+            let target = pane.convert(pane.bounds, to: container)
+            guard target.width > 0, target.height > 0 else { continue }
+            let from = CGAffineTransform(translationX: previous.midX - target.midX, y: previous.midY - target.midY)
                 .scaledBy(x: previous.width / target.width, y: previous.height / target.height)
-            return pane
-        }
-        UIView.animate(withDuration: 0.32, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut, .allowUserInteraction]) {
-            panes.forEach { $0.transform = .identity }
+            let glide = CABasicAnimation(keyPath: "transform")
+            glide.fromValue = CATransform3DMakeAffineTransform(from)
+            glide.toValue = CATransform3DIdentity
+            glide.duration = 0.32
+            glide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            pane.layer.add(glide, forKey: "duoGlide")
         }
     }
 
