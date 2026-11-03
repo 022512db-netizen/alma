@@ -967,3 +967,76 @@ describe('image tool results on native vs chat-completions wires', () => {
         expect(sendsNativeToolResultImages('openai:gpt-5')).toBe(false);
     });
 });
+
+describe('compaction never leaves a hollow assistant tail', () => {
+    it('does not cut at a final step that holds only reasoning', () => {
+        const parts = [
+            ...Array.from({ length: 20 }, (_, n) => toolStep(n, 2_000)).flat(),
+            { type: 'step-start' },
+            { type: 'reasoning', text: 'about to answer' },
+        ];
+        const messages = [userMsg('u1', 'go'), asUIMessage({ id: 'a1', role: 'assistant', parts })];
+        // Nothing fits: the split falls back to the LAST boundary, which must still carry a tool step.
+        const split = findWithinTurnPartSplit(messages, 0, 100);
+        expect(split).not.toBeNull();
+        const tail = messages[1].parts.slice(split!.partIndex);
+        expect(tail.some(p => p.type.startsWith('tool-'))).toBe(true);
+    });
+});
+
+describe('compactContext — one turn of several single-step rows', () => {
+    const reply = (id: string, chars: number) =>
+        asUIMessage({ id, role: 'assistant', parts: [{ type: 'step-start' }, { type: 'text', text: 'w'.repeat(chars) }] });
+
+    beforeEach(() => {
+        streamTextMock.mockReset();
+        streamTextMock.mockImplementation(() => mockSummary('## Summary\nTwo long replies.'));
+    });
+
+    it('cuts between rows of the final turn instead of folding the whole turn', async () => {
+        const messages = [userMsg('u1', 'keep going'), reply('a1', 40_000), reply('a2', 40_000), reply('a3', 400)];
+        const split = findWithinTurnPartSplit(messages, 0, 10_000);
+        expect(split).toMatchObject({ messageIndex: 3, partIndex: 0, turnStartIndex: 0, fits: true });
+
+        const result = await compactContext(messages, 'system', { targetTokenLimit: 10_000, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.compactedMessageIds).toEqual(['a1', 'a2']);
+        expect(result.partialCompactions).toBeUndefined();
+        expect(result.compactedMessages.map(m => m.id).slice(-2)).toEqual(['u1', 'a3']);
+        expect(result.compactedTokenCount).toBeLessThan(10_000);
+    });
+});
+
+describe('compactContext — summarizer failure', () => {
+    beforeEach(() => {
+        streamTextMock.mockReset();
+    });
+
+    it('retries once on a smaller transcript instead of failing the compaction', async () => {
+        streamTextMock
+            .mockImplementationOnce(() => mockSummaryFailure(new Error('too_few_groups')))
+            .mockImplementation(() => mockSummary('## Summary\nInspected the repo.'));
+        const messages = [
+            userMsg('u0', 'earlier'),
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }),
+            userMsg('u1', 'inspect'),
+            giantAssistant('a1', 300),
+        ];
+        const result = await compactContext(messages, 'system', { targetTokenLimit: 19_200, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.summary).toContain('Inspected the repo');
+        expect(streamTextMock).toHaveBeenCalledTimes(2);
+        const [first, second] = streamTextMock.mock.calls.map(c => (c[0] as { prompt: string }).prompt);
+        expect(second.length).toBeLessThan(first.length);
+    });
+
+    it('reports the error only when the retry fails too', async () => {
+        streamTextMock.mockImplementation(() => mockSummaryFailure(new Error('upstream down')));
+        const messages = [userMsg('u0', 'earlier'), asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }), userMsg('u1', 'now')];
+        const result = await compactContext(messages, 'system', { targetTokenLimit: 19_200, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('upstream down');
+        expect(result.compactedMessages).toBe(messages);
+        expect(streamTextMock).toHaveBeenCalledTimes(2);
+    });
+});

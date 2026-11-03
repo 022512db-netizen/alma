@@ -10,6 +10,7 @@ import type { UIMessage, LanguageModel, ModelMessage } from 'ai';
 import { streamText } from 'ai';
 import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens, stringifyWithBinaryPlaceholders } from './token-counter';
 import { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
+import { hasAssistantContentParts } from './assistant-content';
 
 /**
  * System prompt for generating conversation summaries
@@ -862,6 +863,32 @@ async function generateSummaryText(model: LanguageModel, request: { instructions
 }
 
 /**
+ * A summarizer call that fails (an upstream 4xx/5xx on the transcript, a
+ * gateway that chokes on its size or shape, an empty reply) used to fail the
+ * whole compaction, and a manual "Compact now" showed the raw upstream error.
+ * Retry once on a transcript cut to half the budget (oldest entries dropped
+ * first) before giving up; only the second failure is reported.
+ */
+async function summarizeWithOneRetry(
+    model: LanguageModel,
+    request: () => { instructions: string; prompt: string },
+    smallerRequest: () => { instructions: string; prompt: string }
+): Promise<string> {
+    let firstError: unknown;
+    try {
+        const summary = await generateSummaryText(model, request());
+        if (summary && summary.trim()) return summary;
+        firstError = new Error('Generated summary is empty');
+    } catch (error) {
+        firstError = error;
+    }
+    console.warn(
+        `[ContextCompactor] Summarizer failed (${firstError instanceof Error ? firstError.message : String(firstError)}); retrying once on a smaller transcript`
+    );
+    return generateSummaryText(model, smallerRequest());
+}
+
+/**
  * Extract the previous compaction summary when the history to compact BEGINS with one
  * (the re-materialized <context_from_earlier_conversation> message, plus its optional
  * ack). Re-summarizing a summary loses a generation of detail each round — the
@@ -1024,8 +1051,21 @@ export function findWithinTurnPartSplit(messages: UIMessage[], keepStartIndex: n
     for (let i = turnStartIndex + 1; i < messages.length; i++) {
         const message = messages[i];
         if (message.role !== 'assistant' || !Array.isArray(message.parts)) continue;
+        // The start of a LATER assistant row in the same turn is a boundary too.
+        // One turn is often several rows (auto-continue, steering, a reply cut at
+        // the output limit), each a single step with no part boundary inside;
+        // without this such a turn could only be kept whole or folded entirely.
+        if (i > turnStartIndex + 1 && hasAssistantContentParts(message.parts)) {
+            const tailTokens = userTokens + suffixTokens[i];
+            best = { messageIndex: i, partIndex: 0, turnStartIndex, fits: tailTokens <= keptBudget };
+            if (best.fits) return best;
+        }
         for (let p = 1; p < message.parts.length; p++) {
             if (!isPartStepBoundary(message.parts[p])) continue;
+            // A boundary on the last, empty step (a step-start with nothing or
+            // only reasoning after it) would leave a hollow live tail: an
+            // assistant message with neither content nor tool calls.
+            if (!hasAssistantContentParts(message.parts.slice(p))) continue;
             const tailTokens = userTokens + estimateMessageTokens({ ...message, parts: message.parts.slice(p) }) + suffixTokens[i + 1];
             best = { messageIndex: i, partIndex: p, turnStartIndex, fits: tailTokens <= keptBudget };
             if (best.fits) return best;
@@ -1122,6 +1162,16 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
         compactedMessageIds = messages.map(m => m.id);
         compactedMessageCount = messages.length;
         onProgress?.('preparing', 'The latest exchange alone exceeds the window; folding the whole conversation into the summary');
+    } else if (split && split.partIndex === 0) {
+        // Row-level cut inside the final turn: earlier rows of the turn fold
+        // whole, the turn's user message and the rows from messageIndex on stay.
+        const { messageIndex, turnStartIndex } = split;
+        const turnUser = messages[turnStartIndex];
+        const keepTurnUser = isTurnStart(turnUser);
+        messagesToCompact = messages.slice(0, messageIndex);
+        messagesToKeep = [...(keepTurnUser ? [turnUser] : []), ...messages.slice(messageIndex)];
+        compactedMessageIds = messagesToCompact.filter(m => !keepTurnUser || m.id !== turnUser.id).map(m => m.id);
+        compactedMessageCount = compactedMessageIds.length;
     } else if (split) {
         const { messageIndex, partIndex, turnStartIndex } = split;
         const target = messages[messageIndex];
@@ -1156,15 +1206,19 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
         // compaction summary, merge it with only the NEW activity instead of re-summarizing
         // the summary (which loses a generation of detail every round).
         const { previousSummary, rest } = extractPreviousSummary(messagesToCompact, firstTextOfUIMessage);
-        const formattedMessages = formatMessagesForSummary(rest, summaryInputTokenBudget(targetTokenLimit, previousSummary));
+        const inputBudget = summaryInputTokenBudget(targetTokenLimit, previousSummary);
+        const formattedMessages = formatMessagesForSummary(rest, inputBudget);
 
         let summary: string;
         if (previousSummary && !formattedMessages.trim()) {
             // Nothing new beyond the previous summary — reuse it, no LLM call needed.
             summary = previousSummary;
         } else {
-            const request = buildSummarizationRequest(formattedMessages, previousSummary);
-            summary = await generateSummaryText(model, request);
+            summary = await summarizeWithOneRetry(
+                model,
+                () => buildSummarizationRequest(formattedMessages, previousSummary),
+                () => buildSummarizationRequest(formatMessagesForSummary(rest, Math.max(2_000, Math.floor(inputBudget / 2))), previousSummary)
+            );
         }
 
         if (!summary || summary.trim().length === 0) {
