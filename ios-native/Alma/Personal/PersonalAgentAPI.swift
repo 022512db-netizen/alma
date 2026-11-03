@@ -12,6 +12,9 @@ struct PersonalRules: Equatable, Sendable {
     var permissions: [String: Mode]
     var dailyBudgetUsd: Double?
     var routeEmail: Bool
+    var routeTelegram: Bool
+    var routeNotifications: Bool
+    var mutedApps: [String]
     var autoHandle: Bool
 
     init(_ j: JSONValue?) {
@@ -21,6 +24,9 @@ struct PersonalRules: Equatable, Sendable {
         permissions = p
         dailyBudgetUsd = j?["dailyBudgetUsd"]?.double
         routeEmail = j?["routing"]?["email"]?.bool ?? false
+        routeTelegram = j?["routing"]?["telegram"]?.bool ?? true
+        routeNotifications = j?["routing"]?["notifications"]?.bool ?? false
+        mutedApps = (j?["routing"]?["mutedApps"]?.array ?? []).compactMap(\.string)
         autoHandle = j?["routing"]?["autoHandle"]?.bool ?? true
     }
 
@@ -55,6 +61,8 @@ struct PersonalOverview: Equatable, Sendable {
     var overBudget: Bool
     var running: Int
     var pendingApprovals: Int
+    /// Mac notification routing: off, ok, needs_access, unsupported or error.
+    var notificationStatus: String?
 
     init(_ j: JSONValue?) {
         threadId = j?["threadId"]?.string
@@ -64,6 +72,7 @@ struct PersonalOverview: Equatable, Sendable {
         overBudget = j?["today"]?["over"]?.bool ?? false
         running = j?["running"]?.int ?? 0
         pendingApprovals = j?["pendingApprovals"]?.int ?? 0
+        notificationStatus = j?["notifications"]?["status"]?.string
     }
 }
 

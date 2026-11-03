@@ -342,6 +342,9 @@ import {
 import { CronService } from './services/cronService';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
 import { registerPersonalRoutes } from './personal/routes';
+import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
+import type { TelegramExternalMessage } from './channels/telegram-bot';
+import Database from 'better-sqlite3';
 import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
 import { agentTracingService } from './services/agentTracingService';
@@ -3159,6 +3162,7 @@ export class APIServer {
     private cronService: CronService | null = null;
     /** The personal agent: main conversation, background runs, their rules. */
     private personalAgent: PersonalAgent | null = null;
+    private notificationWatcher: MacNotificationWatcher | null = null;
     private threadArchiver: ThreadArchiver | null = null;
     private activityRecorderService: ActivityRecorderService | null = null;
     private activityStore: ActivityStore | null = null;
@@ -7266,6 +7270,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // 邮箱 Channel (原料仓): accounts, inbox items, confirm-gated send.
         registerEmailRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
         registerPersonalRoutes(this.app, () => this.personalAgent);
+        // Routing Mac notifications needs Full Disk Access; this opens that pane.
+        this.app.post('/api/personal/notifications/open-access', async (_req, res) => {
+            try {
+                if (process.platform !== 'darwin') return res.status(400).json({ error: 'Only on macOS' });
+                const { shell } = await import('electron');
+                await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+                res.json({ ok: true });
+            } catch (err) {
+                res.status(500).json({ error: err instanceof Error ? err.message : 'Could not open System Settings' });
+            }
+        });
+        this.app.post('/api/personal/notifications/check', (_req, res) => {
+            this.notificationWatcher?.poll();
+            res.json(this.personalAgent?.overview() ?? null);
+        });
         try {
             emailChannelManager.initialize((type, data) => this.broadcastThreadSync(type, data));
         } catch (err) {
@@ -31905,7 +31924,8 @@ ${result.logs}
                     allowedUserIds: typeof telegram.allowedUserIds === 'string' ? JSON.parse(telegram.allowedUserIds) : telegram.allowedUserIds || [],
                     ownerId: telegram.ownerId,
                 },
-                this.port
+                this.port,
+                { onExternal: m => this.routeTelegramToPersonal(m) }
             );
             this.messageBridge.start().catch(err => {
                 console.error('[TelegramBot] Failed to start:', err);
@@ -32703,6 +32723,17 @@ ${result.logs}
                 const updated = databaseService.updateMessageMetadata(messageId, { personal: meta });
                 if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
             },
+            updateNotice: (messageId, text, meta) => {
+                const existing = databaseService.getMessageById(messageId);
+                if (!existing) return false;
+                const updated = databaseService.updateMessageContentAndMetadata(
+                    messageId,
+                    { ...(existing.message as any), id: messageId, role: 'assistant', parts: [{ type: 'text', text }] },
+                    { personal: meta }
+                );
+                if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+                return !!updated;
+            },
             createThread: (title, model, metadata) => {
                 const thread = databaseService.createThread(title, model, databaseService.getOrCreateDefaultWorkspace().id);
                 const updated =
@@ -32773,6 +32804,54 @@ ${result.logs}
         });
         this.personalAgent = agent;
         setPersonalAgent(agent);
+        this.startNotificationWatcher(agent);
+    }
+
+    /** Mac notifications → triage in the main conversation (Settings → Personal agent → Route Mac notifications). */
+    private startNotificationWatcher(agent: PersonalAgent): void {
+        if (process.platform !== 'darwin' || this.notificationWatcher) return;
+        const publish = () => {
+            const w = this.notificationWatcher;
+            if (w) agent.setNotificationInfo({ status: w.status, apps: w.seenApps() });
+        };
+        const watcher = new MacNotificationWatcher({
+            enabled: () => agent.settings().routing.notifications && !!agent.mainThreadId(),
+            muted: () => agent.settings().routing.mutedApps,
+            workDir: path.join(app?.getPath ? app.getPath('temp') : os.tmpdir(), 'alma-notifications'),
+            reader: sqliteRecordReader(file => new Database(file, { fileMustExist: true })),
+            onStatus: publish,
+            onSeen: publish,
+            onBatch: batch => {
+                const { subject, text } = batchText(batch);
+                agent
+                    .onNotifications({ bundleId: batch.bundleId, app: batch.app, subject, text })
+                    .catch(err => console.warn('[Personal] notification routing failed:', err instanceof Error ? err.message : err));
+            },
+        });
+        this.notificationWatcher = watcher;
+        watcher.start();
+    }
+
+    /** A Telegram message for the owner that the bot won't answer itself → triage in the main conversation. */
+    private routeTelegramToPersonal(m: TelegramExternalMessage): void {
+        const agent = this.personalAgent;
+        if (!agent || !agent.settings().routing.telegram || !agent.mainThreadId()) return;
+        const who = `${m.fromName}${m.fromUsername ? ` (@${m.fromUsername})` : ''}`;
+        const where = m.isGroup ? ` in ${m.chatTitle || 'a group'}` : '';
+        const why =
+            m.reason === 'stranger_dm'
+                ? '[They messaged the bot directly but are not allowed to use it; they may be trying to reach the user.]'
+                : m.reason === 'owner_reply'
+                  ? "[A reply to one of the user's own messages in this group.]"
+                  : '[It mentions the user by @username in this group.]';
+        agent
+            .inbound({
+                source: 'telegram',
+                from: `${who}${where}`,
+                text: `${m.text}\n\n${why}`,
+                threadKey: m.isGroup ? `group:${m.chatId}` : `dm:${m.fromId}`,
+            })
+            .catch(err => console.warn('[Personal] telegram routing failed:', err instanceof Error ? err.message : err));
     }
 
     /** New mail goes to the main conversation for triage (Settings → Personal agent → Route email). */

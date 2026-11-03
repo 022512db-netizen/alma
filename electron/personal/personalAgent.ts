@@ -74,6 +74,14 @@ export interface BackgroundRun {
     resumed?: boolean;
     /** The report message in the main conversation, once posted. */
     reportMessageId?: string;
+    /** Dispatch only: the progress card in the main conversation, updated in place. */
+    progressMessageId?: string;
+    /** Tool calls the run has made so far. */
+    steps?: number;
+    /** The latest thing it did, and the latest milestone it reported (`alma personal progress`). */
+    lastStep?: string;
+    milestone?: string;
+    milestoneAt?: string;
 }
 
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
@@ -116,7 +124,7 @@ interface State {
 
 /** Stored on a report / approval message so clients can draw it as a card. */
 export interface PersonalNoticeMeta {
-    type: 'report' | 'approval' | 'inbound';
+    type: 'report' | 'approval' | 'inbound' | 'progress';
     runId?: string;
     kind?: RunKind;
     status?: string;
@@ -155,6 +163,8 @@ export interface PersonalHost {
     /** Append an assistant notice; null when the thread is mid-turn (try later). */
     postNotice(threadId: string, text: string, meta: PersonalNoticeMeta): string | null;
     updateNoticeMeta(messageId: string, meta: PersonalNoticeMeta): void;
+    /** Rewrite a notice's text and meta (a progress card); false when it is gone. */
+    updateNotice(messageId: string, text: string, meta: PersonalNoticeMeta): boolean;
     createThread(title: string, model: string, metadata: Record<string, unknown>): string;
     /** Start a turn (or fold into the running one). */
     startTurn(threadId: string, model: string, text: string, source: string, metadata?: Record<string, unknown>): Promise<void>;
@@ -176,6 +186,7 @@ const SELF_APPROVAL_RE = /\balma\s+personal\s+(approve|deny|settings|main)\b|\/a
 const GRANT_TTL_MS = 30 * 60_000;
 const APPROVAL_TTL_MS = 24 * 3600_000;
 const INBOUND_PER_HOUR = 30;
+const PROGRESS_EVERY_MS = 15_000;
 
 export class PersonalAgent {
     private state: State = { runs: [], approvals: [], spend: {}, routes: {}, grants: [], queue: [] };
@@ -183,6 +194,9 @@ export class PersonalAgent {
     private inboundTimes: number[] = [];
     private host: PersonalHost | null = null;
     private readonly file: string;
+    private progressTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private progressAt = new Map<string, number>();
+    private notificationInfo: { status: string; apps: { bundleId: string; app: string; count: number; lastAt: string }[] } = { status: 'off', apps: [] };
 
     constructor(dir: string) {
         this.file = path.join(dir, 'state.json');
@@ -251,7 +265,14 @@ export class PersonalAgent {
             today: { spentUsd: round(this.spentToday()), budgetUsd: s.dailyBudgetUsd, over: overBudget(this.spentToday(), s.dailyBudgetUsd) },
             running: this.state.runs.filter(r => r.status === 'running').length,
             pendingApprovals: this.pendingApprovals().length,
+            /** Mac notification routing: off | ok | needs_access | unsupported | error. */
+            notifications: this.notificationInfo,
         };
+    }
+
+    setNotificationInfo(info: { status: string; apps: { bundleId: string; app: string; count: number; lastAt: string }[] }): void {
+        this.notificationInfo = info;
+        this.changed();
     }
 
     listRuns(limit = 50, kind?: RunKind): BackgroundRun[] {
@@ -314,6 +335,7 @@ export class PersonalAgent {
      */
     async gate(toolName: string, input: unknown, ctx: { threadId?: string; source?: string }): Promise<string | null> {
         if (!this.host || !ctx.threadId || !this.isBackgroundTurn(ctx.threadId, ctx.source)) return null;
+        this.noteStep(ctx.threadId, toolName, input);
         const s = this.settings();
         if (overBudget(this.spentToday(), s.dailyBudgetUsd)) {
             return `[Blocked: daily budget] Background runs have used today's $${s.dailyBudgetUsd?.toFixed(2)} budget. Stop now and end your reply with a short summary of where you got to.`;
@@ -361,6 +383,7 @@ export class PersonalAgent {
         this.state.approvals.push(approval);
         if (run && run.status === 'running') run.status = 'waiting';
         this.save();
+        if (run) this.updateProgress(run, true);
         const title = run?.title ?? this.host?.threadMetadata(threadId)?.title ?? 'A background run';
         const text = [
             `**Needs your OK:** ${title} wants to ${CATEGORY_LABELS[category]}.`,
@@ -407,6 +430,7 @@ export class PersonalAgent {
             if (run) {
                 run.status = 'running';
                 run.resumed = true;
+                this.updateProgress(run, true);
             }
             this.save();
             const model = host.threadModel(approval.threadId) ?? host.defaultModel();
@@ -530,12 +554,90 @@ export class PersonalAgent {
         });
         run.threadId = threadId;
         this.save();
-        const text = `${task}\n\n[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.]`;
+        const text = [
+            task,
+            '',
+            "[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+            'At each real milestone (found the options, finished a draft, hit a blocker) run `alma personal progress "<one short line>"` so the main conversation can follow along. Not for every step.]',
+        ].join('\n');
+        if (this.settings().reportResults && this.mainThreadId()) {
+            this.notify(this.progressText(run), this.progressMeta(run), undefined, `progress:${run.id}`);
+        }
         host.startTurn(threadId, model, text, 'dispatch', { personalRunId: run.id }).catch(err => {
             this.finishRun(run, 'failed', undefined, err instanceof Error ? err.message : String(err), true);
         });
         this.changed();
         return run;
+    }
+
+    // ── progress ───────────────────────────────────────────────────────
+
+    /** A milestone the run reported itself (`alma personal progress`). */
+    reportProgress(threadId: string, text: string): BackgroundRun {
+        const run = this.runForThread(threadId);
+        if (!run || (run.status !== 'running' && run.status !== 'waiting')) throw new PersonalError(404, 'This thread is not a running background run');
+        const line = clip(text.replace(/\s+/g, ' ').trim(), 200);
+        if (!line) throw new PersonalError(400, 'text is required');
+        run.milestone = line;
+        run.milestoneAt = new Date().toISOString();
+        this.save();
+        this.updateProgress(run, true);
+        this.changed();
+        return run;
+    }
+
+    private noteStep(threadId: string, toolName: string, input: unknown): void {
+        const run = this.runForThread(threadId);
+        if (!run || run.status !== 'running') return;
+        run.steps = (run.steps ?? 0) + 1;
+        run.lastStep = clip(describeToolCall(toolName, input).replace(/\s+/g, ' '), 120);
+        this.updateProgress(run, false);
+    }
+
+    /** Rewrite the progress card now (a milestone) or at most every 15 s (steps). */
+    private updateProgress(run: BackgroundRun, now: boolean): void {
+        if (run.kind !== 'dispatch') return;
+        const due = (this.progressAt.get(run.id) ?? 0) + PROGRESS_EVERY_MS;
+        if (!now && Date.now() < due) {
+            if (!this.progressTimers.has(run.id)) {
+                const t = setTimeout(() => {
+                    this.progressTimers.delete(run.id);
+                    this.updateProgress(run, true);
+                }, due - Date.now());
+                t.unref?.();
+                this.progressTimers.set(run.id, t);
+            }
+            return;
+        }
+        const pending = this.progressTimers.get(run.id);
+        if (pending) clearTimeout(pending);
+        this.progressTimers.delete(run.id);
+        this.progressAt.set(run.id, Date.now());
+        this.save();
+        if (!run.progressMessageId || !this.host) return;
+        if (!this.host.updateNotice(run.progressMessageId, this.progressText(run), this.progressMeta(run))) run.progressMessageId = undefined;
+    }
+
+    private progressMeta(run: BackgroundRun): PersonalNoticeMeta {
+        return { type: 'progress', runId: run.id, kind: run.kind, status: run.status, threadId: run.threadId, title: run.title };
+    }
+
+    /** The card's text. Short on purpose: it sits in the main conversation's context. */
+    private progressText(run: BackgroundRun): string {
+        const link = run.threadId ? ` @[Open the run](alma://thread/${run.threadId})` : '';
+        const steps = run.steps ? `${run.steps} step${run.steps === 1 ? '' : 's'}` : '';
+        switch (run.status) {
+            case 'done':
+                return `**Dispatched:** ${run.title} — done${steps ? ` after ${steps}` : ''}.${link}`;
+            case 'failed':
+                return `**Dispatched:** ${run.title} — stopped${steps ? ` after ${steps}` : ''}.${link}`;
+            case 'waiting':
+                return `**Dispatched:** ${run.title} — waiting for your OK.${run.milestone ? `\nLatest: ${run.milestone}` : ''}${link}`;
+            default: {
+                const latest = run.milestone ?? run.lastStep;
+                return `**Dispatched:** ${run.title} — working${steps ? ` (${steps})` : ''}…${latest ? `\nLatest: ${latest}` : ''}${link}`;
+            }
+        }
     }
 
     // ── routing ────────────────────────────────────────────────────────
@@ -546,7 +648,9 @@ export class PersonalAgent {
         if (!text && !m.subject) throw new PersonalError(400, 'text is required');
         const msg: InboundMessage = { ...m, source: (m.source || 'external').slice(0, 40), text };
         const s = this.settings();
-        const title = clip(msg.subject?.trim() || `${capitalize(msg.source)}${msg.from ? ` from ${msg.from}` : ''}`, 80);
+        // "Chrome", not "Notification from Chrome": the app is who it is from.
+        const sender = msg.source === 'notification' && msg.from ? msg.from : `${capitalize(msg.source)}${msg.from ? ` from ${msg.from}` : ''}`;
+        const title = clip(msg.subject?.trim() || sender, 80);
         const run = this.newRun({ kind: 'inbound', title, source: 'routed' });
 
         // A flood (a mailing-list storm, a script in a loop) must not become a bill.
@@ -589,6 +693,12 @@ export class PersonalAgent {
 
         if (decision.action === 'ignore') {
             this.finishRun(run, 'done', `Ignored: ${decision.reason || summary}`, undefined, false);
+            // Most Mac notifications are chatter; listing every one would bury the runs that matter.
+            if (msg.source === 'notification') {
+                this.state.runs = this.state.runs.filter(r => r !== run);
+                this.save();
+                this.changed();
+            }
             return { run, decision };
         }
 
@@ -623,18 +733,25 @@ export class PersonalAgent {
 
         // The main conversation hears about it now only if it is worth it.
         if (decision.action === 'notify' || decision.interrupt) {
-            const from = msg.from ? ` from ${msg.from}` : '';
             const link = workThread ? ` @[${decision.action === 'existing_thread' ? 'Continues here' : 'Handling it here'}](alma://thread/${workThread})` : '';
             this.notify(
-                `**${capitalize(msg.source)}${from}:** ${summary}${link}`,
+                `**${sender}:** ${summary}${link}`,
                 { type: 'inbound', runId: run.id, kind: 'inbound', status: workThread ? 'running' : 'done', threadId: workThread, title },
-                decision.interrupt ? { title: `${capitalize(msg.source)}${from}`, body: summary } : undefined,
+                decision.interrupt ? { title: sender, body: summary } : undefined,
                 `run:${run.id}`
             );
         }
         if (!workThread) this.finishRun(run, 'done', summary, undefined, false);
         this.changed();
         return { run, decision };
+    }
+
+    /** One app's new Mac notifications, from the watcher (Settings → Route Mac notifications). */
+    async onNotifications(batch: { bundleId: string; app: string; subject?: string; text: string }): Promise<void> {
+        const s = this.settings();
+        if (!s.routing.notifications || !this.mainThreadId()) return;
+        if (!batch.text.trim() && !batch.subject) return;
+        await this.inbound({ source: 'notification', from: batch.app, subject: batch.subject, text: batch.text || batch.subject || '' });
     }
 
     // ── turn events ────────────────────────────────────────────────────
@@ -719,6 +836,7 @@ export class PersonalAgent {
         run.error = error;
         run.resumed = false;
         this.save();
+        this.updateProgress(run, true);
         this.changed();
         if (!report || !this.settings().reportResults || !this.mainThreadId()) return;
         const label = run.kind === 'routine' ? 'Routine' : run.kind === 'dispatch' ? 'Done' : 'Handled';
@@ -771,6 +889,13 @@ export class PersonalAgent {
             if (n.onPosted?.startsWith('run:')) {
                 const run = this.getRun(n.onPosted.slice(4));
                 if (run) run.reportMessageId = id;
+            } else if (n.onPosted?.startsWith('progress:')) {
+                const run = this.getRun(n.onPosted.slice(9));
+                if (run) {
+                    run.progressMessageId = id;
+                    // It may have moved on while the card waited for the main thread to go idle.
+                    if (run.steps || run.milestone || run.status !== 'running') host.updateNotice(id, this.progressText(run), this.progressMeta(run));
+                }
             } else if (n.onPosted?.startsWith('approval:')) {
                 const a = this.state.approvals.find(x => x.id === n.onPosted!.slice(9));
                 if (a) a.messageId = id;
@@ -850,7 +975,14 @@ function round(n: number): number {
     return Math.round(n * 10000) / 10000;
 }
 
-const SOURCE_NAMES: Record<string, string> = { sms: 'SMS', imessage: 'iMessage', whatsapp: 'WhatsApp', email: 'Email', telegram: 'Telegram' };
+const SOURCE_NAMES: Record<string, string> = {
+    sms: 'SMS',
+    imessage: 'iMessage',
+    whatsapp: 'WhatsApp',
+    email: 'Email',
+    telegram: 'Telegram',
+    notification: 'Notification',
+};
 
 function capitalize(s: string): string {
     const known = SOURCE_NAMES[s.toLowerCase()];

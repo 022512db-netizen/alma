@@ -103,6 +103,18 @@ export function registerPersonalRoutes(app: Application, agent: () => PersonalAg
         }
     });
 
+    // A background run's own milestone (`alma personal progress`, from inside the run's thread).
+    app.post('/api/personal/progress', (req, res) => {
+        try {
+            const b = req.body ?? {};
+            const threadId = typeof b.threadId === 'string' ? b.threadId : '';
+            if (!threadId) return res.status(400).json({ error: 'threadId is required (run this inside a background run)' });
+            res.json(need().reportProgress(threadId, typeof b.text === 'string' ? b.text : ''));
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
     app.post('/api/personal/inbound', async (req, res) => {
         try {
             const b = req.body ?? {};

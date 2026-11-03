@@ -14,6 +14,19 @@ import { networkFetch } from '../network';
 import { databaseService } from '../database-sqlite';
 import { getAIModelByProviderId } from '../ai-model';
 
+/** A message for the owner that the bot does not answer itself; the personal agent triages it. */
+export interface TelegramExternalMessage {
+    reason: 'stranger_dm' | 'owner_reply' | 'owner_mention';
+    chatId: number;
+    chatTitle?: string;
+    isGroup: boolean;
+    fromId: number;
+    fromName: string;
+    fromUsername?: string;
+    text: string;
+    messageId?: number;
+}
+
 export interface TelegramSettings {
     enabled: boolean;
     botToken: string;
@@ -26,7 +39,7 @@ interface TelegramUpdate {
     message?: {
         message_id: number;
         message_thread_id?: number;
-        from?: { id: number; first_name?: string; username?: string; is_bot?: boolean };
+        from?: { id: number; first_name?: string; last_name?: string; username?: string; is_bot?: boolean };
         chat: { id: number; type: string; title?: string };
         text?: string;
         voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
@@ -147,6 +160,10 @@ export class TelegramBot {
     ) => void;
     private onCommand: (chatId: number, userId: number, command: string, args: string) => void;
     private onCallbackQuery?: (callbackQueryId: string, chatId: number, userId: number, data: string, messageId?: number) => void;
+    private onExternal?: (m: TelegramExternalMessage) => void;
+    private ownerId?: () => string | undefined;
+    /** Learned from the owner's own messages, to spot @mentions of them. */
+    private ownerUsername: string | null = null;
 
     constructor(
         token: string,
@@ -164,6 +181,9 @@ export class TelegramBot {
             ) => void;
             onCommand: (chatId: number, userId: number, command: string, args: string) => void;
             onCallbackQuery?: (callbackQueryId: string, chatId: number, userId: number, data: string, messageId?: number) => void;
+            /** Messages for the owner the bot will not answer (see TelegramExternalMessage). */
+            onExternal?: (m: TelegramExternalMessage) => void;
+            ownerId?: () => string | undefined;
         }
     ) {
         this.token = token;
@@ -172,7 +192,17 @@ export class TelegramBot {
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.onCallbackQuery = opts.onCallbackQuery;
+        this.onExternal = opts.onExternal;
+        this.ownerId = opts.ownerId;
         this.loadState();
+    }
+
+    private emitExternal(m: TelegramExternalMessage): void {
+        try {
+            this.onExternal?.(m);
+        } catch (err) {
+            console.warn('[TelegramBot] external message handler failed:', err);
+        }
     }
 
     /** Load persisted state (groupHistory + lastBotReplyTime) from disk */
@@ -181,6 +211,8 @@ export class TelegramBot {
             if (!fs.existsSync(TelegramBot.STATE_FILE)) return;
             const raw = JSON.parse(fs.readFileSync(TelegramBot.STATE_FILE, 'utf-8'));
             const now = Date.now();
+
+            if (typeof raw.ownerUsername === 'string' && raw.ownerUsername) this.ownerUsername = raw.ownerUsername;
 
             // Restore lastBotReplyTime
             if (raw.lastBotReplyTime) {
@@ -218,6 +250,7 @@ export class TelegramBot {
                     groupHistory: Object.fromEntries(
                         [...this.groupHistory.entries()].map(([k, v]) => [k, v.slice(-30)]) // Keep last 30
                     ),
+                    ownerUsername: this.ownerUsername,
                     savedAt: new Date().toISOString(),
                 };
                 fs.writeFileSync(TelegramBot.STATE_FILE, JSON.stringify(state, null, 2));
@@ -444,9 +477,30 @@ export class TelegramBot {
             }
         }
 
+        const ownerId = this.ownerId?.();
+        const fromOwner = !!ownerId && String(userId) === ownerId;
+        if (fromOwner && msg.from.username && msg.from.username !== this.ownerUsername) {
+            this.ownerUsername = msg.from.username;
+            this.saveState();
+        }
+
         // Security: check allowed users (skip for groups — group access is controlled by adding bot to group)
         if (!isGroup && this.allowedUserIds.size > 0 && !this.allowedUserIds.has(String(userId))) {
             this.sendMessage(chatId, '⛔ 你没有使用此机器人的权限').catch(() => {});
+            // Someone is trying to reach the owner through the bot: the owner may want to know.
+            const text = msg.text || msg.caption || '';
+            if (text && !msg.from.is_bot) {
+                this.emitExternal({
+                    reason: 'stranger_dm',
+                    chatId,
+                    isGroup: false,
+                    fromId: userId,
+                    fromName: [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ') || msg.from.username || String(userId),
+                    fromUsername: msg.from.username,
+                    text,
+                    messageId: msg.message_id,
+                });
+            }
             return;
         }
 
@@ -603,6 +657,26 @@ export class TelegramBot {
             this.enrichUserProfile(chatId, userId).catch(() => {});
 
             if (!isReplyToBot && !isMentioned && !isNameMentioned && !isCommand) {
+                // Not for the bot, but maybe for its owner: a reply to them or an @mention of them.
+                if (!fromOwner && !msg.from.is_bot && ownerId && text) {
+                    const replyToOwner = String(msg.reply_to_message?.from?.id ?? '') === ownerId;
+                    // Telegram usernames are [A-Za-z0-9_] only.
+                    const ou = this.ownerUsername?.replace(/\W/g, '');
+                    const mentionsOwner = !!ou && new RegExp(`(^|\\W)@${ou}(?!\\w)`, 'i').test(text);
+                    if (replyToOwner || mentionsOwner) {
+                        this.emitExternal({
+                            reason: replyToOwner ? 'owner_reply' : 'owner_mention',
+                            chatId,
+                            chatTitle: msg.chat.title,
+                            isGroup: true,
+                            fromId: userId,
+                            fromName: senderName,
+                            fromUsername: msg.from.username,
+                            text,
+                            messageId: msg.message_id,
+                        });
+                    }
+                }
                 // Debounce: buffer messages and check after they settle
                 // Enrich empty text with media hints so AI detection knows what was sent
                 let detectionText = text;

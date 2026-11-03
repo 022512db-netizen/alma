@@ -124,6 +124,13 @@ function makeHost(over: Partial<PersonalHost> = {}) {
             const p = posted.find(x => x.id === id);
             if (p) p.meta = meta;
         },
+        updateNotice: (id, text, meta) => {
+            const p = posted.find(x => x.id === id);
+            if (!p) return false;
+            p.text = text;
+            p.meta = meta;
+            return true;
+        },
         createThread: (title, _model, metadata) => {
             const id = `t${++n}`;
             threads.set(id, { title, ...metadata });
@@ -182,10 +189,11 @@ describe('PersonalAgent', () => {
             usage: { inputTokens: 10 },
         });
         expect(agent.getRun(run.id)).toMatchObject({ status: 'done', costUsd: 0.5, summary: 'Booked nothing; found 3 options.' });
-        expect(posted).toHaveLength(1);
-        expect(posted[0].threadId).toBe('main');
-        expect(posted[0].text).toContain(`alma://thread/${run.threadId}`);
-        expect(posted[0].meta).toMatchObject({ type: 'report', runId: run.id });
+        const reports = posted.filter(p => p.meta.type === 'report');
+        expect(reports).toHaveLength(1);
+        expect(reports[0].threadId).toBe('main');
+        expect(reports[0].text).toContain(`alma://thread/${run.threadId}`);
+        expect(reports[0].meta).toMatchObject({ type: 'report', runId: run.id });
         expect(pushes).toHaveLength(1);
         expect(agent.spentToday()).toBe(0.5);
     });
@@ -195,10 +203,80 @@ describe('PersonalAgent', () => {
         const run = await agent.dispatch({ task: 'x' });
         setGenerating(['main']);
         agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
+        expect(posted.map(p => p.meta.type)).toEqual(['progress']);
+        setGenerating([]);
+        vi.advanceTimersByTime(4100);
+        expect(posted.map(p => p.meta.type)).toEqual(['progress', 'report']);
+    });
+
+    it('keeps one progress card per dispatched job, updated in place', async () => {
+        const { agent, posted } = setup();
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        const cards = () => posted.filter(p => p.meta.type === 'progress');
+        expect(cards()).toHaveLength(1);
+        expect(cards()[0].text).toMatch(/\*\*Dispatched:\*\* Flights — working…/);
+        expect(cards()[0].text).toContain(`alma://thread/${run.threadId}`);
+
+        await agent.gate('WebSearch', { query: 'SFO HND' }, { threadId: run.threadId, source: 'dispatch' });
+        expect(cards()[0].text).toMatch(/working \(1 step\)/);
+        // Steps within 15 s are folded into one later rewrite.
+        await agent.gate('WebSearch', { query: 'more' }, { threadId: run.threadId, source: 'dispatch' });
+        expect(cards()[0].text).toMatch(/\(1 step\)/);
+        vi.advanceTimersByTime(15_100);
+        expect(cards()[0].text).toMatch(/\(2 steps\)/);
+
+        // A milestone shows at once.
+        agent.reportProgress(run.threadId!, 'Found 12 flights;\n comparing the cheapest 5');
+        expect(cards()[0].text).toContain('Latest: Found 12 flights; comparing the cheapest 5');
+
+        await agent.gate('Bash', { command: 'alma telegram send 1 "hi"' }, { threadId: run.threadId, source: 'dispatch' });
+        expect(cards()[0].text).toMatch(/waiting for your OK/);
+        expect(cards()[0].meta.status).toBe('waiting');
+
+        const [approval] = agent.pendingApprovals();
+        await agent.decideApproval(approval.id, true);
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
+        expect(cards()).toHaveLength(1);
+        expect(cards()[0].text).toMatch(/— done after 3 steps\./);
+        expect(cards()[0].meta.status).toBe('done');
+        expect(() => agent.reportProgress(run.threadId!, 'late')).toThrow(/not a running background run/);
+        expect(() => agent.reportProgress('main', 'x')).toThrow();
+    });
+
+    it('a progress card that waited for a busy main conversation shows where the run is now', async () => {
+        const { agent, posted, setGenerating } = setup();
+        setGenerating(['main']);
+        const run = await agent.dispatch({ title: 'Draft', task: 'Write it' });
+        agent.reportProgress(run.threadId!, 'Outline done');
         expect(posted).toHaveLength(0);
         setGenerating([]);
         vi.advanceTimersByTime(4100);
-        expect(posted).toHaveLength(1);
+        expect(posted[0].meta.type).toBe('progress');
+        expect(posted[0].text).toContain('Latest: Outline done');
+    });
+
+    it('routes Mac notifications only when switched on, and drops the ignored ones from the list', async () => {
+        const { agent, posted } = setup();
+        const batch = { bundleId: 'com.tinyspeck.slackmacgap', app: 'Slack', subject: 'Slack: 2 notifications', text: 'Amy: lunch?\nBob: deploy is red' };
+        await agent.onNotifications(batch);
+        expect(agent.listRuns(10)).toHaveLength(0);
+
+        agent.updateSettings({ routing: { ...agent.settings().routing, notifications: true } });
+        // No model: the fallback ignores notifications (the user already saw them on the Mac).
+        await agent.onNotifications(batch);
+        expect(agent.listRuns(10)).toHaveLength(0);
+        expect(posted).toHaveLength(0);
+    });
+
+    it('a notification that needs the user is noted under the app name', async () => {
+        const decision = '{"action":"notify","interrupt":true,"summary":"Deploy on main is red","reason":"needs action"}';
+        const { agent, posted, pushes } = setup({ smallText: async () => decision });
+        agent.updateSettings({ routing: { ...agent.settings().routing, notifications: true } });
+        await agent.onNotifications({ bundleId: 'com.github.GitHubClient', app: 'GitHub', subject: 'CI failed', text: 'main: build failed' });
+        expect(agent.listRuns(5)[0]).toMatchObject({ kind: 'inbound', title: 'CI failed' });
+        expect(posted[0].text).toContain('Deploy on main is red');
+        expect(pushes[0]).toContain('GitHub');
+        expect(agent.overview().notifications).toEqual({ status: 'off', apps: [] });
     });
 
     it('gates only background turns', async () => {

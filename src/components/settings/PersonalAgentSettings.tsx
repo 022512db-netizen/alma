@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useI18n } from '@/hooks';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { chatApiClient, personalApiClient } from '@/services';
 import type { ActionCategory, BackgroundRun, PermissionMode, PersonalApproval, PersonalSettings } from '@/services';
 import type { AppSettings } from '@/types';
@@ -50,6 +51,7 @@ function openThread(threadId?: string) {
 
 export function PersonalAgentSettings(_props: PersonalAgentSettingsProps) {
     const { t } = useI18n();
+    const { isMac } = usePlatformContext();
     const overview = useSWR(['personal-overview'], () => personalApiClient.overview(), { revalidateOnFocus: false, dedupingInterval: 2000 });
     const runs = useSWR(['personal-runs'], () => personalApiClient.runs(60), { revalidateOnFocus: false, dedupingInterval: 2000 });
     const [budgetDraft, setBudgetDraft] = useState('');
@@ -90,6 +92,19 @@ export function PersonalAgentSettings(_props: PersonalAgentSettingsProps) {
         if (value !== (settings?.dailyBudgetUsd ?? null)) void save({ dailyBudgetUsd: value });
     };
 
+    // Switching notification routing on should show at once whether Alma can read them.
+    const setRouteNotifications = async (on: boolean) => {
+        if (!settings) return;
+        await save({ routing: { ...settings.routing, notifications: on } });
+        if (on) void mutateOverview(await personalApiClient.checkNotifications(), { revalidate: false });
+    };
+
+    const toggleMuted = (bundleId: string, muted: boolean) => {
+        if (!settings) return;
+        const rest = settings.routing.mutedApps.filter(b => b !== bundleId);
+        void save({ routing: { ...settings.routing, mutedApps: muted ? [...rest, bundleId] : rest } });
+    };
+
     const decide = async (a: PersonalApproval, decision: 'approve' | 'deny') => {
         setDeciding(a.id);
         try {
@@ -112,6 +127,12 @@ export function PersonalAgentSettings(_props: PersonalAgentSettingsProps) {
     if (!settings || !overview.data) return null;
 
     const today = overview.data.today;
+    const notif = overview.data.notifications;
+    // Apps seen since Alma started, plus muted ones that haven't shown up yet (so they can be unmuted).
+    const notifApps = [
+        ...(notif?.apps ?? []).map(a => ({ bundleId: a.bundleId, app: a.app, count: a.count })),
+        ...settings.routing.mutedApps.filter(b => !notif?.apps.some(a => a.bundleId === b)).map(b => ({ bundleId: b, app: b, count: 0 })),
+    ];
     const approvals = runs.data?.approvals ?? [];
     const runList = runs.data?.runs ?? [];
     const kindLabel: Record<BackgroundRun['kind'], string> = {
@@ -273,6 +294,80 @@ export function PersonalAgentSettings(_props: PersonalAgentSettingsProps) {
                         </div>
                         <Switch checked={settings.routing.email} onCheckedChange={v => void save({ routing: { ...settings.routing, email: v } })} />
                     </label>
+                    <label className="flex items-center gap-4">
+                        <div className="min-w-0 flex-1 text-left">
+                            <div className="text-sm">{t('settings.personal.routeTelegram', 'Route Telegram messages through the main conversation')}</div>
+                            <div className="text-xs text-muted-foreground">
+                                {t(
+                                    'settings.personal.routeTelegramHint',
+                                    'Messages the Alma bot won’t answer itself: direct messages from others, and group replies or @-mentions for you.'
+                                )}
+                            </div>
+                        </div>
+                        <Switch checked={settings.routing.telegram} onCheckedChange={v => void save({ routing: { ...settings.routing, telegram: v } })} />
+                    </label>
+                    {isMac && (
+                        <div className="space-y-3">
+                            <label className="flex items-center gap-4">
+                                <div className="min-w-0 flex-1 text-left">
+                                    <div className="text-sm">
+                                        {t('settings.personal.routeNotifications', 'Route Mac notifications through the main conversation')}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground">
+                                        {t(
+                                            'settings.personal.routeNotificationsHint',
+                                            'Notifications from other apps, batched per app. Most are only noted; ones that need you are passed on.'
+                                        )}
+                                    </div>
+                                </div>
+                                <Switch checked={settings.routing.notifications} onCheckedChange={v => void setRouteNotifications(v)} />
+                            </label>
+                            {settings.routing.notifications && notif?.status === 'needs_access' && (
+                                <div className="flex items-center gap-3 rounded-md bg-muted/50 px-3 py-2">
+                                    <div className="min-w-0 flex-1 text-left text-xs text-muted-foreground">
+                                        {t(
+                                            'settings.personal.notificationsAccess',
+                                            'Alma needs Full Disk Access to read notifications. Turn it on for Alma in System Settings, then check again.'
+                                        )}
+                                    </div>
+                                    <Button variant="outline" size="sm" onClick={() => void personalApiClient.openNotificationAccess()}>
+                                        {t('settings.personal.openSettings', 'Open System Settings')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={async () => void mutateOverview(await personalApiClient.checkNotifications(), { revalidate: false })}
+                                    >
+                                        {t('settings.personal.checkAgain', 'Check again')}
+                                    </Button>
+                                </div>
+                            )}
+                            {settings.routing.notifications && notif?.status === 'error' && (
+                                <div className="text-left text-xs text-destructive">
+                                    {t('settings.personal.notificationsError', 'Alma couldn’t read notifications. It will keep trying.')}
+                                </div>
+                            )}
+                            {settings.routing.notifications && notifApps.length > 0 && (
+                                <div className="rounded-md border border-border">
+                                    <div className="px-3 pt-2 text-left text-xs text-muted-foreground">
+                                        {t('settings.personal.notificationApps', 'Apps (switch off to mute)')}
+                                    </div>
+                                    <div className="divide-y divide-border">
+                                        {notifApps.map(a => (
+                                            <label key={a.bundleId} className="flex items-center gap-3 px-3 py-2">
+                                                <span className="min-w-0 flex-1 truncate text-left text-sm">{a.app}</span>
+                                                {a.count > 0 && <span className="text-xs text-muted-foreground tabular-nums">{a.count}</span>}
+                                                <Switch
+                                                    checked={!settings.routing.mutedApps.includes(a.bundleId)}
+                                                    onCheckedChange={v => toggleMuted(a.bundleId, !v)}
+                                                />
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <label className="flex items-center gap-4">
                         <div className="min-w-0 flex-1 text-left">
                             <div className="text-sm">{t('settings.personal.autoHandle', 'Let routed messages start work')}</div>

@@ -184,7 +184,7 @@ export interface ChatMessageMetadata {
      * Clients draw it as a card (electron/personal/personalAgent.ts).
      */
     personal?: {
-        type: 'report' | 'approval' | 'inbound';
+        type: 'report' | 'approval' | 'inbound' | 'progress';
         runId?: string;
         kind?: 'routine' | 'dispatch' | 'inbound';
         status?: string;

@@ -9,7 +9,7 @@ export interface PersonalSettings {
     reportResults: boolean;
     permissions: Record<ActionCategory, PermissionMode>;
     dailyBudgetUsd: number | null;
-    routing: { email: boolean; autoHandle: boolean };
+    routing: { email: boolean; autoHandle: boolean; telegram: boolean; notifications: boolean; mutedApps: string[] };
 }
 
 export interface PersonalOverview {
@@ -18,6 +18,11 @@ export interface PersonalOverview {
     today: { spentUsd: number; budgetUsd: number | null; over: boolean };
     running: number;
     pendingApprovals: number;
+    /** Mac notification routing: off, watching, or blocked on Full Disk Access; and the apps seen so far. */
+    notifications?: {
+        status: 'off' | 'ok' | 'needs_access' | 'unsupported' | 'error';
+        apps: { bundleId: string; app: string; count: number; lastAt: string }[];
+    };
 }
 
 export interface BackgroundRun {
@@ -46,7 +51,7 @@ export interface PersonalApproval {
 
 /** Metadata on a notice the personal agent posted into the main conversation. */
 export interface PersonalNoticeMeta {
-    type: 'report' | 'approval' | 'inbound';
+    type: 'report' | 'approval' | 'inbound' | 'progress';
     runId?: string;
     kind?: BackgroundRun['kind'];
     status?: string;
@@ -94,6 +99,12 @@ class PersonalApiClient {
     }
     runs(limit = 50) {
         return this.request<{ runs: BackgroundRun[]; approvals: PersonalApproval[] }>('GET', `/api/personal/runs?limit=${limit}`);
+    }
+    openNotificationAccess() {
+        return this.request<{ ok: boolean }>('POST', '/api/personal/notifications/open-access');
+    }
+    checkNotifications() {
+        return this.request<PersonalOverview>('POST', '/api/personal/notifications/check');
     }
     decide(id: string, decision: 'approve' | 'deny') {
         return this.request<PersonalApproval>('POST', `/api/personal/approvals/${encodeURIComponent(id)}`, { decision });

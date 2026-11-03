@@ -11,7 +11,7 @@ import fs, { appendFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { BrowserWindow, ipcMain } from 'electron';
-import { TelegramBot, type TelegramSettings } from './telegram-bot';
+import { TelegramBot, type TelegramExternalMessage, type TelegramSettings } from './telegram-bot';
 import { whisperService } from '../whisper-service';
 
 import { networkFetch } from '../network';
@@ -215,9 +215,12 @@ export class MessageBridge {
     private reconnectTimer: NodeJS.Timeout | null = null;
     private healthCheckTimer: NodeJS.Timeout | null = null;
 
-    constructor(settings: TelegramSettings, port: number) {
+    private onExternal?: (m: TelegramExternalMessage) => void;
+
+    constructor(settings: TelegramSettings, port: number, opts?: { onExternal?: (m: TelegramExternalMessage) => void }) {
         this.settings = settings;
         this.port = port;
+        this.onExternal = opts?.onExternal;
     }
 
     private getOwnerInfo(): { name: string; telegramId: string; discordId: string } {
@@ -291,6 +294,8 @@ export class MessageBridge {
                 this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
             onCallbackQuery: (callbackQueryId, chatId, userId, data, messageId) => this.handleCallbackQuery(callbackQueryId, chatId, userId, data, messageId),
+            onExternal: this.onExternal,
+            ownerId: () => this.getOwnerInfo().telegramId || this.settings.ownerId || undefined,
         });
 
         this.connectWebSocket();

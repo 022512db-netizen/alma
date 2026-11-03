@@ -40,6 +40,12 @@ export interface PersonalSettings {
     routing: {
         /** New mail goes through triage in the main conversation. */
         email: boolean;
+        /** Telegram messages for the user that the bot does not answer itself (a stranger's DM, a group reply or @mention of the owner). */
+        telegram: boolean;
+        /** Mac notifications from other apps (needs Full Disk Access). */
+        notifications: boolean;
+        /** Bundle ids whose notifications never reach triage. */
+        mutedApps: string[];
         /** Triage may start work on an inbound message (else it only files/notifies). */
         autoHandle: boolean;
     };
@@ -50,7 +56,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
     reportResults: true,
     permissions: { web: 'allow', browser: 'allow', files: 'allow', send: 'ask', spend: 'ask' },
     dailyBudgetUsd: 5,
-    routing: { email: true, autoHandle: true },
+    routing: { email: true, telegram: true, notifications: false, mutedApps: [], autoHandle: true },
 };
 
 const MODES: PermissionMode[] = ['allow', 'ask', 'never'];
@@ -62,7 +68,7 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         dailyBudgetUsd?: unknown;
         threadId?: unknown;
         reportResults?: unknown;
-        routing?: { email?: unknown; autoHandle?: unknown };
+        routing?: { email?: unknown; telegram?: unknown; notifications?: unknown; mutedApps?: unknown; autoHandle?: unknown };
     };
     const d = DEFAULT_PERSONAL_SETTINGS;
     const permissions = { ...d.permissions };
@@ -80,6 +86,11 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         dailyBudgetUsd: budget,
         routing: {
             email: typeof r.routing?.email === 'boolean' ? r.routing.email : d.routing.email,
+            telegram: typeof r.routing?.telegram === 'boolean' ? r.routing.telegram : d.routing.telegram,
+            notifications: typeof r.routing?.notifications === 'boolean' ? r.routing.notifications : d.routing.notifications,
+            mutedApps: Array.isArray(r.routing?.mutedApps)
+                ? [...new Set(r.routing.mutedApps.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim()))].slice(0, 200)
+                : [...d.routing.mutedApps],
             autoHandle: typeof r.routing?.autoHandle === 'boolean' ? r.routing.autoHandle : d.routing.autoHandle,
         },
     };
@@ -286,9 +297,14 @@ export function buildTriagePrompt(m: InboundMessage, candidates: TriageCandidate
         autoHandle
             ? '- "new_thread": there is real work for the agent (draft a reply, research, schedule, follow up). Give a short title.\n- "existing_thread": it continues one of the listed conversations; give its id.'
             : '- (Starting work is switched off: use only ignore or notify.)',
+        m.source === 'notification'
+            ? 'This one is a notification another app showed on the Mac (the app is the sender); the user may already have seen it. Ignore chatter, promotions, progress and status pings; pass on only what they would regret missing or what the agent can act on.'
+            : '',
         'interrupt=true only when the user would want to know right now: a real person waiting on them, money, security, travel changes, deadlines today. Most messages are false.',
         'Reply with JSON only: {"action": "...", "interrupt": true|false, "threadId": "...", "title": "...", "summary": "<one sentence, in the language of the message>", "reason": "<few words>"}',
-    ].join('\n');
+    ]
+        .filter(Boolean)
+        .join('\n');
     const lines = [
         `Source: ${m.source}`,
         m.from ? `From: ${m.from}` : '',
@@ -332,6 +348,10 @@ export function parseTriage(text: string | null | undefined, candidates: TriageC
 
 /** Without a model: file it, and only real-looking personal mail gets a heads-up. */
 export function fallbackTriage(m: InboundMessage): TriageDecision {
+    // The Mac already showed it; without a model to judge it, saying it again is noise.
+    if (m.source === 'notification') {
+        return { action: 'ignore', interrupt: false, summary: clip(m.subject || conclusionOf(m.text, 160), 200), reason: 'already shown on the Mac' };
+    }
     const bulk = /(no-?reply|newsletter|notifications?@|mailer-daemon|marketing|digest|unsubscribe)/i.test(`${m.from ?? ''} ${m.text.slice(-600)}`);
     return {
         action: bulk ? 'ignore' : 'notify',

@@ -25,6 +25,15 @@ alma personal dispatch --title "Compare flights to Tokyo" "Find round-trip fligh
 - Write the task so it stands on its own. The work thread does not see this conversation, so include every detail it needs: dates, names, constraints, what "done" looks like.
 - Tell the user in one line that the job is under way, then carry on. Don't wait for it and don't poll it. Its conclusion is posted into the main conversation, with a link to the thread, when it finishes.
 - Several independent jobs can run at once.
+- The main conversation shows one progress card per dispatched job. It updates in place as the job moves (steps taken, waiting for the user's OK, done), so you don't need to post updates yourself.
+
+### Inside a dispatched job
+
+If you are the work thread of a dispatched job, report real milestones (not every step) with one short line:
+
+```bash
+alma personal progress "Found 12 flights; comparing the cheapest 5"
+```
 
 ## Background runs
 
@@ -51,7 +60,13 @@ Only do this on the user's explicit answer in the main conversation. Never appro
 
 ## Outside messages
 
-New email is routed automatically when the user has it switched on. For other sources, such as a script or a bridge, pass the message through the main conversation:
+These are routed automatically when the user has them switched on:
+
+- **New email.**
+- **Telegram**: messages the Alma bot won't answer itself — a direct message from someone who isn't the owner, and group messages that reply to or @-mention the owner.
+- **Mac notifications** from other apps (needs Full Disk Access for Alma). They're batched per app; apps the user muted are skipped. Most are already on the user's screen, so they are usually ignored unless they need action.
+
+For other sources, such as a script or a bridge, pass the message through the main conversation:
 
 ```bash
 alma personal inbound --source sms --from "+1 415…" "Your table for 4 at 7pm tonight is confirmed"
@@ -71,6 +86,6 @@ The user sets what background runs may do in Alma: Settings → Personal agent o
 - each kind of action (web, browser, files, sending, spending) is allowed, ask first, or never;
 - the daily budget;
 - whether results are reported;
-- whether email is routed.
+- whether email, Telegram and Mac notifications are routed, and which apps' notifications are muted.
 
 Background runs cannot change these settings or approve their own requests.

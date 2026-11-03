@@ -293,11 +293,27 @@ struct PersonalRulesView: View {
                     }
                     divider
                     toggle("Route new email through the chat", "Alma decides whether to tell you, and hands real work to a thread.", isOn: rules.routeEmail) {
-                        ["routing": .object(["email": .bool($0), "autoHandle": .bool(rules.autoHandle)])]
+                        ["routing": .object(["email": .bool($0)])]
+                    }
+                    divider
+                    toggle("Route Telegram messages through the chat", "Messages the Alma bot won’t answer itself: DMs from others, and group replies or @-mentions for you.", isOn: rules.routeTelegram) {
+                        ["routing": .object(["telegram": .bool($0)])]
+                    }
+                    divider
+                    toggle("Route Mac notifications through the chat", "Other apps’ notifications on your Mac, batched per app. Most are only noted.", isOn: rules.routeNotifications) {
+                        ["routing": .object(["notifications": .bool($0)])]
+                    }
+                    if rules.routeNotifications, let status = model.overview?.notificationStatus, status == "needs_access" || status == "error" {
+                        Text(status == "needs_access"
+                            ? "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access."
+                            : "Alma on your Mac couldn’t read notifications. It will keep trying.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color(uiColor: .systemOrange))
+                            .padding(.bottom, 10)
                     }
                     divider
                     toggle("Let routed messages start work", "When off, messages are only noted.", isOn: rules.autoHandle) {
-                        ["routing": .object(["email": .bool(rules.routeEmail), "autoHandle": .bool($0)])]
+                        ["routing": .object(["autoHandle": .bool($0)])]
                     }
                 }
             }

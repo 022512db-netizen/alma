@@ -694,6 +694,7 @@ Usage:
 
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
+  alma personal progress <line>        Inside a dispatched run: report a milestone to the main conversation
   alma personal runs [--kind K] [-n N] Background runs (routines, dispatched work, routed messages)
   alma personal run <id>               One run in detail
   alma personal approve|deny <id>      Answer a held request (only when the user said so)
@@ -4728,6 +4729,17 @@ Environment:
             console.log(`Dispatched "${run.title}" (run ${run.id}) to thread ${run.threadId}. Its conclusion will be posted to the main conversation when it finishes.`);
             return;
         }
+        if (sub === 'progress') {
+            const text = rest.join(' ').trim();
+            const threadId = process.env.ALMA_THREAD_ID;
+            if (!text || !threadId) {
+                console.error('Usage (inside a dispatched run): alma personal progress "<one short line>"');
+                process.exit(1);
+            }
+            await api('POST', '/api/personal/progress', { threadId, text });
+            console.log('Progress noted in the main conversation.');
+            return;
+        }
         if (sub === 'runs') {
             const kind = flag('--kind');
             const n = flag('-n') ?? flag('--limit') ?? '20';
@@ -4777,7 +4789,9 @@ Environment:
             for (const c of Object.keys(CAT_LABEL)) console.log(`  ${CAT_LABEL[c].padEnd(32)} ${MODE_LABEL[s.permissions[c]] ?? s.permissions[c]}`);
             console.log(`Daily budget: ${money(s.dailyBudgetUsd)}  (spent today ${money(o.today.spentUsd)})`);
             console.log(`Report results to the main conversation: ${s.reportResults ? 'on' : 'off'}`);
-            console.log(`Route new email: ${s.routing.email ? 'on' : 'off'}   Hand off to threads by itself: ${s.routing.autoHandle ? 'on' : 'off'}`);
+            console.log(`Route new email: ${s.routing.email ? 'on' : 'off'}   Telegram: ${s.routing.telegram ? 'on' : 'off'}   Mac notifications: ${s.routing.notifications ? `on (${o.notifications?.status ?? '?'})` : 'off'}`);
+            if (s.routing.mutedApps?.length) console.log(`Muted apps: ${s.routing.mutedApps.join(', ')}`);
+            console.log(`Hand off to threads by itself: ${s.routing.autoHandle ? 'on' : 'off'}`);
             console.log('Change these in Alma (Settings → Personal agent, or Routines → Rules on the phone).');
             return;
         }
