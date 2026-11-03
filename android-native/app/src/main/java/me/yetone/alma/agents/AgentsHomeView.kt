@@ -160,17 +160,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         val currentID = current(snapshot)?.id ?: ""
                         add(MenuItem("All", checked = currentID == "") { select("") })
                         for (ws in snapshot.workspaces(spaceSort)) {
-                            val waiting = snapshot.panes.count { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }
-                            add(
-                                MenuItem(
-                                    ws.label,
-                                    checked = currentID == ws.id,
-                                    subtitle = if (waiting == 0) null else if (waiting == 1) "Needs input" else "$waiting need input",
-                                ) { select(ws.id) },
-                            )
+                            // iOS's Picker shows only a row's first Text: the
+                            // waiting count in spaceRow never reaches the menu.
+                            add(MenuItem(ws.label, checked = currentID == ws.id) { select(ws.id) })
                         }
                     },
-                    offset = DpOffset(0.dp, 40.dp),
+                    // Over the title, as iOS opens a title menu.
+                    offset = DpOffset(0.dp, 1.dp),
                     alignment = Alignment.TopCenter,
                 )
             }

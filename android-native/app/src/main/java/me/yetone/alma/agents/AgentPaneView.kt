@@ -200,7 +200,8 @@ fun AgentPaneView(paneID: String) {
                         }
                         IosMenu(
                             titleMenu, { titleMenu = false }, restartMenuItems(agents, pane),
-                            offset = DpOffset(0.dp, 48.dp), alignment = Alignment.TopCenter, width = 280.dp,
+                            // Over the title, iOS's width, as a title menu opens there.
+                            offset = DpOffset(0.dp, 1.dp), alignment = Alignment.TopCenter,
                         )
                     }
                 },

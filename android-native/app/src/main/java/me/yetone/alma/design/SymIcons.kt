@@ -108,6 +108,8 @@ internal object SymIcons {
     val ChevronUp: ImageVector by lazy { icon("chevron-up") { s("M18 15L12 9L6 15") } }
     /** SF's `chevron.left.forwardslash.chevron.right` is wide and flat (30×20pt in a toolbar, measured), not Lucide's square; drawn 1.3× larger with a stroke thinned to match. */
     val CodeXml: ImageVector by lazy { icon("code-xml") { addPath(addPathNodes("M6.6 8L1.5 12L6.6 16M17.4 8L22.5 12L17.4 16M14 5.4L10 18.6"), stroke = Ink, strokeLineWidth = SYM_STROKE / 1.3f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) } }
+    /** SF `arrow.clockwise.circle`: the clockwise arrow, smaller, in a ring. */
+    val RotateCwCircle: ImageVector by lazy { icon("RotateCwCircle") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM16.4 12A4.4 4.4 0 1 1 12 7.6C13.2 7.6 14.4 8.1 15.2 8.9L16.3 10M16.3 7.4L16.3 10L13.7 10") } }
     val RotateCw: ImageVector by lazy { icon("rotate-cw") { s("M21 12A9 9 0 1 1 12 3C14.52 3 16.93 4 18.74 5.74L21 8M21 3L21 8L16 8") } }
     val Trash: ImageVector by lazy { icon("trash") { s("M10 11L10 17M14 11L14 17M19 6L19 20A2 2 0 0 1 17 22L7 22A2 2 0 0 1 5 20L5 6M3 6L21 6M8 6L8 4A2 2 0 0 1 10 2L14 2A2 2 0 0 1 16 4L16 6") } }
     val Share: ImageVector by lazy { icon("share") { s("M12 2L12 15M16 6L12 2L8 6M4 12L4 20A2 2 0 0 0 6 22L18 22A2 2 0 0 0 20 20L20 12") } }

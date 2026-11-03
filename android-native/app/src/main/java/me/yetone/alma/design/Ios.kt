@@ -733,6 +733,9 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit) {
                 }
                 val list = sub?.children ?: items
                 val leading = list.any { it.symbol != null || it.icon != null || it.checked }
+                // A bare Picker (checkmarks, no glyphs) sits tighter on iOS 26:
+                // the check centred 18.5pt in, the titles at 39pt.
+                val checksOnly = leading && list.none { it.symbol != null || it.icon != null }
                 list.forEach { item ->
                     when {
                         item === MenuItem.Divider ->
@@ -746,7 +749,7 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit) {
                                 item.destructive -> Sys.red
                                 else -> Sys.label
                             }
-                            MenuRow(item, color, leading = leading, trailing = if (item.children != null) "chevron.right" else null) {
+                            MenuRow(item, color, leading = leading, checksOnly = checksOnly, trailing = if (item.children != null) "chevron.right" else null) {
                                 if (item.children != null) open = item else { onDismiss(); item.action() }
                             }
                         }
@@ -874,7 +877,7 @@ fun IosContextMenu(
 }
 
 @Composable
-private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading: Boolean = true, trailing: String? = null, onClick: () -> Unit) {
+private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading: Boolean = true, checksOnly: Boolean = false, trailing: String? = null, onClick: () -> Unit) {
     // Measured on iOS 26 (composer "+"): 42pt rows, the symbol centred 35pt
     // in from the panel's edge in the app's tint, the title at 60pt.
     // iOS 26 keeps the tint on a destructive item's glyph: only its title turns red.
@@ -885,7 +888,9 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading
             .padding(start = if (leading) 0.dp else 20.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leading) Box(Modifier.width(60.dp)) {
+        if (checksOnly) Box(Modifier.width(39.dp)) {
+            if (item.checked) Box(Modifier.padding(start = 11.dp).width(15.dp), contentAlignment = Alignment.Center) { Sym("checkmark", 14.dp, color) }
+        } else if (leading) Box(Modifier.width(60.dp)) {
             Box(Modifier.padding(start = 23.dp).width(24.dp), contentAlignment = Alignment.Center) {
                 when {
                     item.checked -> Sym("checkmark", 15.dp, color)
