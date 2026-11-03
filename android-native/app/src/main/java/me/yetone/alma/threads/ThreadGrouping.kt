@@ -79,6 +79,23 @@ object ThreadGrouping {
         return out
     }
 
+    /** A group shows this many chats until "Show all" is tapped, as the
+     *  desktop sidebar does (PROJECT_RECENT_THREAD_LIMIT in ProjectSidebar). */
+    const val RECENT_LIMIT = 5
+
+    /** The chats a group card lists, and how many "Show all" would add.
+     *  Folded, the first [RECENT_LIMIT] show, plus the open chat when it sits
+     *  further down, so the page beside the list keeps its row. `hidden` is
+     *  null when the group is too short to fold at all. */
+    fun folded(threads: List<ChatThread>, revealed: Boolean, openId: String?): Pair<List<ChatThread>, Int?> {
+        if (threads.size <= RECENT_LIMIT) return threads to null
+        if (revealed) return threads to threads.size - RECENT_LIMIT
+        val shown = threads.take(RECENT_LIMIT).toMutableList()
+        val i = if (openId == null) -1 else threads.indexOfFirst { it.id == openId }
+        if (i >= RECENT_LIMIT) shown.add(threads[i])
+        return shown to threads.size - shown.size
+    }
+
     fun pinned(threads: List<ChatThread>): List<ChatThread> =
         threads.filter { (it.sidebarPinSlot ?: 0) in 1..3 }.sortedBy { it.sidebarPinSlot ?: 0 }
 }

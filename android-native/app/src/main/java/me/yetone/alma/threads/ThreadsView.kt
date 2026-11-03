@@ -100,6 +100,8 @@ fun ThreadsView(app: AppModel) {
         mutableStateOf(if ((dev ?: Defaults.string("threads.layout")) == "projects") ThreadsLayout.Projects else ThreadsLayout.Recents)
     }
     var collapsed by remember { mutableStateOf(Defaults.stringList("threads.collapsedProjects")?.toSet() ?: emptySet()) }
+    // Cards unfolded past the recent five, for this look at the list only.
+    var revealed by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -114,6 +116,15 @@ fun ThreadsView(app: AppModel) {
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
+
+    // The list went off screen (a chat pushed over it on a phone, the agents
+    // list in its place): every card folds back to the recent five.
+    val listCovered = path.ids.isNotEmpty() && (!wide || path.ids.first() == AgentRoute.HOME)
+    LaunchedEffect(listCovered) { if (listCovered && revealed.isNotEmpty()) revealed = emptySet() }
+    fun toggleRevealed(id: String) {
+        Haptics.selection()
+        revealed = if (id in revealed) revealed - id else revealed + id
+    }
 
     val projects = ThreadGrouping.ordered(app.projectWorkspaces, app.projectOrder, { it.id }, { it.displayName })
     val searching = query.isNotBlank()
@@ -132,6 +143,8 @@ fun ThreadsView(app: AppModel) {
     fun setCollapsed(id: String, on: Boolean) {
         Haptics.selection()
         collapsed = if (on) collapsed + id else collapsed - id
+        // Reopened, the card starts again from the recent five.
+        if (on) revealed = revealed - id
         Defaults.setStringList("threads.collapsedProjects", collapsed.sorted())
     }
 
@@ -250,7 +263,13 @@ fun ThreadsView(app: AppModel) {
                                                 }
                                             }
                                         }
-                                        if (!folded) cardRows(g.id, g.threads, false, actions)
+                                        if (!folded) {
+                                            // The recent five, then "Show all", as on the desktop.
+                                            // A search lists every match.
+                                            val (shown, hidden) = ThreadGrouping.folded(g.threads, searching || g.id in revealed, path.ids.firstOrNull())
+                                            cardRows(g.id, shown, false, actions)
+                                            if (hidden != null && !searching) moreRow(g.id, hidden, g.id in revealed) { toggleRevealed(g.id) }
+                                        }
                                         cardEnd(g.id)
                                     }
                                     // The last card: make a folder on the computer a project.
@@ -365,6 +384,22 @@ private fun LazyListScope.cardRows(id: String, threads: List<ChatThread>, showPr
     items(threads, key = { "card-$id-${it.id}" }) { t ->
         Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
             ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions)
+        }
+    }
+}
+
+/** Under a group's chats: unfold the rest, or fold back to the recent five. */
+private fun LazyListScope.moreRow(id: String, hidden: Int, revealed: Boolean, toggle: () -> Unit) {
+    item(key = "card-more-$id") {
+        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
+            Row(
+                Modifier.fillMaxWidth().pressableRow(onClick = toggle)
+                    .padding(start = gutter + iconColumn + iconSpacing, end = gutter, top = 11.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Sym(if (revealed) "chevron.up" else "chevron.down", IosFont.caption.semibold, Theme.Text.secondary)
+                T(if (revealed) "Show recent only" else "Show all · ${java.text.NumberFormat.getIntegerInstance().format(hidden)} more", IosFont.subheadline, Theme.Text.secondary)
+            }
         }
     }
 }
