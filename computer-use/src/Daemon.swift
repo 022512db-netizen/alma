@@ -1215,6 +1215,24 @@ final class Daemon {
             }
             return ["ok": true, "display": ["id": Int(d.id), "width": Int(d.bounds.width), "height": Int(d.bounds.height)]]
 
+        case "session_state":
+            // `wake` lights a sleeping display first, so a phone that just
+            // opened the screen sees the lock screen rather than black.
+            if req.args.bool("wake") == true { LockScreen.wake() }
+            return ["locked": LockScreen.isLocked]
+
+        case "lock_screen":
+            try LockScreen.lock()
+            return ["ok": true]
+
+        case "unlock_screen":
+            // Remote control from the phone: the password arrives over the
+            // E2E-encrypted relay, goes into loginwindow once and is never
+            // kept or logged.
+            let password = try requireStr(req, "password")
+            let outcome = try LockScreen.unlock(password: password)
+            return ["ok": outcome != .stillLocked, "outcome": outcome.rawValue, "locked": LockScreen.isLocked]
+
         case "stealth_stats":
             // Forensic counters from VictimObserver. Callers can use
             // this to verify a protected click caused zero observable

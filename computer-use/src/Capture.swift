@@ -194,6 +194,30 @@ enum Capture {
     /// jank). Captures the whole display; downscales the long edge to `maxWidth`
     /// and encodes at the given JPEG `quality` (0.0–1.0).
     static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) async throws -> Result {
+        // A locked Mac lists no displays to ScreenCaptureKit; the legacy
+        // display capture still sees the lock screen, so the phone keeps
+        // a picture to unlock from.
+        if LockScreen.isLocked {
+            return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+        }
+        do {
+            return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+        } catch {
+            // The session can lock between the check and the capture.
+            if LockScreen.isLocked {
+                return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+            }
+            throw error
+        }
+    }
+
+    private static func captureLegacy(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) throws -> Result {
+        let image = try LockScreen.captureDisplay(displayID: displayID, maxWidth: maxWidth)
+        try writeJPEG(image, to: outputPath, quality: quality)
+        return Result(path: outputPath, width: image.width, height: image.height)
+    }
+
+    private static func captureDisplaySCK(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) async throws -> Result {
         let display = try await ShareableContentCache.shared.display(id: displayID)
 
         let filter = SCContentFilter(display: display, excludingWindows: [])

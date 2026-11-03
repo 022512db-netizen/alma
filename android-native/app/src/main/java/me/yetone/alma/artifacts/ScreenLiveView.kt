@@ -196,6 +196,7 @@ private fun ScreenStatusLine(
             ScreenStatusText(live, linkDetail, onToggleDetail, primaryOnNotice = true)
         }
         if (live.displays.size > 1) ScreenDisplayMenu(live)
+        if (live.bound && !live.locked) ScreenLockButton(live)
         if (zoomed) {
             Box(
                 Modifier.clickable(remember { MutableInteractionSource() }, null) {
@@ -239,6 +240,14 @@ internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onTogg
 /** The picture, or why there is none. */
 @Composable
 internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        ScreenPicture(live, zoom, onZoom)
+        ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
         !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {

@@ -25,6 +25,7 @@ SOURCES=(
     "$SRC_DIR/AXBridge.swift"
     "$SRC_DIR/EventDispatch.swift"
     "$SRC_DIR/RemoteControl.swift"
+    "$SRC_DIR/LockScreen.swift"
     "$SRC_DIR/FocusStealth.swift"
     "$SRC_DIR/ActionCursor.swift"
     "$SRC_DIR/AppStateDiff.swift"
@@ -52,7 +53,7 @@ SOURCES=(
 #   CoreGraphics          — CGWindowID, CGRect, CGEvent (physical click path)
 #   CoreServices          — Spotlight / NSMetadataQuery for list_apps recency
 #   ScreenCaptureKit      — Window-scoped screenshots (macOS 12.3+, new API 14+)
-FRAMEWORKS=(-framework AppKit -framework ApplicationServices -framework AVFoundation -framework Carbon -framework CoreGraphics -framework CoreMedia -framework CoreServices -framework CoreVideo -framework ImageIO -framework Network -framework ScreenCaptureKit -framework Security -framework Vision)
+FRAMEWORKS=(-framework AppKit -framework ApplicationServices -framework AVFoundation -framework Carbon -framework IOKit -framework CoreGraphics -framework CoreMedia -framework CoreServices -framework CoreVideo -framework ImageIO -framework Network -framework ScreenCaptureKit -framework Security -framework Vision)
 
 # macOS 13 floor gives us the full set of AX/SCK APIs we need without
 # writing separate legacy code paths. Alma itself already targets recent

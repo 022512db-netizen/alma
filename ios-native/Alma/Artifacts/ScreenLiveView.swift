@@ -26,6 +26,13 @@ struct ScreenLiveView: View {
                 Theme.Surface.grouped.ignoresSafeArea()
                 content
             }
+            .overlay(alignment: .bottom) {
+                if live.locked, live.connected {
+                    ScreenUnlockCard(live: live)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .animation(Motion.snappy, value: live.locked)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { ScreenKeyboardBar(live: live) }
@@ -76,6 +83,9 @@ struct ScreenLiveView: View {
             Spacer(minLength: 0)
             if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live)
+            }
+            if live.bound, !live.locked {
+                ScreenLockButton(live: live)
             }
             if zoom.scale > 1 {
                 Button {
@@ -150,6 +160,121 @@ struct ScreenLiveView: View {
     private func seedZoom() {
         guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
         zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
+    }
+}
+
+// MARK: - Lock screen
+
+/// Shown while the Mac sits behind its lock screen: its login password
+/// unlocks it from here, as remote-desktop apps do. Remembered (in this
+/// phone's Keychain) it is typed for you the next time the phone finds
+/// the computer locked.
+struct ScreenUnlockCard: View {
+    let live: ScreenLiveModel
+
+    @State private var password = ""
+    @State private var remember = true
+    @FocusState private var focused: Bool
+
+    private var unlocking: Bool { live.unlockState == .unlocking }
+
+    private var failure: String? {
+        if case .failed(let message) = live.unlockState { return message }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "lock.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 20, height: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("The computer is locked")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.Text.primary)
+                    Text(failure ?? (unlocking ? "Unlocking…" : "Enter its login password to unlock it."))
+                        .font(.footnote)
+                        .foregroundStyle(failure != nil ? Theme.Text.destructive : Theme.Text.secondary)
+                        .contentTransition(.opacity)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                SecureField("Login password", text: $password)
+                    .textContentType(nil)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.go)
+                    .onSubmit(submit)
+                    .focused($focused)
+                    .disabled(unlocking)
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Button(action: submit) {
+                    ZStack {
+                        if unlocking {
+                            ProgressView().tint(Theme.Palette.primaryForeground)
+                        } else {
+                            Image(systemName: "arrow.right")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .foregroundStyle(Theme.Palette.primaryForeground)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.accent, in: Circle())
+                    .opacity(password.isEmpty && !unlocking ? 0.45 : 1)
+                }
+                .buttonStyle(.pressable)
+                .disabled(password.isEmpty || unlocking)
+                .accessibilityLabel("Unlock")
+            }
+            Toggle(isOn: $remember) {
+                Text("Remember on this iPhone")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+            }
+            .tint(Theme.accent)
+        }
+        .padding(16)
+        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(maxWidth: 440)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.bottom, 12)
+        .animation(Motion.snappy, value: live.unlockState)
+        .onChange(of: live.unlockState) { _, state in
+            if case .failed = state { password = "" }
+        }
+    }
+
+    private func submit() {
+        guard !password.isEmpty, !unlocking else { return }
+        Haptics.impact(.light)
+        focused = false
+        live.unlock(password: password, remember: remember)
+    }
+}
+
+/// Lock the computer from the phone (as ⌃⌘Q does at the desk).
+struct ScreenLockButton: View {
+    let live: ScreenLiveModel
+
+    var body: some View {
+        Button {
+            Haptics.impact(.medium)
+            live.lockComputer()
+        } label: {
+            Image(systemName: "lock")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Lock computer")
     }
 }
 

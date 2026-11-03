@@ -79,6 +79,8 @@ object DevFlags {
     val autoSendText: String get() = env("ALMA_DEV_AUTOSEND") ?: ""
     /** Show a drawn stand-in desktop as soon as the Mac screen binds. */
     val screenFakeFrame: Boolean get() = on("ALMA_DEV_SCREEN_FAKE_FRAME")
+    /** Treat the Mac as sitting behind its lock screen (the unlock card). */
+    val screenLocked: Boolean get() = on("ALMA_DEV_SCREEN_LOCKED")
     /** Float the Mac-screen thumbnail over the chat from the start. */
     val screenPIP: Boolean get() = on("ALMA_DEV_SCREEN_PIP")
     /** Float the sidebar-browser thumbnail over the chat from the start. */

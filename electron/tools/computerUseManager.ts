@@ -220,6 +220,9 @@ type Cmd =
     | 'shot'
     | 'shot_display'
     | 'remote_input'
+    | 'session_state'
+    | 'lock_screen'
+    | 'unlock_screen'
     | 'lens'
     | 'appshot_monitor_start'
     | 'appshot_monitor_stop'
@@ -432,6 +435,24 @@ class ComputerUseManager {
      */
     async remoteInput(args: RemoteInputArgs): Promise<{ ok: boolean; display: { id: number; width: number; height: number } }> {
         return this.call('remote_input', args) as Promise<{ ok: boolean; display: { id: number; width: number; height: number } }>;
+    }
+
+    /** Whether the Mac's session sits behind the lock screen. */
+    async sessionState(wake = false): Promise<{ locked: boolean }> {
+        return this.call('session_state', wake ? { wake: true } : {}, 3000) as Promise<{ locked: boolean }>;
+    }
+
+    async lockScreen(): Promise<{ ok: boolean }> {
+        return this.call('lock_screen', {}, 5000) as Promise<{ ok: boolean }>;
+    }
+
+    /**
+     * Unlock from the phone: the helper wakes the display and puts the
+     * password into loginwindow. The password is passed through, never
+     * stored or logged.
+     */
+    async unlockScreen(password: string): Promise<{ ok: boolean; outcome: 'unlocked' | 'not_locked' | 'still_locked'; locked: boolean }> {
+        return this.call('unlock_screen', { password }, 20_000) as Promise<{ ok: boolean; outcome: 'unlocked' | 'not_locked' | 'still_locked'; locked: boolean }>;
     }
 
     async shotDisplay(args: {

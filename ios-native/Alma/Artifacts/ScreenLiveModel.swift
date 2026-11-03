@@ -58,6 +58,15 @@ final class ScreenLiveModel: Identifiable {
     /// The socket is open.
     private(set) var connected = false
     private(set) var lastError: String?
+    /// The Mac sits behind its lock screen: the picture is the lock screen
+    /// and the password can unlock it from here.
+    private(set) var locked = false
+    private(set) var unlockState: ScreenUnlockState = .idle
+    @ObservationIgnored private var rememberPending: String?
+    @ObservationIgnored private var autoAttempt = false
+    /// The remembered password was tried for this lock already: a wrong one
+    /// is not typed again and again.
+    @ObservationIgnored private var autoUnlockTried = false
     /// Voice input, shared by the Screen tab and the full-screen page.
     let dictation = Dictation()
     /// True for a moment after the Mac's clipboard landed on the phone.
@@ -168,6 +177,9 @@ final class ScreenLiveModel: Identifiable {
         connected = false
         bound = false
         frame = nil
+        locked = false
+        unlockState = .idle
+        autoUnlockTried = false
         dictation.cancel()
     }
 
@@ -208,6 +220,7 @@ final class ScreenLiveModel: Identifiable {
                 displays = list.compactMap(ScreenDisplayChoice.init)
             }
             if let m = json["mode"]?.string { mode = m }
+            setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
             // A clean status clears a complaint from before, such as the
             // ask to approve sharing, so it isn't shown as a failure later.
             lastError = json["error"]?.string ?? (bound ? nil : lastError)
@@ -233,6 +246,8 @@ final class ScreenLiveModel: Identifiable {
         case "rtc_stats":
             guard rtc != nil else { return }
             link = ScreenLinkStats(json)
+        case "unlock_result":
+            finishUnlock(json)
         case "error":
             lastError = json["message"]?.string
         case "clipboard":
@@ -248,6 +263,85 @@ final class ScreenLiveModel: Identifiable {
             }
         default:
             break
+        }
+    }
+
+    // MARK: - Lock screen
+
+    /// The Keychain entry for this computer's login password, if the user
+    /// chose to remember it. It stays on this phone and travels to the Mac
+    /// only over the paired, end-to-end encrypted link.
+    private var passwordKey: String? {
+        app.pairing.map { "screen-unlock.\($0.id)" }
+    }
+
+    var hasRememberedPassword: Bool {
+        passwordKey.flatMap(Keychain.get) != nil
+    }
+
+    func forgetPassword() {
+        if let key = passwordKey { Keychain.remove(key) }
+    }
+
+    func unlock(password: String, remember: Bool) {
+        guard locked, !password.isEmpty, unlockState != .unlocking else { return }
+        rememberPending = remember ? password : nil
+        autoAttempt = false
+        if !remember { forgetPassword() }
+        unlockState = .unlocking
+        sendOnSocket(["type": "unlock", "password": .string(password)])
+    }
+
+    /// Lock the computer from the phone.
+    func lockComputer() {
+        guard bound else { return }
+        autoUnlockTried = true
+        sendOnSocket(["type": "lock"])
+    }
+
+    private func setLocked(_ now: Bool) {
+        guard now != locked else { return }
+        locked = now
+        // The Mac renegotiates video around the lock screen: allow it.
+        rtcAttempts = 0
+        if now {
+            unlockState = .idle
+            tryRememberedPassword()
+        } else {
+            unlockState = .idle
+            autoUnlockTried = false
+        }
+    }
+
+    /// Unlock with the remembered password once per lock, as remote-desktop
+    /// apps do, so the phone lands on the desktop rather than the lock screen.
+    private func tryRememberedPassword() {
+        guard locked, !autoUnlockTried, let key = passwordKey, let password = Keychain.get(key) else { return }
+        autoUnlockTried = true
+        rememberPending = nil
+        autoAttempt = true
+        unlockState = .unlocking
+        sendOnSocket(["type": "unlock", "password": .string(password)])
+    }
+
+    private func finishUnlock(_ json: JSONValue) {
+        let outcome = json["outcome"]?.string ?? "error"
+        let pending = rememberPending
+        rememberPending = nil
+        switch outcome {
+        case "unlocked", "not_locked":
+            if let pending, let key = passwordKey { try? Keychain.set(pending, for: key) }
+            unlockState = .idle
+            Haptics.notify(.success)
+        case "still_locked":
+            // A remembered password that no longer works (changed on the
+            // Mac) is dropped rather than tried again on every visit.
+            if autoAttempt { forgetPassword() }
+            unlockState = .failed("That password didn't unlock the computer.")
+            Haptics.notify(.error)
+        default:
+            unlockState = .failed(json["error"]?.string ?? "Couldn't unlock the computer.")
+            Haptics.notify(.error)
         }
     }
 
@@ -509,4 +603,10 @@ struct ScreenLinkStats: Equatable {
         if limit == "bandwidth" || limit == "cpu" { parts.append("\(limit)-limited") }
         return parts.joined(separator: " · ")
     }
+}
+
+enum ScreenUnlockState: Equatable {
+    case idle
+    case unlocking
+    case failed(String)
 }

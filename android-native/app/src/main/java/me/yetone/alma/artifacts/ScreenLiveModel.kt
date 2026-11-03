@@ -44,6 +44,7 @@ import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Keychain
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 import org.webrtc.VideoTrack
@@ -122,6 +123,17 @@ class ScreenLiveModel(private val app: AppModel) {
         private set
     var lastError: String? by mutableStateOf(null)
         private set
+    /** The Mac sits behind its lock screen: the picture is the lock screen
+     *  and its login password can unlock it from here. */
+    var locked by mutableStateOf(false)
+        private set
+    var unlockState: ScreenUnlockState by mutableStateOf(ScreenUnlockState.Idle)
+        private set
+    private var rememberPending: String? = null
+    private var autoAttempt = false
+    /** The remembered password was tried for this lock already: a wrong one
+     *  is not typed again and again. */
+    private var autoUnlockTried = false
     /** Voice input, shared by the Screen tab and the full-screen page. */
     val dictation = Dictation()
     /** True for a moment after the Mac's clipboard landed on the phone. */
@@ -237,6 +249,9 @@ class ScreenLiveModel(private val app: AppModel) {
         connected = false
         bound = false
         frame = null
+        locked = false
+        unlockState = ScreenUnlockState.Idle
+        autoUnlockTried = false
         dictation.cancel()
     }
 
@@ -267,6 +282,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 json["displayId"]?.double?.let { displayId = it.toInt() }
                 json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
                 json["mode"]?.string?.let { mode = it }
+                applyLocked((json["locked"]?.bool ?: false) || DevFlags.screenLocked)
                 // A clean status clears a complaint from before, such as the
                 // ask to approve sharing, so it isn't shown as a failure later.
                 lastError = json["error"]?.string ?: (if (bound) null else lastError)
@@ -299,6 +315,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (rtc == null) return
                 link = ScreenLinkStats.from(json)
             }
+            "unlock_result" -> finishUnlock(json)
             "error" -> lastError = json["message"]?.string
             "clipboard" -> {
                 // Copied on the Mac while we watch: it is the phone's now too.
@@ -408,6 +425,72 @@ class ScreenLiveModel(private val app: AppModel) {
             }
         }
         decoding = false
+    }
+
+    // MARK: - Lock screen
+
+    /** This computer's login password, if the user chose to remember it: kept
+     *  in the Keystore-sealed store on this phone and sent to the Mac only
+     *  over the paired, end-to-end encrypted link. */
+    private val passwordKey: String? get() = app.pairing?.let { "screen-unlock.${it.id}" }
+
+    val hasRememberedPassword: Boolean get() = passwordKey?.let { Keychain.get(it) } != null
+
+    fun forgetPassword() { passwordKey?.let { Keychain.remove(it) } }
+
+    fun unlock(password: String, remember: Boolean) {
+        if (!locked || password.isEmpty() || unlockState == ScreenUnlockState.Unlocking) return
+        rememberPending = if (remember) password else null
+        autoAttempt = false
+        if (!remember) forgetPassword()
+        unlockState = ScreenUnlockState.Unlocking
+        sendOnSocket(JsonValue.of("type" to "unlock", "password" to password))
+    }
+
+    /** Lock the computer from the phone. */
+    fun lockComputer() {
+        if (!bound) return
+        autoUnlockTried = true
+        sendOnSocket(JsonValue.of("type" to "lock"))
+    }
+
+    private fun applyLocked(now: Boolean) {
+        if (now == locked) return
+        locked = now
+        // The Mac renegotiates video around the lock screen: allow it.
+        rtcAttempts = 0
+        unlockState = ScreenUnlockState.Idle
+        if (now) tryRememberedPassword() else autoUnlockTried = false
+    }
+
+    /** Unlock with the remembered password once per lock, as remote-desktop
+     *  apps do, so the phone lands on the desktop rather than the lock screen. */
+    private fun tryRememberedPassword() {
+        if (!locked || autoUnlockTried) return
+        val password = passwordKey?.let { Keychain.get(it) } ?: return
+        autoUnlockTried = true
+        rememberPending = null
+        autoAttempt = true
+        unlockState = ScreenUnlockState.Unlocking
+        sendOnSocket(JsonValue.of("type" to "unlock", "password" to password))
+    }
+
+    private fun finishUnlock(json: JsonValue) {
+        val pending = rememberPending
+        rememberPending = null
+        unlockState = when (json["outcome"]?.string ?: "error") {
+            "unlocked", "not_locked" -> {
+                if (pending != null) passwordKey?.let { Keychain.set(pending, it) }
+                ScreenUnlockState.Idle
+            }
+            "still_locked" -> {
+                // A remembered password that no longer works (changed on the
+                // Mac) is dropped rather than tried again on every visit.
+                if (autoAttempt) forgetPassword()
+                ScreenUnlockState.Failed("That password didn't unlock the computer.")
+            }
+            else -> ScreenUnlockState.Failed(json["error"]?.string ?: "Couldn't unlock the computer.")
+        }
     }
 
     // MARK: - Input (display points → fractions)
@@ -583,4 +666,10 @@ data class ScreenLinkStats(
             limit = json["limit"]?.string ?: "",
         )
     }
+}
+
+sealed interface ScreenUnlockState {
+    data object Idle : ScreenUnlockState
+    data object Unlocking : ScreenUnlockState
+    data class Failed(val message: String) : ScreenUnlockState
 }

@@ -29,6 +29,13 @@ struct ScreenFullView: View {
             Color.black.ignoresSafeArea()
             content
         }
+        .overlay(alignment: .bottom) {
+            if live.locked, live.connected {
+                ScreenUnlockCard(live: live)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .animation(Motion.snappy, value: live.locked)
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound, showsKeys {

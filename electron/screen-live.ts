@@ -18,17 +18,21 @@
  *      it fails) — same screenshots, so the phone is never blank.
  *
  * Wire (JSON text frames):
- *   mac -> phone : {type:'status', bound, displayId, width, height, scale, mode, error?, displays?}
+ *   mac -> phone : {type:'status', bound, displayId, width, height, scale, mode, locked?, error?, displays?}
+ *                  locked: the Mac sits behind its lock screen (the picture is the lock screen;
+ *                  the phone may send {type:'unlock'})
  *                  displays: [{id, name, width, height, scale, primary}] — the monitors the phone
  *                  may pick from (reconnect with ?display=<id>); absent where it can't choose
  *                  {type:'frame', data, width, height, seq}
  *                  {type:'viewport', width, height}   // pixel size of the JPEG frames
  *                  {type:'error', message}
  *                  {type:'rtc_offer', sdp, iceServers} | {type:'rtc_ice', candidate} | {type:'rtc', state}
+ *                  {type:'unlock_result', ok, outcome:'unlocked'|'not_locked'|'still_locked'|'error', error?}
  *                  {type:'rtc_stats', width, height, fps, kbps, targetKbps, qp, rttMs, codec, profile, encoder, path, limit}
  *   phone -> mac : {type:'pointer', action:'move'|'down'|'up'|'click'|'double'|'right'|'middle', x, y, button?}
  *                  {type:'scroll', x, y, dx, dy}       // dx/dy in Mac points, natural direction
  *                  {type:'text', text} | {type:'key', key}
+ *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'rtc_start', relayOnly?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  */
 
@@ -85,6 +89,41 @@ const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
 /** Clipboard text longer than this stays on the machine it was copied on. */
 const CLIPBOARD_MAX_CHARS = 64 * 1024;
 const CLIPBOARD_POLL_MS = 1000;
+/** How often the lock screen is checked while the phone watches. */
+const LOCK_POLL_MS = 1500;
+/** Wrong passwords in a row before unlocking pauses (macOS adds its own delays after a few). */
+const UNLOCK_MAX_FAILURES = 3;
+const UNLOCK_COOLDOWN_MS = 60_000;
+
+/**
+ * A Mac unlocked from the phone is locked again once the phone has been gone
+ * this long. The grace covers a socket that reopens (another monitor picked,
+ * a network blip, the app coming back from the background) without the desk
+ * standing open after the phone is really gone.
+ */
+const RELOCK_GRACE_MS = 30_000;
+let relockTimer: NodeJS.Timeout | null = null;
+let liveSockets = 0;
+
+/** A screen socket opened: a pending re-lock now belongs to it. */
+function claimPendingRelock(): boolean {
+    if (!relockTimer) return false;
+    clearTimeout(relockTimer);
+    relockTimer = null;
+    return true;
+}
+
+function scheduleRelock() {
+    if (relockTimer) clearTimeout(relockTimer);
+    relockTimer = setTimeout(() => {
+        relockTimer = null;
+        if (liveSockets > 0) return;
+        void computerUseManager
+            .sessionState()
+            .then(s => (s.locked ? undefined : computerUseManager.lockScreen()))
+            .catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
+    }, RELOCK_GRACE_MS);
+}
 
 function displayInfo(displayId?: number) {
     const all = screen.getAllDisplays();
@@ -144,6 +183,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let inputQueue: Promise<void> = Promise.resolve();
     let clipTimer: NodeJS.Timeout | null = null;
     let lastClip: string | null = null;
+    // The lock screen: ScreenCaptureKit and Chromium's capture see nothing
+    // behind it, so the helper's legacy capture carries the picture and the
+    // phone can type the password (see LockScreen.swift).
+    let locked = false;
+    let lockTimer: NodeJS.Timeout | null = null;
+    let unlocking = false;
+    let unlockFailures = 0;
+    let unlockPausedUntil = 0;
+    // This session unlocked the Mac: lock it again when the phone leaves,
+    // so a remote unlock never leaves the desk open.
+    let unlockedByPhone = claimPendingRelock();
+    liveSockets += 1;
     const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
     // Linux settles which monitor once the desktop answers (Wayland has no primary of its own).
     let displayId = options.displayId;
@@ -183,6 +234,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             height: display.height,
             scale: display.scale,
             mode: mode(),
+            locked,
             ...(displays && displays.length > 0 ? { displays } : {}),
             ...extra,
         });
@@ -331,6 +383,80 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (msg.paste === true) remote({ kind: 'key', key: 'cmd+v', display_id: displayId });
     };
 
+    // ---- lock screen (macOS) ----
+    const checkLock = async (wake = false) => {
+        if (closed || linux || !helper) return;
+        let now: boolean;
+        try {
+            now = (await computerUseManager.sessionState(wake)).locked === true;
+        } catch {
+            return; // an older helper without session_state: never "locked"
+        }
+        if (closed || now === locked) return;
+        locked = now;
+        console.log(`[screen-live] session ${locked ? 'locked' : 'unlocked'}`);
+        if (locked) {
+            // Locked again (by hand, or the Mac's own timeout): a later
+            // unlock at the desk is not ours to undo when the phone leaves.
+            unlockedByPhone = false;
+            void computerUseManager.sessionState(true).catch(() => undefined);
+        }
+        // Chromium's display capture goes dark behind the lock screen and
+        // comes back after it: renegotiate so the video uses whichever
+        // source sees the screen now.
+        if (rtc && (locked ? rtcNative : !rtcNative)) stopRtc('closed');
+        sendStatus();
+        if (pumpTimer) {
+            clearTimeout(pumpTimer);
+            pumpTimer = null;
+        }
+        schedule(0);
+    };
+    const watchLock = () => {
+        if (lockTimer || linux || process.platform !== 'darwin' || !helper) return;
+        void checkLock(true);
+        lockTimer = setInterval(() => void checkLock(), LOCK_POLL_MS);
+    };
+
+    const unlock = async (password: string) => {
+        const result = (r: Record<string, unknown>) => send({ type: 'unlock_result', ...r });
+        if (unlocking) return;
+        if (INPUT_DRY_RUN) {
+            console.log('[screen-live] dry-run unlock', JSON.stringify({ chars: password.length }));
+            result({ ok: false, outcome: 'error', error: 'Input is in dry-run mode' });
+            return;
+        }
+        if (linux || process.platform !== 'darwin' || !helper) {
+            result({ ok: false, outcome: 'error', error: 'Unlocking is only available on macOS' });
+            return;
+        }
+        const wait = unlockPausedUntil - Date.now();
+        if (wait > 0) {
+            result({ ok: false, outcome: 'error', error: `Too many wrong passwords. Try again in ${Math.ceil(wait / 1000)}s` });
+            return;
+        }
+        unlocking = true;
+        try {
+            const r = await computerUseManager.unlockScreen(password);
+            if (r.outcome === 'unlocked') {
+                unlockFailures = 0;
+                unlockedByPhone = true;
+            } else if (r.outcome === 'still_locked') {
+                unlockFailures += 1;
+                if (unlockFailures >= UNLOCK_MAX_FAILURES) {
+                    unlockFailures = 0;
+                    unlockPausedUntil = Date.now() + UNLOCK_COOLDOWN_MS;
+                }
+            }
+            result({ ok: r.outcome !== 'still_locked', outcome: r.outcome });
+        } catch (e) {
+            result({ ok: false, outcome: 'error', error: e instanceof Error ? e.message : String(e) });
+        } finally {
+            unlocking = false;
+            void checkLock();
+        }
+    };
+
     const handleInput = (msg: Record<string, unknown>) => {
         const display_id = displayId;
         switch (msg.type) {
@@ -352,6 +478,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 break;
             case 'key':
                 if (typeof msg.key === 'string' && msg.key) remote({ kind: 'key', key: msg.key, display_id });
+                break;
+            case 'unlock':
+                if (typeof msg.password === 'string' && msg.password) void unlock(msg.password);
+                break;
+            case 'lock':
+                if (!linux && helper && !INPUT_DRY_RUN) {
+                    unlockedByPhone = false;
+                    void computerUseManager
+                        .lockScreen()
+                        .then(() => checkLock())
+                        .catch(e => sendError(e instanceof Error ? e.message : String(e)));
+                }
                 break;
             case 'rtc_start':
                 void startRtc(msg.relayOnly === true);
@@ -416,7 +554,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             send({ type: 'error', message: 'No TURN server available for a relay-only connection' });
             return;
         }
-        const source = await displaySource(display);
+        // Behind the lock screen only the helper's capture sees anything.
+        const source = locked ? undefined : await displaySource(display);
         if (closed || generation !== rtcGeneration) return;
         try {
             const session = await iabRtcBridge.createSession({
@@ -536,6 +675,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         schedule(0);
     }
     watchClipboard();
+    watchLock();
 
     ws.on('message', raw => {
         let msg: Record<string, unknown>;
@@ -558,6 +698,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             clearInterval(clipTimer);
             clipTimer = null;
         }
+        if (lockTimer) {
+            clearInterval(lockTimer);
+            lockTimer = null;
+        }
+        liveSockets = Math.max(0, liveSockets - 1);
+        // Unlocked from the phone and the phone has gone: lock it again.
+        if (unlockedByPhone) scheduleRelock();
         linuxScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');

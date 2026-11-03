@@ -136,6 +136,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "desktopcomputer" -> SymIcons.Monitor
     "mac" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill
+    "lock" -> SymIcons.LockOpen
     "rectangle.landscape.rotate" -> RotateSymbols.Landscape
     "rectangle.portrait.rotate" -> RotateSymbols.Portrait
     "keyboard" -> SymIcons.Keyboard

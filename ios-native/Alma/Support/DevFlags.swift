@@ -44,6 +44,8 @@ enum DevFlags {
     nonisolated(unsafe) static let autoSendText = ProcessInfo.processInfo.environment["ALMA_DEV_AUTOSEND"] ?? ""
     /// Show a drawn stand-in desktop as soon as the Mac screen binds.
     nonisolated(unsafe) static let screenFakeFrame = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FAKE_FRAME"] == "1"
+    /// Treat the Mac as sitting behind its lock screen (the unlock card).
+    nonisolated(unsafe) static let screenLocked = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_LOCKED"] == "1"
     /// Float the Mac-screen thumbnail over the chat from the start.
     nonisolated(unsafe) static let screenPIP = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PIP"] == "1"
     /// Float the sidebar-browser thumbnail over the chat from the start.
@@ -85,6 +87,7 @@ enum DevFlags {
     static let steerText = ""
     static let autoSendText = ""
     static let screenFakeFrame = false
+    static let screenLocked = false
     static let screenPIP = false
     static let browserPIP = false
     static let screenFull = false
