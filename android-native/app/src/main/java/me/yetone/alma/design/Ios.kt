@@ -424,14 +424,13 @@ fun NavBar(
         val spill = with(d) { NAV_EDGE_SPILL.toPx() }
         val h = barPx + spill
         if (hardEdge) {
-            // iOS's hard edge, measured in a chat and an agent pane: a cut
-            // 22.6pt under the buttons' centre (4.4 above a 54pt bar's
-            // bottom), with what scrolls above it blurred and showing at
-            // ~30% through the wash rather than hidden.
-            val cut = barPx - with(d) { 4.4.dp.toPx() }
-            // Without a real blur (API < 31 or no haze) the see-through
-            // would read as text overlapping the title, so it stays near-solid.
-            val wash = if (android.os.Build.VERSION.SDK_INT >= 31 && LocalHaze.current != null) 0.68f else 0.94f
+            // iOS's hard edge, measured with a bubble scrolled under the
+            // chat's bar (light and dark): a cut 32pt under the buttons'
+            // centre (5 below a 54pt bar's bottom). Above it a bubble's fill
+            // is all but gone, (47,54,67) reads the page's (40,44,52) and
+            // the light teal shows ~3%; only blurred text strokes remain.
+            val cut = barPx + with(d) { 5.dp.toPx() }
+            val wash = if (LocalDark.current) 0.93f else 0.97f
             Box(
                 Modifier.fillMaxWidth().height(with(d) { cut.toDp() })
                     .navEdgeBlur(1f, cut, scrollEdge)
