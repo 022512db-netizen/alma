@@ -1044,6 +1044,14 @@ private struct ColumnResizeHandle: View {
 private struct ListSearch: ViewModifier {
     @Binding var query: String
     @FocusState private var focused: Bool
+    /// The window's bottom safe-area inset: the home indicator's band.
+    @State private var bottomSafe: CGFloat = 0
+
+    /// Under the home indicator's band the field would float a full inset
+    /// plus its margin above the edge, higher than the system's own bottom
+    /// bars: it sinks part way into that band. Not while typing, when the
+    /// keyboard stands there.
+    private var sink: CGFloat { focused ? 0 : min(18, max(0, bottomSafe - 8)) }
 
     func body(content: Content) -> some View {
         content
@@ -1075,8 +1083,12 @@ private struct ListSearch: ViewModifier {
                 .animation(Motion.snappy, value: focused)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.bottom, 8 - sink)
+                .animation(Motion.snappy, value: sink)
             }
+            // The list's own geometry says nothing of the band (it scrolls
+            // under it): the window tells.
+            .background { WindowBottomInset(inset: $bottomSafe) }
     }
 
     private var field: some View {
@@ -1107,5 +1119,32 @@ private struct ListSearch: ViewModifier {
         .contentShape(Capsule())
         .onTapGesture { focused = true }
         .floatingChrome(Capsule(), interactive: false)
+    }
+}
+
+/// The window's bottom safe-area inset (the home indicator's band).
+private struct WindowBottomInset: UIViewRepresentable {
+    @Binding var inset: CGFloat
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        updateUIView(probe, context: context)
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.report = { value in if inset != value { inset = value } }
+    }
+
+    final class Probe: UIView {
+        var report: ((CGFloat) -> Void)?
+        override func didMoveToWindow() { super.didMoveToWindow(); send() }
+        override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); send() }
+        override func layoutSubviews() { super.layoutSubviews(); send() }
+        private func send() {
+            guard let value = window?.safeAreaInsets.bottom else { return }
+            DispatchQueue.main.async { [weak self] in self?.report?(value) }
+        }
     }
 }
