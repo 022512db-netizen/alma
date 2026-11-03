@@ -32,6 +32,11 @@ struct ThreadsView: View {
         guard let id = app.requestedThreadId else { return }
         app.requestedThreadId = nil
         showSettings = false
+        // The personal conversation is home itself, not a page over it.
+        if personalHomeShown, id == PersonalThread.stored(for: app.pairing?.id) {
+            if !path.isEmpty { path = [] }
+            return
+        }
         // An agent's notification opens it over the agents list.
         // The agents' indexes, opened from the agents page's menu, too.
         let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents
@@ -212,7 +217,11 @@ struct ThreadsView: View {
 
     @ViewBuilder
     private func page(_ id: String) -> some View {
-        if AgentRoute.isAgentPage(id) {
+        if id == PersonalRoute.threads {
+            threadList
+        } else if id == PersonalRoute.memory {
+            MemoryView()
+        } else if AgentRoute.isAgentPage(id) {
             AgentRoute.page(for: id)
         } else {
             ChatView(model: app.threadModel(for: id))
@@ -263,7 +272,7 @@ struct ThreadsView: View {
                 .navigationSplitViewStyle(.balanced)
             } else {
                 NavigationStack(path: $path) {
-                    threadList
+                    rootPage
                         .navigationDestination(for: String.self) { page($0) }
                 }
             }
@@ -279,6 +288,26 @@ struct ThreadsView: View {
         // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs).
         .task { if ProcessInfo.processInfo.environment["ALMA_DEV_AGENTS"] != nil { path = [AgentRoute.home] } }
         #endif
+    }
+
+    /// Home is the personal conversation (search opens the chat list); off,
+    /// the list is home, as before. A phone's stack only: an iPad or a Duo
+    /// keeps the list beside the page.
+    @AppStorage("home.personal") private var personalHome = true
+    private var personalHomeShown: Bool { personalHome && !usesSplit }
+
+    @ViewBuilder
+    private var rootPage: some View {
+        if personalHomeShown {
+            PersonalHomeView(onSearch: { path.append(PersonalRoute.threads) },
+                             onMemory: { path.append(PersonalRoute.memory) })
+                // The list's own watch isn't running under home: a tapped
+                // notification (cold launch too) still lands on its chat.
+                .task { openRequestedThread() }
+                .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
+        } else {
+            threadList
+        }
     }
 
     /// The page column: the open page, and the pages stacked over it.
@@ -398,7 +427,7 @@ struct ThreadsView: View {
         .scrollContentBackground(.hidden)
         // In an iPad's sidebar the system's glass panel is the background.
         .background {
-            if !split { Theme.Surface.background.ignoresSafeArea() }
+            if !split { (personalHomeShown ? Theme.Personal.page : Theme.Surface.background).ignoresSafeArea() }
             // A Duo's list paints its own sidebar tone, as lody's does: no
             // system material behind it to go black in the book posture.
             else if Self.folds { Theme.Surface.grouped.ignoresSafeArea() }
@@ -426,7 +455,7 @@ struct ThreadsView: View {
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
-        .routeTitle("Alma", menuShown: false, inHeading: split) { EmptyView() }
+        .routeTitle(personalHomeShown ? "Chats" : "Alma", menuShown: false, inHeading: split) { EmptyView() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if narrowBar {
@@ -545,7 +574,7 @@ struct ThreadsView: View {
             .frame(maxWidth: .infinity)
             // Rows scroll under this band. Kept inside the safe area:
             // a background that spills upward would cover the title.
-            .background(split ? .clear : Theme.Surface.background, ignoresSafeAreaEdges: [])
+            .background(split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background, ignoresSafeAreaEdges: [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }

@@ -53,6 +53,41 @@ enum Theme {
         static let separator = Palette.border
     }
 
+    /// The personal-agent look (home, chat, routines, memory): one solid
+    /// cool-grey page, frosted cards on it, ink as the only accent. No
+    /// gradients; depth comes from the glass and a soft shadow.
+    enum Personal {
+        static let page = dyn(0xE4E7EC, 0x111317)
+        static let ink = dyn(0x1D1D1F, 0xF2F3F5)
+        /// Secondary text on a card.
+        static let muted = dyn(0x4C525B, 0xA3A9B2)
+        /// Secondary text straight on the page (a touch darker: no card under it).
+        static let mutedOnPage = dyn(0x3B424D, 0xB4BAC3)
+        /// Card glass, and the lighter glass of the reader's own bubble.
+        static let glass = dynA(0xFFFFFF, 0.66, 0x262A31, 0.78)
+        static let glassLight = dynA(0xFFFFFF, 0.42, 0x262A31, 0.48)
+        static let glassEdge = dynA(0xFFFFFF, 0.75, 0xFFFFFF, 0.07)
+        static let shadow = dynA(0x1F2D46, 0.08, 0x000000, 0.35)
+        static let shadowNear = dynA(0x1F2D46, 0.05, 0x000000, 0.25)
+        /// A white well inside a card (numbers, short lists), and the
+        /// raised chip / selected segment.
+        static let well = dynA(0xFFFFFF, 0.86, 0xFFFFFF, 0.06)
+        static let chip = dynA(0xFFFFFF, 1, 0x3A3F48, 1)
+        static let hairline = dynA(0x3C465A, 0.15, 0xFFFFFF, 0.08)
+        /// The primary button: an ink capsule.
+        static let primary = dyn(0x1D1D1F, 0xF2F3F5)
+        static let onPrimary = dyn(0xFFFFFF, 0x111317)
+
+        static let blue = Color(uiColor: UIColor(hex: 0x2F7BF6))
+        static let amber = Color(uiColor: UIColor(hex: 0xF0A531))
+        static let violet = Color(uiColor: UIColor(hex: 0x7A68DE))
+        static let graphite = dyn(0x24292F, 0x4A525C)
+        static let coral = Color(uiColor: UIColor(hex: 0xE3654A))
+        static let teal = Color(uiColor: UIColor(hex: 0x3FA796))
+        static let navy = Color(uiColor: UIColor(hex: 0x1D3E8A))
+        static let red = Color(uiColor: UIColor(hex: 0xE5534B))
+    }
+
     enum Radius {
         static let bubble: CGFloat = 20
         static let composer: CGFloat = 22
@@ -73,6 +108,15 @@ enum Theme {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+        })
+    }
+
+    /// `dyn` with an alpha per appearance, for glass and hairlines.
+    static func dynA(_ light: UInt32, _ lightAlpha: CGFloat, _ dark: UInt32, _ darkAlpha: CGFloat) -> Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(hex: dark).withAlphaComponent(darkAlpha)
+                : UIColor(hex: light).withAlphaComponent(lightAlpha)
         })
     }
 }

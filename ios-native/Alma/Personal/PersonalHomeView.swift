@@ -1,0 +1,210 @@
+// Home: one long-lived conversation with Alma, opened first. Over it
+// floats a small header: Alma herself in the middle (her face and name,
+// the way a chat shows who you are talking to), search on the left
+// (every other chat and project), and on the right her Routines and
+// "About you" (what Alma remembers).
+
+import SwiftUI
+
+enum PersonalRoute {
+    /// The full chat list, pushed from the search circle.
+    static let threads = "alma-route:threads"
+    static let memory = "alma-route:memory"
+
+    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory }
+}
+
+enum PersonalTab: Hashable { case chat, routines }
+
+/// Which thread is "the" conversation, per paired Mac.
+enum PersonalThread {
+    private static func key(_ pairingId: String?) -> String { "personal.thread.\(pairingId ?? "none")" }
+    static func stored(for pairingId: String?) -> String? { UserDefaults.standard.string(forKey: key(pairingId)) }
+    static func store(_ id: String, for pairingId: String?) { UserDefaults.standard.set(id, forKey: key(pairingId)) }
+
+    /// One creation per Mac at a time, owned by no view: home can be rebuilt
+    /// (pairing, size class) while the request is in flight, and a second
+    /// view must join it rather than make a second conversation. It is not
+    /// cancelled with the view either, so the id is always stored.
+    @MainActor private static var inflight: [String: Task<String, Error>] = [:]
+
+    @MainActor static func create(_ app: AppModel) async throws -> String {
+        let pairing = app.pairing?.id
+        let k = key(pairing)
+        if let running = inflight[k] { return try await running.value }
+        let task = Task { @MainActor in
+            defer { inflight[k] = nil }
+            let t = try await app.createThread(title: "Alma")
+            store(t.id, for: pairing)
+            return t.id
+        }
+        inflight[k] = task
+        return try await task.value
+    }
+}
+
+struct PersonalHomeView: View {
+    @Environment(AppModel.self) private var app
+    var onSearch: () -> Void
+    var onMemory: () -> Void
+    @State private var tab: PersonalTab = .chat
+    @State private var threadId: String?
+    @State private var failed: String?
+
+    var body: some View {
+        ZStack {
+            Theme.Personal.page.ignoresSafeArea()
+            switch tab {
+            case .chat:
+                if let threadId {
+                    let model = app.threadModel(for: threadId)
+                    ChatView(model: model)
+                        .id(threadId)
+                        .transition(.opacity)
+                } else {
+                    starting
+                }
+            case .routines:
+                RoutinesView { withAnimation(Motion.snappy) { tab = .chat } }
+                    .transition(.opacity)
+            }
+        }
+        .personalHeader { header }
+        .toolbar(.hidden, for: .navigationBar)
+        .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
+        .onChange(of: app.threads.map(\.id)) { _, ids in
+            // Missing from a list is not proof it was deleted: a refresh
+            // that started before it was created comes back without it.
+            // resolve() asks the Mac about this one thread first.
+            if let id = threadId, app.threadsLoaded, !ids.contains(id), !id.hasPrefix("draft-") {
+                Task { await resolve() }
+            }
+        }
+        #if DEBUG
+        .task {
+            switch ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] {
+            case "routines", "routine": tab = .routines
+            case "memory": onMemory()
+            case "chats": onSearch()
+            default: break
+            }
+        }
+        #endif
+    }
+
+    private struct ResolveKey: Equatable { let loaded: Bool; let online: Bool; let pairing: String? }
+
+    private var starting: some View {
+        VStack(spacing: 10) {
+            if let failed {
+                Text("Couldn't start the conversation").font(.headline).foregroundStyle(Theme.Personal.ink)
+                Text(failed).font(.subheadline).foregroundStyle(Theme.Personal.muted).multilineTextAlignment(.center)
+                Button("Try Again") { Task { await resolve() } }
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.Personal.onPrimary)
+                    .padding(.horizontal, 20)
+                    .frame(height: 44)
+                    .background(Theme.Personal.primary, in: Capsule())
+                    .buttonStyle(.pressable)
+                    .padding(.top, 6)
+            } else {
+                ProgressView().tint(Theme.Personal.muted)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Open the stored conversation straight away; once the thread list is
+    /// in, make sure it still exists, and create it the first time.
+    private func resolve() async {
+        let pairing = app.pairing?.id
+        let stored = PersonalThread.stored(for: pairing)
+        if threadId == nil, let stored { threadId = stored }
+        guard app.threadsLoaded else { return }
+        if let stored, app.threads.contains(where: { $0.id == stored }) {
+            threadId = stored
+            return
+        }
+        guard app.status.isOnline, let api = app.api else { return }
+        if let stored {
+            // Only the Mac saying "no such thread" means it is gone; any
+            // other failure keeps the conversation we have.
+            do {
+                _ = try await api.thread(stored)
+                threadId = stored
+                return
+            } catch let e as APIError where e.status == 404 {
+            } catch {
+                return
+            }
+            guard PersonalThread.stored(for: pairing) == stored else { return await resolve() }
+            threadId = nil
+        }
+        do {
+            let id = try await PersonalThread.create(app)
+            failed = nil
+            threadId = id
+        } catch is CancellationError {
+            return
+        } catch {
+            if threadId == stored { threadId = nil }
+            failed = error.localizedDescription
+        }
+    }
+
+    private var header: some View {
+        ZStack(alignment: .top) {
+            HStack(spacing: 8) {
+                GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: onSearch)
+                Spacer(minLength: 0)
+                GlassCircleButton(symbol: tab == .routines ? "bubble.left" : "clock.arrow.circlepath",
+                                  label: tab == .routines ? "Chat" : "Routines") {
+                    withAnimation(Motion.snappy) { tab = tab == .routines ? .chat : .routines }
+                }
+                GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
+            }
+            .padding(.top, 11)
+            Button {
+                guard tab != .chat else { return }
+                Haptics.selection()
+                withAnimation(Motion.snappy) { tab = .chat }
+            } label: {
+                MascotBadge(model: threadId.map { app.threadModel(for: $0) },
+                            title: tab == .routines ? String(localized: "Routines") : nil)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tab == .routines ? "Routines" : "Alma")
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+    }
+}
+
+private struct PersonalHeaderBar<H: View>: ViewModifier {
+    let header: H
+
+    // Concrete return type: see FloatingChrome for why an opaque type that
+    // depends on `#available` is avoided, and why this starts at 26.1.
+    func body(content: Content) -> AnyView {
+        if #available(iOS 26.1, *) {
+            return AnyView(content.safeAreaBar(edge: .top, spacing: 0) { header })
+        }
+        return AnyView(content.safeAreaInset(edge: .top, spacing: 0) {
+            header.background {
+                // Rows slide under the header and fade out beneath it.
+                LinearGradient(stops: [.init(color: Theme.Personal.page, location: 0.55), .init(color: Theme.Personal.page.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .padding(.bottom, -16)
+                    .ignoresSafeArea(edges: .top)
+            }
+        })
+    }
+}
+
+extension View {
+    func personalHeader<H: View>(@ViewBuilder _ header: () -> H) -> some View {
+        modifier(PersonalHeaderBar(header: header()))
+    }
+}

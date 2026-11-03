@@ -45,6 +45,11 @@ targets:
     sources:
       - path: Alma
       - path: Shared
+      # Alma's animated character (Personal/MascotView): a WebGL page and
+      # its cut-up art, copied as one folder so the page finds its files.
+      - path: Mascot
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: AlmaWidgets
       - package: MarkdownUI

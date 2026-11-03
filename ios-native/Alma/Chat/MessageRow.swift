@@ -163,10 +163,10 @@ private struct UserRow: View {
                 if !parsed.plain.isEmpty, parsed.imageEdit == nil {
                     MentionText(segments: parsed.segments)
                         .font(.message)
-                        .foregroundStyle(Theme.Bubble.userText)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .foregroundStyle(Theme.Personal.ink)
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 10)
+                        .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .light, shadow: false)
                         .textSelection(.enabled)
                 }
                 if (message.metadata.versionCount ?? 1) > 1 {

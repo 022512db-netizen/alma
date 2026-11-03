@@ -364,7 +364,7 @@ struct ChatView: View {
                     .readableColumn()
                 }
                 .chatScrollEdges()
-                .background(Theme.Surface.background.ignoresSafeArea())
+                .background(Theme.Personal.page.ignoresSafeArea())
                 .overlay {
                     // Empty states sit in the middle of the reading area, not
                     // at the top of an empty scroll view.

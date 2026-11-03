@@ -97,31 +97,13 @@ struct ComposerView: View {
                     .padding(.top, 4)
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                Menu {
-                    Button { showPhotos = true } label: { Label("Photos & Videos", systemImage: "photo.on.rectangle") }
-                        .disabled(!hasVision)
-                    Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                        .disabled(!hasVision)
-                    Button { showFiles = true } label: { Label("Choose File", systemImage: "folder") }
-                    if UIPasteboard.general.hasImages {
-                        Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
-                            .disabled(!hasVision)
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Theme.Text.primary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Circle())
-                        .floatingChrome(Circle())
-                }
-                .buttonStyle(.pressable)
-
+            // One glass capsule: the field, then + and send inside it.
+            HStack(alignment: .bottom, spacing: 2) {
                 // The model lives in the title; the field is just a field.
-                TextField(model.editing == nil ? "Message" : "Edit message", text: $text, axis: .vertical)
+                TextField(model.editing == nil ? "Message Alma" : "Edit message", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .font(.message)
+                    .foregroundStyle(Theme.Personal.ink)
                     .focused($focused)
                     // Return on a hardware keyboard sends, as on a Mac;
                     // Shift-Return breaks the line. The on-screen keyboard
@@ -148,31 +130,60 @@ struct ComposerView: View {
                         if canSend { primaryAction() }
                         return .handled
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
-                    .overlay {
-                        // A dragged photo or file is about to land here.
-                        RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous)
-                            .strokeBorder(Theme.accent, lineWidth: 1.5)
-                            .opacity(dropTargeted ? 1 : 0)
-                            .allowsHitTesting(false)
-                    }
-                    .animation(Motion.snappy, value: dropTargeted)
+                    .padding(.leading, 12)
+                    .padding(.vertical, 7)
+                    .frame(minHeight: 36)
 
-                Button(action: primaryAction) {
-                    Image(systemName: showsStop ? "stop.fill" : "arrow.up")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(model.isGenerating || canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                        .frame(width: 26, height: 26)
-                        .contentTransition(.symbolEffect(.replace))
+                Menu {
+                    Button { showPhotos = true } label: { Label("Photos & Videos", systemImage: "photo.on.rectangle") }
+                        .disabled(!hasVision)
+                    Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
+                        .disabled(!hasVision)
+                    Button { showFiles = true } label: { Label("Choose File", systemImage: "folder") }
+                    if UIPasteboard.general.hasImages {
+                        Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
+                            .disabled(!hasVision)
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 19, weight: .regular))
+                        .foregroundStyle(Theme.Personal.ink)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle())
                 }
-                .glassButton(.circle, tint: model.isGenerating || canSend ? Theme.accent : nil)
-                .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
-                .disabled(!model.isGenerating && !canSend)
-                .animation(Motion.snappy, value: canSend)
-                .animation(Motion.snappy, value: model.isGenerating)
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Attach")
+
+                if model.isGenerating || canSend {
+                    Button(action: primaryAction) {
+                        Image(systemName: showsStop ? "stop.fill" : "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.Personal.onPrimary)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.Personal.primary, in: Circle())
+                            .contentShape(Circle())
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
             }
+            .padding(8)
+            .frame(minHeight: 52)
+            .personalGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .onTapGesture { focused = true }
+            .overlay {
+                // A dragged photo or file is about to land here.
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(Theme.accent, lineWidth: 1.5)
+                    .opacity(dropTargeted ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .animation(Motion.snappy, value: dropTargeted)
+            .animation(Motion.snappy, value: canSend)
+            .animation(Motion.snappy, value: model.isGenerating)
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.bottom, 8)
             .padding(.top, attachments.isEmpty && model.editing == nil ? 6 : 0)
@@ -190,7 +201,7 @@ struct ComposerView: View {
             Self.keptAttachments[draftKey] = attachments.isEmpty ? nil : attachments
         }
         .onAppear { if text.isEmpty, attachments.isEmpty, model.editing == nil { restoreDraft() } }
-        .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
+        .background { if #unavailable(iOS 26) { Rectangle().fill(Theme.Personal.page).ignoresSafeArea() } }
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .any(of: [.images, .videos]))
         .onChange(of: pickerItems) { _, items in
@@ -223,6 +234,7 @@ struct ComposerView: View {
         .onChange(of: focused) { _, now in
             if !now, Date() < holdFocusUntil { focused = true }
         }
+        .onChange(of: focused) { _, now in model.composerFocused = now }
         #if DEBUG
         .onChange(of: focused) { _, now in NotificationCenter.default.post(name: .almaDevComposerFocus, object: now) }
         .onChange(of: model.isGenerating) { _, generating in

@@ -32,6 +32,8 @@ final class ThreadModel {
     /// Bumped when a reply stops streaming, so the view can settle the
     /// conversation against the composer once the final render is in.
     private(set) var turnEndTick = 0
+    /// The composer has the keyboard (Alma's character listens).
+    var composerFocused = false
     /// Bumped when the user sends: the list follows their own message.
     private(set) var sendTick = 0
     /// A user message being rewritten in the composer; sending replaces it
