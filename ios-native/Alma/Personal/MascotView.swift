@@ -131,10 +131,9 @@ final class MascotFiles: NSObject, WKURLSchemeHandler {
 }
 
 /// Alma at the top of her conversation, the way a chat shows who you are
-/// talking to: her face in a disc, her name under it. She acts out what
+/// talking to: her face, standing on the page. She acts out what
 /// is going on (listening while you type, thinking while the Mac works,
-/// talking while the reply streams in, pleased when it is done), and the
-/// name tag says it in words while it lasts.
+/// talking while the reply streams in, pleased when it is done).
 struct MascotBadge: View {
     /// nil while the conversation is still being opened.
     let model: ThreadModel?
@@ -153,24 +152,15 @@ struct MascotBadge: View {
     @State private var lazing = false
 
     var body: some View {
-        VStack(spacing: -4) {
-            // No disc: she stands on the page as cut-out art, her collar
-            // showing above the name tag and the shirt fading out under it.
-            MascotView(mood: mood, pulse: model?.streamTick ?? 0)
-                .frame(width: 84, height: 84)
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0.86), .init(color: .clear, location: 1)],
-                                     startPoint: .top, endPoint: .bottom))
-                .accessibilityHidden(true)
-            Text(tag)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Personal.ink)
-                .contentTransition(.opacity)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .personalGlass(Capsule(), shadow: false)
-        }
-        .accessibilityElement(children: .combine)
-        .animation(.easeOut(duration: 0.2), value: tag)
+        // No disc and no name tag: she stands on the page as cut-out art,
+        // the shirt fading out under her. Her face says what is going on;
+        // the words are for VoiceOver.
+        MascotView(mood: mood, pulse: model?.streamTick ?? 0)
+            .frame(width: 84, height: 84)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .accessibilityElement()
+            .accessibilityLabel(tag)
         .onChange(of: target) { _, now in mood = now }
         .onAppear { mood = target }
         .task(id: model?.streamTick) {
