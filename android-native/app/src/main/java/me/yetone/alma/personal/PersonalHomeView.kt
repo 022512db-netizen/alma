@@ -54,8 +54,10 @@ object PersonalRoute {
      * like a book), where the list rather than the conversation is home.
      */
     const val HOME = "alma-route:home"
+    /** Her Routines as a page beside the list, the list's second row. */
+    const val ROUTINES = "alma-route:routines"
 
-    fun isPersonalPage(id: String) = id == THREADS || id == MEMORY || id == HOME
+    fun isPersonalPage(id: String) = id == THREADS || id == MEMORY || id == HOME || id == ROUTINES
 }
 
 enum class PersonalTab { Chat, Routines }
@@ -104,13 +106,27 @@ object PersonalThread {
 /** Header: 2 top + the 84dp mascot + 8 + the 44dp Chat | Routines switch + 6 bottom. */
 val PersonalHeaderHeight = 144.dp
 
+/** Beside the list there is no switch under her: 2 + 84 + 6. */
+private val PersonalHeaderHeightNoSwitch = 92.dp
+
 /**
  * [onSearch] is null beside the list (a tablet, a book-open foldable): the
  * list is already on show.
+ *
+ * [sidebarTab]: beside the list, the list picks Chat or Routines (its two
+ * rows) and [setSidebarTab] moves it, so the page draws no switch of its own.
  */
 @Composable
-fun PersonalHomeView(app: AppModel, onSearch: (() -> Unit)?, onMemory: () -> Unit) {
-    var tab by remember { mutableStateOf(PersonalTab.Chat) }
+fun PersonalHomeView(
+    app: AppModel,
+    onSearch: (() -> Unit)?,
+    onMemory: () -> Unit,
+    sidebarTab: PersonalTab? = null,
+    setSidebarTab: ((PersonalTab) -> Unit)? = null,
+) {
+    var ownTab by remember { mutableStateOf(PersonalTab.Chat) }
+    val tab = sidebarTab ?: ownTab
+    val setTab: (PersonalTab) -> Unit = { t -> if (setSidebarTab != null) setSidebarTab(t) else ownTab = t }
     var threadId by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -212,7 +228,7 @@ fun PersonalHomeView(app: AppModel, onSearch: (() -> Unit)?, onMemory: () -> Uni
     }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
-            "routines", "routine", "rules" -> tab = PersonalTab.Routines
+            "routines", "routine", "rules" -> setTab(PersonalTab.Routines)
             "memory" -> onMemory()
             "chats" -> onSearch?.invoke()
         }
@@ -223,7 +239,8 @@ fun PersonalHomeView(app: AppModel, onSearch: (() -> Unit)?, onMemory: () -> Uni
     // some GPUs). The chat gets an empty slot of the same height, so its
     // first row starts below the header. The controls float over the rows
     // like a messenger's: no bar, no band, no fade under them.
-    val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(PersonalHeaderHeight)) }
+    val headerHeight = if (sidebarTab == null) PersonalHeaderHeight else PersonalHeaderHeightNoSwitch
+    val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(headerHeight)) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     CompositionLocalProvider(LocalApp provides app) {
@@ -234,18 +251,18 @@ fun PersonalHomeView(app: AppModel, onSearch: (() -> Unit)?, onMemory: () -> Uni
                         if (id != null) {
                             key(id) {
                                 CompositionLocalProvider(LocalPersonalChat provides true) {
-                                    ChatView(app, app.threadModel(id), header = slot, headerHeight = PersonalHeaderHeight)
+                                    ChatView(app, app.threadModel(id), header = slot, headerHeight = headerHeight)
                                 }
                             }
                         } else {
                             Starting(failed) { scope.launch { resolve() } }
                         }
                     PersonalTab.Routines ->
-                        RoutinesView(top = statusTop + PersonalHeaderHeight) { tab = PersonalTab.Chat }
+                        RoutinesView(top = statusTop + headerHeight) { setTab(PersonalTab.Chat) }
                 }
             }
             Box(Modifier.fillMaxWidth().statusBarsPadding()) {
-                PersonalHeader(app, tab, threadId, onSearch, onMemory) { tab = it }
+                PersonalHeader(app, tab, threadId, onSearch, onMemory, showSwitch = sidebarTab == null, setTab = setTab)
             }
         }
     }
@@ -276,10 +293,11 @@ private fun PersonalHeader(
     threadId: String?,
     onSearch: (() -> Unit)?,
     onMemory: () -> Unit,
+    showSwitch: Boolean,
     setTab: (PersonalTab) -> Unit,
 ) {
     Box(
-        Modifier.fillMaxWidth().height(PersonalHeaderHeight)
+        Modifier.fillMaxWidth().height(if (showSwitch) PersonalHeaderHeight else PersonalHeaderHeightNoSwitch)
             .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,7 +314,7 @@ private fun PersonalHeader(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MascotBadge(threadId?.let { app.threadModel(it) })
-            PersonalTabSwitch(tab, setTab)
+            if (showSwitch) PersonalTabSwitch(tab, setTab)
         }
     }
 }

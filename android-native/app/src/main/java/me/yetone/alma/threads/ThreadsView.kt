@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -38,11 +39,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.yetone.alma.personal.personalOverview
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.app.AppModel
@@ -82,7 +85,19 @@ fun ThreadsView(app: AppModel) {
     // home and the personal conversation is its first row, so it is never
     // out of reach.
     val personalEntryShown = wide && personalOn
-    val personalId = if (personalOn) me.yetone.alma.personal.PersonalThread.devThread ?: me.yetone.alma.personal.PersonalThread.stored(app.pairing?.id) else null
+    // The id is stored when the personal page first opens. Beside the list
+    // nothing opens it at launch, so ask the computer which conversation is
+    // Alma's (a read) rather than listing it as a plain chat until tapped.
+    var fetchedPersonal by remember(app.pairing?.id) { mutableStateOf<String?>(null) }
+    val personalId = if (personalOn) me.yetone.alma.personal.PersonalThread.devThread
+        ?: me.yetone.alma.personal.PersonalThread.stored(app.pairing?.id) ?: fetchedPersonal else null
+    LaunchedEffect(personalEntryShown, app.pairing?.id, app.api) {
+        if (!personalEntryShown || personalId != null) return@LaunchedEffect
+        val api = app.api ?: return@LaunchedEffect
+        val id = runCatching { api.personalOverview()?.threadId }.getOrNull() ?: return@LaunchedEffect
+        me.yetone.alma.personal.PersonalThread.store(id, app.pairing?.id)
+        fetchedPersonal = id
+    }
     var query by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var reordering by remember { mutableStateOf(false) }
@@ -241,7 +256,7 @@ fun ThreadsView(app: AppModel) {
                             contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + iosBottomInset),
                         ) {
                             if (personalEntryShown && !searching) {
-                                personalEntry(showsGroups) { path.set(listOf(me.yetone.alma.personal.PersonalRoute.HOME)) }
+                                personalEntry(showsGroups) { route -> path.set(listOf(route)) }
                             }
                             when {
                                 !app.threadsLoaded -> items(6) { ThreadRowSkeleton() }
@@ -374,13 +389,18 @@ fun ThreadsView(app: AppModel) {
     }
     val page: @Composable (String) -> Unit = { id ->
         if (id == me.yetone.alma.personal.PersonalRoute.THREADS) listColumn()
-        else if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
-            // Beside the list: no search circle (the list is on show), and
-            // no column button either, since the split has no way to hide
-            // its list.
+        else if (id == me.yetone.alma.personal.PersonalRoute.HOME || id == me.yetone.alma.personal.PersonalRoute.ROUTINES) {
+            // Beside the list: no search circle (the list is on show), no
+            // column button (the split has no way to hide its list), and no
+            // Chat | Routines switch: the list's two Alma rows are it.
+            val routines = me.yetone.alma.personal.PersonalRoute.ROUTINES
             me.yetone.alma.personal.PersonalHomeView(app,
                 onSearch = null,
-                onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
+                onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) },
+                sidebarTab = if (id == routines) me.yetone.alma.personal.PersonalTab.Routines else me.yetone.alma.personal.PersonalTab.Chat,
+                setSidebarTab = { t ->
+                    path.set(listOf(if (t == me.yetone.alma.personal.PersonalTab.Routines) routines else me.yetone.alma.personal.PersonalRoute.HOME))
+                })
         }
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
         else if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
@@ -415,36 +435,79 @@ private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
 
 /**
- * The personal conversation's row, on top of the list beside a page: one
- * line in the cards' own style (glyph, title), like a sidebar's first
- * destination rather than a chat with a preview.
+ * Alma's two rows on top of the list beside a page: her conversation (her
+ * face, not a chat glyph) and her Routines. They stand in for the Chat |
+ * Routines switch the phone floats under her.
  */
-private fun LazyListScope.personalEntry(inCard: Boolean, open: () -> Unit) {
+private fun LazyListScope.personalEntry(inCard: Boolean, open: (String) -> Unit) {
     val home = me.yetone.alma.personal.PersonalRoute.HOME
+    val routines = me.yetone.alma.personal.PersonalRoute.ROUTINES
     if (inCard) {
+        // One card holding both, like a Section of two rows.
         item(key = "card-head-alma") {
-            val selected = LocalSidebarSelection.current == home
+            val selection = LocalSidebarSelection.current
             Column {
-                Box(
-                    Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                        .background(if (selected) Theme.Surface.composer else Theme.Surface.card)
-                        .pressableRow(onClick = open).padding(horizontal = gutter)
-                        .semantics { contentDescription = "Alma, your conversation" },
-                ) { GroupHeader("Alma", "bubble.left.fill", Theme.accent, null, null) }
+                Column(Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))) {
+                    for (id in listOf(home, routines)) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .background(if (selection == id) Theme.Surface.composer else Theme.Surface.card)
+                                .pressableRow(onClick = { open(id) }).padding(horizontal = gutter),
+                        ) { PersonalEntryRow(id) }
+                    }
+                }
                 Spacer(Modifier.height(cardGap))
             }
         }
     } else {
-        item(key = "alma-entry") {
-            val sidebar = LocalInSidebar.current
-            val selected = LocalSidebarSelection.current == home
-            Box(
-                (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
-                    .pressableRow(onClick = open)
-                    .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter)
-                    .semantics { contentDescription = "Alma, your conversation" },
-            ) { GroupHeader("Alma", "bubble.left.fill", Theme.accent, null, null) }
+        for (id in listOf(home, routines)) {
+            item(key = "alma-entry-$id") {
+                val sidebar = LocalInSidebar.current
+                val selected = LocalSidebarSelection.current == id
+                Box(
+                    (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
+                        .pressableRow(onClick = { open(id) })
+                        .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
+                ) { PersonalEntryRow(id) }
+            }
         }
+    }
+}
+
+@Composable
+private fun PersonalEntryRow(id: String) {
+    if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
+        PersonalSidebarRow("Alma", Modifier.semantics(mergeDescendants = true) { contentDescription = "Alma, your conversation" }) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.alma_avatar), null,
+                Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+        }
+    } else {
+        PersonalSidebarRow("Routines") {
+            Box(Modifier.fillMaxSize().background(Theme.Palette.muted), contentAlignment = Alignment.Center) {
+                Sym("clock.arrow.circlepath", sysFont(14, FontWeight.Medium), Theme.Text.secondary)
+            }
+        }
+    }
+}
+
+/**
+ * A sidebar destination of Alma's own: a round picture, then the name, on
+ * the same line and rhythm as the list's group headers.
+ */
+@Composable
+private fun PersonalSidebarRow(title: String, modifier: Modifier = Modifier, picture: @Composable () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier.size(28.dp).clip(CircleShape)
+                .border(0.5.dp, Theme.Text.primary.copy(alpha = 0.08f), CircleShape),
+        ) { picture() }
+        T(title, IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
