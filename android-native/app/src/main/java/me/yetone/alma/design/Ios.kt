@@ -6,6 +6,10 @@
 package me.yetone.alma.design
 
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import dev.chrisbanes.haze.hazeEffect
@@ -689,56 +693,153 @@ fun IosMenu(
                 transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, if (upward) 1f else 0f) else TransformOrigin(0f, if (upward) 1f else 0f)),
             exit = fadeOut(tween(100)),
         ) {
-            val dark = LocalDark.current
-            // The open submenu, if any: iOS 26 expands it inside the same
-            // panel, the parent row on top as its header (tap to go back).
-            var open by remember { mutableStateOf<MenuItem?>(null) }
-            Column(
-                Modifier.width(width)
-                    .shadow(24.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
-                    .clip(RoundedCornerShape(26.dp))
-                    // iOS 26's menu glass, measured dark over the (40,44,52)
-                    // chat: (37,40,44) with a lighter 1pt rim (78,82,91 on top).
-                    .background(if (dark) Color(0xFF25282C) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
-                    .then(if (dark) Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)) else Modifier)
-                    .animateContentSize(iosSpring(0.3, 0.9))
-                    .padding(top = 9.dp, bottom = 11.dp),
-            ) {
-                androidx.compose.animation.AnimatedContent(
-                    open,
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
-                    label = "submenu",
-                ) { sub ->
-                    Column {
-                        if (sub != null) {
-                            MenuRow(sub, Sys.label, bold = true, trailing = "chevron.down") { open = null }
-                            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp).background(Sys.label.copy(alpha = 0.05f)))
-                        }
-                        val list = sub?.children ?: ordered
-                        val leading = list.any { it.symbol != null || it.icon != null || it.checked }
-                        list.forEach { item ->
-                            when {
-                                item === MenuItem.Divider ->
-                                    // Measured: inset 24pt, ~31pt from the row centres either side.
-                                    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).height(0.5.dp).background(Sys.separator))
-                                item.header ->
-                                    T(item.title, IosFont.footnote, Sys.secondaryLabel, Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 4.dp), maxLines = 1)
-                                else -> {
-                                    val color = when {
-                                        !item.enabled -> Sys.tertiaryLabel
-                                        item.destructive -> Sys.red
-                                        else -> Sys.label
-                                    }
-                                    MenuRow(item, color, leading = leading, trailing = if (item.children != null) "chevron.right" else null) {
-                                        if (item.children != null) open = item else { onDismiss(); item.action() }
-                                    }
-                                }
+            MenuPanel(ordered, width, onDismiss)
+        }
+        }
+    }
+}
+
+/** The menu's glass panel: rows, dividers, headers and in-place submenus. */
+@Composable
+private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit) {
+    val dark = LocalDark.current
+    // The open submenu, if any: iOS 26 expands it inside the same
+    // panel, the parent row on top as its header (tap to go back).
+    var open by remember { mutableStateOf<MenuItem?>(null) }
+    Column(
+        Modifier.width(width)
+            .shadow(24.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
+            .clip(RoundedCornerShape(26.dp))
+            // iOS 26's menu glass, measured dark over the (40,44,52)
+            // chat: (37,40,44) with a lighter 1pt rim (78,82,91 on top).
+            .background(if (dark) Color(0xFF25282C) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
+            .then(if (dark) Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)) else Modifier)
+            .animateContentSize(iosSpring(0.3, 0.9))
+            .padding(top = 9.dp, bottom = 11.dp),
+    ) {
+        androidx.compose.animation.AnimatedContent(
+            open,
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+            label = "submenu",
+        ) { sub ->
+            Column {
+                if (sub != null) {
+                    MenuRow(sub, Sys.label, bold = true, trailing = "chevron.down") { open = null }
+                    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp).background(Sys.label.copy(alpha = 0.05f)))
+                }
+                val list = sub?.children ?: items
+                val leading = list.any { it.symbol != null || it.icon != null || it.checked }
+                list.forEach { item ->
+                    when {
+                        item === MenuItem.Divider ->
+                            // Measured: inset 24pt, ~31pt from the row centres either side.
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).height(0.5.dp).background(Sys.separator))
+                        item.header ->
+                            T(item.title, IosFont.footnote, Sys.secondaryLabel, Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 4.dp), maxLines = 1)
+                        else -> {
+                            val color = when {
+                                !item.enabled -> Sys.tertiaryLabel
+                                item.destructive -> Sys.red
+                                else -> Sys.label
+                            }
+                            MenuRow(item, color, leading = leading, trailing = if (item.children != null) "chevron.right" else null) {
+                                if (item.children != null) open = item else { onDismiss(); item.action() }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** Where a `.contextMenu` source sits in the window, for its lifted preview. */
+class ContextMenuAnchor { var bounds by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+
+@Composable
+fun rememberContextMenuAnchor() = remember { ContextMenuAnchor() }
+
+fun Modifier.contextMenuAnchor(a: ContextMenuAnchor) =
+    onGloballyPositioned { a.bounds = it.boundsInWindow() }
+
+/**
+ * iOS `.contextMenu` on a row: the page dims, the row lifts out in place as
+ * a rounded card, and the menu hangs under it from the card's leading edge.
+ * Measured on iOS 26 (Recents, light): white dims to (206,206,210); the
+ * card is the row inset 16pt each side, 13pt corners; the menu 16pt below
+ * it. When the menu would run off the bottom, both rise together.
+ */
+@Composable
+fun IosContextMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    items: List<MenuItem>,
+    anchor: ContextMenuAnchor,
+    inset: Dp = 16.dp,
+    previewBackground: Color = Theme.Surface.card,
+    previewShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(14.dp),
+    /** Grow the card past the source on both sides (a header inside a card's padding). */
+    expand: Dp = 0.dp,
+    /** A button's menu centres under it; a list row's starts at its leading edge. */
+    menuCentered: Boolean = false,
+    width: Dp = 250.dp,
+    preview: @Composable () -> Unit,
+) {
+    if (!expanded) return
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        DialogDim(0f)
+        val dark = LocalDark.current
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        val dim by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "context-dim")
+        val lift by animateFloatAsState(if (shown) 1f else 0.97f, iosSpring(0.35, 0.8), label = "context-lift")
+        val density = LocalDensity.current
+        val b = with(density) { anchor.bounds.let { it.copy(left = it.left - expand.toPx(), right = it.right + expand.toPx()) } }
+        val bottomLimit = with(density) { (WindowInsets.navigationBars.getBottom(this) + 12.dp.roundToPx()) }
+        Layout(
+            content = {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background((if (dark) Color(0xFF070725) else Color(0xFF0A0A1E)).copy(alpha = (if (dark) 0.12f else 0.19f) * dim))
+                        .clickable(remember { MutableInteractionSource() }, null) { onDismiss() },
+                )
+                Box(Modifier.clip(previewShape).background(previewBackground).padding(horizontal = expand)) { preview() }
+                // Always a node, so the layout below has its three children
+                // on the first frame too, before the panel has appeared.
+                Box {
+                    AnimatedVisibility(
+                        shown,
+                        enter = fadeIn(tween(120)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.6f, transformOrigin = TransformOrigin(if (menuCentered) 0.5f else 0f, 0f)),
+                        exit = fadeOut(tween(100)),
+                    ) { MenuPanel(items, width, onDismiss) }
+                }
+            },
+        ) { measurables, c ->
+            val W = c.maxWidth; val H = c.maxHeight
+            val gap = 16.dp.roundToPx(); val inset0 = inset.roundToPx()
+            val scrim = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(W, H))
+            // The source laid out at its own size and shrunk to the card's
+            // width, the way iOS shows it (a 402pt row at 370pt: x0.92).
+            val bw = b.width.roundToInt().coerceAtLeast(1); val bh = b.height.roundToInt().coerceAtLeast(0)
+            // A smaller source (a chip, a button) lifts out at its own size.
+            val scale = if (bw >= W - 1) ((bw - 2 * inset0).toFloat() / bw).coerceIn(0.5f, 1f) else 1f
+            val ins = if (scale < 1f) inset0 else 0
+            val pv = measurables[1].measure(androidx.compose.ui.unit.Constraints.fixed(bw, bh))
+            val menu = measurables[2].measure(androidx.compose.ui.unit.Constraints(maxWidth = W, maxHeight = H))
+            val vh = (bh * scale).roundToInt()
+            val px = b.left.roundToInt() + ins
+            var top = b.top.roundToInt() + (bh - vh) / 2 // the card's visible top
+            val over = top + vh + gap + menu.height - (H - bottomLimit)
+            if (over > 0) top = (top - over).coerceAtLeast(0)
+            layout(W, H) {
+                scrim.place(0, 0)
+                pv.placeWithLayer(b.left.roundToInt(), top - (bh - vh) / 2) { scaleX = scale * lift; scaleY = scale * lift }
+                val mx = if (menuCentered) b.center.x.roundToInt() - menu.width / 2 else px
+                menu.place(mx.coerceAtMost(W - menu.width - inset0).coerceAtLeast(inset0), top + vh + gap)
+            }
         }
     }
 }

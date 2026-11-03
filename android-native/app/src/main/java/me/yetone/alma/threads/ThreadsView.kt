@@ -223,7 +223,8 @@ fun ThreadsView(app: AppModel) {
                                         val folded = isFolded(g)
                                         card(g.id) {
                                             var menu by remember { mutableStateOf(false) }
-                                            Box {
+                                            val anchor = rememberContextMenuAnchor()
+                                            Box(Modifier.contextMenuAnchor(anchor)) {
                                                 Box(Modifier.pressableRow(onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true }) { setCollapsed(g.id, !folded) }) {
                                                     GroupHeader(
                                                         g.title, if (g.isProject) "folder.fill" else "tray.fill",
@@ -231,12 +232,19 @@ fun ThreadsView(app: AppModel) {
                                                         g.threads.size, folded,
                                                     )
                                                 }
-                                                IosMenu(menu, { menu = false }, buildList {
+                                                IosContextMenu(menu, { menu = false }, buildList {
                                                     if (app.status.isOnline) add(MenuItem("New Chat in ${g.title}", "square.and.pencil") { if (g.isProject) newChat(g.id) else newChat(null, noProject = true) })
                                                     add(MenuItem(if (folded) "Expand" else "Collapse", if (folded) "chevron.down" else "chevron.up") { setCollapsed(g.id, !folded) })
                                                     if (g.isProject && projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
                                                     if (g.isProject && app.status.isOnline) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
-                                                }, offset = androidx.compose.ui.unit.DpOffset(16.dp, 48.dp))
+                                                }, anchor, expand = gutter, previewShape = CircleShape, menuCentered = true) {
+                                                    // The header button lifts out alone, as a capsule the card's width.
+                                                    GroupHeader(
+                                                        g.title, if (g.isProject) "folder.fill" else "tray.fill",
+                                                        if (g.isProject) Theme.accent else Theme.Text.secondary,
+                                                        g.threads.size, folded,
+                                                    )
+                                                }
                                             }
                                         }
                                         if (!folded) cardRows(g.id, g.threads, false, actions)
@@ -374,7 +382,8 @@ private fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, firs
     var menu by remember { mutableStateOf(false) }
     val app = a.app
     val start: Dp = if (inCard) gutter + iconColumn + iconSpacing else gutter
-    Box {
+    val anchor = rememberContextMenuAnchor()
+    Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
             leading = listOf(SwipeAction(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star", Sys.orange) {
                 Haptics.selection(); app.scope.launch { app.toggleFavorite(t) }
@@ -408,13 +417,19 @@ private fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, firs
                 if (!first && !sidebar) ListSeparator(Modifier.padding(start = start, end = gutter).align(Alignment.TopStart))
             }
         }
-        IosMenu(menu, { menu = false }, listOf(
+        IosContextMenu(menu, { menu = false }, listOf(
             MenuItem("Rename", "pencil", enabled = app.status.isOnline) { a.rename(t) },
             MenuItem("Copy Reference", "at") { a.copyReference(t) },
             MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
-            MenuItem.Divider,
             MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },
-        ), offset = androidx.compose.ui.unit.DpOffset(16.dp, 64.dp))
+        ), anchor, previewBackground = if (inCard) Theme.Surface.card else Theme.Surface.background) {
+            // The row itself, drawn again on its own background.
+            Row(Modifier.fillMaxSize().padding(start = start, end = gutter), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id]) }
+                Spacer(Modifier.width(12.dp))
+                DisclosureChevron()
+            }
+        }
     }
 }
 
