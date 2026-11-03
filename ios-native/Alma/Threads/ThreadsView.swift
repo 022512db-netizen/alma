@@ -48,6 +48,8 @@ struct ThreadsView: View {
     /// not something to sync with the Mac's sidebar).
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "threads.collapsedProjects") ?? [])
     /// Groups showing every chat rather than the recent five ("Show all").
+    /// Only for this look at the card: collapsing the project, or leaving
+    /// the list, folds it back to the recent five.
     @State private var revealed: Set<String> = []
     /// Pull-to-refresh, by hand: the system control would sit above the
     /// title, but the list is what is reloading, so the spinner belongs at
@@ -90,6 +92,8 @@ struct ThreadsView: View {
         Haptics.selection()
         withAnimation(Motion.snappy) {
             if on { collapsed.insert(id) } else { collapsed.remove(id) }
+            // Reopened, the card starts again from the recent five.
+            if on { revealed.remove(id) }
         }
         UserDefaults.standard.set(Array(collapsed).sorted(), forKey: "threads.collapsedProjects")
     }
@@ -108,6 +112,12 @@ struct ThreadsView: View {
     /// A new chat in a group's card: its project, or no project at all.
     private func newChat(in g: ThreadGrouping.Group) {
         if g.isProject { newChat(in: g.id) } else { newChat(in: nil, noProject: true) }
+    }
+
+    /// The list went off screen (a chat pushed over it on a phone, the
+    /// agents list in its place): every card folds back to the recent five.
+    private func forgetRevealed() {
+        if !revealed.isEmpty { revealed = [] }
     }
 
     private func toggleRevealed(_ id: String) {
@@ -451,6 +461,10 @@ struct ThreadsView: View {
             openRequestedThread()
         }
         .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
+        .onDisappear { forgetRevealed() }
+        // On a phone an open page covers the list, whether or not the root
+        // of the stack hears about it.
+        .onChange(of: path.isEmpty) { _, empty in if !empty, !usesSplit { forgetRevealed() } }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
