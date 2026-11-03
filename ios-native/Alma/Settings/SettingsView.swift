@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
+    @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
@@ -122,6 +123,14 @@ struct SettingsView: View {
                     Text("Notifications")
                 } footer: {
                     Text(notificationsFooter)
+                }
+                Section {
+                    Picker("Open at Launch", selection: $launchPage) {
+                        Text("Alma").tag(LaunchPage.home)
+                        Text("herdr").tag(LaunchPage.herdr)
+                    }
+                } footer: {
+                    Text("herdr opens on the agent you had open last.")
                 }
                 Section("Appearance") {
                     Picker("Theme", selection: $appearance) {

@@ -303,6 +303,18 @@ struct ThreadsView: View {
         // upright hides it), and its own watch for these isn't running.
         .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inAgents) || Self.folds { openRequestedThread() } }
         .task { if Self.folds { openRequestedThread() } }
+        // Set to open on herdr, a cold launch goes straight to the agent
+        // that was open last, over herdr's list (back leads there).
+        .task {
+            guard !Self.launched else { return }
+            Self.launched = true
+            guard launchPage == .herdr, app.requestedThreadId == nil, path.isEmpty else { return }
+            path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
+        }
+        .onChange(of: path) { _, now in
+            guard let home = now.firstIndex(of: AgentRoute.home) else { return }
+            lastAgentPage = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
+        }
         #if DEBUG && targetEnvironment(simulator)
         // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs).
         .task { if ProcessInfo.processInfo.environment["ALMA_DEV_AGENTS"] != nil { path = [AgentRoute.home] } }
@@ -313,6 +325,11 @@ struct ThreadsView: View {
     /// the list is home, as before. A phone's stack only: an iPad or a Duo
     /// keeps the list beside the page.
     @AppStorage("home.personal") private var personalHome = true
+    @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
+    /// The herdr pane or tab open last, for a launch that opens on herdr.
+    @AppStorage("launch.lastAgentPage") private var lastAgentPage = ""
+    /// The launch page is opened once a run, not each time the list returns.
+    private static var launched = false
     private var personalHomeShown: Bool { personalHome && !usesSplit }
     /// Two columns (an iPad, a Duo): the list stays home and the personal
     /// conversation is its first row, so it is never out of reach.
@@ -1153,4 +1170,11 @@ private struct WindowBottomInset: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.report?(value) }
         }
     }
+}
+
+/// Where the app opens: Alma's home, or herdr for those who come to drive
+/// their agents.
+enum LaunchPage: String {
+    case home, herdr
+    static let key = "launch.page"
 }
