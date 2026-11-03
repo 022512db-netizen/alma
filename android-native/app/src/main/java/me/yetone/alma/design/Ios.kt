@@ -660,6 +660,8 @@ fun IosMenu(
     offset: DpOffset = DpOffset(0.dp, 0.dp),
     alignment: Alignment = Alignment.TopStart,
     width: Dp = 250.dp,
+    /** The glyphs' colour: the accent unless the menu wears `.tint(...)`. */
+    tint: Color? = null,
 ) {
     if (!expanded) return
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -693,11 +695,13 @@ fun IosMenu(
                 transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, if (upward) 1f else 0f) else TransformOrigin(0f, if (upward) 1f else 0f)),
             exit = fadeOut(tween(100)),
         ) {
-            MenuPanel(ordered, width, onDismiss)
+            CompositionLocalProvider(LocalMenuTint provides tint) { MenuPanel(ordered, width, onDismiss) }
         }
         }
     }
 }
+
+private val LocalMenuTint = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 
 /** The menu's glass panel: rows, dividers, headers and in-place submenus. */
 @Composable
@@ -874,7 +878,7 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading
     // Measured on iOS 26 (composer "+"): 42pt rows, the symbol centred 35pt
     // in from the panel's edge in the app's tint, the title at 60pt.
     // iOS 26 keeps the tint on a destructive item's glyph: only its title turns red.
-    val iconColor = if (item.enabled && !item.checked && (color == Sys.label || item.destructive)) Theme.accent else color
+    val iconColor = if (item.enabled && !item.checked && (color == Sys.label || item.destructive)) (LocalMenuTint.current ?: Theme.accent) else color
     Row(
         Modifier.fillMaxWidth().heightIn(min = 42.dp)
             .pressableRow(item.enabled) { onClick() }

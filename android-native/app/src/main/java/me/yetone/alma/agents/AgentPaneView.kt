@@ -240,7 +240,7 @@ fun AgentPaneView(paneID: String) {
                                         })
                                     }
                                     add(MenuItem.Divider)
-                                    add(MenuItem("Control Computer", "display") {
+                                    add(MenuItem("Control Computer", "display.menu") {
                                         Haptics.selection()
                                         desktop = ScreenLiveModel(app)
                                     })
@@ -250,7 +250,10 @@ fun AgentPaneView(paneID: String) {
                                     })
                                 },
                                 alignment = Alignment.TopEnd,
-                                offset = DpOffset(0.dp, 48.dp),
+                                // Grown out of the button, over it, as iOS does;
+                                // every glyph in the text colour (`.tint(Text.primary)`).
+                                offset = DpOffset(0.dp, 0.dp),
+                                tint = Sys.label,
                             )
                         }
                     }

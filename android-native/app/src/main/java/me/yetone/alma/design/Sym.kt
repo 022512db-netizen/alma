@@ -130,6 +130,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "at" -> SymIcons.AtSign
     "display.2" -> SymIcons.Monitors
     "display" -> SymIcons.Display
+    // Menus render SF symbols monochrome: no hierarchical screen fill.
+    "display.menu" -> SymIcons.DisplayOutline
     "desktopcomputer" -> SymIcons.Monitor
     "mac" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill
