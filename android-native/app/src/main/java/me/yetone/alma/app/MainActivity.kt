@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
         DevFlags.load(intent)
         PushCenter.attach(this)
         ReplyKeepAlive.watch(app, this)
+        AgentsOngoing.watch(app, this)
         OrientationLock.attach(this)
         handle(intent)
         (DevFlags.env("ALMA_DEV_THREAD") ?: DevFlags.env("ALMA_DEV_OPEN_THREAD") ?: DevFlags.env("ALMA_DEV_NOTIFY_THREAD"))?.let { id ->
