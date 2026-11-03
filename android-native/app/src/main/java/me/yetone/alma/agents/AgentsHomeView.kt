@@ -1028,8 +1028,10 @@ private val HomeMargin: androidx.compose.ui.unit.Dp
 /** Above and below the header of chips and cards: chips centre 60pt
  *  under the title, 52pt from the cards' bottom to the next header
  *  (measured on the latest iOS). */
-private val HomeHeaderTop = 8.dp
-private val HomeHeaderBottom = 24.dp
+// Measured against iOS 26 shots: "Needs You" sits 7pt under the list's top
+// inset and its cards end 25pt above the first section's header.
+private val HomeHeaderTop = 7.dp
+private val HomeHeaderBottom = 25.dp
 
 /** A `.grouped` Section with `.listSectionSeparator(.hidden)`: a footnote
  *  header and rows straight on the page, no card (deb79d54). */
