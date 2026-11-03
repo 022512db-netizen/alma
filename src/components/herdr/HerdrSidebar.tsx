@@ -896,7 +896,12 @@ const STATUS_DOT: Record<string, string> = { blocked: 'bg-orange-500', done: 'bg
 function StatusDot({ status }: { status: string }) {
     return (
         <span className="relative flex size-[7px] shrink-0">
-            {status === 'blocked' && <span className={cn('absolute inset-0 animate-ping rounded-full opacity-40 motion-reduce:hidden', STATUS_DOT[status])} />}
+            {/* A few pulses when the agent starts waiting, then a still dot: an agent can sit on
+                "needs input" for hours, and an endless ping redraws the window at the display rate
+                the whole time (src/index.css .herdr-blocked-ping). */}
+            {status === 'blocked' && (
+                <span className={cn('herdr-blocked-ping absolute inset-0 rounded-full opacity-40 motion-reduce:hidden', STATUS_DOT[status])} />
+            )}
             <span className={cn('relative size-[7px] rounded-full', STATUS_DOT[status])} />
         </span>
     );

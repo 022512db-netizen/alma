@@ -1071,17 +1071,52 @@
     display: inline-block;
 }
 
+/* A continuous linear sweep. It used to step (steps(48), then a 25 fps JS
+   clock writing --shimmer-x): with a band half the label wide every step was
+   a visible jump, so the text stuttered. Every label runs on one shared phase
+   instead — src/lib/ambientMotion.ts pins each sweep's start time to the
+   document timeline, so labels that appear at different moments still sweep
+   together. */
 .shimmer-text.shimmer-text-active {
-    animation: shimmerTextSweep 2s steps(48, end) infinite;
+    animation: shimmerTextSweep 2s linear infinite;
 }
 
-/* While Alma's shared animation clock runs (an orb or working spinner is on
-   screen), the clock writes --shimmer-x on every active label on its own ticks
-   instead, so shimmer, orbs and spinner all land on the same frames rather
-   than each forcing frames of its own (src/lib/animationClock.ts). */
-.alma-animation-clock .shimmer-text.shimmer-text-active {
+@media (prefers-reduced-motion: reduce) {
+    .shimmer-text.shimmer-text-active {
+        animation: none;
+    }
+}
+
+/* While the window is in the background (visible but not focused), looping
+   "busy" decorations stop: each of their frames recomposites the whole window
+   at the display's refresh rate (144×/s on a 144 Hz 5K panel) for as long as
+   Alma sits behind another app. The shimmer drops back to its plain label and
+   re-syncs when focus returns; the rest hold their frame. The orbs and sidebar
+   spinners keep moving, slower, on the shared clock. Set by
+   src/lib/ambientMotion.ts. */
+.alma-window-inactive .shimmer-text.shimmer-text-active {
     animation: none;
-    background-position: var(--shimmer-x, -100%) 0;
+}
+
+.alma-window-inactive .working-dot-grid > span,
+.alma-window-inactive .alma-busy,
+.alma-window-inactive .activity-avatar-alive,
+.alma-window-inactive .thread-title-thinking {
+    animation-play-state: paused;
+}
+
+/* herdr "needs input" dot: Tailwind's ping, but a few pulses rather than
+   forever (it ends scaled out and transparent, leaving the solid dot). */
+@keyframes herdr-blocked-ping {
+    75%,
+    100% {
+        transform: scale(2);
+        opacity: 0;
+    }
+}
+
+.herdr-blocked-ping {
+    animation: herdr-blocked-ping 1s cubic-bezier(0, 0, 0.2, 1) 4 forwards;
 }
 
 /* Subtle loading indicator for ThreadTitle when shimmer is disabled.
