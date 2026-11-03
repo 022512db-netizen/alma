@@ -105,6 +105,91 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(p.options.map(\.label), ["Yes", "Yes, allow all edits", "No"])
     }
 
+    // The transcript's words over the screen's.
+
+    private func call(_ json: String) throws -> HerdrToolCall {
+        try XCTUnwrap(JSONValue.parse(json).flatMap(HerdrToolCall.init))
+    }
+
+    func testQuestionTakesTheTranscriptsWords() throws {
+        // A preview beside the choices runs into every row.
+        let screen = """
+         ←  ☐ Home screen  ☐ Dark mode  ✔ Submit  →
+
+        In the mockup the iOS home screen is one continuous    Run `git add :/android
+        conversation with Alma. How should the real app work?  counts.
+
+        ❯ 1. Personal thread on top (Recommended)   ┌────────────────
+          2. Restyle only                           │ In the mockup
+          3. Fully replace                     s/AgentComposerField.kt
+          4. Type something.                   Run `git
+          5. Chat about this
+        """
+        let ask = try call("""
+        {"id":"t1","name":"AskUserQuestion","done":false,"input":{"questions":[
+          {"question":"Today the app opens on a list of threads. How should the real app work?","header":"Home screen",
+           "options":[{"label":"Personal thread on top (Recommended)","description":"Pin it above the list"},
+                      {"label":"Restyle only","description":"Keep the list"},
+                      {"label":"Fully replace","description":"One conversation"}]},
+          {"question":"Dark mode?","header":"Dark mode","options":[{"label":"Follow the system"},{"label":"Always dark"}]}]}}
+        """)
+        let raw = try XCTUnwrap(PendingPrompt.parse(screen))
+        let p = raw.aligned(with: [ask])
+        XCTAssertEqual(p.question, "Today the app opens on a list of threads. How should the real app work?")
+        XCTAssertEqual(p.header, "Home screen")
+        XCTAssertEqual(p.options.map(\.label), ["Personal thread on top (Recommended)", "Restyle only", "Fully replace", "Type something.", "Chat about this"])
+        XCTAssertEqual(p.options.map(\.detail), ["Pin it above the list", "Keep the list", "One conversation", nil, nil])
+        XCTAssertNil(p.context)
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertTrue(p.isFreeText(3))
+        // The preview changes as the cursor moves; the question stays the same one.
+        let moved = screen.replacingOccurrences(of: "❯ 1.", with: "  1.").replacingOccurrences(of: "  2. Restyle only   ", with: "❯ 2. Restyle only   ")
+            .replacingOccurrences(of: "s/AgentComposerField.kt", with: "  something else here")
+        let q = try XCTUnwrap(PendingPrompt.parse(moved)).aligned(with: [ask])
+        XCTAssertEqual(q.cursor, 1)
+        XCTAssertTrue(q.isSameQuestion(as: p))
+    }
+
+    func testTheNextQuestionMatchesItsChoices() throws {
+        let screen = "Dark mode?\n❯ 1. Follow the system      x\n  2. Always dark     y\n  3. Type something."
+        let ask = try call("""
+        {"id":"t1","name":"AskUserQuestion","input":{"questions":[
+          {"question":"Home?","header":"Home","options":[{"label":"A"},{"label":"B"}]},
+          {"question":"Dark mode?","header":"Dark mode","options":[{"label":"Follow the system"},{"label":"Always dark"}]}]}}
+        """)
+        let p = try XCTUnwrap(PendingPrompt.parse(screen)).aligned(with: [ask])
+        XCTAssertEqual(p.header, "Dark mode")
+        XCTAssertEqual(p.options.map(\.label), ["Follow the system", "Always dark", "Type something."])
+    }
+
+    func testUnrelatedCallLeavesTheScreen() throws {
+        let ask = try call(#"{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Q","options":[{"label":"Red"},{"label":"Green"}]}]}}"#)
+        let raw = try XCTUnwrap(PendingPrompt.parse(permission))
+        XCTAssertEqual(raw.aligned(with: [ask]), raw)
+    }
+
+    func testPermissionTakesTheWholeCommand() throws {
+        let screen = """
+        ──────────────────────────────────────────
+         Bash command
+         Clone it
+        ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+         │ cd ~/magpie-wt/ && git clone -q https://gi   │ 170 -  var
+         │ plugins-rr && git log      │ 171 +
+        ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+         Do you want to proceed?
+         ❯ 1. Yes
+           2. No
+        """
+        let bash = try call(#"{"id":"t2","name":"Bash","input":{"command":"cd ~/magpie-wt/ && git clone -q https://github.com/a/plugins plugins-rr && git log --oneline -1","description":"Clone plugins repo"}}"#)
+        let other = try call(#"{"id":"t3","name":"Bash","input":{"command":"ls -la"}}"#)
+        let p = try XCTUnwrap(PendingPrompt.parse(screen)).aligned(with: [bash, other])
+        XCTAssertEqual(p.context?.command, "cd ~/magpie-wt/ && git clone -q https://github.com/a/plugins plugins-rr && git log --oneline -1")
+        XCTAssertEqual(p.context?.detail, ["Clone plugins repo"])
+        XCTAssertEqual(p.context?.title, "Bash command")
+    }
+
     func testNoPrompt() {
         XCTAssertNil(PendingPrompt.parse("$ ls\nREADME.md\n1. only one item"))
     }

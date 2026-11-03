@@ -451,7 +451,7 @@ private struct AgentChatView: View {
                     }
                     .transition(.floatUp)
                 } else if pane.agentStatus == .blocked && answered == nil {
-                    AgentPromptBanner(agents: agents, pane: pane, notSent: notSent) { prompt in
+                    AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, notSent: notSent) { prompt in
                         notSent = nil
                         withAnimation(Motion.snappy) { answered = prompt }
                     } onNotSent: { reason in
@@ -625,6 +625,12 @@ private struct AgentChatView: View {
         if let n = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS"].flatMap(Int.init) { return HerdrChatItem.devSubagents(n) }
         #endif
         return model.items.filter(\.isRunningSubagent)
+    }
+
+    /// The latest turn's tool calls with no result yet: a question waiting
+    /// for its answer, a command for its permission.
+    private var pendingCalls: [HerdrToolCall] {
+        model.items.suffix(40).compactMap { item in item.tool.flatMap { $0.done ? nil : $0 } }
     }
 
     /// The bar shows while herdr says working, or while the screen shows a
@@ -1044,7 +1050,11 @@ extension AnyTransition {
 private struct AgentPromptBanner: View {
     let agents: AgentsModel
     let pane: HerdrPane
-    @State private var prompt: PendingPrompt?
+    /// The agent's tool calls still waiting, from its transcript: what the
+    /// question says, word for word (`PendingPrompt.aligned`).
+    var pending: [HerdrToolCall] = []
+    /// The question as read off the screen.
+    @State private var parsed: PendingPrompt?
     @State private var screen = ""
     @State private var showScreen = false
     /// The choice just sent, ticked until the agent moves on.
@@ -1065,14 +1075,25 @@ private struct AgentPromptBanner: View {
     /// "Chat about this" was chosen: the composer takes over.
     var onChat: () -> Void = {}
 
+    /// The question as shown and answered: the screen's, in the transcript's words.
+    private var prompt: PendingPrompt? { parsed?.aligned(with: pending) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 AgentStatusDot(status: .blocked)
-                Text(prompt?.question ?? "Waiting for you")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(3)
-                    .contentTransition(.interpolate)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let header = prompt?.header, !header.isEmpty {
+                        Text(header)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                    }
+                    Text(prompt?.question ?? "Waiting for you")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(3)
+                        .contentTransition(.interpolate)
+                }
                 Spacer(minLength: 0)
                 Button { showScreen = true } label: {
                     Image(systemName: "rectangle.and.text.magnifyingglass")
@@ -1115,7 +1136,16 @@ private struct AgentPromptBanner: View {
                                     .onSubmit { type(draft, at: index, in: prompt) }
                                     .foregroundStyle(Theme.Text.primary)
                             } else {
-                                Text(option.label).multilineTextAlignment(.leading).foregroundStyle(Theme.Text.primary)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(option.label).foregroundStyle(Theme.Text.primary)
+                                    if let detail = option.detail {
+                                        Text(detail)
+                                            .font(.caption)
+                                            .foregroundStyle(Theme.Text.secondary)
+                                            .lineLimit(4)
+                                    }
+                                }
+                                .multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
                             if chosen == option.number {
@@ -1238,16 +1268,17 @@ private struct AgentPromptBanner: View {
             return nil
         }
         screen = text
-        let now = PendingPrompt.parse(ANSIText.strip(text))
+        let read = PendingPrompt.parse(ANSIText.strip(text))
+        let now = read?.aligned(with: pending)
         guard let now, now.isSameQuestion(as: seen) else {
             withAnimation(Motion.snappy) {
-                prompt = now
+                parsed = read
                 chosen = nil
             }
             Haptics.notify(.warning)
             return nil
         }
-        if now != prompt { withAnimation(Motion.snappy) { prompt = now } }
+        if read != parsed { withAnimation(Motion.snappy) { parsed = read } }
         return now
     }
 
@@ -1306,7 +1337,7 @@ private struct AgentPromptBanner: View {
     private func reread() async {
         guard let text = try? await agents.screen(pane, ansi: true) else { return }
         screen = text
-        withAnimation(Motion.snappy) { prompt = PendingPrompt.parse(ANSIText.strip(text)) }
+        withAnimation(Motion.snappy) { parsed = PendingPrompt.parse(ANSIText.strip(text)) }
     }
 }
 

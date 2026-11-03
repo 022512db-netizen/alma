@@ -230,6 +230,9 @@ struct PendingPrompt: Equatable, Sendable {
         var selected: Bool
         /// Ticked or not in a multiple-choice question (`[✔]` / `[ ]`); nil for a plain choice.
         var checked: Bool? = nil
+        /// What the choice means, from the agent's transcript (an
+        /// AskUserQuestion option's `description`).
+        var detail: String? = nil
         var id: String { number }
     }
 
@@ -248,6 +251,8 @@ struct PendingPrompt: Equatable, Sendable {
     var question: String?
     var options: [Option]
     var context: Context?
+    /// The short tag over the question (an AskUserQuestion's `header`).
+    var header: String?
     /// A multiple-choice question's closing row (`Submit`, or `Next` before
     /// another question): its label, and its row, after the options it follows.
     var submit: (label: String, row: Int)?
@@ -255,7 +260,7 @@ struct PendingPrompt: Equatable, Sendable {
     var cursor: Int?
 
     static func == (a: Self, b: Self) -> Bool {
-        a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context
+        a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -281,6 +286,73 @@ struct PendingPrompt: Equatable, Sendable {
         let option = options[i]
         if option.label.hasPrefix("Type something") { return true }
         return submit != nil && option.checked != nil && i == options.lastIndex { $0.checked != nil }
+    }
+
+    /// The prompt in the agent's own words. The screen is drawn for a
+    /// terminal, and a panel beside the choices (a question's preview, a
+    /// diff) runs into the rows read off it, so labels and the panel above
+    /// come out garbled. The tool call waiting for the answer, in the
+    /// transcript, holds the question, its choices and what they mean word
+    /// for word. The screen still says which question is up, where the
+    /// cursor is and what is ticked.
+    func aligned(with calls: [HerdrToolCall]) -> PendingPrompt {
+        var out = self
+        for call in calls.reversed() where call.name == "AskUserQuestion" {
+            guard let questions = call.input["questions"]?.array else { continue }
+            // Of a few questions, the one whose choices are on screen.
+            var best: (score: Int, question: JSONValue)?
+            for q in questions {
+                let labels = (q["options"]?.array ?? []).map { $0["label"]?.string ?? "" }
+                guard !labels.isEmpty, labels.count <= options.count else { continue }
+                let score = zip(labels, options).filter { Self.sameStart($0, $1.label) }.count
+                if score >= max(1, (labels.count + 1) / 2), score > (best?.score ?? 0) { best = (score, q) }
+            }
+            guard let best else { continue }
+            let choices = best.question["options"]?.array ?? []
+            for (i, choice) in choices.enumerated() {
+                if let label = choice["label"]?.string { out.options[i].label = label }
+                out.options[i].detail = choice["description"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+            }
+            // Claude Code's own rows after them ("Type something", "Chat
+            // about this"): the column the panel beside them starts at goes.
+            for i in choices.count..<options.count { out.options[i].label = Self.ownColumn(options[i].label) }
+            if let question = best.question["question"]?.string { out.question = question }
+            out.header = best.question["header"]?.string
+            // What the screen showed above it was the panel, not a command.
+            out.context = nil
+            return out
+        }
+        // A command waiting for permission: the call has it whole.
+        if var context, let seen = context.command.map(Self.squeezed), !seen.isEmpty {
+            for call in calls.reversed() where call.name == "Bash" {
+                guard let command = call.string("command") else { continue }
+                let whole = Self.squeezed(command)
+                let n = min(24, seen.count, whole.count)
+                guard n >= 4, seen.prefix(n) == whole.prefix(n) else { continue }
+                context.command = command
+                if let description = call.string("description"), !description.isEmpty { context.detail = [description] }
+                out.context = context
+                break
+            }
+        }
+        return out
+    }
+
+    private static func squeezed(_ s: String) -> String {
+        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Whether a label read off the screen starts as the transcript's does.
+    private static func sameStart(_ word: String, _ seen: String) -> Bool {
+        let a = squeezed(word), b = squeezed(seen)
+        let n = min(12, a.count, b.count)
+        return n > 0 && a.prefix(n) == b.prefix(n)
+    }
+
+    /// A row's text before a wide gap, past which the panel beside it starts.
+    private static func ownColumn(_ label: String) -> String {
+        guard let gap = label.range(of: "   ") else { return label }
+        return label[..<gap.lowerBound].trimmingCharacters(in: .whitespaces)
     }
 
     private static let frame = CharacterSet(charactersIn: "│┃║ ").union(.whitespaces)
