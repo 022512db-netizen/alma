@@ -1046,32 +1046,66 @@ private struct ListSearch: ViewModifier {
     @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $query)
-                    .focused($focused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+        content
+            // A floating or split iPad keyboard (and many third-party ones)
+            // has no hide key, so the field needs ways to let go of its own:
+            // scrolling the list, the search key, Esc, and the button below.
+            .scrollDismissesKeyboard(.immediately)
+            // Picking a chat from the results lets go of the field too.
+            .simultaneousGesture(TapGesture().onEnded { if focused { focused = false } })
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack(spacing: 10) {
+                    field
+                    if focused {
+                        Button {
+                            focused = false
+                        } label: {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .floatingChrome(Circle())
+                        .accessibilityLabel("Hide Keyboard")
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear Search")
                 }
+                .animation(Motion.snappy, value: focused)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
             }
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .contentShape(Capsule())
-            .onTapGesture { focused = true }
-            .floatingChrome(Capsule(), interactive: false)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
+    }
+
+    private var field: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search", text: $query)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit { focused = false }
+                .onKeyPress(.escape) {
+                    focused = false
+                    return .handled
+                }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear Search")
+            }
         }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+        .floatingChrome(Capsule(), interactive: false)
     }
 }
