@@ -284,7 +284,7 @@ struct ThreadsView: View {
                 DuoHome(list: duoList, detail: detailColumn,
                         open: inAgents ? path.count > 1 : !path.isEmpty,
                         deep: path.count > (inAgents ? 2 : 1),
-                        onPop: duoBack, onState: { duo = $0 })
+                        onPop: closePage, onState: { duo = $0 })
                     .ignoresSafeArea()
             } else if split {
                 NavigationSplitView(columnVisibility: columnsShown) {
@@ -432,7 +432,12 @@ struct ThreadsView: View {
         }
     }
 
-    private func duoBack() { path = inAgents ? [AgentRoute.home] : [] }
+    private func closePage() { path = inAgents ? [AgentRoute.home] : [] }
+
+    private func duoBack() {
+        guard let controller = DuoHomeController.current else { return closePage() }
+        controller.closePage { closePage() }
+    }
 
     /// On a Duo the page's way back to the list, or the sidebar button.
     @ToolbarContentBuilder

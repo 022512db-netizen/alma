@@ -164,6 +164,20 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         else if next, !wide { split.show(.secondary) }
     }
 
+    /// The page's back button, folded: slide back to the list first and
+    /// only then let the page go, so it doesn't empty into "No chat open"
+    /// on its way out.
+    func closePage(then done: @escaping () -> Void) {
+        guard isViewLoaded, !folded, split.isCollapsed, open else { done(); return }
+        open = false
+        split.show(.primary)
+        if let transition = primary.transitionCoordinator ?? secondary.transitionCoordinator {
+            transition.animate(alongsideTransition: nil) { _ in done() }
+        } else {
+            done()
+        }
+    }
+
     func toggleSidebar() {
         if split.displayMode == .secondaryOnly { split.show(.primary) } else { split.hide(.primary) }
     }

@@ -1885,6 +1885,11 @@ struct RailProbe: UIViewRepresentable {
             let right = convert(bounds, to: window).maxX
             let value = insets.right > 40 && insets.left < 1
                 && right >= window.bounds.width - insets.right - 1
+            // Mid-slide (a page pushed over this one, or popped off it) the
+            // edge stops short of the rail for a moment: that is not the
+            // rail going away. Reporting it swapped the rail's buttons for
+            // the floating ones and back, a glass blob over the page.
+            if awaitingTransition, !value { return }
             DispatchQueue.main.async { [report] in report(value) }
         }
 
