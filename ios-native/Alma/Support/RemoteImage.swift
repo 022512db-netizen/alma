@@ -31,7 +31,11 @@ final class ImageCache {
 struct RemoteImage: View {
     let url: String
     var maxHeight: CGFloat = 260
-    @Environment(AppModel.self) private var app
+    /// Optional: a context menu's preview is drawn in its own host, which
+    /// doesn't carry the app's environment. Reading it as required crashed
+    /// the app on a long press of a message with an image in it; there the
+    /// image comes from the cache, already loaded on screen.
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     @State private var image: UIImage?
     @State private var failed = false
@@ -61,7 +65,7 @@ struct RemoteImage: View {
             }
         }
         .task(id: url) {
-            image = await ImageCache.shared.image(for: url, api: app.api)
+            image = await ImageCache.shared.image(for: url, api: app?.api)
             failed = image == nil
         }
     }
