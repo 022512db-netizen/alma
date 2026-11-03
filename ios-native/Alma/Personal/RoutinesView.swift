@@ -274,25 +274,49 @@ enum RoutineSchedule {
     }
 
     private static func cron(_ s: String) -> String? {
-        let f = s.split(separator: " ").map(String.init)
-        guard f.count == 5, let m = Int(f[0]) else { return nil }
-        let (hour, dom, month, dow) = (f[1], f[2], f[3], f[4])
-        if hour == "*" {
-            return m == 0 ? "Hourly" : String(format: "Hourly at :%02d", m)
+        guard let c = CronExpr(s) else { return nil }
+        let time: String
+        if c.minutes.count == 1, c.hours.count == 1 {
+            time = String(format: "%02d:%02d", c.hours[0], c.minutes[0])
+        } else if c.minutes.count == 1, c.hours.count == 24 {
+            time = c.minutes[0] == 0 ? "hourly" : String(format: "hourly at :%02d", c.minutes[0])
+        } else if c.minutes.count == 1, c.hours.count <= 4 {
+            time = c.hours.map { String(format: "%02d:%02d", $0, c.minutes[0]) }.joined(separator: ", ")
+        } else if let step = CronExpr.step(c.minutes, mod: 60) ?? (c.minutes.count == 1 ? 60 : nil),
+                  let hourStep = CronExpr.step(c.hours, mod: 24) ?? (c.hours.count == 1 ? 1 : nil),
+                  step == 60 ? true : hourStep == 1 {
+            // A steady beat: every N minutes (or N hours), maybe inside a window.
+            let every = step == 60 ? (hourStep == 1 ? "hourly" : "every \(hourStep) hours")
+                : step == 1 ? "every minute" : "every \(step) min"
+            // A window that is really the whole day is no window.
+            if c.hours.count == 24 || (step == 60 && c.hours.first! < hourStep && c.hours.last! >= 24 - hourStep) { time = every }
+            else {
+                let from = String(format: "%02d:%02d", c.hours.first!, c.minutes.first!)
+                let to = String(format: "%02d:%02d", c.hours.last!, c.minutes.last!)
+                time = every + " from \(from) to \(to)"
+            }
+        } else {
+            return nil
         }
-        if hour.hasPrefix("*/"), let n = Int(hour.dropFirst(2)) { return "Every \(n) hours" }
-        guard let h = Int(hour), month == "*" else { return nil }
-        let time = String(format: "%02d:%02d", h, m)
-        if dom == "*" && dow == "*" { return "Daily " + time }
-        if dom == "*" {
-            if dow == "1-5" { return "Weekdays " + time }
-            if dow == "0,6" || dow == "6,0" { return "Weekends " + time }
-            let days = dow.split(separator: ",").compactMap { Int($0) }.map { weekdays[$0 % 7] }
-            guard !days.isEmpty else { return nil }
-            return days.joined(separator: ", ") + " " + time
+        let days: String?
+        if c.monthsRestricted { return nil }
+        if c.domRestricted {
+            guard !c.dowRestricted, c.days.count == 1 else { return nil }
+            days = "Monthly on the \(ordinal(c.days[0]))"
+        } else if !c.dowRestricted {
+            days = nil
+        } else if c.weekdays == [1, 2, 3, 4, 5] {
+            days = "Weekdays"
+        } else if c.weekdays == [0, 6] {
+            days = "Weekends"
+        } else {
+            days = c.weekdays.map { weekdays[$0] }.joined(separator: ", ")
         }
-        if dow == "*", let d = Int(dom) { return "Monthly, \(ordinal(d)) " + time }
-        return nil
+        guard let days else {
+            // "Daily 07:30", "Every 10 min from 09:00 to 19:50"
+            return c.minutes.count == 1 && c.hours.count <= 4 ? "Daily " + time : time.prefix(1).uppercased() + time.dropFirst()
+        }
+        return days + (c.minutes.count == 1 && c.hours.count <= 4 ? " " : ", ") + time
     }
 
     private static func ordinal(_ n: Int) -> String {
@@ -421,5 +445,77 @@ struct RoutineDetailView: View {
                 Task { await model.delete(routine, api: app.api); dismiss() }
             }
         }
+    }
+}
+
+/// A five-field cron expression, read into the values each field allows.
+struct CronExpr {
+    let minutes: [Int], hours: [Int], days: [Int], months: [Int], weekdays: [Int]
+    let domRestricted: Bool, dowRestricted: Bool, monthsRestricted: Bool
+
+    init?(_ s: String) {
+        let f = s.split(separator: " ").map(String.init)
+        guard f.count == 5,
+              let mi = Self.field(f[0], 0, 59), let h = Self.field(f[1], 0, 23),
+              let d = Self.field(f[2], 1, 31), let mo = Self.field(f[3], 1, 12),
+              let w = Self.field(f[4], 0, 7) else { return nil }
+        minutes = mi; hours = h; days = d; months = mo
+        weekdays = Array(Set(w.map { $0 % 7 })).sorted()
+        domRestricted = f[2] != "*" && f[2] != "?"
+        dowRestricted = f[4] != "*" && f[4] != "?"
+        monthsRestricted = f[3] != "*"
+    }
+
+    /// "*", "5", "1-5", "*/10", "9-19/2", "1,3,5".
+    private static func field(_ s: String, _ lo: Int, _ hi: Int) -> [Int]? {
+        var out = Set<Int>()
+        for part in s.split(separator: ",") {
+            let bits = part.split(separator: "/", maxSplits: 1)
+            let step = bits.count == 2 ? Int(bits[1]) : 1
+            guard let step, step > 0 else { return nil }
+            var a = lo, b = hi
+            let range = bits[0]
+            if range == "*" || range == "?" {
+            } else if let dash = range.firstIndex(of: "-") {
+                guard let x = Int(range[..<dash]), let y = Int(range[range.index(after: dash)...]) else { return nil }
+                a = x; b = y
+            } else {
+                guard let x = Int(range) else { return nil }
+                a = x; b = bits.count == 2 ? hi : x
+            }
+            guard a >= lo, b <= hi, a <= b else { return nil }
+            out.formUnion(stride(from: a, through: b, by: step))
+        }
+        return out.isEmpty ? nil : out.sorted()
+    }
+
+    /// The gap when values tick evenly through the whole range (0,10,…,50 → 10).
+    static func step(_ v: [Int], mod: Int) -> Int? {
+        guard v.count >= 2 else { return nil }
+        let g = v[1] - v[0]
+        for i in 1..<v.count where v[i] - v[i - 1] != g { return nil }
+        return g
+    }
+
+    func matches(day d: Date, _ cal: Calendar) -> Bool {
+        let c = cal.dateComponents([.day, .month, .weekday], from: d)
+        guard months.contains(c.month!) else { return false }
+        let domOK = days.contains(c.day!), dowOK = weekdays.contains(c.weekday! - 1)
+        // Cron: when both day fields are set, either one is enough.
+        if domRestricted && dowRestricted { return domOK || dowOK }
+        return domOK && dowOK
+    }
+
+    func next(after now: Date, _ cal: Calendar = .current) -> Date? {
+        let start = cal.startOfDay(for: now)
+        for i in 0..<400 {
+            guard let day = cal.date(byAdding: .day, value: i, to: start), matches(day: day, cal) else { continue }
+            for h in hours {
+                for m in minutes {
+                    if let t = cal.date(bySettingHour: h, minute: m, second: 0, of: day), t > now { return t }
+                }
+            }
+        }
+        return nil
     }
 }

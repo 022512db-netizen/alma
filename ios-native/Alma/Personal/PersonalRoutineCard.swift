@@ -159,25 +159,7 @@ extension RoutineSchedule {
             guard secs > 0 else { return nil }
             return now.addingTimeInterval(secs).formatted(.relative(presentation: .named))
         case .cron:
-            let f = r.schedule.split(separator: " ").map(String.init)
-            guard f.count == 5, let m = Int(f[0]), let h = Int(f[1]), f[2] == "*", f[3] == "*" else { return nil }
-            let days: Set<Int>? = {
-                let dow = f[4]
-                if dow == "*" { return nil }
-                if let dash = dow.firstIndex(of: "-"), let a = Int(dow[..<dash]), let b = Int(dow[dow.index(after: dash)...]), a <= b {
-                    return Set((a...b).map { $0 % 7 })
-                }
-                let list = dow.split(separator: ",").compactMap { Int($0) }.map { $0 % 7 }
-                return list.isEmpty ? [] : Set(list)
-            }()
-            if days?.isEmpty == true { return nil }
-            for d in 0..<8 {
-                guard let day = cal.date(byAdding: .day, value: d, to: now),
-                      let t = cal.date(bySettingHour: h, minute: m, second: 0, of: day), t > now else { continue }
-                if let days, !days.contains(cal.component(.weekday, from: t) - 1) { continue }
-                at = t
-                break
-            }
+            at = CronExpr(r.schedule)?.next(after: now, cal)
         }
         guard let at else { return nil }
         let time = at.formatted(date: .omitted, time: .shortened)
