@@ -249,7 +249,9 @@ struct ThreadsView: View {
     @ViewBuilder
     private func page(_ id: String) -> some View {
         if id == PersonalRoute.threads {
-            threadList
+            // Out of the search button, not in from the edge: the list is
+            // something home holds, and closing it puts it back there.
+            threadList.zoomedIn(from: PersonalRoute.threads, in: personalHomeShown ? searchZoom : nil)
         } else if id == PersonalRoute.home {
             PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton)
         } else if id == PersonalRoute.memory {
@@ -339,6 +341,7 @@ struct ThreadsView: View {
     /// the list is home, as before. A phone's stack only: an iPad or a Duo
     /// keeps the list beside the page.
     @AppStorage("home.personal") private var personalHome = true
+    @Namespace private var searchZoom
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
     /// The herdr pane or tab open last, for a launch that opens on herdr.
     @AppStorage("launch.lastAgentPage") private var lastAgentPage = ""
@@ -352,7 +355,7 @@ struct ThreadsView: View {
     @ViewBuilder
     private var rootPage: some View {
         if personalHomeShown {
-            PersonalHomeView(onSearch: { path.append(PersonalRoute.threads) },
+            PersonalHomeView(onSearch: { path.append(PersonalRoute.threads) }, searchZoom: searchZoom,
                              onMemory: { path.append(PersonalRoute.memory) })
                 // The list's own watch isn't running under home: a tapped
                 // notification (cold launch too) still lands on its chat.

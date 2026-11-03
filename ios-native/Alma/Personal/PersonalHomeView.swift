@@ -56,6 +56,8 @@ struct PersonalHomeView: View {
     @Environment(AppModel.self) private var app
     /// nil beside the list (an iPad, a Duo): the list is already on show.
     var onSearch: (() -> Void)?
+    /// Where the chat list grows from when search opens it, and shrinks back to.
+    var searchZoom: Namespace.ID?
     var onMemory: () -> Void
     /// Beside the list, the column's own button (show or hide the list, or
     /// back to it on a folded Duo) in search's place: the page has no
@@ -234,6 +236,7 @@ struct PersonalHomeView: View {
             HStack(spacing: 8) {
                 if let onSearch {
                     GlassCircleButton(symbol: "magnifyingglass", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: onSearch)
+                        .zoomSource(PersonalRoute.threads, in: searchZoom)
                 } else if let columnButton, !rail {
                     // On the rail the bar's own back button does this.
                     GlassCircleButton(symbol: columnButton.symbol, label: columnButton.label, action: columnButton.action)
@@ -308,5 +311,27 @@ private struct PersonalHeaderBar<H: View>: ViewModifier {
 extension View {
     func personalHeader<H: View>(@ViewBuilder _ header: () -> H) -> some View {
         modifier(PersonalHeaderBar(header: header()))
+    }
+}
+
+extension View {
+    /// The view a pushed page zooms out of (iOS 18+; a plain push before).
+    @ViewBuilder
+    func zoomSource(_ id: String, in ns: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let ns {
+            matchedTransitionSource(id: id, in: ns)
+        } else {
+            self
+        }
+    }
+
+    /// A pushed page that grows out of its `zoomSource` and shrinks back into it.
+    @ViewBuilder
+    func zoomedIn(from id: String, in ns: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let ns {
+            navigationTransition(.zoom(sourceID: id, in: ns))
+        } else {
+            self
+        }
     }
 }
