@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, Monitor, Trash2 } from 'lucide-react';
+import { Check, FolderOpen, Loader2, Monitor, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     AlertDialog,
@@ -298,11 +298,14 @@ export function NewWorkspaceDialog({
     open,
     onOpenChange,
     store,
+    local,
     onCreated,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     store: AgentsStore;
+    /** The agents run on this computer: its folders can be picked in Finder. */
+    local: boolean;
     onCreated: (paneID: string | null) => void;
 }) {
     const { t } = useI18n();
@@ -348,6 +351,12 @@ export function NewWorkspaceDialog({
         }
     };
 
+    const pickFolder = local ? window.selectDirectory : undefined;
+    const browse = async () => {
+        const picked = await pickFolder?.();
+        if (picked) setFolder(picked);
+    };
+
     const lastComponent = folder.trim().replace(/\/+$/, '').split('/').pop();
 
     return (
@@ -365,14 +374,22 @@ export function NewWorkspaceDialog({
                 >
                     <label className="flex flex-col gap-1.5">
                         <span className="text-xs font-medium">{t('herdr.newWorkspace.folder')}</span>
-                        <Input
-                            autoFocus
-                            value={folder}
-                            onChange={e => setFolder(e.target.value)}
-                            placeholder="~/projects/app"
-                            className="font-mono text-xs"
-                            spellCheck={false}
-                        />
+                        <div className="flex gap-2">
+                            <Input
+                                autoFocus
+                                value={folder}
+                                onChange={e => setFolder(e.target.value)}
+                                placeholder="~/projects/app"
+                                className="flex-1 font-mono text-xs"
+                                spellCheck={false}
+                            />
+                            {pickFolder && (
+                                <Button type="button" variant="outline" onClick={() => void browse()}>
+                                    <FolderOpen className="size-3.5" />
+                                    {t('herdr.newWorkspace.browse')}
+                                </Button>
+                            )}
+                        </div>
                         <span className="text-[11px] text-muted-foreground">{t('herdr.newWorkspace.folderHint')}</span>
                     </label>
                     {recent.length > 0 && (

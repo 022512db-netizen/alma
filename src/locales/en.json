@@ -4828,6 +4828,7 @@
             "title": "New workspace",
             "folder": "Folder",
             "folderHint": "A folder on that computer. Leave it empty for the home folder.",
+            "browse": "Choose…",
             "recent": "Recent",
             "name": "Name",
             "start": "Start",

@@ -479,7 +479,7 @@ export function HerdrSidebar({
                 }}
             />
             <ManageComputersDialog open={managing} onOpenChange={setManaging} hosts={hosts.hosts} />
-            {store && <NewWorkspaceDialog open={newWorkspace} onOpenChange={setNewWorkspace} store={store} onCreated={openPane} />}
+            {store && <NewWorkspaceDialog open={newWorkspace} onOpenChange={setNewWorkspace} store={store} local={!host?.remote} onCreated={openPane} />}
             <RenameDialog
                 open={pending?.kind === 'renameTab' || pending?.kind === 'renameWorkspace'}
                 title={pending?.kind === 'renameWorkspace' ? t('herdr.rename.workspaceTitle') : t('herdr.rename.tabTitle')}
