@@ -83,6 +83,10 @@ internal object SymIcons {
     val Minus: ImageVector by lazy { icon("minus") { s("M5 12L19 12") } }
     /** SF `character.cursor.ibeam`: a capital A, a text cursor beside it. */
     val CharacterCursor: ImageVector by lazy { icon("character.cursor.ibeam") { s("M3.2 18.5L8 5.5L12.8 18.5M5 13.7L11 13.7M17.6 5L17.6 19M15.4 4.2Q17.6 4.2 17.6 5.4Q17.6 4.2 19.8 4.2M15.4 19.8Q17.6 19.8 17.6 18.6Q17.6 19.8 19.8 19.8") } }
+    /** SF `cursorarrow`: the Mac's arrow pointer, upright, tip at top left. */
+    val CursorArrow: ImageVector by lazy { icon("cursorarrow") { s("M7 3.2L7 18.7L10.6 15.4L13.1 20.8L15.3 19.8L12.9 14.6L17.8 14.4Z") } }
+    /** SF `hand.point.up.left`: a hand, its index finger raised (Lucide `pointer`). */
+    val HandPointUp: ImageVector by lazy { icon("hand.point.up.left") { s("M22 14A8 8 0 0 1 14 22M18 11L18 10A2 2 0 0 0 14 10M14 10L14 9A2 2 0 0 0 10 9L10 10M10 9.5L10 4A2 2 0 0 0 6 4L6 14M18 11A2 2 0 1 1 22 11L22 14A8 8 0 0 1 14 22L12 22C9.2 22 7.5 21.14 6.01 19.66L2.41 16.06A2 2 0 0 1 5.24 13.24L7 15") } }
     /** SF `timer`: a dial with its crown and one hand. */
     val Timer: ImageVector by lazy { icon("timer") { s("M10 2L14 2M12 14L15 11M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z") } }
     /** SF `waveform.path.ecg`: a heartbeat trace. */

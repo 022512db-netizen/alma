@@ -1,7 +1,7 @@
 // The Mac's screen filling the phone: the one page that turns with it. A
 // desktop is wider than it is tall, so the phone on its side shows it at
 // about twice the size the portrait tab can. Black all round, the picture
-// in the middle, a thin bar on top (close, status, rotate, mic, keyboard toggle) and
+// in the middle, a thin bar on top (close, status, rotate, mouse mode, mic, keyboard toggle) and
 // the keyboard bar below when wanted: on by default upright, off on the
 // side, where it would take a third of the height.
 
@@ -35,9 +35,13 @@ struct ScreenFullView: View {
             if live.locked, live.connected {
                 ScreenUnlockCard(live: live)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else if live.mouseHintShown, live.hasPicture {
+                ScreenMouseHint(live: live)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .animation(Motion.snappy, value: live.locked)
+        .animation(Motion.snappy, value: live.mouseHintShown)
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound, showsKeys {
@@ -133,20 +137,26 @@ struct ScreenFullView: View {
                 Circle()
                     .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
                     .frame(width: 6, height: 6)
-                Text(statusText)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .animation(Motion.snappy, value: live.clipboardNotice)
-                    .animation(Motion.snappy, value: live.windowClosedNotice)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard live.link != nil else { return }
-                        Haptics.selection()
-                        withAnimation(Motion.snappy) { linkDetail.toggle() }
-                    }
-                    .accessibilityAddTraits(live.link != nil ? .isButton : [])
+                // Whole or not at all: upright, the bar's buttons leave it
+                // a few letters, and "15…" says nothing the dot doesn't.
+                ViewThatFits(in: .horizontal) {
+                    Text(statusText)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                        .animation(Motion.snappy, value: live.clipboardNotice)
+                        .animation(Motion.snappy, value: live.windowClosedNotice)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            guard live.link != nil else { return }
+                            Haptics.selection()
+                            withAnimation(Motion.snappy) { linkDetail.toggle() }
+                        }
+                        .accessibilityAddTraits(live.link != nil ? .isButton : [])
+                    Color.clear.frame(width: 0, height: 0)
+                        .accessibilityLabel(statusText)
+                }
                 if zoom.scale > 1 {
                     Button {
                         Haptics.selection()
@@ -164,6 +174,7 @@ struct ScreenFullView: View {
 
             if live.windowsSupported {
                 ScreenTargetButton(live: live, floating: true) { pickingTarget = true }
+                    .layoutPriority(1)
             } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live, side: 30)
                     .floatingChrome(Circle())
@@ -180,6 +191,10 @@ struct ScreenFullView: View {
             .foregroundStyle(Theme.Text.primary)
             .floatingChrome(Circle())
             .accessibilityLabel(landscape ? "Turn upright" : "Turn sideways")
+            }
+
+            if live.bound {
+                ScreenMouseModeButton(live: live, floating: true)
             }
 
             ScreenMicButton(live: live, prominent: true)

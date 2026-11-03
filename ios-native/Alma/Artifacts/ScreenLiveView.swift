@@ -1,7 +1,8 @@
 // The Screen tab of the workspace sheet: the Mac's desktop, live, with
 // the phone driving it. A thin status line on top, the picture in the
 // middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
-// view locally), and a keyboard bar at the bottom: a row of keys the
+// view locally; in mouse mode the fingers drive a pointer instead, as on a
+// trackpad: ScreenPointer.swift), and a keyboard bar at the bottom: a row of keys the
 // software keyboard lacks, then a field whose keys go straight to
 // whatever has focus.
 
@@ -32,9 +33,13 @@ struct ScreenLiveView: View {
                 if live.locked, live.connected {
                     ScreenUnlockCard(live: live)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if live.mouseHintShown, live.hasPicture {
+                    ScreenMouseHint(live: live)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .animation(Motion.snappy, value: live.locked)
+            .animation(Motion.snappy, value: live.mouseHintShown)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { ScreenKeyboardBar(live: live) }
@@ -60,6 +65,10 @@ struct ScreenLiveView: View {
                         pickingTarget = true
                     }
                 }
+            } else if DevFlags.screenMouse != "", !live.bound {
+                // The stand-in Mac, on the whole desktop.
+                live.debugSeedWindows(targeting: false)
+                if DevFlags.screenFull { fullScreen = true }
             }
             if DevFlags.dictationSample, !DevFlags.screenFull {
                 Task { @MainActor in
@@ -101,9 +110,14 @@ struct ScreenLiveView: View {
                 .accessibilityAddTraits(live.link != nil ? .isButton : [])
             Spacer(minLength: 0)
             if live.windowsSupported {
+                // Its name before the status words: those can give way.
                 ScreenTargetButton(live: live) { pickingTarget = true }
+                    .layoutPriority(1)
             } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live)
+            }
+            if live.bound {
+                ScreenMouseModeButton(live: live)
             }
             if live.bound, !live.locked {
                 ScreenLockButton(live: live)
@@ -650,21 +664,33 @@ struct ScreenStage: View {
                     layers
                         .frame(width: fit.width * zoom.scale, height: fit.height * zoom.scale)
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
-                    PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, longPress: true) { event in
+                    PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, longPress: true,
+                                     pointer: live.mouseMode ? { live.cursor } : nil) { event in
                         switch event {
                         case .tap(let p):
                             Haptics.impact(.light)
                             live.click(at: p)
-                        case .longPress(let p):
+                        case .longPress(let p), .secondaryTap(let p):
                             Haptics.impact(.medium)
                             live.rightClick(at: p)
                         case .scroll(let at, let by):
                             live.scroll(at: at, by: by)
+                        case .move(let p):
+                            live.move(to: p)
+                        case .holdArmed:
+                            Haptics.impact(.medium)
+                        case .press(let p):
+                            live.pointerDown(at: p)
+                        case .release(let p):
+                            live.pointerUp(at: p)
                         }
                     }
                     // The touch view covers the box, not the magnified page:
                     // its origin is the box's, so finger and picture agree.
                     .frame(width: viewport.width, height: viewport.height)
+                    if live.mouseMode {
+                        ScreenCursor(live: live, fit: fit, zoom: zoom)
+                    }
                 }
                 // Top-leading, never the default centre: the ZStack is as big
                 // as the magnified page, and centring it in the box would hide

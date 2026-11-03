@@ -195,7 +195,7 @@ struct BrowserLiveView: View {
                                 live.tap(at: p)
                             case .scroll(let at, let by):
                                 live.scroll(at: at, by: by)
-                            case .longPress:
+                            default:
                                 break
                             }
                         }

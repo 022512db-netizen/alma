@@ -55,6 +55,11 @@ enum DevFlags {
         let v = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_WINDOWS"] ?? ""
         return v == "1" ? "picker" : v
     }()
+    /// Open the Computer page in mouse mode: "1" with the gestures card,
+    /// "cursor" without it, "touch" in touch mode (the stand-in Mac alone). Without a pairing it opens on its own against
+    /// the stand-in Mac of ALMA_DEV_SCREEN_WINDOWS (add ALMA_DEV_SCREEN_FULL
+    /// for the full-screen page).
+    static let screenMouse = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_MOUSE"] ?? ""
     /// Float the Mac-screen thumbnail over the chat from the start.
     nonisolated(unsafe) static let screenPIP = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PIP"] == "1"
     /// Float the sidebar-browser thumbnail over the chat from the start.
@@ -98,6 +103,7 @@ enum DevFlags {
     static let screenFakeFrame = false
     static let screenLocked = false
     static let screenWindows = ""
+    static let screenMouse = ""
     static let screenPIP = false
     static let browserPIP = false
     static let screenFull = false

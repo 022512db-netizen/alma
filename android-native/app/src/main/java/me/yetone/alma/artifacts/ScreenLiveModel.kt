@@ -311,6 +311,7 @@ class ScreenLiveModel(private val app: AppModel) {
         if (window == null && chosenWindowId == null && target == displayId) return
         chosenWindowId = null
         window = null
+        cursorAt = null
         if (display != null) {
             chosenDisplayId = display
             displayId = display
@@ -324,6 +325,7 @@ class ScreenLiveModel(private val app: AppModel) {
         if (window.id == this.window?.id) return
         chosenWindowId = window.id
         this.window = window.target
+        cursorAt = null
         window.icon?.let { appIcons[iconKey(window.bundleId, window.app)] = it }
         // Its display, so a window that closes falls back to the screen it was on.
         window.displayId?.let { chosenDisplayId = it; displayId = it }
@@ -462,6 +464,7 @@ class ScreenLiveModel(private val app: AppModel) {
     private fun handle(json: JsonValue) {
         when (json["type"]?.string) {
             "status" -> {
+                val target = displayId to window?.id
                 bound = json["bound"]?.bool ?: false
                 val w = json["width"]?.double
                 val h = json["height"]?.double
@@ -477,6 +480,9 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (!bound) frame = null
                 if (bound) requestRTC()
                 if (bound && frame == null && DevFlags.screenFakeFrame) seedFakeFrame()
+                // Another display or window (the computer's pick, or a closed
+                // window): the pointer starts over in its middle.
+                if (target != (displayId to window?.id)) cursorAt = null
             }
             "frame" -> {
                 val b64 = json["data"]?.string ?: return
@@ -772,6 +778,58 @@ class ScreenLiveModel(private val app: AppModel) {
         if (dx == 0f && dy == 0f) return
         scrollRemainder -= Offset(dx, dy)
         send(JsonValue.of("type" to "scroll", "x" to x, "y" to y, "dx" to dx.toDouble(), "dy" to dy.toDouble()))
+    }
+
+    // MARK: - Mouse mode
+
+    /** Where mouse mode's pointer is (display points); null is the middle. */
+    private var cursorAt: Offset? by mutableStateOf(null)
+    private var moveJob: Job? = null
+    private var moveSentAt = 0L
+
+    /** The pointer, kept inside the target as it changes size. */
+    val cursor: Offset
+        get() {
+            val s = displaySize
+            val c = cursorAt ?: Offset(s.width / 2, s.height / 2)
+            return Offset(c.x.coerceIn(0f, maxOf(0f, s.width)), c.y.coerceIn(0f, maxOf(0f, s.height)))
+        }
+
+    fun centerCursor() { cursorAt = null }
+
+    /** Move the pointer by `by` (display points). The Mac hears about it at
+     *  most every 16 ms: a finger reports far more often than a link that
+     *  may be a relay can usefully carry. */
+    fun moveCursor(by: Offset) {
+        if (displaySize.width <= 0 || displaySize.height <= 0) return
+        val c = cursor + by
+        cursorAt = Offset(c.x.coerceIn(0f, displaySize.width), c.y.coerceIn(0f, displaySize.height))
+        if (moveJob != null) return
+        val wait = 16L - (android.os.SystemClock.uptimeMillis() - moveSentAt)
+        if (wait <= 0) { sendMove(); return }
+        moveJob = app.scope.launch {
+            delay(wait)
+            moveJob = null
+            sendMove()
+        }
+    }
+
+    private fun sendMove() {
+        moveSentAt = android.os.SystemClock.uptimeMillis()
+        val (x, y) = fraction(cursor) ?: return
+        send(JsonValue.of("type" to "pointer", "action" to "move", "x" to x, "y" to y))
+    }
+
+    /** A button at the pointer ("click", "right", "down", "up"). A move
+     *  still waiting goes first, so a drag ends where the finger left it. */
+    fun pointer(action: String) {
+        if (moveJob != null) {
+            moveJob?.cancel()
+            moveJob = null
+            sendMove()
+        }
+        val (x, y) = fraction(cursor) ?: return
+        send(JsonValue.of("type" to "pointer", "action" to action, "x" to x, "y" to y))
     }
 
     /** ⌘ ⌃ ⌥ ⇧ held from the keyboard bar for the next key. */

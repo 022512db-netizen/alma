@@ -124,6 +124,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "clock" -> SymIcons.Clock
     "calendar" -> SymIcons.Calendar
     "character.cursor.ibeam" -> SymIcons.CharacterCursor
+    "cursorarrow" -> SymIcons.CursorArrow
+    "hand.point.up.left" -> SymIcons.HandPointUp
     "camera" -> SymIcons.Camera
     "camera.fill" -> SymIcons.CameraFill
     "bubble.left" -> SymIcons.MessageCircle

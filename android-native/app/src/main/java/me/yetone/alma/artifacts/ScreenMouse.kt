@@ -1,0 +1,445 @@
+// Mouse mode for the Screen page: the phone as a trackpad. A tap that
+// clicks where the finger lands is fine on a tablet, but on a phone the
+// Mac's menus and buttons are a few points across; here the finger drives
+// a pointer drawn over the picture instead, as remote-desktop apps do. One
+// finger moves it (accelerated, finer when zoomed), a tap clicks under it,
+// two fingers tap to right-click and drag to scroll, a hold then drag
+// drags, and a pinch zooms the view as in touch mode, which then follows
+// the pointer around.
+
+package me.yetone.alma.artifacts
+
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.semibold
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.Haptics
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+/** Touch or mouse, for every Screen page at once, remembered across launches. */
+internal object ScreenPointerMode {
+    private const val MOUSE_KEY = "screen.mouseMode"
+    private const val HINT_KEY = "screen.mouseHintShown"
+
+    var mouse by mutableStateOf(DevFlags.screenMouse || Defaults.bool(MOUSE_KEY))
+        private set
+    /** The gestures card, shown the first time mouse mode turns on. */
+    var hint by mutableStateOf(DevFlags.screenMouse)
+        private set
+
+    fun toggle(live: ScreenLiveModel) {
+        mouse = !mouse
+        Defaults.set(MOUSE_KEY, mouse)
+        // The pointer starts in the middle, where the eye already is.
+        if (mouse) live.centerCursor()
+        if (mouse && !Defaults.bool(HINT_KEY)) {
+            Defaults.set(HINT_KEY, true)
+            hint = true
+        }
+        if (!mouse) hint = false
+    }
+
+    fun dismissHint() {
+        hint = false
+        Defaults.set(HINT_KEY, true)
+    }
+}
+
+/** The mode switch: an arrow while the phone is a trackpad, a pointing
+ *  hand while a tap clicks where it lands. */
+@Composable
+internal fun ScreenPointerModeButton(live: ScreenLiveModel) {
+    val mouse = ScreenPointerMode.mouse
+    Box(
+        Modifier.size(28.dp)
+            .clickable(remember { MutableInteractionSource() }, null) {
+                Haptics.selection()
+                ScreenPointerMode.toggle(live)
+            }
+            .semanticsLabel(pointerModeLabel(mouse)),
+        contentAlignment = Alignment.Center,
+    ) { Sym(pointerModeSymbol(mouse), IosFont.footnote.medium, if (mouse) Theme.accent else Theme.Text.primary) }
+}
+
+internal fun pointerModeSymbol(mouse: Boolean) = if (mouse) "cursorarrow" else "hand.point.up.left"
+internal fun pointerModeLabel(mouse: Boolean) = if (mouse) "Mouse mode: switch to touch" else "Touch mode: switch to mouse"
+
+// MARK: - Hint
+
+private val mouseGestures = listOf(
+    "Drag" to "Move the pointer",
+    "Tap" to "Click",
+    "Two-finger tap" to "Right-click",
+    "Hold, then drag" to "Drag",
+    "Two-finger drag" to "Scroll",
+    "Pinch" to "Zoom",
+)
+
+/** The gestures, once, over the top of the picture; a tap puts it away and
+ *  it goes by itself after a while. */
+@Composable
+internal fun ScreenMouseHint(modifier: Modifier = Modifier) {
+    val shown = ScreenPointerMode.hint && ScreenPointerMode.mouse
+    LaunchedEffect(shown) {
+        // Screenshot runs keep it up.
+        if (shown && !DevFlags.screenMouse) {
+            delay(9000)
+            ScreenPointerMode.dismissHint()
+        }
+    }
+    AnimatedVisibility(
+        visible = shown,
+        modifier = modifier,
+        enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappy()) { -it / 3 },
+        exit = fadeOut(Motion.snappy()) + slideOutVertically(Motion.snappy()) { -it / 3 },
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = Theme.Spacing.gutter)
+                .padding(top = 12.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .floatingChrome(RoundedCornerShape(18.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    Haptics.selection()
+                    ScreenPointerMode.dismissHint()
+                }
+                .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sym("cursorarrow", IosFont.subheadline.semibold, Theme.accent)
+                T("Mouse mode", IosFont.subheadline.semibold, Theme.Text.primary, modifier = Modifier.weight(1f))
+                Box(Modifier.size(28.dp).semanticsLabel("Dismiss"), contentAlignment = Alignment.Center) {
+                    Sym("xmark", IosFont.footnote.semibold, Theme.Text.secondary)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((gesture, action) in mouseGestures) {
+                    Row {
+                        T(gesture, IosFont.footnote.medium, Theme.Text.primary, modifier = Modifier.width(128.dp), maxLines = 1)
+                        T(action, IosFont.footnote, Theme.Text.secondary, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Cursor
+
+/** The macOS arrow, tip at the origin, in points of a 17pt-tall cursor. */
+private val arrowPoints = listOf(
+    0f to 0f, 0f to 15.6f, 3.7f to 12.2f, 6.2f to 17.6f,
+    8.5f to 16.6f, 6.1f to 11.4f, 11f to 11.2f,
+)
+
+/** The pointer over the picture at `at` (dp inside the viewport), its tip
+ *  the hotspot. A fixed size on the phone: zooming shows the Mac bigger,
+ *  not the pointer. */
+@Composable
+internal fun ScreenCursor(at: Offset, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxSize()) {
+        val u = 1.15.dp.toPx()
+        val path = Path().apply {
+            arrowPoints.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * u, y * u) else lineTo(x * u, y * u) }
+            close()
+        }
+        translate(at.x * density, at.y * density) {
+            // A soft shadow under it, as the Mac draws one, so it reads on
+            // white windows and black ones alike.
+            drawIntoCanvas { c ->
+                val shadow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.argb(70, 0, 0, 0)
+                    setShadowLayer(2.5f * density, 0f, 1f * density, android.graphics.Color.argb(110, 0, 0, 0))
+                }
+                c.nativeCanvas.drawPath(path.asAndroidPath(), shadow)
+            }
+            drawPath(path, Color.White, style = Fill)
+            drawPath(path, Color.Black, style = Stroke(width = 1.1.dp.toPx(), join = StrokeJoin.Miter, miter = 3f))
+        }
+    }
+}
+
+// MARK: - Trackpad
+
+/** Finger speed (dp/s) up to which the pointer follows 1:1, and from which
+ *  it moves at the most it ever does (`MAX_GAIN`×). */
+private const val SLOW_SPEED = 300f
+private const val FAST_SPEED = 1400f
+private const val MAX_GAIN = 2.5f
+private const val HOLD_MS = 350L
+private const val TWO_TAP_MS = 300L
+
+/**
+ * The picture as a trackpad. `size` is the picture at 1× and `viewport` the
+ * box it shows through (dp); the zoom is the same one touch mode uses.
+ * Every touch is consumed, so the sheet never moves with the pointer.
+ */
+@Composable
+internal fun ScreenTrackpad(
+    live: ScreenLiveModel,
+    size: Size,
+    viewport: Size,
+    zoom: PageZoom,
+    onZoom: (PageZoom) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sizeS = rememberUpdatedState(size)
+    val viewportS = rememberUpdatedState(viewport)
+    val zoomS = rememberUpdatedState(zoom)
+    val onZoomS = rememberUpdatedState(onZoom)
+    val slop = LocalViewConfiguration.current.touchSlop
+
+    Box(
+        modifier.pointerInput(live) {
+            val density = this.density
+            val slopDp = slop / density
+            awaitEachGesture {
+                var z = zoomS.value
+                fun setZoom(n: PageZoom) {
+                    z = n
+                    onZoomS.value(n)
+                }
+                val size = sizeS.value
+                val viewport = viewportS.value
+                val display = live.displaySize
+                // Display points per dp of the 1× picture.
+                val pageScale = if (size.width > 0 && display.width > 0) display.width / size.width else 1f
+
+                fun clamp(offset: Offset, scale: Float) = Offset(
+                    min(0f, max(viewport.width - size.width * scale, offset.x)),
+                    min(0f, max(viewport.height - size.height * scale, offset.y)),
+                )
+
+                /** Zoomed in, slide the view so the pointer stays a margin
+                 *  inside it. */
+                fun follow() {
+                    if (z.scale <= 1f) return
+                    val c = live.cursor
+                    val vx = c.x / pageScale * z.scale + z.offset.x
+                    val vy = c.y / pageScale * z.scale + z.offset.y
+                    val mx = min(56f, viewport.width / 4)
+                    val my = min(56f, viewport.height / 4)
+                    var o = z.offset
+                    if (vx < mx) o = o.copy(x = o.x + (mx - vx)) else if (vx > viewport.width - mx) o = o.copy(x = o.x - (vx - (viewport.width - mx)))
+                    if (vy < my) o = o.copy(y = o.y + (my - vy)) else if (vy > viewport.height - my) o = o.copy(y = o.y - (vy - (viewport.height - my)))
+                    val taken = clamp(o, z.scale)
+                    if (taken != z.offset) setZoom(z.copy(offset = taken))
+                }
+
+                var speed = 0f
+                var lastAt = 0L
+                /** A finger moved `d` (dp) at `t`: the pointer moves with it,
+                 *  faster the faster it goes, finer the more it is zoomed. */
+                fun moveBy(d: Offset, t: Long) {
+                    val dt = max(1L, t - lastAt)
+                    lastAt = t
+                    // Smoothed, so one jittery sample does not jolt it.
+                    speed = speed * 0.5f + (d.getDistance() * 1000f / dt) * 0.5f
+                    val k = ((speed - SLOW_SPEED) / (FAST_SPEED - SLOW_SPEED)).coerceIn(0f, 1f)
+                    val gain = 1f + (MAX_GAIN - 1f) * k * k * (3f - 2f * k)
+                    live.moveCursor(d * (gain * pageScale / z.scale))
+                    follow()
+                }
+
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                down.consume()
+                val primary: PointerId = down.id
+                val start = down.position / density
+                var last = start
+                lastAt = down.uptimeMillis
+
+                // Pending → Moving | Holding → Dragging; Two → Scrolling | Pinching; Done.
+                var phase = Phase.Pending
+                var twoAt = 0L
+                var twoMid = Offset.Zero
+                var twoDist = 1f
+                var lastMid = Offset.Zero
+                var pinchScale = 1f
+                var pinchAnchor = Offset.Zero
+
+                while (true) {
+                    val event = if (phase == Phase.Pending) {
+                        val elapsed = (currentEvent.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis) - down.uptimeMillis
+                        withTimeoutOrNull(max(1L, HOLD_MS - elapsed)) { awaitPointerEvent(PointerEventPass.Initial) }
+                    } else {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                    if (event == null) {
+                        // Held still: the button goes down once the finger moves.
+                        phase = Phase.Holding
+                        Haptics.impact(Haptics.Impact.Medium)
+                        continue
+                    }
+                    val pressed = event.changes.filter { it.pressed }
+                    event.changes.forEach { it.consume() }
+                    val now = event.changes.firstOrNull()?.uptimeMillis ?: SystemClock.uptimeMillis()
+
+                    if (pressed.isEmpty()) {
+                        // The lift can carry the last bit of travel.
+                        if (phase == Phase.Moving || phase == Phase.Dragging) {
+                            event.changes.firstOrNull { it.id == primary }?.let { moveBy(it.position / density - last, now) }
+                        }
+                        when (phase) {
+                            Phase.Pending, Phase.Holding -> {
+                                if (phase == Phase.Pending) Haptics.impact(Haptics.Impact.Light)
+                                live.pointer("click")
+                            }
+                            Phase.Dragging -> live.pointer("up")
+                            Phase.Two -> if (now - twoAt < TWO_TAP_MS) rightClick(live)
+                            Phase.Pinching -> endPinch(z, ::setZoom, ::follow)
+                            else -> {}
+                        }
+                        break
+                    }
+
+                    if (pressed.size >= 2 && phase in setOf(Phase.Pending, Phase.Moving, Phase.Two, Phase.Scrolling, Phase.Pinching)) {
+                        val a = pressed[0].position / density
+                        val b = pressed[1].position / density
+                        val mid = (a + b) / 2f
+                        val dist = max(1f, hypot(a.x - b.x, a.y - b.y))
+                        when (phase) {
+                            Phase.Pending, Phase.Moving -> {
+                                phase = Phase.Two
+                                twoAt = now
+                                twoMid = mid
+                                twoDist = dist
+                                lastMid = mid
+                            }
+                            Phase.Two -> {
+                                val spread = abs(dist - twoDist)
+                                val travel = (mid - twoMid).getDistance()
+                                if (spread > slopDp * 1.5f && spread > travel) {
+                                    phase = Phase.Pinching
+                                    pinchScale = z.scale / (dist / twoDist)
+                                    pinchAnchor = Offset((mid.x - z.offset.x) / z.scale, (mid.y - z.offset.y) / z.scale)
+                                } else if (travel > slopDp) {
+                                    phase = Phase.Scrolling
+                                    lastMid = mid
+                                }
+                            }
+                            Phase.Scrolling -> {
+                                // Natural, as touch mode: the content follows the fingers.
+                                val d = mid - lastMid
+                                lastMid = mid
+                                live.scroll(live.cursor, Offset(-d.x / z.scale * pageScale, -d.y / z.scale * pageScale))
+                            }
+                            Phase.Pinching -> {
+                                val scale = (pinchScale * dist / twoDist).coerceIn(1f, PageTouchSurface.maxScale)
+                                setZoom(PageZoom(scale, clamp(Offset(mid.x - pinchAnchor.x * scale, mid.y - pinchAnchor.y * scale), scale)))
+                            }
+                            else -> {}
+                        }
+                        continue
+                    }
+
+                    when (phase) {
+                        Phase.Two -> {
+                            // One of two fingers lifted: a quick, still pair is a right-click.
+                            if (now - twoAt < TWO_TAP_MS) rightClick(live)
+                            phase = Phase.Done
+                            continue
+                        }
+                        Phase.Scrolling -> { phase = Phase.Done; continue }
+                        Phase.Pinching -> { endPinch(z, ::setZoom, ::follow); phase = Phase.Done; continue }
+                        Phase.Done -> continue
+                        else -> {}
+                    }
+
+                    // One finger: the first one, or whichever is left.
+                    val change = pressed.firstOrNull { it.id == primary } ?: pressed[0]
+                    val p = change.position / density
+                    when (phase) {
+                        Phase.Pending -> if ((p - start).getDistance() > slopDp) {
+                            phase = Phase.Moving
+                            last = p
+                            lastAt = now
+                        }
+                        Phase.Holding -> if ((p - start).getDistance() > slopDp) {
+                            phase = Phase.Dragging
+                            live.pointer("down")
+                            last = p
+                            lastAt = now
+                        }
+                        Phase.Moving, Phase.Dragging -> {
+                            moveBy(p - last, now)
+                            last = p
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        },
+    )
+}
+
+private enum class Phase { Pending, Moving, Holding, Dragging, Two, Scrolling, Pinching, Done }
+
+private fun rightClick(live: ScreenLiveModel) {
+    Haptics.impact(Haptics.Impact.Medium)
+    live.pointer("right")
+}
+
+/** A pinch let go: an all-but-1× zoom snaps back, and the view finds the pointer. */
+private fun endPinch(z: PageZoom, setZoom: (PageZoom) -> Unit, follow: () -> Unit) {
+    if (z.scale < 1.03f) setZoom(PageZoom()) else { Haptics.selection(); follow() }
+}

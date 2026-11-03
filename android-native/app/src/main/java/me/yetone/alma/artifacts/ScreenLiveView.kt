@@ -1,7 +1,7 @@
 // The Screen tab of the workspace sheet: the Mac's desktop, live, with
 // the phone driving it. A thin status line on top, the picture in the
 // middle (tap clicks, hold right-clicks, drag scrolls, pinch zooms the
-// view locally), and a keyboard bar at the bottom: a row of keys the
+// view locally; in mouse mode it is a trackpad, see ScreenMouse), and a keyboard bar at the bottom: a row of keys the
 // software keyboard lacks, then a field whose keys go straight to
 // whatever has focus.
 
@@ -218,6 +218,7 @@ private fun ScreenStatusLine(
         // one only its monitors, when it has several.
         if (live.windowsSupported) ScreenTargetPill(live, onClick = onPickTarget)
         else if (live.displays.size > 1) ScreenDisplayMenu(live)
+        if (live.hasPicture) ScreenPointerModeButton(live)
         if (live.bound && !live.locked) ScreenLockButton(live)
         if (zoomed) {
             Box(
@@ -264,6 +265,7 @@ internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onTogg
 internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         ScreenPicture(live, zoom, onZoom)
+        if (live.hasPicture) ScreenMouseHint(Modifier.align(Alignment.TopCenter))
         ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -634,7 +636,22 @@ fun ScreenStage(
                 Box(Modifier.placedLayer(fit.width * zoom.scale, fit.height * zoom.scale, zoom.offset)) {
                     ScreenLayers(live)
                 }
-                PageTouchSurface(
+                if (ScreenPointerMode.mouse) {
+                    // The phone as a trackpad: the pointer drawn where the
+                    // Mac's is, in the box's own points.
+                    val page = live.displaySize
+                    val perPoint = if (page.width > 0) fit.width / page.width else 0f
+                    val c = live.cursor
+                    ScreenCursor(Offset(c.x * perPoint * zoom.scale + zoom.offset.x, c.y * perPoint * zoom.scale + zoom.offset.y))
+                    ScreenTrackpad(
+                        live = live,
+                        size = fit,
+                        viewport = viewport,
+                        zoom = zoom,
+                        onZoom = onZoom,
+                        modifier = Modifier.size(viewport.width.dp, viewport.height.dp),
+                    )
+                } else PageTouchSurface(
                     size = fit,
                     pageSize = live.displaySize,
                     zoom = zoom,

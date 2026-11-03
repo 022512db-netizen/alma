@@ -78,12 +78,28 @@ struct PageZoom: Equatable {
 /// their midpoint, and moving them together slides the zoomed view the
 /// same way (at 1× they scroll the page). UIKit recognizers, because
 /// SwiftUI's magnification gesture reports no midpoint while it moves.
+///
+/// Given a `pointer`, the surface is a trackpad instead (the Mac screen's
+/// mouse mode): fingers move that pointer rather than touching the page,
+/// and every click, drag and scroll happens where it is.
 struct PageTouchSurface: UIViewRepresentable {
     enum Event {
+        /// A click: where the finger landed, or at the pointer.
         case tap(CGPoint)
         /// A finger held still (the Mac screen's right-click).
         case longPress(CGPoint)
         case scroll(at: CGPoint, by: CGVector)
+        // Trackpad only:
+        /// The pointer moved here.
+        case move(CGPoint)
+        /// Two fingers tapped: a right-click at the pointer.
+        case secondaryTap(CGPoint)
+        /// A finger held still long enough that moving it now drags.
+        case holdArmed
+        /// The held finger moved: the button goes down here…
+        case press(CGPoint)
+        /// …and comes up here as it lifts.
+        case release(CGPoint)
     }
 
     static let maxScale: CGFloat = 4
@@ -98,6 +114,9 @@ struct PageTouchSurface: UIViewRepresentable {
     /// Report a held finger as `.longPress` (off for the browser, whose
     /// pages have no right-click to speak of).
     var longPress = false
+    /// The pointer (page points) when the surface is a trackpad; nil is
+    /// touch, fingers acting where they land. Read as gestures need it.
+    var pointer: (() -> CGPoint)? = nil
     let onEvent: (Event) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -111,18 +130,22 @@ struct PageTouchSurface: UIViewRepresentable {
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
         pan.maximumNumberOfTouches = 1
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinch(_:)))
-        var all: [UIGestureRecognizer] = [tap, pan, pinch]
-        if longPress {
-            let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.hold(_:)))
-            hold.minimumPressDuration = 0.45
-            hold.allowableMovement = 8
-            all.append(hold)
-        }
-        for g in all {
+        let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.hold(_:)))
+        // Trackpad only (enabled in `configure`):
+        let twoTap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.twoTap(_:)))
+        twoTap.numberOfTouchesRequired = 2
+        let twoPan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.twoPan(_:)))
+        twoPan.minimumNumberOfTouches = 2
+        twoPan.maximumNumberOfTouches = 2
+        for g in [tap, pan, pinch, hold, twoTap, twoPan] {
             g.delegate = c
             g.cancelsTouchesInView = false
             v.addGestureRecognizer(g)
         }
+        c.tapRecognizer = tap
+        c.holdRecognizer = hold
+        c.twoTapRecognizer = twoTap
+        c.twoPanRecognizer = twoPan
         return v
     }
 
@@ -133,6 +156,8 @@ struct PageTouchSurface: UIViewRepresentable {
         c.pageSize = pageSize
         c.zoom = _zoom
         c.onEvent = onEvent
+        c.pointer = pointer
+        c.configure(longPress: longPress)
     }
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -141,6 +166,26 @@ struct PageTouchSurface: UIViewRepresentable {
         var pageSize: CGSize = .zero
         var zoom: Binding<PageZoom> = .constant(PageZoom())
         var onEvent: (Event) -> Void = { _ in }
+        var pointer: (() -> CGPoint)?
+        private var trackpad: Bool { pointer != nil }
+
+        weak var tapRecognizer: UITapGestureRecognizer?
+        weak var holdRecognizer: UILongPressGestureRecognizer?
+        weak var twoTapRecognizer: UITapGestureRecognizer?
+        weak var twoPanRecognizer: UIPanGestureRecognizer?
+
+        /// What a two-finger gesture on the trackpad turned out to be: it
+        /// either zooms the picture or scrolls the page, never both, so a
+        /// scroll does not wobble the zoom and a pinch does not scroll.
+        private enum TwoFinger { case undecided, zoom, scroll }
+        private var twoFinger = TwoFinger.undecided
+        private var twoPanning = false
+        private var lastTwoPan: CGPoint = .zero
+        /// The pinch's own scale when it was found to be a zoom: the zoom
+        /// is measured from there, so it starts without a jump.
+        private var pinchBase: CGFloat = 1
+        /// The held finger has moved: the button is down on the Mac.
+        private var dragging = false
 
         private var lastPan: CGPoint = .zero
         private var pinching = false
@@ -191,12 +236,37 @@ struct PageTouchSurface: UIViewRepresentable {
             }
         }
 
+        /// Touch keeps the long press of old (browser: none); the trackpad
+        /// holds a little sooner, as the start of a drag.
+        func configure(longPress: Bool) {
+            holdRecognizer?.isEnabled = longPress || trackpad
+            holdRecognizer?.minimumPressDuration = trackpad ? 0.35 : 0.45
+            holdRecognizer?.allowableMovement = trackpad ? 10 : 8
+            twoTapRecognizer?.isEnabled = trackpad
+            twoPanRecognizer?.isEnabled = trackpad
+            if !trackpad, dragging {
+                dragging = false
+                holding = false
+            }
+        }
+
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard g.state == .ended, !pinching, !holding else { return }
+            if let pointer {
+                guard twoFinger == .undecided else { return }
+                onEvent(.tap(pointer()))
+                return
+            }
             onEvent(.tap(pagePoint(g.location(in: g.view))))
         }
 
+        @objc func twoTap(_ g: UITapGestureRecognizer) {
+            guard g.state == .ended, let pointer, twoFinger == .undecided else { return }
+            onEvent(.secondaryTap(pointer()))
+        }
+
         @objc func hold(_ g: UILongPressGestureRecognizer) {
+            if let pointer { return trackpadHold(g, pointer: pointer) }
             switch g.state {
             case .began:
                 guard !pinching else { return }
@@ -210,6 +280,7 @@ struct PageTouchSurface: UIViewRepresentable {
         }
 
         @objc func pan(_ g: UIPanGestureRecognizer) {
+            if let pointer { return trackpadPan(g, pointer: pointer) }
             let t = g.translation(in: g.view)
             switch g.state {
             case .began:
@@ -227,6 +298,7 @@ struct PageTouchSurface: UIViewRepresentable {
         }
 
         @objc func pinch(_ g: UIPinchGestureRecognizer) {
+            if let pointer { return trackpadPinch(g, pointer: pointer) }
             let mid = g.location(in: g.view)
             switch g.state {
             case .began:
@@ -259,6 +331,138 @@ struct PageTouchSurface: UIViewRepresentable {
                 }
                 if z.scale > 1 { Haptics.selection() }
             }
+        }
+
+        // MARK: Trackpad
+
+        /// Finger speed (points/s) to pointer gain: precise when slow, far
+        /// on a flick, easing between rather than stepping.
+        static func gain(speed: CGFloat) -> CGFloat {
+            let t = min(max((speed - 300) / 900, 0), 1)
+            return 1 + 1.5 * t * t * (3 - 2 * t)
+        }
+
+        /// One finger slides the pointer by its own movement, not to where
+        /// it is: 1:1 with the picture at 1×, finer when zoomed in.
+        private func trackpadPan(_ g: UIPanGestureRecognizer, pointer: () -> CGPoint) {
+            let t = g.translation(in: g.view)
+            switch g.state {
+            case .began, .changed:
+                // A second finger down (pinch or scroll): it owns the movement.
+                guard !pinching, !twoPanning else { lastPan = t; return }
+                let d = CGPoint(x: t.x - lastPan.x, y: t.y - lastPan.y)
+                lastPan = t
+                if holding, !dragging {
+                    dragging = true
+                    onEvent(.press(pointer()))
+                }
+                let v = g.velocity(in: g.view)
+                let k = Self.gain(speed: hypot(v.x, v.y)) * pageScale / zoom.wrappedValue.scale
+                let c = pointer()
+                onEvent(.move(CGPoint(x: c.x + d.x * k, y: c.y + d.y * k)))
+                reveal(pointer())
+            default:
+                lastPan = .zero
+            }
+        }
+
+        /// Held still, then moved: a drag (the button goes down on the first
+        /// movement, up on lifting). Lifted without moving: a click.
+        private func trackpadHold(_ g: UILongPressGestureRecognizer, pointer: () -> CGPoint) {
+            switch g.state {
+            case .began:
+                guard !pinching, !twoPanning else { return }
+                holding = true
+                dragging = false
+                onEvent(.holdArmed)
+            case .ended:
+                guard holding else { return }
+                onEvent(dragging ? .release(pointer()) : .tap(pointer()))
+                holding = false
+                dragging = false
+            case .cancelled, .failed:
+                if dragging { onEvent(.release(pointer())) }
+                holding = false
+                dragging = false
+            default:
+                break
+            }
+        }
+
+        /// Two fingers sliding together scroll at the pointer, the content
+        /// following them as it does in touch mode.
+        @objc func twoPan(_ g: UIPanGestureRecognizer) {
+            guard let pointer else { return }
+            let t = g.translation(in: g.view)
+            switch g.state {
+            case .began:
+                twoPanning = true
+                lastTwoPan = t
+            case .changed:
+                if twoFinger == .undecided, hypot(t.x, t.y) > 10 { twoFinger = .scroll }
+                guard twoFinger == .scroll else { lastTwoPan = t; return }
+                let d = CGPoint(x: t.x - lastTwoPan.x, y: t.y - lastTwoPan.y)
+                lastTwoPan = t
+                let k = pageScale / zoom.wrappedValue.scale
+                onEvent(.scroll(at: pointer(), by: CGVector(dx: -d.x * k, dy: -d.y * k)))
+            default:
+                twoPanning = false
+                lastTwoPan = .zero
+                if !pinching { twoFinger = .undecided }
+            }
+        }
+
+        /// The pinch zooms about its midpoint as in touch mode, but never
+        /// scrolls; afterwards the view moves to keep the pointer in sight.
+        private func trackpadPinch(_ g: UIPinchGestureRecognizer, pointer: () -> CGPoint) {
+            let mid = g.location(in: g.view)
+            switch g.state {
+            case .began:
+                pinching = true
+            case .changed:
+                if twoFinger == .undecided, abs(g.scale - 1) > 0.08 {
+                    twoFinger = .zoom
+                    let z = zoom.wrappedValue
+                    pinchStartScale = z.scale
+                    pinchBase = g.scale
+                    pinchAnchor = CGPoint(x: (mid.x - z.offset.width) / z.scale, y: (mid.y - z.offset.height) / z.scale)
+                }
+                guard twoFinger == .zoom else { return }
+                let scale = min(max(pinchStartScale * g.scale / pinchBase, 1), PageTouchSurface.maxScale)
+                let wanted = CGSize(width: mid.x - pinchAnchor.x * scale, height: mid.y - pinchAnchor.y * scale)
+                zoom.wrappedValue = PageZoom(scale: scale, offset: clamp(wanted, scale: scale))
+            default:
+                pinching = false
+                if !twoPanning { twoFinger = .undecided }
+                if zoom.wrappedValue.scale < 1.03 {
+                    zoom.wrappedValue = PageZoom()
+                } else if zoom.wrappedValue.scale > 1 {
+                    Haptics.selection()
+                }
+                reveal(pointer())
+            }
+        }
+
+        /// Zoomed in, slide the view so the pointer stays a margin inside it.
+        private func reveal(_ p: CGPoint) {
+            var z = zoom.wrappedValue
+            guard z.scale > 1, pageScale > 0 else { return }
+            let box = CGPoint(x: p.x / pageScale * z.scale + z.offset.width, y: p.y / pageScale * z.scale + z.offset.height)
+            let mx = min(48, viewport.width / 5), my = min(48, viewport.height / 5)
+            var o = z.offset
+            if box.x < mx { o.width += mx - box.x } else if box.x > viewport.width - mx { o.width -= box.x - (viewport.width - mx) }
+            if box.y < my { o.height += my - box.y } else if box.y > viewport.height - my { o.height -= box.y - (viewport.height - my) }
+            o = clamp(o, scale: z.scale)
+            guard o != z.offset else { return }
+            z.offset = o
+            zoom.wrappedValue = z
+        }
+
+        /// On the trackpad a tap that outlasted the hold is the hold's
+        /// lift (a click it reports itself), not a second click.
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard trackpad, g === tapRecognizer, let hold = holdRecognizer, hold.isEnabled else { return true }
+            return hold.state == .possible || hold.state == .failed
         }
 
         /// Our own tap, pan and pinch run together. Anything above that

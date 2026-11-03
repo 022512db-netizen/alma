@@ -12,6 +12,7 @@
 
 import Foundation
 import Observation
+import QuartzCore
 import SwiftUI
 import WebRTC
 
@@ -122,7 +123,11 @@ final class ScreenLiveModel: Identifiable {
     /// The last JPEG frame of the display (dropped once video draws).
     private(set) var frame: UIImage?
     /// The display's size in Mac points: the coordinate space of input.
-    private(set) var displaySize: CGSize = .zero
+    /// A new size is a new target (another display, a window): the mouse
+    /// mode's pointer starts again in its middle.
+    private(set) var displaySize: CGSize = .zero {
+        didSet { if displaySize != oldValue { centerCursor() } }
+    }
     private(set) var displayId: Int?
     /// The computer's monitors when it has several to choose from (empty
     /// when it has one, or is an Alma that doesn't offer a choice).
@@ -198,7 +203,43 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
     @ObservationIgnored private var lastFrameAt: Date?
 
-    init(app: AppModel) { self.app = app }
+    // Mouse mode: the phone is a trackpad driving a pointer drawn over the
+    // picture, for a desktop too small to hit with a fingertip.
+
+    static let mouseModeKey = "screen.mouseMode"
+    private static let mouseHintKey = "screen.mouseHintSeen"
+
+    /// Fingers move a pointer rather than touching where they land. Kept
+    /// across launches; touch is the default.
+    var mouseMode = UserDefaults.standard.bool(forKey: ScreenLiveModel.mouseModeKey) || DevFlags.screenMouse == "1" || DevFlags.screenMouse == "cursor" {
+        didSet {
+            guard mouseMode != oldValue else { return }
+            UserDefaults.standard.set(mouseMode, forKey: Self.mouseModeKey)
+            if mouseMode {
+                centerCursor()
+                if !UserDefaults.standard.bool(forKey: Self.mouseHintKey) { showMouseHint() }
+            } else {
+                dismissMouseHint()
+            }
+        }
+    }
+    /// The pointer, in display points (the input space); always inside it.
+    private(set) var cursor: CGPoint = .zero
+    /// The gestures card, the first time mouse mode comes on.
+    private(set) var mouseHintShown = false
+    @ObservationIgnored private var mouseHintTask: Task<Void, Never>?
+    /// A pointer move not yet sent: moves go at most ~60 times a second,
+    /// the latest position winning.
+    @ObservationIgnored private var movePending = false
+    @ObservationIgnored private var lastMoveSent: CFTimeInterval = 0
+    @ObservationIgnored private var moveFlush: Task<Void, Never>?
+
+    init(app: AppModel) {
+        self.app = app
+        #if DEBUG
+        if DevFlags.screenMouse == "1" { showMouseHint() }
+        #endif
+    }
 
     /// The status line's word on the picture: the display's size, and once
     /// video streams the rate it arrives at; `detail` spells out codec,
@@ -783,13 +824,89 @@ final class ScreenLiveModel: Identifiable {
     /// A tap lands as a left click (two quick ones make a double click on
     /// the Mac, which counts them itself).
     func click(at p: CGPoint) {
+        dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
         send(["type": "pointer", "action": "click", "x": x, "y": y])
     }
 
     func rightClick(at p: CGPoint) {
+        dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
         send(["type": "pointer", "action": "right", "x": x, "y": y])
+    }
+
+    // MARK: - Pointer (mouse mode)
+
+    private func centerCursor() {
+        cursor = CGPoint(x: displaySize.width / 2, y: displaySize.height / 2)
+    }
+
+    func showMouseHint() {
+        UserDefaults.standard.set(true, forKey: Self.mouseHintKey)
+        mouseHintShown = true
+        mouseHintTask?.cancel()
+        #if DEBUG
+        if DevFlags.screenMouse != "" { return }
+        #endif
+        mouseHintTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            self?.mouseHintShown = false
+        }
+    }
+
+    func dismissMouseHint() {
+        mouseHintTask?.cancel()
+        mouseHintShown = false
+    }
+
+    /// Put the pointer at `p` (clamped to the target). The Mac hears about
+    /// it at most every 1/60 s; with the button held, it is a drag there.
+    func move(to p: CGPoint) {
+        guard displaySize.width > 0, displaySize.height > 0 else { return }
+        cursor = CGPoint(x: min(max(p.x, 0), displaySize.width), y: min(max(p.y, 0), displaySize.height))
+        movePending = true
+        let wait = lastMoveSent + 1.0 / 60 - CACurrentMediaTime()
+        if wait <= 0 {
+            flushMove()
+        } else if moveFlush == nil {
+            moveFlush = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                self?.flushMove()
+            }
+        }
+    }
+
+    private func flushMove() {
+        moveFlush?.cancel()
+        moveFlush = nil
+        guard movePending, let (x, y) = fraction(cursor) else { return }
+        movePending = false
+        lastMoveSent = CACurrentMediaTime()
+        send(["type": "pointer", "action": "move", "x": x, "y": y])
+    }
+
+    /// A click carries its own position: a move still waiting is moot.
+    private func dropPendingMove() {
+        moveFlush?.cancel()
+        moveFlush = nil
+        movePending = false
+    }
+
+    /// The button goes down at `p` (a drag starting).
+    func pointerDown(at p: CGPoint) {
+        dropPendingMove()
+        guard let (x, y) = fraction(p) else { return }
+        send(["type": "pointer", "action": "down", "x": x, "y": y])
+    }
+
+    /// …and up: the last stretch of the drag goes first, so the Mac sees
+    /// the drop where the pointer is.
+    func pointerUp(at p: CGPoint) {
+        flushMove()
+        guard let (x, y) = fraction(p) else { return }
+        send(["type": "pointer", "action": "up", "x": x, "y": y])
     }
 
     /// A finger dragging the picture by `d` (display points) moves the

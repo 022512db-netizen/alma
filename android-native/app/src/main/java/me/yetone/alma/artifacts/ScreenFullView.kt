@@ -1,8 +1,8 @@
 // The computer's screen filling the phone: the one page that turns with it. A
 // desktop is wider than it is tall, so the phone on its side shows it at
 // about twice the size the portrait tab can. Black all round, the picture
-// in the middle, a thin bar on top (close, status, rotate, mic, keyboard
-// toggle) and the keyboard bar below when wanted: on by default upright,
+// in the middle, a thin bar on top (close, status, pointer mode, rotate,
+// mic, keyboard toggle) and the keyboard bar below when wanted: on by default upright,
 // off on the side, where it would take a third of the height.
 
 package me.yetone.alma.artifacts
@@ -195,6 +195,17 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 ScreenDisplayMenu(live, side = 30.dp, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
             }
 
+            if (live.hasPicture) {
+                ChromeCircle(
+                    pointerModeSymbol(ScreenPointerMode.mouse),
+                    pointerModeLabel(ScreenPointerMode.mouse),
+                    tint = if (ScreenPointerMode.mouse) Theme.accent else Theme.Text.primary,
+                ) {
+                    Haptics.selection()
+                    ScreenPointerMode.toggle(live)
+                }
+            }
+
             ChromeCircle(
                 if (landscape) "rectangle.portrait.rotate" else "rectangle.landscape.rotate",
                 if (landscape) "Turn upright" else "Turn sideways",
@@ -253,7 +264,7 @@ private val OverBlackGlass = androidx.compose.ui.graphics.Color(0xFF131313)
 
 /** A 30pt glass circle holding one glyph (close, rotate, keys). */
 @Composable
-private fun ChromeCircle(symbol: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ChromeCircle(symbol: String, label: String, enabled: Boolean = true, tint: androidx.compose.ui.graphics.Color = Theme.Text.primary, onClick: () -> Unit) {
     Box(
         Modifier.size(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
             .clickable(remember { MutableInteractionSource() }, null, enabled = enabled, onClick = onClick)
@@ -261,7 +272,7 @@ private fun ChromeCircle(symbol: String, label: String, enabled: Boolean = true,
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.alpha(if (enabled) 1f else 0.4f)) {
-            Sym(symbol, IosFont.footnote.semibold, Theme.Text.primary)
+            Sym(symbol, IosFont.footnote.semibold, tint)
         }
     }
 }

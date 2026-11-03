@@ -12,7 +12,7 @@ struct RootView: View {
                 DevMessageSurfaces(screen: screen)
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "terminal" {
                 DevTerminalSurface()
-            } else if app.pairing == nil, DevFlags.screenWindows != "" {
+            } else if app.pairing == nil, DevFlags.screenWindows != "" || DevFlags.screenMouse != "" {
                 DevComputerSurface()
             } else if app.pairing == nil {
                 PairingView()

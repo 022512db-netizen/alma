@@ -84,6 +84,8 @@ object DevFlags {
     /** Offer the Screen page's window picker with a made-up window list and
      *  open it: "1" (windows), "loading" (placeholders) or "empty". */
     val screenWindows: String get() = env("ALMA_DEV_SCREEN_WINDOWS")?.takeIf { it != "0" } ?: ""
+    /** Start the Screen page in mouse mode, its gestures card up. */
+    val screenMouse: Boolean get() = on("ALMA_DEV_SCREEN_MOUSE")
     /** Float the Mac-screen thumbnail over the chat from the start. */
     val screenPIP: Boolean get() = on("ALMA_DEV_SCREEN_PIP")
     /** Float the sidebar-browser thumbnail over the chat from the start. */
