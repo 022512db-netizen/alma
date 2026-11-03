@@ -106,12 +106,16 @@ fun PersonalStampView(date: Instant) {
     )
 }
 
-/** Alma's bubble: the regular glass, flat on the page. */
+/**
+ * Alma's bubble: the regular glass, flat on the page. `fill` stretches it
+ * to the column, so a card under it (a routine she just made) lines up
+ * with it edge to edge.
+ */
 @Composable
-fun PersonalBubble(content: @Composable () -> Unit) {
+fun PersonalBubble(fill: Boolean = false, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(end = 40.dp), contentAlignment = Alignment.CenterStart) {
         Box(
-            Modifier.wrapContentWidth(Alignment.Start)
+            (if (fill) Modifier.fillMaxWidth() else Modifier.wrapContentWidth(Alignment.Start))
                 .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false)
                 .padding(horizontal = 15.dp, vertical = 10.dp),
         ) {

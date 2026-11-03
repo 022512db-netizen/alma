@@ -334,7 +334,7 @@ object RoutineSchedule {
 
 /** One routine: what it asks Alma, when, how its last runs went; run it now or remove it. */
 @Composable
-private fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesModel, dismiss: () -> Unit) {
+internal fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesModel, dismiss: () -> Unit) {
     val look = RoutineLook.of(routine)
     var runs by remember { mutableStateOf<List<RoutineRun>>(emptyList()) }
     var running by remember { mutableStateOf(false) }

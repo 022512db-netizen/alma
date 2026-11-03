@@ -26,6 +26,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -42,6 +46,7 @@ enum class MascotMood(val raw: String) {
     Idle("idle"), Listen("listen"), Think("think"), Speak("speak"), Happy("happy"),
     // feelings, read from the conversation (MascotCue)
     Shy("shy"), Angry("angry"), Busy("busy"), Relaxed("relaxed"), Embarrassed("embarrassed"), Nervous("nervous"), Scared("scared"),
+    Tired("tired"), Exhausted("exhausted"), Sob("sob"), Wronged("wronged"), Hurt("hurt"), Like("like"), Smitten("smitten"), Love("love"), Lewd("lewd"),
 }
 
 /**
@@ -54,8 +59,44 @@ object MascotCue {
 
     private val table = listOf(
         Entry(
-            MascotMood.Shy, listOf("😳", "☺️", "🥰", "😊", "🙈", "💕", "❤️"),
-            listOf("害羞", "脸红", "被夸", "爱你", "喜欢你", "好可爱", "真可爱", "你真好", "夸我", "真棒", "好厉害", "太厉害", "谢谢你", "辛苦了", "love you", "you're cute", "so cute", "thank you so much", "you're amazing", "good job", "well done"),
+            MascotMood.Shy, listOf("😳", "☺️", "😊", "🙈"),
+            listOf("害羞", "脸红", "被夸", "好可爱", "真可爱", "你真好", "夸我", "真棒", "好厉害", "太厉害", "谢谢你", "辛苦了", "you're cute", "so cute", "thank you so much", "you're amazing", "good job", "well done"),
+        ),
+        Entry(
+            MascotMood.Love, listOf("❤️", "💕", "💞", "💖", "🥰", "😘", "💘"),
+            listOf("爱你", "我爱", "爱情", "恋爱", "心动", "亲亲", "抱抱", "么么哒", "love you", "in love", "kiss", "hugs"),
+        ),
+        Entry(
+            MascotMood.Like, listOf("💗", "👍🏻", "🫶", "💓"),
+            listOf("喜欢你", "喜欢", "好喜欢", "超喜欢", "i like", "like it", "love it", "fond of"),
+        ),
+        Entry(
+            MascotMood.Smitten, listOf("😍", "🤩"),
+            listOf("痴迷", "着迷", "迷上", "沉迷", "入迷", "上头", "太美", "好美", "绝美", "obsessed", "smitten", "gorgeous", "stunning"),
+        ),
+        Entry(
+            MascotMood.Lewd, listOf("🤤", "😏", "🫦", "👙"),
+            listOf("好色", "色色", "涩涩", "色狼", "变态", "流鼻血", "lewd", "pervert", "naughty", "horny"),
+        ),
+        Entry(
+            MascotMood.Sob, listOf("😭"),
+            listOf("爆哭", "大哭", "哭死", "呜呜呜", "哇哇", "泪崩", "破防", "崩溃", "sobbing", "crying", "in tears"),
+        ),
+        Entry(
+            MascotMood.Wronged, listOf("🥺", "😢", "😞"),
+            listOf("委屈", "冤枉", "不公平", "凭什么", "又怪我", "不是我的错", "受委屈", "呜呜", "unfair", "not my fault", "wronged"),
+        ),
+        Entry(
+            MascotMood.Hurt, listOf("🤕", "🩹", "🤒", "😣"),
+            listOf("受伤", "好疼", "疼死", "痛死", "摔了", "撞到", "划伤", "流血", "生病", "发烧", "hurt", "ouch", "injur", "painful", "bleeding"),
+        ),
+        Entry(
+            MascotMood.Exhausted, listOf("😵", "🫠", "😩", "💤"),
+            listOf("疲惫", "精疲力尽", "筋疲力尽", "累死", "累瘫", "身体被掏空", "通宵", "熬夜", "撑不住", "exhausted", "burned out", "burnt out", "drained", "all-nighter"),
+        ),
+        Entry(
+            MascotMood.Tired, listOf("😪", "🥱", "😮‍💨"),
+            listOf("劳累", "好累", "有点累", "累了", "困了", "好困", "加班", "忙了一天", "tired", "sleepy", "long day", "overtime"),
         ),
         Entry(
             MascotMood.Angry, listOf("😠", "😡", "🤬", "💢", "😤"),
@@ -70,7 +111,7 @@ object MascotCue {
             listOf("害怕", "吓", "恐怖", "可怕", "鬼", "危险", "rm -rf", "格式化", "删库", "全部删除", "不可恢复", "无法恢复", "scary", "terrif", "dangerous", "irreversible", "can't be undone", "cannot be undone"),
         ),
         Entry(
-            MascotMood.Nervous, listOf("😟", "😥", "🥺", "😖"),
+            MascotMood.Nervous, listOf("😟", "😥", "😖"),
             listOf("紧张", "着急", "急", "赶紧", "马上", "快点", "来不及", "截止", "deadline", "紧急", "千万别", "小心", "确认一下", "需要你确认", "urgent", "asap", "hurry", "nervous", "careful", "please confirm"),
         ),
         Entry(
@@ -132,7 +173,12 @@ private class MascotClient(private val context: Context) : WebViewClient() {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MascotView(mood: MascotMood, pulse: Int, modifier: Modifier = Modifier) {
+fun MascotView(
+    mood: MascotMood, pulse: Int, modifier: Modifier = Modifier,
+    /** A circle the page clips itself to, in its own coordinates (dp): a
+     *  WebView ignores Compose's clips, so the disc's rim is cut in CSS. */
+    clip: Triple<Float, Float, Float>? = null,
+) {
     // What the page was last told, so a recomposition sends only changes.
     val sent = remember { arrayOf<Any?>(null, pulse) }
     AndroidView(
@@ -152,7 +198,8 @@ fun MascotView(mood: MascotMood, pulse: Int, modifier: Modifier = Modifier) {
                 webViewClient = MascotClient(ctx)
                 // Taps go to the badge, not the page.
                 setOnTouchListener { _, _ -> false }
-                loadUrl("https://${MascotClient.HOST}/index.html?embed&bust")
+                val c = clip?.let { "&clip=${it.first},${it.second},${it.third}" } ?: ""
+                loadUrl("https://${MascotClient.HOST}/index.html?embed&bust$c")
             }
         },
         update = { web ->
@@ -184,11 +231,9 @@ fun MascotView(mood: MascotMood, pulse: Int, modifier: Modifier = Modifier) {
 fun MascotBadge(
     model: ThreadModel?,
     title: String? = null,
-    /** 84 over her conversation; small in the list's Alma row, where she
+    /** 100 over her conversation; small in the list's Alma row, where she
      *  acts out the same conversation. */
-    size: androidx.compose.ui.unit.Dp = 84.dp,
-    /** What she fades into at her feet: the colour behind her. */
-    fadeTo: Color? = null,
+    size: androidx.compose.ui.unit.Dp = 100.dp,
 ) {
     /**
      * A feeling she is showing for a moment: from what you just said, from
@@ -292,20 +337,27 @@ fun MascotBadge(
         else -> "Alma"
     }
 
-    // No disc and no name tag: she stands on the page as cut-out art, the
-    // shirt fading out under her. Her face says what is going on; the words
-    // are for TalkBack.
-    // A WebView draws outside Compose's layers (an offscreen DstIn mask
-    // clips it to a sliver), so the fade is the page colour laid over.
-    val page = fadeTo ?: Theme.Personal.page
+    // In a soft gray disc, like a contact's photo: gray so her white line
+    // art never runs into a white page, flat (no shadow), and a touch
+    // smaller than the disc so her hair has room. Big on the home page she
+    // gets air around her head (88% of the disc, shoulders on its rim); a
+    // list-row avatar stays a close crop. Her face says what is going on;
+    // the words are for TalkBack.
+    val disc = Theme.Personal.mascotDisc
+    val fig = if (size >= 60.dp) size * 0.88f else size * 0.98f
+    val top = (size - fig) + size * 0.07f
     Box(Modifier.size(size).clearAndSetSemantics { contentDescription = tag }) {
-        MascotView(target, tick, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(disc, CircleShape))
+        MascotView(
+            target, tick,
+            Modifier.align(Alignment.TopCenter).offset(y = top).size(fig),
+            // The disc, in the figure's coordinates: her shoulders end on its rim.
+            clip = Triple(size.value / 2, fig.value / 2, size.value / 2 - top.value),
+        )
         Box(
-            Modifier.matchParentSize().drawWithContent {
-                drawRect(Brush.verticalGradient(0.8f to Color.Transparent, 1f to page))
-            }
-                // Taps go to whatever she stands in (the list's row), not
-                // into the WebView: seen here, never consumed.
+            Modifier.matchParentSize()
+                // Taps go to whatever she stands in, not into the WebView:
+                // seen here, never consumed.
                 .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial) } },
         )
     }

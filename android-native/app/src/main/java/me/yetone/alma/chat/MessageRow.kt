@@ -8,6 +8,8 @@ package me.yetone.alma.chat
 import me.yetone.alma.personal.GlassWeight
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalBubble
+import me.yetone.alma.personal.PersonalRoutineCard
+import me.yetone.alma.personal.RoutineMade
 import me.yetone.alma.personal.PersonalStampView
 import me.yetone.alma.personal.PersonalWorkRow
 import me.yetone.alma.personal.PersonalNotice
@@ -750,6 +752,10 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (streaming && message.parts.isEmpty()) {
                 ThinkingIndicator()
             }
+            // A routine she made this turn ends the reply as a card.
+            if (LocalPersonalChat.current && !streaming) {
+                remember(message.parts) { RoutineMade.find(message.parts) }?.let { PersonalRoutineCard(it) }
+            }
             val notice = PersonalNotice.from(message.metadata.raw["personal"])
             if (notice != null && !streaming) {
                 PersonalNoticeBar(notice)
@@ -799,6 +805,10 @@ private fun workRuns(groups: List<Group>): List<Run> {
 @Composable
 private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: String?, streaming: Boolean) {
     val runs = workRuns(groups)
+    // With a routine card under the reply, the last bubble stretches to the
+    // same width so the two line up.
+    val made = if (streaming) null else remember(message.parts) { RoutineMade.find(message.parts) }
+    val lastText = if (made == null) null else groups.lastOrNull { it is Group.Text }?.id
     runs.forEach { run ->
         androidx.compose.runtime.key(run.id) {
             when (run) {
@@ -821,7 +831,7 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
                     val last = g.id == groups.lastOrNull()?.id
                     Box(if (g.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
                         if (g is Group.Text || g is Group.Completion) {
-                            PersonalBubble { GroupView(message, g, streaming, isLast = last) }
+                            PersonalBubble(fill = g.id == lastText) { GroupView(message, g, streaming, isLast = last) }
                         } else {
                             GroupView(message, g, streaming, isLast = last)
                         }

@@ -113,6 +113,8 @@ object Theme {
             val ink = dyn(0x1D1D1F, 0xF2F3F5)
             val muted = dyn(0x4C525B, 0xA3A9B2)
             val mutedOnPage = dyn(0x3B424D, 0xB4BAC3)
+            /** The flat light-gray disc the mascot sits in. */
+            val mascotDisc = dyn(0xD5D8DD, 0x2C3038)
             val glass = dyn(hex(0xFFFFFF, 0.66f), hex(0x262A31, 0.78f))
             val glassLight = dyn(hex(0xFFFFFF, 0.42f), hex(0x262A31, 0.48f))
             val glassEdge = dyn(hex(0xFFFFFF, 0.75f), hex(0xFFFFFF, 0.07f))
@@ -130,6 +132,7 @@ object Theme {
         val ink: Color @Composable @ReadOnlyComposable get() = P.ink.value
         val muted: Color @Composable @ReadOnlyComposable get() = P.muted.value
         val mutedOnPage: Color @Composable @ReadOnlyComposable get() = P.mutedOnPage.value
+        val mascotDisc: Color @Composable @ReadOnlyComposable get() = P.mascotDisc.value
         val glass: Color @Composable @ReadOnlyComposable get() = P.glass.value
         val glassLight: Color @Composable @ReadOnlyComposable get() = P.glassLight.value
         val glassEdge: Color @Composable @ReadOnlyComposable get() = P.glassEdge.value

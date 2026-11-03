@@ -103,11 +103,11 @@ object PersonalThread {
     }
 }
 
-/** Header: 2 top + the 84dp mascot + 8 + the 44dp Chat | Routines switch + 6 bottom. */
-val PersonalHeaderHeight = 144.dp
+/** Header: 2 top + the 100dp mascot + 8 + the 44dp Chat | Routines switch + 6 bottom. */
+val PersonalHeaderHeight = 160.dp
 
-/** Beside the list there is no switch under her: 2 + 84 + 6. */
-private val PersonalHeaderHeightNoSwitch = 92.dp
+/** Beside the list there is no switch under her: 2 + 100 + 6. */
+private val PersonalHeaderHeightNoSwitch = 108.dp
 
 /**
  * [onSearch] is null beside the list (a tablet, a book-open foldable): the

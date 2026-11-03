@@ -472,7 +472,7 @@ private fun LazyListScope.personalEntry(inCard: Boolean, slot: AlmaSlot, open: (
                             Modifier.fillMaxWidth()
                                 .background(if (selection == id) Theme.Surface.composer else Theme.Surface.card)
                                 .pressableRow(onClick = { open(id) }).padding(horizontal = gutter),
-                        ) { PersonalEntryRow(id, slot, if (selection == id) Theme.Surface.composer else Theme.Surface.card) }
+                        ) { PersonalEntryRow(id, slot) }
                     }
                 }
                 Spacer(Modifier.height(cardGap))
@@ -488,8 +488,7 @@ private fun LazyListScope.personalEntry(inCard: Boolean, slot: AlmaSlot, open: (
                         .pressableRow(onClick = { open(id) })
                         .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
                 ) {
-                    val behind = if (sidebar) Theme.Surface.grouped else Theme.Surface.background
-                    PersonalEntryRow(id, slot, if (sidebar && selected) Sys.fill.compositeOver(behind) else behind)
+                    PersonalEntryRow(id, slot)
                 }
             }
         }
@@ -497,7 +496,7 @@ private fun LazyListScope.personalEntry(inCard: Boolean, slot: AlmaSlot, open: (
 }
 
 @Composable
-private fun PersonalEntryRow(id: String, slot: AlmaSlot, behind: Color) {
+private fun PersonalEntryRow(id: String, slot: AlmaSlot) {
     if (id == me.yetone.alma.personal.PersonalRoute.HOME) {
         // Alma herself: the same live figure as over her conversation,
         // acting out the same conversation, then her name.
@@ -509,10 +508,7 @@ private fun PersonalEntryRow(id: String, slot: AlmaSlot, behind: Color) {
         ) {
             // Her place in the row; [AlmaFigure] draws her over it.
             Box(
-                Modifier.offset(x = (-4).dp).size(36.dp).onGloballyPositioned { c ->
-                    slot.at = c.boundsInWindow().topLeft
-                    slot.behind = behind
-                },
+                Modifier.offset(x = (-4).dp).size(36.dp).onGloballyPositioned { c -> slot.at = c.boundsInWindow().topLeft },
             )
             DisposableEffect(slot) { onDispose { slot.at = null } }
             T("Alma", IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -890,7 +886,6 @@ private fun NothingOpen(title: String, symbol: String?, description: String) {
 /** Where the list's Alma row keeps her figure. */
 private class AlmaSlot {
     var at by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
-    var behind by mutableStateOf(Color.Transparent)
 }
 
 /**
@@ -908,7 +903,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlo
             Modifier.offset { androidx.compose.ui.unit.IntOffset((at.x - origin.x).toInt(), (at.y - origin.y).toInt()) }
                 .clickable(interactionSource = null, indication = null, onClick = open),
         ) {
-            me.yetone.alma.personal.MascotBadge(model, size = 36.dp, fadeTo = slot.behind)
+            me.yetone.alma.personal.MascotBadge(model, size = 36.dp)
         }
     }
 }
