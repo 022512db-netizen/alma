@@ -13,6 +13,7 @@ import * as crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { BoundedSeenSet } from './inbound-dedupe';
+import { RecentTextStore, idsOf, quoteContext } from './weixin-ref';
 import { app } from 'electron';
 
 const execFileAsync = promisify(execFile);
@@ -104,6 +105,9 @@ interface CDNMedia {
 interface RefMessage {
     message_item?: WeixinMessageItem;
     title?: string;
+    // Quotes may carry only the quoted message's server id (svrid and the
+    // like) instead of the message itself; see weixin-ref.ts.
+    [key: string]: unknown;
 }
 
 interface WeixinMessageItem {
@@ -381,6 +385,8 @@ function markdownToPlainText(md: string): string {
 export class WeixinBot {
     private running = false;
     private seenMessages = new BoundedSeenSet();
+    // Text of recent messages by id, so a quote that carries only an id can be restored.
+    private recentTexts = new RecentTextStore();
     private loggedIn = false;
     /** Set when getupdates answers -14 until a poll succeeds or a new login lands. */
     private tokenStale = false;
@@ -565,6 +571,7 @@ export class WeixinBot {
                             continue;
                         }
                         this.lastEventTime = Date.now();
+                        this.rememberInbound(msg);
                         this.enqueueMessage(msg);
                     }
                 } catch (err: any) {
@@ -656,14 +663,13 @@ export class WeixinBot {
                 let itemText = item.text_item.text;
                 // Handle quoted/replied message (ref_msg)
                 const ref = item.ref_msg;
-                if (ref && ref.message_item && !this.isMediaItem(ref.message_item)) {
-                    // Quoted text: prepend [引用: ...] context
-                    const refParts: string[] = [];
-                    if (ref.title) refParts.push(ref.title);
-                    if (ref.message_item.text_item?.text) refParts.push(ref.message_item.text_item.text);
-                    if (refParts.length > 0) {
-                        itemText = `[引用: ${refParts.join(' | ')}]\n${itemText}`;
-                    }
+                // Quoted media is attached below; quoted text (inline, or looked up by
+                // id when the quote carries only svrid) is prepended as context. A
+                // quote that can't be restored is still reported, never dropped.
+                if (ref && !(ref.message_item && this.isMediaItem(ref.message_item))) {
+                    if (!ref.message_item) debugLog('[WeixinBot] ref_msg without message_item:', JSON.stringify(ref).substring(0, 300));
+                    const ctx = quoteContext(ref, this.recentTexts);
+                    if (ctx) itemText = `${ctx}\n${itemText}`;
                 }
                 text += itemText;
             } else if (item.type === ITEM_TYPE_VOICE && item.voice_item?.text) {
@@ -724,6 +730,15 @@ export class WeixinBot {
             debugLog('[WeixinBot] Handler error:', errMsg);
             await this.sendTextMessage(userId, `⚠️ Error:\n${errMsg}`);
         }
+    }
+
+    /** Remember an inbound message's text under every id it carries. */
+    private rememberInbound(msg: WeixinMessage): void {
+        const text = msg.item_list
+            .map(i => (i.type === ITEM_TYPE_TEXT ? (i.text_item?.text ?? '') : i.type === ITEM_TYPE_VOICE ? (i.voice_item?.text ?? '') : ''))
+            .join('');
+        const ids = [...idsOf(msg as unknown as Record<string, unknown>), ...msg.item_list.flatMap(i => idsOf(i as unknown as Record<string, unknown>))];
+        this.recentTexts.remember(ids, text);
     }
 
     // ── Media helpers ──
@@ -904,14 +919,15 @@ export class WeixinBot {
     /** Low-level: send a single message item */
     private async sendMessageItem(toUserID: string, contextToken: string, item: any): Promise<void> {
         if (!this.credentials) return;
-        await apiPost(
+        const clientId = crypto.randomUUID();
+        const resp = await apiPost(
             this.credentials.base_url,
             '/ilink/bot/sendmessage',
             {
                 msg: {
                     to_user_id: toUserID,
                     from_user_id: '',
-                    client_id: crypto.randomUUID(),
+                    client_id: clientId,
                     message_type: 2,
                     message_state: 2,
                     context_token: contextToken,
@@ -921,6 +937,14 @@ export class WeixinBot {
             },
             this.credentials.bot_token
         );
+        // Users mostly quote Alma's own replies: remember what we sent under the
+        // client id and whatever ids the server hands back.
+        const sentText = item?.type === ITEM_TYPE_TEXT ? (item.text_item?.text ?? '') : '';
+        if (sentText) {
+            const r = resp && typeof resp === 'object' ? (resp as Record<string, unknown>) : {};
+            const msg = r.msg && typeof r.msg === 'object' ? (r.msg as Record<string, unknown>) : {};
+            this.recentTexts.remember([clientId, ...idsOf(r), ...idsOf(msg)], sentText);
+        }
     }
 
     /**
