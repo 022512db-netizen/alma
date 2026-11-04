@@ -10,6 +10,7 @@ import { resolveWorkspacePath, getWorkspaceHostId, isHashlineEnabled } from './u
 import { wfsReadFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { computeLineHash } from './hashline';
 import { localOverflowArchivePath } from './overflowStore';
+import { localCompactionArchivePath } from '../compaction-archive';
 import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage } from './readTextPage';
 
@@ -60,8 +61,8 @@ export const readTool = tool({
     inputSchema: zodSchema(readInputSchema),
     outputSchema: zodSchema(readOutputSchema),
     execute: async ({ file_path, offset = 1, limit }) => {
-        // An overflow archive is always on this machine, whatever the workspace host.
-        const archive = localOverflowArchivePath(file_path);
+        // Overflow and compaction archives are always on this machine, whatever the workspace host.
+        const archive = localOverflowArchivePath(file_path) ?? localCompactionArchivePath(file_path);
         const resolved = archive ?? resolveWorkspacePath(file_path);
         if (!archive) {
             await assertFileExists(resolved);

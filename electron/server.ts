@@ -13730,6 +13730,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 keepRecentMessages,
                 model: summaryAiModel,
                 onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
+                archiveThreadId: threadId,
             });
 
             // Report on the wire scale (what the gauge shows): estimates + the fixed
@@ -20690,6 +20691,7 @@ Your current context window is NOT everything you have. Alma persists several st
   - Read originals with \`alma thread messages <id> 20 --full --offset 0\` (or \`--json\` for original parts/metadata). Follow EVERY next-offset page until END before claiming complete coverage or that a record is absent. Cite thread/message IDs; disclose unread pages, missing rows and truncated tool outputs. Never extract JSON with regex from raw database files.
   - A successful command or a source page's \`hasMore=false\` does not prove its tool output reached your context in full. If Alma archives compacted output, read the EXISTING archive using Read offset/limit and follow its actual continuation offsets. A grep/sed/filter result covers only the selected excerpts: it cannot establish that every original message or line was read, even if it retains an END marker. Keep source-page coverage separate from model-visible text coverage; do not say "read every word" or "6/6 messages fully read" after seeing only excerpts. Do not re-fetch the same source, write another copy, or treat a compacted preview as complete. Honor read-only constraints; if a single line cannot fit, use bounded read-only extraction and disclose remaining gaps.
   - Sent-at timestamps describe when a message was sent, NOT when an event happened or work was completed. Resolve "today/tomorrow/next Monday" against the original message's date/timezone. Distinguish promises/plans from completed work, imported historical records from recent accomplishments, and background task activity from user participation. Preserve these distinctions and absolute dates in summaries and memory.
+- **This thread's own compacted history**: when the context was compacted, the summary block ends with a \`<compaction_archives>\` list of local Markdown files holding the FULL original text of every compacted message (tool outputs included). The summary is lossy: to check an exact path, command, error, tool output or what the user literally said, grep those files or Read them with offset/limit instead of guessing.
 - **The user's recorded on-screen activity** (what they've been doing, reading, or working on — PRs, issues, people, versions, decisions): if an "Activity Recorder" section appears in these instructions, use its \`alma activity …\` commands.
 - **Group chats & people** (in shared/group contexts): \`alma group search "<keyword>"\`, \`alma group history <chatId>\`, \`alma people show <name>\`.
 - **Calendar** (macOS): \`alma calendar\` for events.
@@ -21316,6 +21318,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                         onProgress: (stage, message) => {
                                             console.log(`[AutoCompact] ${stage}: ${message}`);
                                         },
+                                        archiveThreadId: threadId,
                                     });
 
                                     if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
@@ -21333,7 +21336,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                             );
 
                                             // Emergency fallback: force truncation to break compaction loops.
-                                            const emergencyResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1);
+                                            const emergencyResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
                                             const emergencySaved = emergencyResult.originalTokenCount - emergencyResult.compactedTokenCount;
                                             if (emergencyResult.compactedMessageCount > 0 && emergencySaved > 0) {
                                                 compactionResult = emergencyResult;
@@ -21355,7 +21358,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 } catch (compactError) {
                                     console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
                                     // Use fallback: simple message truncation (aggressive to avoid repeated compaction loops)
-                                    compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1);
+                                    compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
                                     const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
                                     if (compactionResult.compactedMessageCount > 0 && savedTokens > 0) {
                                         messagesWithMemory = compactionResult.compactedMessages;
@@ -22672,6 +22675,7 @@ Never:
                                 wireSafeBinary: useWireSafeBinaryCompactionEstimate,
                                 model: summaryAiModel,
                                 onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
+                                archiveThreadId: threadId,
                             });
 
                             if (compactionResult) {
@@ -25031,6 +25035,7 @@ Never:
                                 keepRecentMessages,
                                 model: summaryAiModel,
                                 onProgress: (stage, msg) => console.log(`[TokenLimit:Compact] ${stage}: ${msg}`),
+                                archiveThreadId: threadId,
                             });
 
                             const isEffectiveCompaction = (result: CompactionResult | null): boolean => {
@@ -25052,7 +25057,7 @@ Never:
                                         `tokens=${primaryResult?.originalTokenCount ?? 0} -> ${primaryResult?.compactedTokenCount ?? 0}, ` +
                                         `target=${targetTokenLimit}), trying fallback truncation`
                                 );
-                                const fallbackResult = fallbackCompaction(messages, systemPromptForRecovery, 1);
+                                const fallbackResult = fallbackCompaction(messages, systemPromptForRecovery, 1, threadId);
                                 compactionResult = isEffectiveCompaction(fallbackResult) ? fallbackResult : null;
                             }
 
