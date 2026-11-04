@@ -1312,6 +1312,8 @@ private fun AgentComposer(
     var showKeys by remember { mutableStateOf(false) }
     var attachMenu by remember { mutableStateOf(false) }
     var settingsMenu by remember { mutableStateOf(false) }
+    var typingModel by remember { mutableStateOf(false) }
+    var typedModel by remember { mutableStateOf("") }
     var draftFocus by remember { mutableIntStateOf(0) }
     // What was typed and attached here before, back as it was left.
     LaunchedEffect(pane.id) {
@@ -1634,13 +1636,20 @@ private fun AgentComposer(
                         { settingsMenu = false },
                         buildList {
                             add(MenuItem.Header("Model"))
-                            for ((alias, name) in HerdrAgentSettings.models) {
-                                val on = settings.family == alias
-                                add(MenuItem(if (on) settings.modelName ?: name else name, checked = on) {
-                                    pick("/model $alias")
-                                    agentChat.assume(model = name)
+                            for (m in settings.modelChoices) {
+                                add(MenuItem(m.name, checked = m.checked) {
+                                    val argument = m.argument ?: return@MenuItem
+                                    pick("/model $argument")
+                                    agentChat.assume(model = m.assumed)
                                 })
                             }
+                            // Claude Code routed to another provider takes that
+                            // provider's model IDs; it checks one with the API
+                            // before it switches, so nothing is assumed.
+                            add(MenuItem("Custom model…") {
+                                typedModel = ""
+                                typingModel = true
+                            })
                             add(MenuItem.Divider)
                             add(MenuItem.Header("Effort"))
                             for ((level, name) in HerdrAgentSettings.efforts) {
@@ -1656,6 +1665,18 @@ private fun AgentComposer(
                         },
                         // Over the button, as iOS opens it.
                         alignment = Alignment.BottomStart,
+                    )
+                }
+                if (typingModel) {
+                    IosAlert(
+                        title = "Custom model",
+                        message = "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching.",
+                        buttons = listOf(
+                            AlertButton("Cancel", AlertButton.Role.Cancel),
+                            AlertButton("Switch") { HerdrAgentSettings.customModel(typedModel)?.let { pick("/model $it") } },
+                        ),
+                        onDismiss = { typingModel = false },
+                        field = AlertField("Model ID", typedModel, { typedModel = it }, autocap = false),
                     )
                 }
             }

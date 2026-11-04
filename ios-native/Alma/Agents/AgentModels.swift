@@ -308,34 +308,99 @@ struct HerdrAgentSettings: Equatable, Sendable {
     var effort: String?
     /// Whether the Mac reads them at all: one older than 0.4.383 doesn't.
     var known = false
+    /// What each alias runs where the user pointed it elsewhere (Claude Code
+    /// routed to another provider: `ANTHROPIC_DEFAULT_SONNET_MODEL=glm-4.6`),
+    /// by alias. The Mac reads them from the session's environment and
+    /// settings files (electron/herdr/claude-models.ts); an older one sends none.
+    var aliases: [String: String] = [:]
+    /// Other model IDs the user configured (ANTHROPIC_MODEL, settings `model`…).
+    var configured: [String] = []
+    /// What the session starts on, for before its first reply names the model.
+    var defaultModel: String?
 
-    init(model: String? = nil, effort: String? = nil) {
+    init(model: String? = nil, effort: String? = nil, aliases: [String: String] = [:], configured: [String] = [], defaultModel: String? = nil) {
         self.model = model
         self.effort = effort
+        self.aliases = aliases
+        self.configured = configured
+        self.defaultModel = defaultModel
     }
 
     init(_ j: JSONValue?) {
         model = j?["model"]?.string
         effort = j?["effort"]?.string
         known = j != nil
+        let models = j?["models"]
+        for (alias, target) in models?["aliases"]?.object ?? [:] {
+            if let t = target.string?.trimmingCharacters(in: .whitespaces), !t.isEmpty { aliases[alias] = t }
+        }
+        configured = (models?["configured"]?.array ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        defaultModel = models?["default"]?.string
     }
 
     /// The aliases Claude Code's `/model` takes, and the levels `/effort` takes.
     static let models: [(alias: String, name: String)] = [("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
     static let efforts: [(level: String, name: String)] = [("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max"), ("auto", "Auto")]
 
+    /// The model in use: the transcript's, or before any reply what the session starts on.
+    var current: String? { model ?? defaultModel }
+
     /// The alias of the family the model belongs to, if it is one of `models`.
     var family: String? {
-        guard let m = model?.lowercased() else { return nil }
+        guard let m = current?.lowercased() else { return nil }
         return Self.models.first { m.contains($0.alias) }?.alias
     }
 
     /// "claude-opus-5-5" reads "Opus 5.5"; a name, or another provider's ID, stays as it is.
-    var modelName: String? {
-        guard let model else { return nil }
+    var modelName: String? { current.map(Self.displayName) }
+
+    static func displayName(_ model: String) -> String {
         guard let m = model.wholeMatch(of: /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?/) else { return model }
         let version = [String(m.output.2), m.output.3.map(String.init)].compactMap { $0 }.joined(separator: ".")
         return "\(m.output.1.capitalized) \(version)" + (m.output.4 == nil ? "" : " (1M)")
+    }
+
+    /// One entry of the picker's Model section.
+    struct ModelChoice: Equatable, Identifiable {
+        /// What follows `/model`: an alias or a model ID; nil for one that can't be sent (a printed name).
+        var argument: String?
+        var name: String
+        var checked: Bool
+        /// What the session is taken to run on once it was picked, until the transcript says.
+        var assumed: String?
+        var id: String { "\(argument ?? "")|\(name)" }
+    }
+
+    /// The four aliases, each named with the model the user pointed it at
+    /// ("Sonnet → glm-4.6"); then the other models configured; and the model
+    /// in use when it is none of those, so one entry is always checked.
+    var modelChoices: [ModelChoice] {
+        let now = current?.trimmingCharacters(in: .whitespaces).lowercased()
+        let same = { (m: String) in now != nil && m.lowercased() == now }
+        // The exact model first; a family only where the alias goes to Claude's own.
+        let exactAlias = Self.models.first { aliases[$0.alias].map(same) ?? false }?.alias
+        let exactConfigured = exactAlias == nil ? configured.first(where: same) : nil
+        let familyAlias = exactAlias == nil && exactConfigured == nil ? family.flatMap { aliases[$0] == nil ? $0 : nil } : nil
+        var out: [ModelChoice] = Self.models.map { m in
+            let checked = m.alias == exactAlias || m.alias == familyAlias
+            if let target = aliases[m.alias] { return ModelChoice(argument: m.alias, name: "\(m.name) → \(Self.displayName(target))", checked: checked, assumed: target) }
+            return ModelChoice(argument: m.alias, name: checked ? (modelName ?? m.name) : m.name, checked: checked, assumed: m.name)
+        }
+        let mapped = Set(aliases.values.map { $0.lowercased() })
+        var seen = Set<String>()
+        var others: [String] = []
+        for m in configured where !mapped.contains(m.lowercased()) && seen.insert(m.lowercased()).inserted { others.append(m) }
+        if exactAlias == nil, exactConfigured == nil, familyAlias == nil, let model = current?.trimmingCharacters(in: .whitespaces), !model.isEmpty {
+            out.append(ModelChoice(argument: model.contains(" ") ? nil : model, name: Self.displayName(model), checked: true, assumed: model))
+        }
+        out += others.map { ModelChoice(argument: $0, name: Self.displayName($0), checked: $0 == exactConfigured, assumed: $0) }
+        return out
+    }
+
+    /// A model ID typed in for `/model`, or nil when it can't be one.
+    static func customModel(_ typed: String) -> String? {
+        let id = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty || id.contains(where: \.isWhitespace) ? nil : id
     }
 }
 

@@ -1415,6 +1415,8 @@ private struct AgentComposer: View {
     @State private var ctrlArmed = false
     @State private var dictation = Dictation()
     @State private var restored = false
+    @State private var typingModel = false
+    @State private var typedModel = ""
 
     struct Attachment: Identifiable {
         let id = UUID()
@@ -1769,11 +1771,19 @@ private struct AgentComposer: View {
             // keeps one checkmark column for toggles, so every name starts
             // at the same edge whether it is chosen or not.
             Section("Model") {
-                ForEach(HerdrAgentSettings.models, id: \.alias) { m in
-                    Toggle(settings.family == m.alias ? (settings.modelName ?? m.name) : m.name, isOn: Binding(get: { settings.family == m.alias }, set: { _ in
-                        pick("/model \(m.alias)")
-                        chat?.assume(model: m.name)
+                ForEach(settings.modelChoices) { m in
+                    Toggle(m.name, isOn: Binding(get: { m.checked }, set: { _ in
+                        guard let argument = m.argument else { return }
+                        pick("/model \(argument)")
+                        chat?.assume(model: m.assumed)
                     }))
+                }
+                // Claude Code routed to another provider takes that
+                // provider's model IDs; it checks one with the API before
+                // it switches, so nothing is assumed until the transcript says.
+                Button("Custom model…") {
+                    typedModel = ""
+                    typingModel = true
                 }
             }
             Section("Effort") {
@@ -1797,6 +1807,18 @@ private struct AgentComposer: View {
         .menuOrder(.fixed)
         .floatingChrome(Circle())
         .buttonStyle(.pressable)
+        .alert("Custom model", isPresented: $typingModel) {
+            TextField("Model ID", text: $typedModel)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Switch") {
+                if let id = HerdrAgentSettings.customModel(typedModel) { pick("/model \(id)") }
+            }
+            .disabled(HerdrAgentSettings.customModel(typedModel) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching.")
+        }
         .accessibilityLabel("Model and effort")
         .accessibilityValue(settings.modelName ?? "")
     }

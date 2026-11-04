@@ -19,6 +19,7 @@ import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
 import { isCoreId } from './core-snapshot';
 import { claudeTurn, tailLines } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
+import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { PiSessionFinder, piSessionReport } from './pi-session';
@@ -58,6 +59,7 @@ import {
     claudeProcessConfigDirsAsync,
     findCodexTranscript,
     findPiTranscript,
+    type HerdrAgentSettings,
     type HerdrChatItem,
 } from './transcript';
 
@@ -191,6 +193,8 @@ function readLoginShellEnv(): void {
 const STREAM_POLL_MS = 350;
 /** Background subagents' meta files are read every this many stream ticks (about two seconds). */
 const AGENT_CHECK_TICKS = 6;
+/** How many stream polls apart a chat's model config is looked at again (about ten seconds). */
+const MODEL_CHECK_TICKS = 30;
 const PING_MS = 20_000;
 /**
  * A quiet chat stream says it is still there this often. Over the relay the
@@ -201,6 +205,21 @@ const PING_MS = 20_000;
  * treats a stream that has said nothing for a while as dead.
  */
 const CHAT_TICK_MS = 10_000;
+
+/** The models a Claude session is configured with (see claude-models.ts), shared by the chat routes. */
+const claudeModels = new ClaudeModelConfigReader();
+
+/**
+ * A session's settings with its model config as `models`, for the phone's
+ * picker to name what each alias runs and offer the user's own models. An
+ * older phone ignores the field; a session with nothing configured has none.
+ */
+async function settingsWithModels(transcript: HerdrTranscript, sessionId: string): Promise<HerdrAgentSettings & { models?: ClaudeModelConfig }> {
+    const settings = transcript.agentSettings();
+    if (transcript.format !== 'claude') return settings;
+    const models = await claudeModels.get(transcript.path, sessionId, settings.cwd).catch(() => null);
+    return models ? { ...settings, models } : settings;
+}
 
 export interface HerdrOptions {
     /** Where images and uploads live, e.g. `<userData>/herdr`. */
@@ -963,7 +982,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         }
     });
 
-    app.get('/api/herdr/chat', (req: Request, res: Response) => {
+    app.get('/api/herdr/chat', async (req: Request, res: Response) => {
         const found = svc.transcriptFor(String(req.query.pane ?? ''));
         if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
@@ -980,7 +999,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
-            res.json({ session_id: found.sessionId, page, queued, settings: found.transcript.agentSettings(), home: os.homedir() });
+            const settings = await settingsWithModels(found.transcript, found.sessionId);
+            res.json({ session_id: found.sessionId, page, queued, settings, home: os.homedir() });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }
@@ -1283,16 +1303,42 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
                 send({ type: 'queued', queued: JSON.parse(next) });
             }
             // A reply or a /model or /effort changes what the picker shows.
-            const now = JSON.stringify(transcript.agentSettings());
-            if (now !== settings) {
-                settings = now;
-                send({ type: 'settings', settings: JSON.parse(now) });
-            }
+            sendSettings();
         } catch {
             /* the next change retries */
         }
     };
+    // The model config changes with no line in the transcript (a settings
+    // file edited, a Claude restarted with other variables): it is looked at
+    // every few seconds and sent with the settings when it moves.
+    let models = '';
+    const sendSettings = () => {
+        const current = transcript.agentSettings();
+        const now = JSON.stringify(models ? { ...current, models: JSON.parse(models) } : current);
+        if (now !== settings) {
+            settings = now;
+            send({ type: 'settings', settings: JSON.parse(now) });
+        }
+    };
+    let modelsAsking = false;
+    const checkModels = () => {
+        if (transcript.format !== 'claude' || modelsAsking) return;
+        modelsAsking = true;
+        void claudeModels
+            .get(transcript.path, sessionId, transcript.agentSettings().cwd)
+            .then(config => {
+                const next = config ? JSON.stringify(config) : '';
+                if (next === models) return;
+                models = next;
+                // Only once the client has had settings at all: the first ones come with the queue.
+                if (settings) sendSettings();
+            })
+            .catch(() => {})
+            .finally(() => (modelsAsking = false));
+    };
+    checkModels();
     let agentTicks = 0;
+    let modelTicks = 0;
     const timer = setInterval(() => {
         // The snapshot names the session; finding its file means scanning
         // folders, which is left to the phone's reload.
@@ -1318,6 +1364,7 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
                 send({ type: 'items', items: read.items, end: offset });
             }
             sendQueue();
+            if (++modelTicks % MODEL_CHECK_TICKS === 0) checkModels();
             if (agents.size > 0 && ++agentTicks % AGENT_CHECK_TICKS === 0) {
                 const settled = settleBackgroundSubagents(transcript.path, agents.values());
                 for (const item of settled) {
