@@ -104,9 +104,9 @@ struct ThreadsView: View {
         t.isBackgroundRun && !favorited && t.sidebarPinSlot == nil
     }
 
-    /// What the "Background sessions" row opens, newest first.
+    /// What the "Background sessions" row opens.
     private var backgroundSessions: [ChatThread] {
-        app.threads.filter { Self.tucked($0, favorited: app.isFavorited($0)) }.sorted { $0.updatedAt > $1.updatedAt }
+        app.threads.filter { Self.tucked($0, favorited: app.isFavorited($0)) }
     }
 
     private func isFolded(_ g: ThreadGrouping.Group) -> Bool { collapsed.contains(g.id) && !searching }
@@ -705,6 +705,14 @@ struct ThreadsView: View {
 
     @ViewBuilder
     private var rows: some View {
+        // Each of these walks every chat: worked out once per render, never
+        // per row. `filtered.first` read inside the ForEach below re-filtered
+        // the whole list for every row, and with hundreds of background
+        // sessions every tap on the list stalled (1.69 202611042231).
+        let shown = filtered
+        let firstId = shown.first?.id
+        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited) : []
+        let backgroundCount = searching ? 0 : backgroundSessions.count
         if personalOnTop {
             personalEntry
         }
@@ -713,7 +721,7 @@ struct ThreadsView: View {
                 ThreadRowSkeleton()
             }
             .listRowBackground(Color.clear)
-        } else if filtered.isEmpty {
+        } else if shown.isEmpty {
             ContentUnavailableView(
                 query.isEmpty ? "No chats yet" : "No results",
                 systemImage: query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass",
@@ -722,7 +730,7 @@ struct ThreadsView: View {
             .pullProbe(!personalOnTop) { pulled(to: $0) }
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
-        } else if showsGroups {
+        } else if grouped.contains(where: \.isProject) {
             // Each group is its own card: a title row, and while open, its
             // chats inside the same card. Collapsed, the page reads as a
             // short list of places, not as a few headlines floating over
@@ -736,7 +744,7 @@ struct ThreadsView: View {
                     ForEach(pinned) { t in row(t, showProject: true, inCard: true) }
                 }
             }
-            ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
+            ForEach(Array(grouped.enumerated()), id: \.element.id) { i, g in
                 let isCollapsed = isFolded(g)
                 Section {
                     Button { setCollapsed(g.id, !isCollapsed) } label: {
@@ -788,10 +796,10 @@ struct ThreadsView: View {
                 }
             }
         } else {
-            ForEach(filtered) { t in row(t, showProject: true, probe: t.id == filtered.first?.id) }
+            ForEach(shown) { t in row(t, showProject: true, probe: t.id == firstId) }
         }
-        if app.threadsLoaded, !searching, !backgroundSessions.isEmpty {
-            sessionsEntry
+        if app.threadsLoaded, backgroundCount > 0 {
+            sessionsEntry(count: backgroundCount)
         }
     }
 }
@@ -864,9 +872,8 @@ extension ThreadsView {
     /// The list's last row: the background sessions, one tap away. Quiet
     /// on purpose: secondary text, a count, a chevron.
     @ViewBuilder
-    fileprivate var sessionsEntry: some View {
+    fileprivate func sessionsEntry(count: Int) -> some View {
         let inCard = showsGroups
-        let count = backgroundSessions.count
         let row = rowLink(PersonalRoute.sessions) {
             HStack(spacing: 10) {
                 Image(systemName: "clock.arrow.circlepath")

@@ -39,7 +39,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// A chat Alma started for a background task (a dispatched run, a
     /// herdr follow-up): `metadata.personalRun` on the server. The list
     /// keeps these off the main page, one row away.
-    var isBackgroundRun: Bool { !(raw["metadata"]?["personalRun"]?.isNull ?? true) }
+    /// Read once from `raw`: the list asks for every chat on each render.
+    private(set) var isBackgroundRun: Bool
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -58,6 +59,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date()
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
         raw = json
+        isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
     }
 
     mutating func apply(_ json: JSONValue) {

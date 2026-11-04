@@ -624,6 +624,14 @@ final class AppModel {
         if pendingFavorites[t.id] == target { pendingFavorites[t.id] = nil }
     }
 
+    #if DEBUG
+    /// Tests: a loaded list without a Mac.
+    func seedThreadsForTesting(_ list: [ChatThread]) {
+        threads = list.sorted { $0.updatedAt > $1.updatedAt }
+        threadsLoaded = true
+    }
+    #endif
+
     private func upsert(_ t: ChatThread) {
         if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
         threads.sort { $0.updatedAt > $1.updatedAt }
