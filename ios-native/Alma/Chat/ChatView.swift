@@ -230,18 +230,25 @@ struct ChatView: View {
     /// page down through the whole conversation to the end. A reader at
     /// the end stays at the end; one reading further up keeps the row
     /// that was at the top. The move is the resize's, not the reader's
-    /// pull, so it never drops the follow.
+    /// pull, so it never drops the follow — nor turns it on: the target is
+    /// decided once, from the place the reader had at rest before the fold
+    /// (see `ResizeAnchor`), and a frame that passes near the end while
+    /// the rows re-measure no longer hands the page to the follow.
     private func keepPlace(_ proxy: ScrollViewProxy) {
-        scrollMemo.resizedUntil = Date().addingTimeInterval(1.5)
+        let now = Date()
+        scrollMemo.resizedUntil = now.addingTimeInterval(ResizeAnchor.settle)
         scrollMemo.widthRound += 1
         let round = scrollMemo.widthRound
-        let top: String? = follow ? nil : {
-            let order = Dictionary(model.messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-            return scrollMemo.visibleRows.min { (order[$0] ?? .max) < (order[$1] ?? .max) }
-        }()
+        let order = Dictionary(model.messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let target = scrollMemo.anchor.beginWidthChange(following: follow, now: now) { order[$0] }
+        Log.view.info("width change \(model.threadId.suffix(8)) target=\(String(describing: target)) follow=\(follow)")
         func settle() {
             guard round == scrollMemo.widthRound, !dragging else { return }
-            if let top { proxy.scrollTo(top, anchor: .top) } else if follow { pin(proxy) }
+            switch target {
+            case .row(let id): proxy.scrollTo(id, anchor: .top)
+            case .end: pin(proxy)
+            case .none: break
+            }
         }
         var t = Transaction()
         t.disablesAnimations = true
@@ -428,6 +435,12 @@ struct ChatView: View {
                                             MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                                 .equatable()
                                                 .id(m.id)
+                                                // Not targets of the lazy stack (they share
+                                                // one child of it), so each says when it is
+                                                // on screen: a width change keeps a reader
+                                                // in the newest exchange where they were.
+                                                .onRowVisibility { scrollMemo.anchor.tailRow(m.id, visible: $0, now: Date()) }
+                                                .onDisappear { scrollMemo.anchor.tailRow(m.id, visible: false, now: Date()) }
                                         }
                                         if model.isGenerating, model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
                                             if personalChat {
@@ -486,7 +499,7 @@ struct ChatView: View {
                                 if pinToBubble { pinToBubble = false }
                                 withAnimation(Motion.snappy) { follow = false }
                             }
-                            if near, !dragging, !follow { withAnimation(Motion.snappy) { follow = true } }
+                            if near, !dragging, !follow, scrollMemo.anchor.mayEngageFollow(Date()) { withAnimation(Motion.snappy) { follow = true } }
                         }
                     }
                     .padding(.top, 8)
@@ -543,7 +556,7 @@ struct ChatView: View {
                 // anchor; only `rescueBlankRows` ever changes it.
                 .id(rescueGeneration)
                 .onScrollMovement { scrollMemo.scrolling = $0 }
-                .onVisibleRows { scrollMemo.visibleRows = $0 }
+                .onVisibleRows { scrollMemo.anchor.headRows($0, now: Date()) }
                 // The scroll view's own pan often never reaches the drag
                 // gesture above, and then every streamed token pinned the
                 // end back under a reader trying to scroll up. The scroll
@@ -999,9 +1012,9 @@ final class ScrollMemo {
     /// run (iOS 27) can show us what its layout did. Capped per view.
     var jumpLogs = 0
     var quietSince = Date.distantFuture
-    /// The earlier rows on screen (iOS 18+), so a page that changes width
-    /// can put the same row back at the top.
-    var visibleRows: [String] = []
+    /// The rows on screen (iOS 18+), so a page that changes width can put
+    /// the same row back at the top.
+    var anchor = ResizeAnchor()
     /// Bumped on each width change: only the latest one's settling runs.
     var widthRound = 0
 }

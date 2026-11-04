@@ -178,6 +178,18 @@ extension View {
         }
     }
 
+    /// Reports this one row coming on screen or leaving it, for rows that
+    /// are not targets of a `scrollTargetLayout`. Same threshold as
+    /// `onVisibleRows`. Nothing before iOS 18.
+    @ViewBuilder
+    func onRowVisibility(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollVisibilityChange(threshold: 0.05, action)
+        } else {
+            self
+        }
+    }
+
     /// Reports a finger taking hold of the scroll view (true) and the
     /// scroll coming to rest after it (false). Nothing before iOS 18.
     @ViewBuilder
