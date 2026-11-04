@@ -50,6 +50,19 @@ export function isUserRequest(row: PathRow | undefined): boolean {
     return text.length > 0 || parts.length > 0;
 }
 
+/**
+ * The user's latest words on `path`, to answer in their language. Skips turns
+ * the system wrote in their place and messages with no text (an image alone).
+ */
+export function latestUserText(path: readonly PathRow[]): string | null {
+    for (let i = path.length - 1; i >= 0; i--) {
+        if (!isUserRequest(path[i])) continue;
+        const text = rowText(path[i]);
+        if (text) return text;
+    }
+    return null;
+}
+
 export interface ReplyTargetOptions {
     /** The user message being answered, when the caller knows it. */
     to?: string;

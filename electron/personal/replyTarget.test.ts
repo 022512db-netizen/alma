@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUserRequest, pickReplyTarget, routineReplyTo, type PathRow } from './replyTarget';
+import { isUserRequest, latestUserText, pickReplyTarget, routineReplyTo, type PathRow } from './replyTarget';
 
 const user = (id: string, text: string, metadata: Record<string, unknown> = {}): PathRow => ({
     id,
@@ -85,5 +85,26 @@ describe('routineReplyTo', () => {
         expect(routineReplyTo({}, 'main')).toBeUndefined();
         expect(routineReplyTo(undefined, 'main')).toBeUndefined();
         expect(routineReplyTo({ replyTo }, null)).toBeUndefined();
+    });
+});
+
+describe('latestUserText', () => {
+    it('reads the user’s words from stored rows (message.role / message.parts)', () => {
+        expect(latestUserText([user('u1', 'hello'), bot('a1', 'hi'), user('u2', '帮我看看机票'), bot('a2')])).toBe('帮我看看机票');
+    });
+    it('skips system-written turns and text-less messages', () => {
+        const image: PathRow = { id: 'f', message: { role: 'user', parts: [{ type: 'file', url: 'x' }] } };
+        const path = [
+            user('u1', '订周五的餐厅'),
+            user('n', '[System: do it now]', { personalNudge: true }),
+            user('ap', '[The user approved request ab12] continue', { personalApprovalId: 'ab12' }),
+            image,
+            bot('a1'),
+        ];
+        expect(latestUserText(path)).toBe('订周五的餐厅');
+    });
+    it('is null when the user has said nothing', () => {
+        expect(latestUserText([])).toBeNull();
+        expect(latestUserText([bot('a1', 'Hi, I am Alma')])).toBeNull();
     });
 });

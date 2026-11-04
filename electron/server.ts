@@ -351,7 +351,7 @@ import { CronService, conversationSnapshotDir, recentConversation } from './serv
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
 import { registerPersonalRoutes } from './personal/routes';
-import { pickReplyTarget } from './personal/replyTarget';
+import { latestUserText, pickReplyTarget } from './personal/replyTarget';
 import { normalizeReplyTo } from '../src/lib/messageReply';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
@@ -33071,21 +33071,7 @@ ${result.logs}
                 const updated = databaseService.updateMessageMetadata(messageId, { replyTo: quote });
                 if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
             },
-            recentUserText: threadId => {
-                const messages = databaseService.getActivePathMessages(threadId);
-                for (let i = messages.length - 1; i >= 0; i--) {
-                    const m = messages[i] as { role?: string; parts?: unknown; metadata?: Record<string, unknown> };
-                    if (m?.role !== 'user' || m.metadata?.personalNudge) continue;
-                    const parts = Array.isArray(m.parts) ? (m.parts as { type?: string; text?: string }[]) : [];
-                    const text = parts
-                        .filter(p => p?.type === 'text' && typeof p.text === 'string')
-                        .map(p => p.text)
-                        .join('\n')
-                        .trim();
-                    if (text) return text;
-                }
-                return null;
-            },
+            recentUserText: threadId => latestUserText(databaseService.getActivePathMessages(threadId)),
         });
         this.personalAgent = agent;
         setPersonalAgent(agent);
