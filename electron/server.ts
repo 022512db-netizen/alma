@@ -4164,6 +4164,7 @@ export class APIServer {
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
         this.app.post('/api/messages/:messageId/rollback', this.rollbackToMessage.bind(this));
+        this.app.post('/api/messages/:messageId/reactions', this.setMessageReaction.bind(this));
 
         // Search routes
         this.app.get('/api/search/threads', this.searchThreads.bind(this));
@@ -14781,6 +14782,38 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } catch (error) {
             console.error('Error deleting message:', error);
             res.status(500).json({ error: `Failed to delete message: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    /**
+     * Add or remove one emoji reaction. The read-modify-write is a single
+     * synchronous better-sqlite3 sequence, so two clients reacting at once
+     * cannot lose each other's change. Explicit add/remove (not toggle) keeps
+     * a retried request idempotent. Broadcasts the row as message_updated.
+     */
+    private async setMessageReaction(req: express.Request, res: express.Response) {
+        try {
+            const { messageId } = req.params;
+            const { emoji, op } = (req.body ?? {}) as { emoji?: unknown; op?: unknown };
+            const { isValidReactionEmoji, applyReactionOp } = await import('../src/lib/messageReactions');
+            if (!isValidReactionEmoji(emoji)) return res.status(400).json({ error: 'Invalid emoji' });
+            if (op !== 'add' && op !== 'remove') return res.status(400).json({ error: "op must be 'add' or 'remove'" });
+
+            const existing = databaseService.getMessageById(messageId);
+            if (!existing) return res.status(404).json({ error: 'Message not found' });
+
+            const next = applyReactionOp(existing.metadata?.reactions, emoji, op);
+            if (!next) return res.status(409).json({ error: 'Too many reactions on this message' });
+
+            const updated = databaseService.updateMessageMetadata(messageId, { reactions: next });
+            if (!updated) return res.status(404).json({ error: 'Message not found' });
+
+            const enriched = this.enrichMessageForBroadcast(updated);
+            this.broadcastThreadSync('message_updated', enriched);
+            res.json(enriched);
+        } catch (error) {
+            console.error('Error setting message reaction:', error);
+            res.status(500).json({ error: `Failed to set reaction: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

@@ -186,6 +186,17 @@ final class AlmaAPI: Sendable {
         return r.json?["activePath"]?.array?.compactMap(\.string) ?? []
     }
 
+    /// Add or remove one emoji reaction. The Mac stores it in the message's
+    /// metadata and sends every client the row as message_updated; the row
+    /// it returns is the same one.
+    func setReaction(messageId: String, emoji: String, add: Bool) async throws -> ChatMessage? {
+        let r = try check(await backend.post("/api/messages/\(messageId)/reactions", json: [
+            "emoji": .string(emoji),
+            "op": .string(add ? "add" : "remove"),
+        ]))
+        return r.json.flatMap(ChatMessage.init)
+    }
+
     /// The transcripts of a thread's subagents, one message per agent, keyed
     /// to the Task call that started it (`parentToolCallId`).
     func subagentMessages(threadId: String) async throws -> [(toolCallId: String, message: ChatMessage)] {

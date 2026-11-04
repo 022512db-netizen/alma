@@ -116,6 +116,8 @@ import { remarkUserFilePaths } from '@/lib/remarkUserFilePaths';
 import { openFileReferenceLive } from '@/lib/fileReference';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { toast } from 'sonner';
+import { ReactionChips, ReactionPickerButton } from './MessageReactions';
+import { useMessageReactions, useTouchLongPress } from '@/hooks/useMessageReactions';
 
 /** Open a gallery-cached attachment in the sidebar preview; falls back to the system opener. */
 async function openAttachmentInSidebar(url: string) {
@@ -2893,6 +2895,14 @@ export const ChatMessageCard = memo(function ChatMessageCard({
 
     const nextAssistantResponse = nextAssistantMessage;
 
+    // Emoji reactions (MessageReactions.tsx). Not on a streaming row or an
+    // optimistic placeholder the server hasn't stored yet.
+    const canReact = !messageIsStreaming && !isDeleting && !message.id.startsWith('optimistic');
+    const { reactions, toggle: toggleReaction } = useMessageReactions(message.id, message.metadata?.reactions);
+    const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
+    const openReactionPicker = useCallback(() => setReactionPickerOpen(true), []);
+    const longPressHandlers = useTouchLongPress(openReactionPicker, canReact);
+
     // More menu state
     const [menuOpen, setMenuOpen] = useState(false);
     const [menuDirection, setMenuDirection] = useState<MenuDirection>('down');
@@ -3690,18 +3700,22 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 </div>
             )}
             {message.metadata?.replyTo && <MessageReplyQuote replyTo={message.metadata.replyTo} threadId={threadId} align={isUser ? 'end' : 'start'} />}
-            <ChatMessageContent
-                threadId={threadId}
-                message={message}
-                isLoading={messageIsStreaming}
-                animateUserEntry={isDeleting ? 'none' : animateUserEntry}
-                enableArtifacts={enableArtifacts}
-                autoSelectedTools={autoSelectedTools}
-                autoSelectedSkills={autoSelectedSkills}
-                retrievedMemories={retrievedMemories}
-                subagentMessages={subagentMessages}
-                onResumeInterruptedTask={handleResumeInterruptedTask}
-            />
+            <div className="flex min-w-0 flex-col" {...longPressHandlers}>
+                <ChatMessageContent
+                    threadId={threadId}
+                    message={message}
+                    isLoading={messageIsStreaming}
+                    animateUserEntry={isDeleting ? 'none' : animateUserEntry}
+                    enableArtifacts={enableArtifacts}
+                    autoSelectedTools={autoSelectedTools}
+                    autoSelectedSkills={autoSelectedSkills}
+                    retrievedMemories={retrievedMemories}
+                    subagentMessages={subagentMessages}
+                    onResumeInterruptedTask={handleResumeInterruptedTask}
+                />
+            </div>
+
+            <ReactionChips reactions={reactions} onToggle={toggleReaction} alignEnd={isUser} />
 
             {/* Skill extraction card for assistant messages */}
             {!isUser && skillExtraction && skillExtraction.stage !== 'skipped' && (
@@ -3743,7 +3757,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                         'flex items-center gap-1 text-muted-foreground',
                         !showHoverToolbar
                             ? 'invisible opacity-0 pointer-events-none'
-                            : menuOpen || memoryPopoverVisible
+                            : menuOpen || memoryPopoverVisible || reactionPickerOpen
                               ? 'visible opacity-100 pointer-events-auto [transition:opacity_150ms]'
                               : 'invisible opacity-0 pointer-events-none [transition:opacity_150ms,visibility_0s_150ms] group-hover/message:visible group-hover/message:opacity-100 group-hover/message:pointer-events-auto group-hover/message:[transition:opacity_150ms]',
                         memoryPopoverVisible && 'memory-popover-open'
@@ -3769,6 +3783,10 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                         >
                             <Brain className="size-3" />
                         </Button>
+                    )}
+
+                    {canReact && (
+                        <ReactionPickerButton open={reactionPickerOpen} onOpenChange={setReactionPickerOpen} reactions={reactions} onPick={toggleReaction} />
                     )}
 
                     {canCopy && (

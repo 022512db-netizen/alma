@@ -508,6 +508,14 @@ export class ChatAPIClient {
         });
     }
 
+    /** Add or remove one emoji reaction; every client gets the row back as message_updated. */
+    async setMessageReaction(messageId: string, emoji: string, op: 'add' | 'remove'): Promise<ChatMessage> {
+        return this.request<ChatMessage>(`/api/messages/${messageId}/reactions`, {
+            method: 'POST',
+            body: JSON.stringify({ emoji, op }),
+        });
+    }
+
     // Chat generation via WebSocket
     // Two modes:
     // 1. Send new message: pass userMessage, backend saves it and generates response

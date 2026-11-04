@@ -1242,6 +1242,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // shouldApplyStreamingMessageUpdate comparison is self-equal otherwise.
                 const previousParts = accMsgBefore?.message.parts ?? [];
                 const previousSnapshotId = accMsgBefore?.metadata?.snapshotId;
+                const previousReactions = accMsgBefore?.metadata?.reactions;
 
                 if (isAccumulating && ownsFeed(messageData.threadId)) {
                     // Merge metadata into accumulated message without touching text content.
@@ -1279,6 +1280,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         updatedParts: messageData.message.parts ?? [],
                         previousParts,
                         previousSnapshotId,
+                        previousReactions,
                     })
                 ) {
                     return;

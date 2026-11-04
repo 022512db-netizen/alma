@@ -240,6 +240,8 @@ struct MessageMetadata: Sendable, Equatable {
     var compactedTokens: Int?
     var compactionSummary: String?
     var replyTo: ReplyTo?
+    /// Emoji the user put on this message, in the order first added.
+    var reactions: [MessageReaction]
     var raw: JSONValue
 
     init(_ json: JSONValue?) {
@@ -259,6 +261,7 @@ struct MessageMetadata: Sendable, Equatable {
         compactedTokens = j["compactedTokens"]?.int
         compactionSummary = j["compactionSummary"]?.string
         replyTo = ReplyTo(j["replyTo"])
+        reactions = MessageReaction.list(j["reactions"])
     }
 
     mutating func merge(_ json: JSONValue) {

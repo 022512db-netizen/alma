@@ -102,8 +102,10 @@ export function shouldApplyStreamingMessageUpdate(input: {
     updatedParts: MessageParts;
     previousParts: MessageParts;
     previousSnapshotId: unknown;
+    /** The accumulated message's reactions, captured like previousSnapshotId. */
+    previousReactions?: unknown;
 }): boolean {
-    const { metadata, updatedParts, previousParts, previousSnapshotId } = input;
+    const { metadata, updatedParts, previousParts, previousSnapshotId, previousReactions } = input;
 
     const hasImportantMetadata = Boolean(
         metadata?.usage ||
@@ -115,7 +117,9 @@ export function shouldApplyStreamingMessageUpdate(input: {
             metadata?.autoSelectedTools?.length ||
             metadata?.autoSelectedSkills?.length ||
             metadata?.createdMemories?.length ||
-            metadata?.deletedMemories?.length
+            metadata?.deletedMemories?.length ||
+            // A reaction added/removed on a still-streaming message.
+            (metadata?.reactions !== undefined && JSON.stringify(metadata.reactions) !== JSON.stringify(previousReactions ?? []))
     );
     if (hasImportantMetadata) return true;
 

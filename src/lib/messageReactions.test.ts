@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { applyReactionOp, isValidReactionEmoji, MAX_REACTIONS_PER_MESSAGE, normalizeReactions } from './messageReactions';
+
+const T = '2026-11-04T00:00:00.000Z';
+
+describe('isValidReactionEmoji', () => {
+    it('accepts single, skin-toned, ZWJ and flag emoji', () => {
+        for (const e of ['👍', '❤️', '😂', '🎉', '🔥', '👀', '👍🏽', '👨‍👩‍👧', '🇯🇵']) expect(isValidReactionEmoji(e)).toBe(true);
+    });
+    it('rejects text, whitespace, empty and oversized values', () => {
+        for (const e of ['', ' ', 'ok', ' 👍', '👍 ', '👍 👍', 'a'.repeat(40), '🔥'.repeat(20), 1, null, undefined]) {
+            expect(isValidReactionEmoji(e)).toBe(false);
+        }
+    });
+});
+
+describe('applyReactionOp', () => {
+    it('adds in first-added order and stamps the time', () => {
+        const a = applyReactionOp(undefined, '👍', 'add', T)!;
+        const b = applyReactionOp(a, '🔥', 'add', T)!;
+        expect(b).toEqual([
+            { emoji: '👍', reactedAt: T },
+            { emoji: '🔥', reactedAt: T },
+        ]);
+    });
+
+    it('is idempotent: a retried add or remove never flips the state back', () => {
+        const once = applyReactionOp([], '👍', 'add', T)!;
+        expect(applyReactionOp(once, '👍', 'add', 'later')).toEqual(once);
+        const gone = applyReactionOp(once, '👍', 'remove')!;
+        expect(gone).toEqual([]);
+        expect(applyReactionOp(gone, '👍', 'remove')).toEqual([]);
+    });
+
+    it('keeps the other reactions when one is removed', () => {
+        const list = [
+            { emoji: '👍', reactedAt: T },
+            { emoji: '❤️', reactedAt: T },
+        ];
+        expect(applyReactionOp(list, '👍', 'remove')).toEqual([{ emoji: '❤️', reactedAt: T }]);
+    });
+
+    it('refuses an add past the cap but still allows removes', () => {
+        const full = Array.from({ length: MAX_REACTIONS_PER_MESSAGE }, (_, i) => ({ emoji: String.fromCodePoint(0x1f600 + i), reactedAt: T }));
+        expect(applyReactionOp(full, '🔥', 'add')).toBeNull();
+        expect(applyReactionOp(full, '😀', 'remove')).toHaveLength(MAX_REACTIONS_PER_MESSAGE - 1);
+    });
+});
+
+describe('normalizeReactions', () => {
+    it('drops garbage and duplicates from stored metadata', () => {
+        expect(normalizeReactions('nope')).toEqual([]);
+        expect(normalizeReactions([{ emoji: '👍', reactedAt: T }, { emoji: '👍', reactedAt: 'x' }, { emoji: 'hi' }, null, { emoji: '🔥' }])).toEqual([
+            { emoji: '👍', reactedAt: T },
+            { emoji: '🔥', reactedAt: '' },
+        ]);
+    });
+});

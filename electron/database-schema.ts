@@ -303,6 +303,14 @@ export interface ChatMessageMetadata {
     // Files/websites the assistant turn produced — rendered as cards under the message.
     // Populated explicitly by skills/tools; not auto-derived from markdown.
     endResources?: AssistantEndResource[];
+    // Emoji reactions the user put on this message (src/lib/messageReactions.ts).
+    // One entry per distinct emoji, in the order first added.
+    reactions?: MessageReaction[];
+}
+
+export interface MessageReaction {
+    emoji: string;
+    reactedAt: string; // ISO timestamp
 }
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';

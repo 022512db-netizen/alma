@@ -535,6 +535,33 @@ final class ThreadModel {
         }
     }
 
+    /// Put an emoji on a message, or take it back off. The list changes here
+    /// first; the Mac's answer (and its message_updated to every client)
+    /// settles it, and a failure puts the old list back.
+    func toggleReaction(_ messageId: String, emoji: String) async {
+        guard let api = app.api, let current = messages.first(where: { $0.id == messageId }) else { return }
+        let before = current.metadata.reactions
+        let add = !before.contains { $0.emoji == emoji }
+        if add, before.count >= MessageReaction.maxPerMessage { return }
+        let next = add
+            ? before + [MessageReaction(emoji: emoji, reactedAt: ISO8601DateFormatter().string(from: Date()))]
+            : before.filter { $0.emoji != emoji }
+        setReactions(next, on: messageId)
+        do {
+            if let row = try await api.setReaction(messageId: messageId, emoji: emoji, add: add) {
+                setReactions(row.metadata.reactions, on: messageId)
+            }
+        } catch {
+            setReactions(before, on: messageId)
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func setReactions(_ list: [MessageReaction], on messageId: String) {
+        guard let i = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        messages[i].metadata.merge(.object(["reactions": .array(list.map(\.json))]))
+    }
+
     /// A tool call by id, as the thread has it now: the latest message first,
     /// since a call is never split across messages.
     func part(toolCallId id: String) -> Part? {

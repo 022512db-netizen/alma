@@ -201,6 +201,7 @@ private struct UserRow: View {
                         .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .light, shadow: false)
                         .textSelection(.enabled)
                 }
+                ReactionChips(message: message, alignment: .trailing)
                 if (message.metadata.versionCount ?? 1) > 1 {
                     VersionPager(message: message, locked: generating)
                 }
@@ -210,6 +211,7 @@ private struct UserRow: View {
         .padding(.horizontal, Theme.Spacing.gutter)
         .contextMenu {
             if let thread, !message.isOptimistic {
+                ReactionPalette(message: message, thread: thread)
                 ReplyMenuItem(thread: thread, message: message, text: parsed.plain)
             }
             if let thread, !generating, !message.isOptimistic {
@@ -574,6 +576,7 @@ private struct AssistantRow: View {
             } else {
                 workLogBody(groups)
             }
+            ReactionChips(message: message, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.gutter)
@@ -586,6 +589,9 @@ private struct AssistantRow: View {
             store.disappeared()
         }
         .contextMenu {
+            if let thread, !streaming {
+                ReactionPalette(message: message, thread: thread)
+            }
             // Not the reply still being written: its id and text are not final.
             if let thread, !streaming, !message.isOptimistic {
                 ReplyMenuItem(thread: thread, message: message, text: message.plainText)

@@ -87,6 +87,14 @@ describe('shouldApplyStreamingMessageUpdate (PM-034 #1: a parts-growth update mu
         expect(shouldApplyStreamingMessageUpdate(base)).toBe(false);
     });
 
+    it('applies a reaction added or removed on a still-streaming message, and only when it changed', () => {
+        const thumbs = [{ emoji: '👍', reactedAt: 't' }];
+        expect(shouldApplyStreamingMessageUpdate({ ...base, metadata: { reactions: thumbs } })).toBe(true);
+        expect(shouldApplyStreamingMessageUpdate({ ...base, metadata: { reactions: [] }, previousReactions: thumbs })).toBe(true);
+        expect(shouldApplyStreamingMessageUpdate({ ...base, metadata: { reactions: thumbs }, previousReactions: thumbs })).toBe(false);
+        expect(shouldApplyStreamingMessageUpdate({ ...base, metadata: { reactions: [] } })).toBe(false);
+    });
+
     it('applies the stop mark so a stopped turn is not rendered from unmarked accumulated state', () => {
         expect(shouldApplyStreamingMessageUpdate({ ...base, metadata: { stopped: true } })).toBe(true);
     });
