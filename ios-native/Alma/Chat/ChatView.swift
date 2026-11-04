@@ -187,6 +187,14 @@ struct ChatView: View {
     /// The stack holds the newest `historyRows`; the reader loads more
     /// a page at a time.
     static let historyPage = 60
+    /// Whether a send holds the new exchange at the top of the reading
+    /// area. Not in the personal conversation: it reads like a messenger,
+    /// where the newest message sits on the composer. There the hold was
+    /// sized by the reading area left above the keyboard, so putting the
+    /// keyboard away after a send grew it by the keyboard's height and left
+    /// that much blank under the newest message, which only a fresh page
+    /// (switching away and back) took away.
+    static func holdsSentExchange(personal: Bool) -> Bool { !personal }
     static func historyStart(split: Int, rows: Int) -> Int { max(0, split - rows) }
 
     /// The tail no longer starts at the last user message: the exchange is
@@ -654,8 +662,8 @@ struct ChatView: View {
                     withAnimation(Motion.settle) { pin(proxy) }
                 }
                 .onChange(of: model.sendTick) { _, _ in
-                    holdTail = true
-                    pinToBubble = true
+                    holdTail = Self.holdsSentExchange(personal: personalChat)
+                    pinToBubble = holdTail
                     follow = true
                     withAnimation(Motion.settle) { pin(proxy) }
                 }

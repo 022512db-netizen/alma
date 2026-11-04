@@ -39,4 +39,12 @@ final class ChatTailTests: XCTestCase {
         XCTAssertEqual(PersonalStamp.stamped(m), ["a", "c", "e"])
         XCTAssertEqual(PersonalStamp.stamped([ChatMessage]()), [])
     }
+
+    /// The personal conversation keeps its newest message on the composer
+    /// after a send: no hold, so putting the keyboard away leaves no blank
+    /// under it. Agent chats keep the held exchange.
+    func testOnlyAgentChatsHoldTheSentExchange() {
+        XCTAssertFalse(ChatView.holdsSentExchange(personal: true))
+        XCTAssertTrue(ChatView.holdsSentExchange(personal: false))
+    }
 }
