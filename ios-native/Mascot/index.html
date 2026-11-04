@@ -299,6 +299,13 @@ function compose(full) {
 // ---------- WebGL: the art on a grid, warped per vertex ----------
 const canvas = document.getElementById('stage');
 const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: true, alpha: true });
+// No context at all (iOS caps how many a process may hold): try again
+// shortly, once she is on screen, rather than stay blank for good.
+if (!gl) {
+  const retry = () => document.hidden ? setTimeout(retry, 1000) : location.reload();
+  setTimeout(retry, 3000);
+  throw new Error('mascot: no WebGL context');
+}
 const vs = `#version 300 es
 in vec2 aUV;
 uniform sampler2D uRig;
@@ -791,19 +798,23 @@ function kick() {
   if (performance.now() - lastTick > 600) { rafDead = performance.now() - lastTick > 1200; cancelAnimationFrame(rafId); rafId = 0; tick(); }
 }
 setInterval(kick, 500);
-addEventListener('visibilitychange', () => { lastTick = performance.now(); schedule(); });
-addEventListener('pageshow', () => { lastTick = performance.now(); schedule(); });
+// Back on screen: drop any rAF asked for before she was hidden (it may
+// never come back) and start a fresh one.
+function resume() { if (document.hidden) return; cancelAnimationFrame(rafId); rafId = 0; lastTick = performance.now(); schedule(); }
+document.addEventListener('visibilitychange', resume);
+addEventListener('pageshow', resume);
 window.alma.kick = kick;
 // iOS drops WebGL contexts (backgrounding, memory pressure); without this
 // her last frame stays on screen, frozen. Get a fresh page instead: the app
 // sends the mood again when it loads.
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 canvas.addEventListener('webglcontextrestored', () => location.reload());
+// Lost and never given back: reload, but never sooner than 5 s after this
+// page loaded, so a context that keeps failing can't spin reloads. (Page
+// age, not sessionStorage: a custom-scheme page may not have storage.)
 setInterval(() => {
-  if (manual || document.hidden || !gl.isContextLost()) return;
-  const k = 'almaGlReload', at = +(sessionStorage.getItem(k) || 0);
-  if (Date.now() - at < 5000) return;
-  sessionStorage.setItem(k, String(Date.now())); location.reload();
+  if (manual || document.hidden || !gl.isContextLost() || performance.now() < 5000) return;
+  location.reload();
 }, 1500);
 if (manual) {
   // recordings: advance a virtual clock in fixed frames, render on demand
