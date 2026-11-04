@@ -8,7 +8,7 @@ vi.mock('./tools/chromeRelayManager', () => ({ chromeRelayManager: { isConnected
 import { generateText } from 'ai';
 import { getAIModelByProviderId } from './ai-model';
 import { parseModelString } from './model-utils';
-import { analyzeToolsForMessage, parseToolAnalysisPayload } from './tool-analysis';
+import { analyzeToolsForMessage, buildToolAnalysisUserPrompt, parseToolAnalysisPayload, TOOL_ANALYSIS_MESSAGE_MAX_CHARS } from './tool-analysis';
 
 vi.mock('./model-utils', () => ({ parseModelString: vi.fn() }));
 
@@ -53,5 +53,39 @@ describe('analyzeToolsForMessage', () => {
             tools: ['Bash'],
             reasoning: 'filesystem access',
         });
+    });
+});
+
+describe('tool analysis prompt bounding (pasted content)', () => {
+    it('never ships a giant paste to the tool model', () => {
+        const paste = `翻译一下\n${'Lorem ipsum dolor sit amet. '.repeat(5000)}`;
+        const prompt = buildToolAnalysisUserPrompt(paste);
+        expect(prompt.length).toBeLessThan(TOOL_ANALYSIS_MESSAGE_MAX_CHARS + 200);
+        expect(prompt).toContain('翻译一下');
+        expect(prompt).toMatch(/characters omitted/);
+    });
+
+    it('bounds the message in the context variant too', () => {
+        const prompt = buildToolAnalysisUserPrompt('z'.repeat(100_000), [{ role: 'assistant', text: 'earlier reply' }]);
+        expect(prompt).toContain('earlier reply');
+        expect(prompt.length).toBeLessThan(TOOL_ANALYSIS_MESSAGE_MAX_CHARS + 400);
+    });
+
+    it('tells the router that excerpted/attached content is available to the assistant', async () => {
+        vi.mocked(parseModelString).mockReturnValueOnce({ providerId: 'provider', modelId: 'model' });
+        vi.mocked(getAIModelByProviderId).mockResolvedValueOnce({ specificationVersion: 'v4' } as never);
+        vi.mocked(generateText).mockResolvedValueOnce({ text: '{"tools":[]}', content: [], usage: { inputTokens: 1, outputTokens: 1 } } as never);
+
+        await analyzeToolsForMessage(
+            '翻译一下\n\n[Attached text "message.txt" (text/plain), 9000 characters:]\n…',
+            undefined,
+            undefined,
+            undefined,
+            'provider:model'
+        );
+        const call = vi.mocked(generateText).mock.calls.at(-1)?.[0] as { instructions: string; prompt: string };
+        expect(call.instructions).toMatch(/Pasted and attached content/);
+        expect(call.instructions).toMatch(/Never conclude that content the user refers to/);
+        expect(call.prompt).toContain('[Attached text "message.txt"');
     });
 });

@@ -295,7 +295,12 @@ import {
     resolveOpenCodeGoBaseURL,
     type OpenCodeGoApiFormat,
 } from './opencode-go-provider';
-import { condenseErrorResponseBody, toPublicGenerationError, isTokenLimitError as isTokenLimitErrorNarrow } from './generation-error';
+import {
+    condenseErrorResponseBody,
+    describeContextOverflowError,
+    toPublicGenerationError,
+    isTokenLimitError as isTokenLimitErrorNarrow,
+} from './generation-error';
 import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { mergeAutoSelection, picksNewAutoSelection } from './autoSelectionOrder';
@@ -387,7 +392,8 @@ import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-env
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
-import { hasExecutedToolWork, hasUserVisibleAssistantOutput } from './assistantOutput';
+import { getAssistantResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
+import { buildAnalysisInputText } from './analysis-input';
 import { repairUIMessageChunks } from './uiMessageChunkRepair';
 import { resolveBunPath } from './bunPath';
 import * as gitService from './gitService';
@@ -19265,7 +19271,14 @@ ${memoryList}`;
                 // Get user message text for analysis (shared by all three operations)
                 const analysisLastUserMsgIndex = [...messages].reverse().findIndex(m => m.role === 'user');
                 const lastUserMessageForAnalysis = analysisLastUserMsgIndex >= 0 ? messages[messages.length - 1 - analysisLastUserMsgIndex] : undefined;
-                const userTextForAnalysis = lastUserMessageForAnalysis ? this.extractTextFromUIMessage(lastUserMessageForAnalysis) : '';
+                // The typed text, as written (used for exact matches such as `[id:N]`).
+                const rawUserTextForAnalysis = lastUserMessageForAnalysis ? this.extractTextFromUIMessage(lastUserMessageForAnalysis) : '';
+                // The routing view: typed text plus excerpts of pasted/attached text,
+                // bounded. A paste that arrives as a text attachment (Discord's
+                // message.txt, web/iOS data URLs) must not look like an empty
+                // request to the tool/skill/memory analysis, and a huge inline paste
+                // must not be shipped whole to the tool model.
+                const userTextForAnalysis = lastUserMessageForAnalysis ? buildAnalysisInputText(lastUserMessageForAnalysis) : '';
 
                 // Build context from up to 2 messages before the current user message (shared by tool and skill analysis)
                 const contextMessagesForAnalysis: ContextMessage[] = [];
@@ -19452,7 +19465,7 @@ ${memoryList}`;
                           } catch {
                               /* ignore */
                           }
-                          const idMatch = userTextForAnalysis.match(/\[id:(\d+)\]/);
+                          const idMatch = rawUserTextForAnalysis.match(/\[id:(\d+)\]/);
                           if (idMatch) memUserId = `${memPlatform || 'telegram'}:${idMatch[1]}`;
                           return this.retrieveMemoriesForContext(
                               userTextForAnalysis,
@@ -20604,7 +20617,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     // probabilistic skill choice. Route explicit deck language and PPT/PPTX
                     // attachments to the bundled presentation workflow deterministically.
                     const latestUserMessage = [...messages].reverse().find(message => message.role === 'user');
-                    if (shouldEnablePresentationSkill(userTextForAnalysis, latestUserMessage?.parts)) {
+                    if (shouldEnablePresentationSkill(rawUserTextForAnalysis, latestUserMessage?.parts)) {
                         const presentationSkill = enabledSkills.find(skill => skill.name.toLowerCase() === 'presentations');
                         if (presentationSkill && !effectiveSkillIds.includes(presentationSkill.id)) {
                             effectiveSkillIds.push(presentationSkill.id);
@@ -23779,6 +23792,20 @@ Never:
                         throw new Error('LLM_EMPTY_STREAM');
                     }
 
+                    // A reply that is nothing but the tool router's private
+                    // `{"tools": [...], "reasoning": "..."}` payload has not answered
+                    // the user. Never persist it as the assistant's reply: discard the
+                    // row and retry like an empty response.
+                    if (
+                        hasVisibleAssistantOutput &&
+                        !hasExecutedToolWork(latestStreamedMessage) &&
+                        !abortController.signal.aborted &&
+                        isToolSelectionPayloadText(getAssistantResponseText(latestStreamedMessage))
+                    ) {
+                        console.error(`[STREAM_ERROR] LLM replied with a tool-selection payload instead of an answer for thread: ${threadId}, model: ${model}`);
+                        throw new Error('LLM_EMPTY_STREAM');
+                    }
+
                     if (!totalUsage) {
                         try {
                             // Fallback to totalUsage (cumulative) if steps not available
@@ -24678,16 +24705,59 @@ Never:
                         continue;
                     }
 
+                    // The input does not fit the model and compaction could not fix it
+                    // (disabled, ineffective, failed, or the compacted retry overflowed
+                    // again). Stop the turn with an error that says so plainly instead
+                    // of a raw provider message — a huge paste is the usual cause.
+                    const reportOversizedInputAndStop = (originalError: unknown, autoCompactEnabled?: boolean) => {
+                        const technical = this.formatGenerationError(originalError);
+                        const rawMessage = originalError instanceof Error ? originalError.message : String(originalError ?? '');
+                        const errorText = describeContextOverflowError(technical, {
+                            model,
+                            rejectedTokens: parseRejectedTokens(rawMessage),
+                            autoCompactEnabled,
+                        });
+                        this.activeGenerations.delete(threadId);
+                        this.generationTimerResetRefs.delete(threadId);
+                        this.acpPermissionDeniedThreads.delete(threadId);
+                        this.deniedAcpToolCallIds.delete(threadId);
+                        toolHooksContext.clearContext();
+                        clearCurrentModelContext(threadId);
+                        clearSubagentContextForThread(threadId);
+                        clearBashStreamingContextForThread(threadId);
+                        databaseService.updateThread(threadId, { isGenerating: false });
+                        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                        this.broadcastThreadSync('generation_error', {
+                            threadId,
+                            model,
+                            error: errorText,
+                            source: opts?.source,
+                            cronRunId: opts?.userMessageMetadata?.cronRunId,
+                            cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+                        });
+                        this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, errorText);
+                    };
+
+                    // Compaction already ran this turn and the retry still overflowed.
+                    if (error instanceof Error && error.message === 'TOKEN_LIMIT_ERROR' && hasAttemptedTokenLimitCompaction) {
+                        console.error('[TokenLimit] Input still exceeds the context window after compaction');
+                        if (this.threadTakenOverByAnotherGeneration(threadId, abortController)) return;
+                        reportOversizedInputAndStop((error as any).originalError || error);
+                        return;
+                    }
+
                     // Handle token limit errors with automatic compaction
                     if (error instanceof Error && error.message === 'TOKEN_LIMIT_ERROR' && !hasAttemptedTokenLimitCompaction) {
                         hasAttemptedTokenLimitCompaction = true;
                         console.log('[TokenLimit] Attempting automatic compaction before retry...');
+                        let autoCompactEnabledForRecovery: boolean | undefined;
 
                         try {
                             // Get settings for compaction
                             const settingsResult = databaseService.getSettings();
                             const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
                             const autoCompactSettings = resolveAutoCompactSettings(parsedSettings);
+                            autoCompactEnabledForRecovery = !!autoCompactSettings?.enabled;
 
                             if (!autoCompactSettings?.enabled) {
                                 console.log('[TokenLimit] Auto compact is disabled, cannot recover from token limit error');
@@ -24840,28 +24910,7 @@ Never:
                             // A newer generation may have taken the thread over while compaction ran;
                             // in that case exit quietly — cleanup and error UI belong to the live turn.
                             if (this.threadTakenOverByAnotherGeneration(threadId, abortController)) return;
-                            // If compaction fails, re-throw the original error
-                            const originalError = (error as any).originalError || error;
-                            // Clean up
-                            this.activeGenerations.delete(threadId);
-                            this.generationTimerResetRefs.delete(threadId);
-                            this.acpPermissionDeniedThreads.delete(threadId);
-                            this.deniedAcpToolCallIds.delete(threadId);
-                            toolHooksContext.clearContext();
-                            clearCurrentModelContext(threadId);
-                            clearSubagentContextForThread(threadId);
-                            clearBashStreamingContextForThread(threadId);
-                            databaseService.updateThread(threadId, { isGenerating: false });
-                            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
-                            this.broadcastThreadSync('generation_error', {
-                                threadId,
-                                model,
-                                error: this.formatGenerationError(originalError),
-                                source: opts?.source,
-                                cronRunId: opts?.userMessageMetadata?.cronRunId,
-                                cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
-                            });
-                            this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, this.formatGenerationError(originalError));
+                            reportOversizedInputAndStop((error as any).originalError || error, autoCompactEnabledForRecovery);
                             return;
                         }
                     }

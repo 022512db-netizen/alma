@@ -233,3 +233,25 @@ export function condenseErrorResponseBody(body: string, maxLen = 400): string {
     }
     return trimmed;
 }
+
+/**
+ * The error shown when the input is too large for the model and automatic
+ * compaction could not bring it under the context window. The raw provider
+ * error ("prompt is too long", "maximum context length is …") is accurate but
+ * does not tell the user what to do, and a huge paste is the usual cause —
+ * so lead with a plain explanation and keep the technical detail below it.
+ */
+export function describeContextOverflowError(
+    technicalDetail: string,
+    opts: { model?: string; rejectedTokens?: number | null; autoCompactEnabled?: boolean } = {}
+): string {
+    const modelName = opts.model ? (opts.model.includes(':') ? opts.model.slice(opts.model.indexOf(':') + 1) : opts.model) : '';
+    const target = modelName ? `${modelName}'s context window` : "the model's context window";
+    const size = typeof opts.rejectedTokens === 'number' && opts.rejectedTokens > 0 ? ` (about ${opts.rejectedTokens.toLocaleString('en-US')} tokens)` : '';
+    const compaction = opts.autoCompactEnabled === false ? ' Automatic context compaction is turned off.' : ' Automatic compaction could not shrink it enough.';
+    const lead =
+        `Your message is too large for ${target}${size}.${compaction} ` +
+        'Shorten or split the pasted content, start a new thread, or switch to a model with a larger context window.';
+    const detail = technicalDetail.trim();
+    return detail ? `${lead}\n\nDetails: ${detail}` : lead;
+}

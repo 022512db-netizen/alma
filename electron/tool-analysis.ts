@@ -3,6 +3,7 @@ import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
 import { chromeRelayManager } from './tools/chromeRelayManager';
+import { ANALYSIS_INPUT_MAX_CHARS, excerptText } from './analysis-input';
 
 // Check if running on macOS
 const isMacOS = process.platform === 'darwin';
@@ -263,6 +264,8 @@ Guidelines:
 12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput
 13. For interactive web tasks and any request to open a page in a browser (filling forms, logging in, clicking buttons, navigating multi-page flows), use the Browser tools: they drive Alma's sidebar browser, where the user watches without leaving Alma. Also select the Browser tools (at least BrowserOpen) whenever the task builds or changes something the user can only review in a browser - a web app on a dev server, an HTML page, a static/docs site, a Storybook, a chart - so the agent can open the result for the user to review (with the sidebar closed it floats as a picture-in-picture the user taps to expand). ChromeRelay tools take over the user's real Chrome, which interrupts them; select them only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or as a fallback next to the Browser tools when the task likely needs a login the sidebar browser may lack. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
 
+IMPORTANT - Pasted and attached content: the user message you see may be an excerpt. Long pasted text and text attachments are shortened (marked "[… N characters omitted …]" or "[Attached text …]"), and other attachments appear as "[Attached …]" notes. The assistant receives ALL of that content in full. Never conclude that content the user refers to (text to translate, summarize, proofread, explain) is missing because you only see part of it - judge the tools by the request. Translating, summarizing, rewriting or explaining text that is already in the message needs no tools.
+
 IMPORTANT - Chrome Relay Status: ${chromeRelayConnected ? "CONNECTED - Chrome Relay can reach the user's real Chrome, but it is still the fallback. Browser tools (the sidebar browser) come first for every browsing task. Add ChromeRelay tools only when the request is about the user's existing Chrome tabs, the user asks for their Chrome, or the task needs a login the sidebar browser probably lacks - and then select them alongside the Browser tools so the agent can try the sidebar first." : 'NOT CONNECTED - Chrome Relay is not connected. Use built-in Browser tools (BrowserOpen, BrowserClick, etc.) for interactive web tasks.'}
 
 Example responses:
@@ -304,6 +307,30 @@ Example responses:
 - User asks "Open google.com and search for something": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Interactive browsing with visual interaction requires browser tools"}
 - User asks "Help me navigate this website": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Website navigation and interaction requires browser tools"}`
     }${MACOS_OSASCRIPT_EXAMPLES}`;
+}
+
+/** Upper bound on the user message the tool model is shown (see excerptText). */
+export const TOOL_ANALYSIS_MESSAGE_MAX_CHARS = ANALYSIS_INPUT_MAX_CHARS;
+
+/**
+ * The user prompt for the tool-selection request. The message is bounded here
+ * too (callers normally pass buildAnalysisInputText output already), so no
+ * caller can ship a giant paste to the small tool model.
+ */
+export function buildToolAnalysisUserPrompt(userMessage: string, contextMessages?: ContextMessage[]): string {
+    const message = excerptText(userMessage, TOOL_ANALYSIS_MESSAGE_MAX_CHARS);
+    if (contextMessages && contextMessages.length > 0) {
+        const contextStr = contextMessages.map(m => `${m.role}: ${m.text}`).join('\n\n');
+        return `Previous conversation context:
+${contextStr}
+
+Current user message: "${message}"
+
+Analyze the current user message (considering the conversation context) and return the appropriate tools as JSON.`;
+    }
+    return `User message: "${message}"
+
+Analyze this message and return the appropriate tools as JSON.`;
 }
 
 export interface AnalyzeToolsOptions {
@@ -363,21 +390,7 @@ export async function analyzeToolsForMessage(
         // Build dynamic system prompt with MCP tools
         const systemPrompt = buildToolAnalysisPrompt(mcpTools);
 
-        // Build prompt with context if available
-        let prompt: string;
-        if (contextMessages && contextMessages.length > 0) {
-            const contextStr = contextMessages.map(m => `${m.role}: ${m.text}`).join('\n\n');
-            prompt = `Previous conversation context:
-${contextStr}
-
-Current user message: "${userMessage}"
-
-Analyze the current user message (considering the conversation context) and return the appropriate tools as JSON.`;
-        } else {
-            prompt = `User message: "${userMessage}"
-
-Analyze this message and return the appropriate tools as JSON.`;
-        }
+        const prompt = buildToolAnalysisUserPrompt(userMessage, contextMessages);
 
         const result = await generateText({
             model: aiModel,

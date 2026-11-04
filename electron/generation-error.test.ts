@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { condenseErrorResponseBody, toPublicGenerationError, isTokenLimitError } from './generation-error';
+import { condenseErrorResponseBody, describeContextOverflowError, toPublicGenerationError, isTokenLimitError } from './generation-error';
 
 describe('toPublicGenerationError', () => {
     it('exposes structured OpenAI-compatible provider errors', () => {
@@ -147,5 +147,25 @@ describe('condenseErrorResponseBody (alma-releases#62: readable non-JSON errors)
         const out = condenseErrorResponseBody(body);
         expect(out.length).toBeLessThan(2200);
         expect(out).toContain('[truncated, 5000 bytes total]');
+    });
+});
+
+describe('describeContextOverflowError (input too large for the model)', () => {
+    it('leads with a plain explanation and keeps the technical detail', () => {
+        const text = describeContextOverflowError('AI_APICallError: prompt is too long: 250000 tokens > 200000 maximum', {
+            model: 'anthropic:claude-sonnet-4-5',
+            rejectedTokens: 250000,
+        });
+        expect(text.startsWith("Your message is too large for claude-sonnet-4-5's context window (about 250,000 tokens).")).toBe(true);
+        expect(text).toMatch(/Shorten or split the pasted content/);
+        expect(text).toMatch(/larger context window/);
+        expect(text).toContain('Details: AI_APICallError: prompt is too long');
+    });
+
+    it('says when auto compaction is off and works without model or token count', () => {
+        const text = describeContextOverflowError('', { autoCompactEnabled: false });
+        expect(text).toContain("the model's context window.");
+        expect(text).toContain('Automatic context compaction is turned off.');
+        expect(text).not.toContain('Details:');
     });
 });

@@ -75,3 +75,36 @@ export function getAssistantResponseText(message: Pick<UIMessage, 'parts'> | nul
     if (!completion || text.includes(completion)) return text;
     return text ? `${text}\n\n${completion}` : completion;
 }
+
+const TOOL_SELECTION_PAYLOAD_KEYS = new Set(['tools', 'mcpTools', 'reasoning']);
+
+/**
+ * Whether `text` is nothing but a tool-selection routing payload, e.g.
+ * `{"tools": [], "reasoning": "…"}` — the private output format of the
+ * pre-turn tool analysis. A main model that echoes that shape back (it sees
+ * routing context and examples of it in some setups) has not answered the
+ * user; showing the JSON as the reply is the bug users report as "the error
+ * message is the router's reasoning". Fenced (```json) payloads count too.
+ */
+export function isToolSelectionPayloadText(text: string | null | undefined): boolean {
+    if (typeof text !== 'string') return false;
+    let body = text.trim();
+    const fence = body.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+    if (fence) body = fence[1].trim();
+    if (!body.startsWith('{') || !body.endsWith('}')) return false;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(body);
+    } catch {
+        return false;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const record = parsed as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (!keys.includes('tools') || !keys.every(key => TOOL_SELECTION_PAYLOAD_KEYS.has(key))) return false;
+    const isStringArray = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === 'string');
+    if (!isStringArray(record.tools)) return false;
+    if ('mcpTools' in record && !isStringArray(record.mcpTools)) return false;
+    if ('reasoning' in record && typeof record.reasoning !== 'string') return false;
+    return true;
+}

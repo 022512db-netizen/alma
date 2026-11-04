@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAssistantResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput } from './assistantOutput';
+import { getAssistantResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
 
 describe('hasUserVisibleAssistantOutput', () => {
     it('rejects a Gemini reasoning-only response', () => {
@@ -54,5 +54,35 @@ describe('hasExecutedToolWork', () => {
         expect(hasExecutedToolWork({ parts: [{ type: 'reasoning', text: 'hmm' } as never] })).toBe(false);
         expect(hasExecutedToolWork({ parts: [{ type: 'tool-Bash', state: 'input-available', input: {} } as never] })).toBe(false);
         expect(hasExecutedToolWork(null)).toBe(false);
+    });
+});
+
+describe('isToolSelectionPayloadText (router output must never be the reply)', () => {
+    it.each([
+        ['{"tools": [], "reasoning": "用户请求「翻译一下」，属于纯语言任务，且待翻译内容尚未提供。"}'],
+        ['{"tools":["WebSearch","WebFetch"]}'],
+        ['{"tools": [], "mcpTools": ["srv__x"], "reasoning": "r"}'],
+        ['```json\n{"tools": [], "reasoning": "none"}\n```'],
+        ['  {"tools": []}  '],
+    ])('detects a routing payload %#', text => {
+        expect(isToolSelectionPayloadText(text)).toBe(true);
+    });
+
+    it.each([
+        ['Here is the translation: ...'],
+        ['{"tools": [], "answer": "hi"}'],
+        ['{"reasoning": "no tools key"}'],
+        ['{"tools": "Bash"}'],
+        ['{"tools": [1, 2]}'],
+        ['Router said {"tools": []} but here is the answer'],
+        ['[]'],
+        [''],
+    ])('leaves real replies alone %#', text => {
+        expect(isToolSelectionPayloadText(text)).toBe(false);
+    });
+
+    it('applies to the assistant response text', () => {
+        const message = { parts: [{ type: 'text', text: '{"tools": [], "reasoning": "x"}' } as never] };
+        expect(isToolSelectionPayloadText(getAssistantResponseText(message))).toBe(true);
     });
 });
