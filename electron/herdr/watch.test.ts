@@ -4,7 +4,7 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import type { HerdrChatItem } from './transcript';
-import { HerdrTaskWatches, MAX_STOPS, answerSteps, isStop, lastReply, pendingQuestion, stopBrief } from './watch';
+import { HerdrTaskWatches, MAX_STOPS, STALL_MS, answerSteps, isStop, lastReply, pendingQuestion, stopBrief } from './watch';
 
 const ask: HerdrChatItem = {
     id: 't1',
@@ -27,7 +27,7 @@ describe('herdr task watches', () => {
         expect(isStop('blocked', 'blocked')).toBe(false);
     });
 
-    it('persists watches, starts over on a new task, and gives up after enough stops or a day', () => {
+    it('persists watches, adds what is sent later to the task, and gives up after enough stops or days idle', () => {
         const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'watch-')), 'w.json');
         let now = 1_000;
         const w = new HerdrTaskWatches(file, () => now);
@@ -35,13 +35,53 @@ describe('herdr task watches', () => {
         expect(w.stopped('p1')?.stops).toBe(1);
         expect(new HerdrTaskWatches(file, () => now).get('p1')?.stops).toBe(1);
         w.watch({ paneId: 'p1', threadId: 'main', task: 'and the test', workspace: 'alma', agent: 'claude' });
-        expect(w.get('p1')).toMatchObject({ task: 'and the test', stops: 0 });
-        for (let i = 0; i < MAX_STOPS; i++) w.stopped('p1');
+        // The first ask still says what done means; the answer sent later adds to it.
+        expect(w.get('p1')?.task).toBe('fix it\n\n[Later sent to it:]\nand the test');
+        expect(w.get('p1')?.stops).toBe(1);
+        for (let i = 1; i < MAX_STOPS; i++) w.stopped('p1');
         expect(w.get('p1')).toBeUndefined();
         expect(w.stopped('nope')).toBeUndefined();
         w.watch({ paneId: 'p2', threadId: 'main', task: 't', workspace: 'alma', agent: 'claude' });
         now += 25 * 60 * 60 * 1000;
+        expect(w.get('p2')).toBeDefined();
+        now += 3 * 24 * 60 * 60 * 1000;
         expect(w.get('p2')).toBeUndefined();
+    });
+
+    it('checks on a chat that sat still after a stop, once per idle stretch', () => {
+        let now = 0;
+        const w = new HerdrTaskWatches(null, () => now);
+        w.watch({ paneId: 'p1', threadId: 'main', task: 'ship it', workspace: 'alma', agent: 'claude' });
+        w.stopped('p1');
+        now += STALL_MS - 1;
+        expect(w.idle()).toEqual([]);
+        now += 1;
+        expect(w.idle().map(x => x.paneId)).toEqual(['p1']);
+        expect(w.checkedOn('p1')?.stops).toBe(2);
+        now += STALL_MS * 4;
+        expect(w.idle()).toEqual([]);
+        // Working again starts a new stretch.
+        w.active('p1');
+        now += STALL_MS;
+        expect(w.idle().map(x => x.paneId)).toEqual(['p1']);
+        w.unwatch('p1');
+        expect(w.idle()).toEqual([]);
+    });
+
+    it('briefs that a chat done on a branch or an open PR is not done, and tells it the next step', () => {
+        const brief = stopBrief({
+            watch: { paneId: 'w2:p9', threadId: 'main', task: 'Fix the login bug', workspace: 'alma', agent: 'claude', stops: 2, startedAt: 0 },
+            status: 'done',
+            lastReply: 'Fixed and committed on branch fix/login. PR #12 opened.',
+            question: null,
+            prompt: null,
+            idleMinutes: 45,
+        });
+        expect(brief).toContain('sat still for 45 minutes');
+        expect(brief).toContain('a PR it opened is merged by it');
+        expect(brief).toContain('alma herdr send --pane w2:p9 "<the next step');
+        expect(brief).toContain('alma herdr follow --pane w2:p9 --stop');
+        expect(brief).toContain('Merging, releasing and checking a release are not such questions');
     });
 
     it("reads the chat's last reply and an unanswered AskUserQuestion", () => {
@@ -72,7 +112,7 @@ describe('herdr task watches', () => {
             prompt: parsePrompt('Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.'),
         });
         expect(brief).toContain('waiting on an answer');
-        expect(brief).toContain('Do NOT tell the user it is done');
+        expect(brief).toContain('Answer it yourself');
         expect(brief).toContain('alma herdr answer --pane w1:p3 --option <n>');
         expect(brief).toContain('1. SQLite   ← cursor');
         expect(brief).toContain('(no output)');

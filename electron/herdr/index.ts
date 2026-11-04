@@ -34,7 +34,7 @@ import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
-import { HerdrTaskWatches, SETTLE_MS, answerSteps, isStop, lastReply, pendingQuestion, type HerdrTaskStop } from './watch';
+import { HerdrTaskWatches, SETTLE_MS, STALL_MS, answerSteps, isStop, lastReply, pendingQuestion, type HerdrTaskStop, type HerdrTaskWatch } from './watch';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import {
     HerdrImageStore,
@@ -203,8 +203,12 @@ export interface HerdrOptions {
     onLiveActivity?: (push: HerdrActivityPush) => void;
     /** Names a turn for its notification (the tool model); without it the terminal title is used. */
     summarizeTurn?: TurnSummarizer;
-    /** Whether tasks this conversation hands to herdr are followed until they are really over (the personal agent's). */
-    followsTasksOf?: (threadId: string) => boolean;
+    /**
+     * The conversation that follows the tasks this one hands to herdr until
+     * they are really over (the personal agent's main conversation, for its
+     * own turns and for the work it dispatched), or null.
+     */
+    followerOf?: (threadId: string) => string | null;
     /** A followed task's chat stopped: finished, or waiting on an answer. */
     onTaskStopped?: (stop: HerdrTaskStop) => void;
 }
@@ -292,6 +296,9 @@ class HerdrService {
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null);
+        // A followed chat that stops and then sits still is checked on: the
+        // follow-up may have expected it to go on, or nobody answered it.
+        if (options.onTaskStopped) setInterval(() => void this.checkIdle(), 5 * 60_000).unref();
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
@@ -444,6 +451,7 @@ class HerdrService {
     private followTask(change: HerdrStatusChange): void {
         const onStop = this.options.onTaskStopped;
         if (!onStop || !this.watches.get(change.pane_id)) return;
+        if (change.to === 'working') this.watches.active(change.pane_id);
         const pending = this.stopTimers.get(change.pane_id);
         if (pending) clearTimeout(pending);
         this.stopTimers.delete(change.pane_id);
@@ -457,13 +465,43 @@ class HerdrService {
         );
     }
 
-    private async taskStopped(paneId: string, status: string): Promise<HerdrTaskStop | null> {
-        const now = (this.hub.currentSnapshot() as { panes?: { pane_id: string; agent_status?: string | null }[] } | null)?.panes?.find(
+    private paneStatus(paneId: string): string | null {
+        const pane = (this.hub.currentSnapshot() as { panes?: { pane_id: string; agent_status?: string | null }[] } | null)?.panes?.find(
             p => p.pane_id === paneId
         );
-        if (!now || now.agent_status !== status) return null;
+        return pane ? pane.agent_status || 'unknown' : null;
+    }
+
+    private async taskStopped(paneId: string, status: string): Promise<HerdrTaskStop | null> {
+        if (this.paneStatus(paneId) !== status) return null;
         const watch = this.watches.stopped(paneId);
         if (!watch) return null;
+        return this.stopOf(watch, status);
+    }
+
+    /** Followed chats that stopped and sat still since: each is checked on once per idle stretch. */
+    private async checkIdle(): Promise<void> {
+        const onStop = this.options.onTaskStopped;
+        if (!onStop || !this.hub.isOnline() || !this.hub.currentSnapshot()) return;
+        for (const w of this.watches.idle()) {
+            const status = this.paneStatus(w.paneId);
+            if (status === null) {
+                this.watches.unwatch(w.paneId); // the chat closed
+                continue;
+            }
+            if (status === 'working') {
+                this.watches.active(w.paneId);
+                continue;
+            }
+            const minutes = Math.round((Date.now() - (w.activeAt ?? w.startedAt)) / 60_000);
+            const watch = this.watches.checkedOn(w.paneId);
+            if (!watch) continue;
+            onStop({ ...(await this.stopOf(watch, status)), idleMinutes: Math.max(minutes, Math.round(STALL_MS / 60_000)) });
+        }
+    }
+
+    private async stopOf(watch: HerdrTaskWatch, status: string): Promise<HerdrTaskStop> {
+        const paneId = watch.paneId;
         let items: HerdrChatItem[] = [];
         const found = this.transcriptFor(paneId);
         if (!('error' in found)) {
@@ -728,7 +766,12 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // workspaces and their chats, and a task sent to one.
     app.get('/api/herdr/workspaces', (_req: Request, res: Response) => {
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
-        res.json({ workspaces: listWorkspaces(svc.hub.currentSnapshot()) });
+        const followed = new Set(svc.watches.all().map(w => w.paneId));
+        const workspaces = listWorkspaces(svc.hub.currentSnapshot()).map(w => ({
+            ...w,
+            chats: w.chats.map(c => (followed.has(c.pane_id) ? { ...c, followed: true } : c)),
+        }));
+        res.json({ workspaces });
     });
 
     app.post('/api/herdr/task', async (req: Request, res: Response) => {
@@ -760,15 +803,42 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 }
             );
             const thread = str(b.thread_id);
-            const followed = !!thread && !!options.onTaskStopped && !!options.followsTasksOf?.(thread);
-            if (followed)
-                svc.watches.watch({ paneId: result.pane_id, threadId: thread!, task: b.text as string, workspace: result.workspace, agent: result.agent });
+            const follower = thread && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
+            if (follower)
+                svc.watches.watch({ paneId: result.pane_id, threadId: follower, task: b.text as string, workspace: result.workspace, agent: result.agent });
+            const followed = !!follower;
             svc.hub.kick();
             res.json({ result, line: taskLine(result), followed });
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
         }
+    });
+
+    // Follows a chat the personal agent did not start through `alma herdr`
+    // (an existing one, one from before), or stops following one that is over.
+    app.post('/api/herdr/follow', (req: Request, res: Response) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const pane = typeof b.pane === 'string' ? b.pane.trim() : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane, task?, stop?, thread_id}' } });
+        if (b.stop === true) {
+            svc.watches.unwatch(pane);
+            return res.json({ ok: true, followed: false });
+        }
+        const thread = typeof b.thread_id === 'string' ? b.thread_id : '';
+        const follower = thread && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
+        if (!follower) return res.json({ error: { code: 'not_followed', message: "only the personal agent's conversations follow herdr chats" } });
+        const task = typeof b.task === 'string' ? b.task.trim() : '';
+        if (!task) return res.status(400).json({ error: { code: 'bad_request', message: 'say what the chat is doing and what done means' } });
+        const snap = svc.hub.currentSnapshot() as {
+            panes?: { pane_id: string; workspace_id: string; agent?: string | null }[];
+            workspaces?: { workspace_id: string; label?: string }[];
+        } | null;
+        const p = snap?.panes?.find(x => x.pane_id === pane);
+        if (!p) return res.json({ error: { code: 'pane_not_found', message: `no chat ${pane}; see alma herdr chats` } });
+        const ws = snap?.workspaces?.find(w => w.workspace_id === p.workspace_id);
+        svc.watches.watch({ paneId: pane, threadId: follower, task, workspace: ws?.label || p.workspace_id, agent: p.agent || 'agent' });
+        res.json({ ok: true, followed: true });
     });
 
     // Answers the choice waiting on a chat's screen (`alma herdr answer`), as the prompt banner does.

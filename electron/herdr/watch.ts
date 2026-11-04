@@ -20,6 +20,10 @@ export interface HerdrTaskWatch {
     /** Follow-ups so far, each a time the chat stopped. */
     stops: number;
     startedAt: number;
+    /** When it last worked or stopped; a watch idle for long is checked on (stalled). */
+    activeAt?: number;
+    /** Already checked on in this idle stretch. */
+    stalled?: boolean;
 }
 
 export interface HerdrTaskStop {
@@ -32,11 +36,18 @@ export interface HerdrTaskStop {
     question: string | null;
     /** The choice on screen, when it waits on one. */
     prompt: PendingPrompt | null;
+    /** Set when nothing happened for this long after it stopped: a check-in, not a fresh stop. */
+    idleMinutes?: number;
 }
 
-/** A watch gives up after this many stops, or this long, so a chat can't keep the agent talking forever. */
-export const MAX_STOPS = 8;
-const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** A watch gives up after this many stops, or this long without activity, so a chat can't keep the agent talking forever. */
+export const MAX_STOPS = 20;
+const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+/** A followed chat that sat stopped this long, with nobody moving it on, is checked on once. */
+export const STALL_MS = 30 * 60 * 1000;
+/** A task's text as kept: its start (what was asked) and its latest additions. */
+const TASK_HEAD = 3_000;
+const TASK_TAIL = 3_000;
 /** A status must hold this long to count: a chat flips through states as it answers. */
 export const SETTLE_MS = 4_000;
 
@@ -65,10 +76,54 @@ export class HerdrTaskWatches {
         }
     }
 
-    /** Watches a chat for a task just sent to it; a task sent again to the same chat starts over. */
-    watch(w: Omit<HerdrTaskWatch, 'stops' | 'startedAt'>): void {
-        this.watches.set(w.paneId, { ...w, stops: 0, startedAt: this.now() });
+    /**
+     * Watches a chat for a task just sent to it. More sent to a chat already
+     * followed (an answer, the next step) adds to its task: what it was
+     * first asked still says what "done" means.
+     */
+    watch(w: Omit<HerdrTaskWatch, 'stops' | 'startedAt' | 'activeAt' | 'stalled'>): void {
+        const now = this.now();
+        const prev = this.get(w.paneId);
+        if (prev && prev.threadId === w.threadId && prev.task.trim() !== w.task.trim()) {
+            prev.task = keepTask(`${prev.task}\n\n[Later sent to it:]\n${w.task}`);
+            prev.activeAt = now;
+            prev.stalled = false;
+        } else if (!prev || prev.threadId !== w.threadId) {
+            this.watches.set(w.paneId, { ...w, task: keepTask(w.task), stops: 0, startedAt: now, activeAt: now });
+        }
         this.save();
+    }
+
+    all(): HerdrTaskWatch[] {
+        this.sweep();
+        return [...this.watches.values()];
+    }
+
+    /** The chat is working again: a new stretch of work, checked on afresh when it next sits idle. */
+    active(paneId: string): void {
+        const w = this.watches.get(paneId);
+        if (!w) return;
+        const was = w.stalled;
+        w.activeAt = this.now();
+        w.stalled = false;
+        if (was) this.save();
+    }
+
+    /** Followed chats that stopped and then sat still for `idleMs`, not yet checked on. */
+    idle(idleMs = STALL_MS): HerdrTaskWatch[] {
+        const now = this.now();
+        return this.all().filter(w => !w.stalled && now - (w.activeAt ?? w.startedAt) >= idleMs);
+    }
+
+    /** Counts a check-on of an idle chat, once per idle stretch. */
+    checkedOn(paneId: string): HerdrTaskWatch | undefined {
+        const w = this.get(paneId);
+        if (!w) return undefined;
+        w.stalled = true;
+        w.stops++;
+        if (w.stops >= MAX_STOPS) this.watches.delete(paneId);
+        this.save();
+        return w;
     }
 
     get(paneId: string): HerdrTaskWatch | undefined {
@@ -81,6 +136,8 @@ export class HerdrTaskWatches {
         const w = this.get(paneId);
         if (!w) return undefined;
         w.stops++;
+        w.activeAt = this.now();
+        w.stalled = false;
         if (w.stops >= MAX_STOPS) this.watches.delete(paneId);
         this.save();
         return w;
@@ -99,7 +156,7 @@ export class HerdrTaskWatches {
 
     private sweep(): void {
         const now = this.now();
-        for (const [id, w] of this.watches) if (now - w.startedAt > MAX_AGE_MS) this.watches.delete(id);
+        for (const [id, w] of this.watches) if (now - (w.activeAt ?? w.startedAt) > MAX_AGE_MS) this.watches.delete(id);
     }
 
     private save(): void {
@@ -110,6 +167,11 @@ export class HerdrTaskWatches {
             /* a lost watch only means no follow-up */
         }
     }
+}
+
+function keepTask(task: string): string {
+    const t = task.trim();
+    return t.length > TASK_HEAD + TASK_TAIL ? `${t.slice(0, TASK_HEAD)}\n…\n${t.slice(-TASK_TAIL)}` : t;
 }
 
 /** The chat's last reply: the text of its final assistant message after the last user message. */
@@ -158,32 +220,49 @@ export function promptText(p: PendingPrompt): string {
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-/** What the personal agent is asked each time a watched chat stops. */
+/**
+ * What finished means, the way the user counts it. A chat that says "done,
+ * committed on a branch" or "PR opened" has not finished the user's task.
+ */
+export const DONE_MEANS =
+    'Done means done the way the user counts it, not the way the chat says it. For code: the change is committed and merged into the main branch (a PR it opened is merged by it, not left open; a branch is not the end), and, when the user ships their work (they may have said so, e.g. "收尾就是合并、发版、验证发版成功") or the task said so, released and the release checked to have worked. Follow any rule the user gave in the conversation about what finishing means.';
+
+/** What the personal agent is asked each time a watched chat stops, or sits idle after a stop. */
 export function stopBrief(stop: HerdrTaskStop): string {
     const w = stop.watch;
     const pane = w.paneId;
     const waits = stop.status === 'blocked' || !!stop.question || !!stop.prompt;
+    const idle = stop.idleMinutes !== undefined;
     const lines = [
-        `[A herdr chat you handed a coding task to has stopped. Decide what it needs; nobody but you has looked at it yet.]`,
+        idle
+            ? `[A herdr chat you are following for the user has sat still for ${stop.idleMinutes} minutes since it last stopped. Check on it: nobody else is moving it on.]`
+            : `[A herdr chat you handed a coding task to has stopped. Decide what it needs; nobody but you has looked at it yet.]`,
         '',
         `Chat: ${pane} [${w.agent}] in "${w.workspace}". Status now: ${stop.status}${waits ? ' (waiting on an answer)' : ''}. Stops so far: ${w.stops} of ${MAX_STOPS}.`,
         '',
-        'The task you gave it:',
-        clip(w.task, 4_000),
+        'The task it was given:',
+        w.task,
     ];
     if (stop.lastReply) lines.push('', 'Its last reply:', clip(stop.lastReply, 6_000));
     if (stop.question) lines.push('', 'It asked (AskUserQuestion, still unanswered):', stop.question);
     if (stop.prompt) lines.push('', 'On its screen, waiting for a choice:', promptText(stop.prompt));
     lines.push(
         '',
-        'Decide which of these it is, and act:',
-        '1. It finished the task (or gave up for good). Reply with what came of it, for the user, in 1–3 short lines in their language: the outcome, not a report about the chat. That reply is texted to them.',
-        `2. It stopped to ask something or wait for a go-ahead ("should I…?", "which one?", a permission prompt, a plan to approve). Do NOT tell the user it is done. Answer it yourself, the way the user would, from the task, the conversation and sensible defaults: pick the option that keeps the task moving within what was asked. Answer a choice on screen with \`alma herdr answer --pane ${pane} --option <n>\` (add \`--text "<words>"\` for a "Type something" row); answer a question in its reply with \`alma herdr send --pane ${pane} "<answer>"\`. Then reply exactly "(no output)": you will hear from this chat again when it next stops.`,
-        '3. It asks something only the user can decide: their taste or a real choice between outcomes, credentials or accounts, money, anything destructive or hard to undo (deleting data, force-pushing, publishing, releasing when the task did not say so), or the task is ambiguous enough that guessing would waste the work. Then do not answer it: reply with the question to the user, short, in their language, with the options if there are any. That reply is texted to them.',
+        DONE_MEANS,
         '',
-        'Check before you answer: `alma herdr chats` shows its status now; if it is already working again, someone answered it, so reply "(no output)".'
+        'Decide which of these it is, and act:',
+        `1. It finished the whole task, by that measure (or gave up for good and nothing can move it on). Run \`alma herdr follow --pane ${pane} --stop\`, then reply with what came of it, for the user, in 1–3 short lines in their language: the outcome (merged, released as vX, checked), not a report about the chat. That reply is texted to them.`,
+        `2. It stopped short of that: it reports its part done but the rest is not (committed but not merged, a PR open, merged but not released, released but not checked), or it stopped mid-way. Do NOT tell the user it is done. Send it the next step: \`alma herdr send --pane ${pane} "<the next step, e.g. merge the PR, then release and check the release worked>"\`. Then reply exactly "(no output)": you will hear from this chat again when it next stops.`,
+        `3. It stopped to ask something or wait for a go-ahead ("should I…?", "which one?", a permission prompt, a plan to approve). Answer it yourself, the way the user would, from the task, the conversation and sensible defaults: pick the option that keeps the task moving toward done. Answer a choice on screen with \`alma herdr answer --pane ${pane} --option <n>\` (add \`--text "<words>"\` for a "Type something" row); answer a question in its reply with \`alma herdr send --pane ${pane} "<answer>"\`. Then reply exactly "(no output)".`,
+        '4. It asks something only the user can decide: their taste or a real choice between outcomes, credentials or accounts, money, anything destructive or hard to undo (deleting data, force-pushing), or the task is ambiguous enough that guessing would waste the work. Merging, releasing and checking a release are not such questions when the user counts them as part of done. Then reply with the question to the user, short, in their language, with the options if there are any. That reply is texted to them.',
+        '',
+        'Check before you act: `alma herdr chats` shows its status now; if it is already working again, someone moved it on, so reply "(no output)".'
     );
-    if (w.stops >= MAX_STOPS - 1) lines.push('', 'This chat has stopped many times; unless the answer is obvious, ask the user (3) instead.');
+    if (idle)
+        lines.push(
+            'It has been idle a while: if you already asked the user about it and they have not answered (see the conversation), reply "(no output)"; if it finished and you already told the user, run the --stop command and reply "(no output)". Otherwise move it on (2 or 3), or ask the user (4).'
+        );
+    if (w.stops >= MAX_STOPS - 1) lines.push('', 'This chat has stopped many times; unless the next step is obvious, ask the user (4) instead.');
     return lines.join('\n');
 }
 

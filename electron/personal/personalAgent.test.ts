@@ -215,6 +215,8 @@ describe('PersonalAgent', () => {
         const { agent, posted, turns, pushes } = setup();
         const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
         expect(turns[0]).toMatchObject({ threadId: run.threadId, source: 'dispatch' });
+        // Finished means finished as the user counts it, not a branch or an open PR.
+        expect(turns[0].text).toContain('an open PR');
         agent.onThreadEvent('generation_completed', {
             threadId: run.threadId!,
             source: 'dispatch',

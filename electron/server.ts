@@ -7087,7 +7087,15 @@ export class APIServer {
             onAgentNeedsYou: firePhoneAgentNotification,
             onLiveActivity: push => mobilePush?.updateActivity(push),
             // The personal agent's coding tasks are followed until they are over: a chat that stops may be asking.
-            followsTasksOf: threadId => !!this.personalAgent && this.personalAgent.mainThreadId() === threadId,
+            // The main conversation follows its own herdr tasks and those of the work it dispatched.
+            followerOf: threadId => {
+                const main = this.personalAgent?.mainThreadId();
+                if (!main) return null;
+                if (threadId === main) return main;
+                const run = (databaseService.getThreadById(threadId)?.metadata as { personalRun?: { parentThreadId?: string | null } } | undefined)
+                    ?.personalRun;
+                return run && (run.parentThreadId ?? main) === main ? main : null;
+            },
             onTaskStopped: stop => {
                 const agent = this.personalAgent;
                 if (!agent) return;

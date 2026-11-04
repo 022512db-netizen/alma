@@ -697,6 +697,7 @@ Usage:
   alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] <task>   Open a new coding chat and send it the task
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
+  alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
 
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
@@ -4717,7 +4718,7 @@ Environment:
                 if (!all && !only) continue;
                 for (const c of w.chats) {
                     if (!c.agent) continue;
-                    console.log(`    ${c.pane_id.padEnd(10)} ${c.agent.padEnd(6)} ${c.status.padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}`);
+                    console.log(`    ${c.pane_id.padEnd(10)} ${c.agent.padEnd(6)} ${c.status.padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${c.followed ? '  [followed]' : ''}`);
                 }
             }
             return;
@@ -4782,7 +4783,23 @@ Environment:
             }
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr workspaces | chats [workspace] | new | send | answer`);
+        if (sub === 'follow') {
+            const pane = flag('--pane') ?? flag('-p');
+            const stop = rest.includes('--stop');
+            const task = rest.filter(x => x !== '--stop').join(' ').trim();
+            if (!pane || (!stop && !task)) {
+                console.error('Usage: alma herdr follow --pane <pane id> "<what it is doing, and what done means>" | --stop');
+                process.exit(1);
+            }
+            const o = await api('POST', '/api/herdr/follow', { pane, task, stop, thread_id: process.env.ALMA_THREAD_ID || undefined });
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            console.log(stop ? `✅ No longer following ${pane}.` : `✅ Following ${pane}: you'll be told each time it stops, until it is done.`);
+            return;
+        }
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr workspaces | chats [workspace] | new | send | answer | follow`);
         process.exit(1);
     }
 

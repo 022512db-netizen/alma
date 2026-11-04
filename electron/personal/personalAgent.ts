@@ -21,7 +21,7 @@
  */
 
 import { conversationFileNote } from '../conversationFile';
-import { stopBrief, type HerdrTaskStop } from '../herdr/watch';
+import { DONE_MEANS, stopBrief, type HerdrTaskStop } from '../herdr/watch';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -736,6 +736,7 @@ export class PersonalAgent {
                   task,
                   '',
                   "[Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+                  `${DONE_MEANS} Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (\`alma herdr new\`/\`send\`) is followed by the main conversation until it is done; say in your conclusion which chat has it.`,
                   'Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress "<one short line>"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.]',
               ].join('\n');
         // The main conversation keeping its word by handing the work off.
