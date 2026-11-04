@@ -613,7 +613,13 @@ final class AgentChatModel {
                 await waitForNudge()
                 continue
             }
-            guard phase == .ready else { return }
+            // A first load that failed (the tunnel still coming up) left the
+            // page from the cache on screen: ending here froze the chat on
+            // that old page while the agent went on (Discord: jplay0647).
+            guard phase == .ready else {
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
             let changed = await follow(backend)
             if changed { mustReplace = true } else { try? await Task.sleep(for: .seconds(1)) }
         }
