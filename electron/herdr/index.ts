@@ -21,7 +21,7 @@ import { claudeTurn, tailLines } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { ClaudeSessionFinder, claudeConfigDirs } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
-import { PiSessionFinder } from './pi-session';
+import { PiSessionFinder, piSessionReport } from './pi-session';
 import { paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
@@ -444,8 +444,9 @@ class HerdrService {
         for (const { paneId, sessionId } of this.piSessions.find(panes)) {
             if (this.namedPi.get(paneId) === sessionId) continue;
             this.namedPi.set(paneId, sessionId);
-            const params = { pane_id: paneId, source: 'herdr:pi', agent: 'pi', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
-            this.client.call('pane.report_agent_session', params, 2_000).catch(err => console.warn(`[herdr] naming ${paneId}'s pi session failed: ${err}`));
+            this.client
+                .call('pane.report_agent_session', piSessionReport(paneId, sessionId), 2_000)
+                .catch(err => console.warn(`[herdr] naming ${paneId}'s pi session failed: ${err}`));
         }
     }
 

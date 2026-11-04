@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PiSessionFinder } from './pi-session';
+import { PiSessionFinder, piSessionReport } from './pi-session';
 
 const A = '/work/app';
 const B = '/work/other';
@@ -52,5 +52,13 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
 
     it('names nothing without pi session files', () => {
         expect(new PiSessionFinder(home).find([{ pane_id: 'p1', agent: 'pi', cwd: A }])).toEqual([]);
+    });
+
+    it('reports a session herdr takes: herdr:pi needs a session_start reason that may replace one', () => {
+        // herdr drops a herdr:pi report without session_start_source (still answering ok),
+        // and lets one replace an earlier session only for new, resume or fork.
+        const report = piSessionReport('w1:p1', 'abc', 1);
+        expect(report).toMatchObject({ pane_id: 'w1:p1', source: 'herdr:pi', agent: 'pi', agent_session_id: 'abc', seq: 1_000_000 });
+        expect(['new', 'resume', 'fork']).toContain(report.session_start_source);
     });
 });

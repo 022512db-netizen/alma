@@ -54,6 +54,18 @@ export function piSessionIn(home: string, cwd: string, since: number, claimed: S
 }
 
 /**
+ * herdr's `pane.report_agent_session` for a pi pane's session. herdr takes a
+ * session from `herdr:pi`, an agent it hears the whole lifecycle of, only
+ * with a pi session_start reason, and lets one replace another only for
+ * "new", "resume" or "fork". Without it herdr answered ok and kept the pane
+ * unnamed, so its chat stayed empty while pi worked. "resume" is what Alma
+ * names: a session that already began, taken up by the pane.
+ */
+export function piSessionReport(paneId: string, sessionId: string, now = Date.now()) {
+    return { pane_id: paneId, source: 'herdr:pi', agent: 'pi', seq: now * 1_000_000, agent_session_id: sessionId, session_start_source: 'resume' };
+}
+
+/**
  * Names the herdr command line's pi panes that have no session. A pane's pi
  * began no earlier than a minute before Alma first saw it without one; a pi
  * Alma saw start is named by the file it began, an older one only when it is
