@@ -34,6 +34,7 @@ import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveAcpSpawn } from '../acp-utils';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
+import { buildClaudeCodeAgentEnv } from './agentSpawnEnv';
 import { getShellInfo, isPwsh } from '../shellDetector';
 import { copilotService } from '../copilot-service';
 import { spawn } from 'child_process';
@@ -1004,26 +1005,9 @@ async function executeWithClaudeCode(
             console.log(`[Agent] Using direct Claude Code for task: ${task.id}`);
         }
 
-        // Clean env to prevent "cannot be launched inside another Claude Code session" errors
-        const cleanEnv = { ...process.env };
-        delete cleanEnv.CLAUDECODE;
-        delete cleanEnv.CLAUDE_CODE_ENTRYPOINT;
-        cleanEnv.ALMA_AGENT_ID = task.id;
-        // Ensure PATH includes common tool locations (Electron may strip them).
-        // Use the platform PATH separator — hardcoding ':' corrupts PATH on Windows.
-        const extraPaths =
-            process.platform === 'win32'
-                ? [
-                      path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'npm'),
-                      path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'nodejs'),
-                  ]
-                : [
-                      path.join(os.homedir(), '.local/bin'),
-                      path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin'),
-                      '/usr/local/bin',
-                      '/opt/homebrew/bin',
-                  ];
-        cleanEnv.PATH = [...extraPaths, cleanEnv.PATH || ''].join(path.delimiter);
+        // Scrubbed of the nested-session guard, PATH augmented — under the key
+        // Windows actually uses (`Path`), or the child loses System32.
+        const cleanEnv = buildClaudeCodeAgentEnv(process.env, task.id);
 
         // Normalise the executable for the platform (POSIX path → Windows, .cmd → cmd.exe /c).
         const spawnable = resolveSpawnableCommand(execPath, args);
