@@ -33,6 +33,7 @@ import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
+import { listWorkspaces, sendTask, taskLine, type TaskAgent } from './task';
 import {
     HerdrImageStore,
     HerdrTranscript,
@@ -649,6 +650,49 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             const result = await svc.call(method, req.body?.params ?? {}, 10 * 60_000);
             res.json({ result: result ?? null });
             if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    // Coding work from Alma's own conversations (`alma herdr`): the
+    // workspaces and their chats, and a task sent to one.
+    app.get('/api/herdr/workspaces', (_req: Request, res: Response) => {
+        if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        res.json({ workspaces: listWorkspaces(svc.hub.currentSnapshot()) });
+    });
+
+    app.post('/api/herdr/task', async (req: Request, res: Response) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+        const agent = str(b.agent);
+        if (agent && agent !== 'claude' && agent !== 'codex' && agent !== 'pi') {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex or pi' } });
+        }
+        if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        try {
+            const result = await sendTask(
+                {
+                    call: (m, p, t) => svc.call(m, p, t),
+                    snapshot: () => svc.hub.currentSnapshot(),
+                    sleep: ms =>
+                        new Promise(r => {
+                            svc.hub.kick();
+                            setTimeout(r, ms);
+                        }),
+                },
+                {
+                    text: typeof b.text === 'string' ? b.text : '',
+                    pane: str(b.pane),
+                    workspace: str(b.workspace),
+                    cwd: str(b.cwd),
+                    agent: agent as TaskAgent | undefined,
+                    title: str(b.title),
+                }
+            );
+            svc.hub.kick();
+            res.json({ result, line: taskLine(result) });
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });

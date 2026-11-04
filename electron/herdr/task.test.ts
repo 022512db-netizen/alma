@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import { HerdrRpcError } from './client';
+import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskDeps } from './task';
+
+function snapshot() {
+    return {
+        workspaces: [
+            { workspace_id: 'w1', label: 'Eragon_s', worktree: { repo_root: '/Users/me/code/Eragon_s', checkout_path: '/Users/me/code/Eragon_s' } },
+            { workspace_id: 'w2', label: 'alma' },
+        ],
+        tabs: [
+            { tab_id: 'w1:t1', workspace_id: 'w1', number: 1, label: 'leader' },
+            { tab_id: 'w2:t1', workspace_id: 'w2', number: 1, label: '' },
+            { tab_id: 'w2:t2', workspace_id: 'w2', number: 2, label: 'login' },
+        ],
+        panes: [
+            {
+                pane_id: 'w1:p1',
+                workspace_id: 'w1',
+                tab_id: 'w1:t1',
+                cwd: '/Users/me/code/Eragon_s',
+                agent: 'claude',
+                agent_status: 'working',
+                terminal_title_stripped: 'Slack',
+            },
+            {
+                pane_id: 'w2:p1',
+                workspace_id: 'w2',
+                tab_id: 'w2:t1',
+                cwd: '/Users/me/code/alma/',
+                agent: 'claude',
+                agent_status: 'done',
+                terminal_title_stripped: 'old',
+                turn_title: 'Fix login',
+            },
+            { pane_id: 'w2:p2', workspace_id: 'w2', tab_id: 'w2:t2', cwd: '/Users/me/code/alma', agent: null, agent_status: null },
+        ],
+    } as Record<string, unknown[]>;
+}
+
+function fakeDeps(options: { notReadyTimes?: number; startShellBusy?: number; promptError?: Error } = {}) {
+    const snap = snapshot();
+    const calls: { method: string; params: Record<string, unknown> }[] = [];
+    let notReady = options.notReadyTimes ?? 0;
+    let shellBusy = options.startShellBusy ?? 0;
+    const deps: TaskDeps = {
+        snapshot: () => snap,
+        sleep: async () => {},
+        call: async (method, params) => {
+            calls.push({ method, params });
+            if (method === 'tab.create') {
+                snap.panes.push({ pane_id: 'w2:p9', workspace_id: params.workspace_id, tab_id: 'w2:t9' });
+                return { tab: { tab_id: 'w2:t9' }, root_pane: { pane_id: 'w2:p9' } };
+            }
+            if (method === 'workspace.create') {
+                snap.panes.push({ pane_id: 'w7:p1', workspace_id: 'w7', tab_id: 'w7:t1' });
+                return { workspace: { workspace_id: 'w7' }, root_pane: { pane_id: 'w7:p1' } };
+            }
+            if (method === 'agent.start' && shellBusy > 0) {
+                shellBusy--;
+                throw new HerdrRpcError('invalid', 'pane is not an available shell');
+            }
+            if (method === 'agent.prompt') {
+                if (options.promptError) throw options.promptError;
+                if (notReady > 0) {
+                    notReady--;
+                    throw new HerdrRpcError('agent_not_ready', 'not ready');
+                }
+            }
+            return {};
+        },
+    };
+    return { deps, calls };
+}
+
+describe('listWorkspaces', () => {
+    it('names each workspace with its folder and its chats', () => {
+        const all = listWorkspaces(snapshot());
+        expect(all.map(w => [w.workspace_id, w.label, w.folder])).toEqual([
+            ['w1', 'Eragon_s', '/Users/me/code/Eragon_s'],
+            ['w2', 'alma', '/Users/me/code/alma'],
+        ]);
+        expect(all[1].chats[0]).toMatchObject({
+            pane_id: 'w2:p1',
+            tab: 'Tab 1',
+            agent: 'claude',
+            status: 'done',
+            title: 'Fix login',
+            cwd: '/Users/me/code/alma',
+        });
+    });
+
+    it('finds a workspace by id, label, folder or a folder inside it', () => {
+        const all = listWorkspaces(snapshot());
+        expect(findWorkspace(all, 'w2')?.label).toBe('alma');
+        expect(findWorkspace(all, 'ALMA')?.workspace_id).toBe('w2');
+        expect(findWorkspace(all, '/Users/me/code/alma/')?.workspace_id).toBe('w2');
+        expect(findWorkspace(all, '/Users/me/code/alma/src/lib')?.workspace_id).toBe('w2');
+        expect(findWorkspace(all, 'erag')?.workspace_id).toBe('w1');
+        expect(findWorkspace(all, 'nope')).toBeUndefined();
+    });
+});
+
+describe('sendTask', () => {
+    it('continues a free chat in place', async () => {
+        const { deps, calls } = fakeDeps();
+        const r = await sendTask(deps, { text: 'add a test', pane: 'w2:p1' });
+        expect(r).toMatchObject({ pane_id: 'w2:p1', workspace_id: 'w2', workspace: 'alma', agent: 'claude', reused: true });
+        expect(calls).toEqual([{ method: 'agent.prompt', params: { target: 'w2:p1', text: 'add a test' } }]);
+        expect(taskLine(r)).toBe('Herdr chat continued: w2:p1 [claude] in "alma"');
+    });
+
+    it('will not barge into a chat mid-turn, or one with no agent', async () => {
+        const { deps, calls } = fakeDeps();
+        await expect(sendTask(deps, { text: 'x', pane: 'w1:p1' })).rejects.toMatchObject({ code: 'busy' });
+        await expect(sendTask(deps, { text: 'x', pane: 'w2:p2' })).rejects.toMatchObject({ code: 'no_agent' });
+        await expect(sendTask(deps, { text: 'x', pane: 'w9:p1' })).rejects.toMatchObject({ code: 'not_found' });
+        expect(calls).toEqual([]);
+    });
+
+    it('opens a new chat in the workspace, starts the agent and prompts it once it is ready', async () => {
+        const { deps, calls } = fakeDeps({ notReadyTimes: 3, startShellBusy: 2 });
+        const r = await sendTask(deps, { text: 'fix the login timeout', workspace: 'alma', title: 'Login timeout' });
+        expect(r).toMatchObject({
+            pane_id: 'w2:p9',
+            tab_id: 'w2:t9',
+            workspace_id: 'w2',
+            workspace: 'alma',
+            agent: 'claude',
+            reused: false,
+            cwd: '/Users/me/code/alma',
+        });
+        expect(calls[0]).toEqual({ method: 'tab.create', params: { workspace_id: 'w2', focus: false, cwd: '/Users/me/code/alma' } });
+        const starts = calls.filter(c => c.method === 'agent.start');
+        expect(starts).toHaveLength(3);
+        const name = starts[0].params.name as string;
+        expect(starts[0].params).toMatchObject({ kind: 'claude', pane_id: 'w2:p9' });
+        const prompts = calls.filter(c => c.method === 'agent.prompt');
+        expect(prompts).toHaveLength(4);
+        expect(prompts.at(-1)!.params).toEqual({ target: name, text: 'fix the login timeout' });
+        expect(calls.at(-1)).toEqual({ method: 'tab.rename', params: { tab_id: 'w2:t9', label: 'Login timeout' } });
+        expect(taskLine(r)).toBe('Herdr chat started: w2:p9 [claude] in "alma"');
+    });
+
+    it('opens a workspace for a folder that has none', async () => {
+        const { deps, calls } = fakeDeps();
+        const r = await sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog/', agent: 'codex' });
+        expect(calls[0]).toEqual({ method: 'workspace.create', params: { label: 'blog', cwd: '/Users/me/code/blog', focus: false } });
+        expect(r).toMatchObject({ pane_id: 'w7:p1', workspace_id: 'w7', workspace: 'blog', agent: 'codex', reused: false });
+    });
+
+    it('a folder inside a workspace opens the chat there, in that folder', async () => {
+        const { deps, calls } = fakeDeps();
+        const r = await sendTask(deps, { text: 'x', cwd: '/Users/me/code/alma/ios-native' });
+        expect(calls[0]).toEqual({ method: 'tab.create', params: { workspace_id: 'w2', focus: false, cwd: '/Users/me/code/alma/ios-native' } });
+        expect(r.workspace).toBe('alma');
+    });
+
+    it('pastes the task into an agent herdr does not know by name', async () => {
+        const { deps, calls } = fakeDeps({ promptError: new HerdrRpcError('invalid', 'w2:p1 is not an active named agent') });
+        await sendTask(deps, { text: 'go', pane: 'w2:p1' });
+        expect(calls.map(c => c.method)).toEqual(['agent.prompt', 'pane.send_text', 'pane.send_keys']);
+        expect(calls[1].params.text).toBe('\u001b[200~go\u001b[201~');
+    });
+
+    it('says where the task should go when it was not told', async () => {
+        const { deps } = fakeDeps();
+        await expect(sendTask(deps, { text: 'x' })).rejects.toMatchObject({ code: 'bad_request' });
+        await expect(sendTask(deps, { text: 'x', workspace: 'nope' })).rejects.toMatchObject({ code: 'not_found' });
+        await expect(sendTask(deps, { text: '  ', pane: 'w2:p1' })).rejects.toMatchObject({ code: 'bad_request' });
+    });
+});

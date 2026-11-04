@@ -1,0 +1,56 @@
+---
+name: herdr
+description: Hand coding work to the user's coding agents (Claude Code, Codex, pi) running in herdr, Alma's terminal workspaces. Use whenever the user asks for a coding task — fix a bug, build a feature, refactor, review or debug code in one of their projects — instead of writing the code yourself. Finds the project's herdr workspace, continues a free chat there or opens a new one, and sends it the task.
+allowed-tools:
+  - Bash
+---
+
+# herdr: coding work goes to the user's coding agents
+
+Alma is a herdr client. The user's coding agents run in herdr: one **workspace** per project (a folder, usually a git repo), and in it **chats**, each a tab with an agent (Claude Code, Codex or pi). The user follows and answers those chats in Alma, on the Mac and on the phone.
+
+So when the user asks you for coding work, don't write the code yourself, and don't dispatch it to a work thread. Hand it to a herdr chat in the right workspace. The chat does the work where the code is, with the user's own agent setup.
+
+## 1. Find the workspace
+
+```bash
+alma herdr workspaces          # id, "label", folder, how many chats it has and how many are free
+alma herdr chats <workspace>   # its chats: pane id, agent, status, tab — what each was last doing
+```
+
+Match the project the user named (or the one the conversation is about) to a workspace by its label or folder. If none fits, ask which project they mean. If they named a folder that has no workspace yet, open one there with `--cwd` (step 2).
+
+## 2. Continue a chat or open a new one
+
+Continue an existing chat only when the task carries on what that chat was doing: the same feature, the same bug, a follow-up to its last result. Its status must be `idle` or `done`, not `working` (mid-turn) or `blocked` (waiting on the user).
+
+```bash
+alma herdr send --pane w2:p7 "Also cover the empty-list case in the test you just added."
+```
+
+Otherwise open a new chat. That is the usual case for a new task:
+
+```bash
+alma herdr new --workspace alma --title "Fix login timeout" "The login form on the desktop app times out after 5s on slow networks. Find where the timeout is set, make it 30s, and add a test. Commit when the tests pass."
+alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xml …"   # no workspace for this folder yet: opens one
+```
+
+- `--agent claude|codex|pi` picks the agent; Claude Code by default. Use another one only if the user asked for it.
+- Write the task so it stands on its own. The agent there does not see this conversation. Say what to change, where if you know, the constraints the user gave, and what "done" looks like (tests pass, committed, a PR opened…). Keep the user's own words where they are precise.
+- Send one task per chat. Don't send the same task twice.
+
+## 3. Tell the user
+
+The command prints a line like:
+
+```
+✅ Herdr chat started: w2:p31 [claude] in "alma"
+```
+
+Alma shows it in this conversation as a card that opens the chat. Tell the user in one short line where the task went (the workspace, and whether the chat is new or the one they already had), then stop. Don't wait for it and don't poll it. The agent's progress, its questions and its result show in that herdr chat, and herdr notifies the user when it needs them or is done.
+
+If the user later asks how it is going, `alma herdr chats <workspace>` shows each chat's status and what it is doing.
+
+## When herdr isn't running
+
+If `alma herdr` says herdr is unavailable, tell the user that herdr isn't running on the Mac and that the task can go there once they open it. Don't do the coding in this conversation instead unless they ask you to.

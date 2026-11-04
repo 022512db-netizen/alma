@@ -576,7 +576,9 @@ private struct AssistantRow: View {
         // A routine she made this turn ends the reply as a card, the last
         // bubble stretched to the same width so the two line up.
         let made = streaming ? nil : RoutineMade.find(in: message.parts)
-        let lastText = made == nil ? nil : shown.last { if case .text = $0 { return true }; return false }?.id
+        // So does a chat she handed coding work to in herdr.
+        let chats = streaming ? [] : HerdrChatMade.find(in: message.parts)
+        let lastText = made == nil && chats.isEmpty ? nil : shown.last { if case .text = $0 { return true }; return false }?.id
         SwiftUI.Group {
             ForEach(shown, id: \.id) { g in
                 SwiftUI.Group {
@@ -598,6 +600,9 @@ private struct AssistantRow: View {
         .animation(Motion.snappy, value: streaming)
         if let made {
             PersonalRoutineCard(made: made)
+        }
+        ForEach(chats) { chat in
+            PersonalHerdrCard(made: chat)
         }
         if let notice, notice.hasBar, !streaming {
             PersonalNoticeBar(notice: notice)

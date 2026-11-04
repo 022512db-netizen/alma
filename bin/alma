@@ -692,6 +692,11 @@ Usage:
   alma activity digest [--lookback MIN] [--max-analyzed N]  Rich markdown digest with OCR excerpts (for AI use)
   alma activity report [date|today|yesterday] [--force] [--skeleton] [--json]  Thematic day-level work journal (PRs, people, decisions)
 
+  alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
+  alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
+  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] <task>   Open a new coding chat and send it the task
+  alma herdr send --pane P <task>      Continue a free chat with the task
+
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
   alma personal progress <line>        Inside a dispatched run: report a milestone to the main conversation
@@ -4682,6 +4687,73 @@ Environment:
         }
 
         console.error('Usage: alma host <list|test <id|name|all>> [--json]');
+        process.exit(1);
+    }
+
+    // ── herdr: coding work in the user's herdr workspaces ────
+    if (cmd === 'herdr') {
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const home = process.env.HOME || '';
+        const short = p => (p && home && p.startsWith(home) ? '~' + p.slice(home.length) : p || '');
+        if (!sub || sub === 'workspaces' || sub === 'chats' || sub === 'ls') {
+            const all = sub === 'chats';
+            const only = all ? rest.join(' ').trim() : '';
+            const { workspaces } = await api('GET', '/api/herdr/workspaces');
+            if (!workspaces.length) console.log('No herdr workspaces. Open one with: alma herdr new --cwd <folder> "<task>"');
+            for (const w of workspaces) {
+                if (only && w.workspace_id !== only && w.label.toLowerCase() !== only.toLowerCase()) continue;
+                const agents = w.chats.filter(c => c.agent);
+                const free = agents.filter(c => c.status === 'idle' || c.status === 'done').length;
+                console.log(`${w.workspace_id}  "${w.label}"  ${short(w.folder)}  ${agents.length} chat${agents.length === 1 ? '' : 's'} (${free} free)`);
+                if (!all && !only) continue;
+                for (const c of w.chats) {
+                    if (!c.agent) continue;
+                    console.log(`    ${c.pane_id.padEnd(10)} ${c.agent.padEnd(6)} ${c.status.padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}`);
+                }
+            }
+            return;
+        }
+        if (sub === 'new' || sub === 'send') {
+            const body = {
+                workspace: flag('--workspace') ?? flag('-w'),
+                cwd: flag('--cwd'),
+                pane: flag('--pane') ?? flag('-p'),
+                agent: flag('--agent'),
+                title: flag('--title'),
+            };
+            body.text = rest.join(' ').trim();
+            if (sub === 'send' && !body.pane) {
+                console.error('Usage: alma herdr send --pane <pane id> "<task>"   (continue a free chat)');
+                process.exit(1);
+            }
+            if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi] [--title T] "<task>"');
+                process.exit(1);
+            }
+            if (!body.text) {
+                console.error('The task is empty.');
+                process.exit(1);
+            }
+            const o = await api('POST', '/api/herdr/task', body);
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            // The apps find this line in the output and show a card that opens the chat.
+            console.log(`✅ ${o.line}`);
+            if (o.result.cwd) console.log(`Folder: ${short(o.result.cwd)}`);
+            console.log('The agent is working on it there. Its progress and result show in that herdr chat, not here.');
+            return;
+        }
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr workspaces | chats [workspace] | new | send`);
         process.exit(1);
     }
 

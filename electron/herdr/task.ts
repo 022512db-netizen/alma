@@ -1,0 +1,299 @@
+/**
+ * Coding work handed to herdr from Alma's own conversations (`alma herdr`).
+ *
+ * Alma is a herdr client: a coding task the user gives Alma belongs in a
+ * herdr chat, in the workspace of the code it is about. Alma lists the
+ * workspaces and their chats, then either continues a chat that is free or
+ * opens a new one (a tab with an agent in it) and sends it the task. What
+ * it prints names the pane, so the conversation can show a card that opens
+ * that chat.
+ */
+import { HerdrRpcError } from './client';
+
+export type TaskAgent = 'claude' | 'codex' | 'pi';
+
+export interface TaskDeps {
+    call(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+    snapshot(): unknown;
+    sleep(ms: number): Promise<void>;
+}
+
+interface SnapWorkspace {
+    workspace_id: string;
+    label?: string;
+    agent_status?: string;
+    worktree?: { repo_root?: string; checkout_path?: string } | null;
+}
+interface SnapTab {
+    tab_id: string;
+    workspace_id: string;
+    number?: number;
+    label?: string;
+}
+interface SnapPane {
+    pane_id: string;
+    workspace_id: string;
+    tab_id: string;
+    cwd?: string | null;
+    agent?: string | null;
+    agent_status?: string | null;
+    terminal_title_stripped?: string | null;
+    turn_title?: string | null;
+}
+interface Snapshot {
+    workspaces?: SnapWorkspace[];
+    tabs?: SnapTab[];
+    panes?: SnapPane[];
+}
+
+export interface ChatSummary {
+    pane_id: string;
+    tab_id: string;
+    tab: string;
+    agent: string | null;
+    status: string;
+    title: string;
+    cwd: string | null;
+}
+
+export interface WorkspaceSummary {
+    workspace_id: string;
+    label: string;
+    folder: string | null;
+    chats: ChatSummary[];
+}
+
+export interface TaskResult {
+    pane_id: string;
+    tab_id: string | null;
+    workspace_id: string;
+    workspace: string;
+    agent: string;
+    /** An existing chat continued, rather than a new one opened. */
+    reused: boolean;
+    cwd: string | null;
+}
+
+export interface TaskRequest {
+    text: string;
+    /** Continue this chat (a pane id). */
+    pane?: string;
+    /** A workspace by id, label or folder; a new chat is opened in it. */
+    workspace?: string;
+    /** No workspace for it yet: open one in this folder. */
+    cwd?: string;
+    agent?: TaskAgent;
+    /** Names the new chat's tab. */
+    title?: string;
+}
+
+const snap = (deps: TaskDeps): Snapshot => (deps.snapshot() as Snapshot | null) ?? {};
+
+const trimSlash = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
+
+/** Where a workspace's code is: its repo, else the folder most of its panes are in. */
+function folderOf(ws: SnapWorkspace, panes: SnapPane[]): string | null {
+    const root = ws.worktree?.checkout_path || ws.worktree?.repo_root;
+    if (root) return trimSlash(root);
+    const counts = new Map<string, number>();
+    for (const p of panes) if (p.workspace_id === ws.workspace_id && p.cwd) counts.set(trimSlash(p.cwd), (counts.get(trimSlash(p.cwd)) ?? 0) + 1);
+    let best: string | null = null;
+    for (const [dir, n] of counts) if (best === null || n > (counts.get(best) ?? 0)) best = dir;
+    return best;
+}
+
+export function listWorkspaces(snapshot: unknown): WorkspaceSummary[] {
+    const s = (snapshot as Snapshot | null) ?? {};
+    const panes = s.panes ?? [];
+    const tabs = new Map((s.tabs ?? []).map(t => [t.tab_id, t]));
+    return (s.workspaces ?? []).map(ws => ({
+        workspace_id: ws.workspace_id,
+        label: ws.label || ws.workspace_id,
+        folder: folderOf(ws, panes),
+        chats: panes
+            .filter(p => p.workspace_id === ws.workspace_id)
+            .map(p => {
+                const tab = tabs.get(p.tab_id);
+                return {
+                    pane_id: p.pane_id,
+                    tab_id: p.tab_id,
+                    tab: tab?.label || (tab?.number ? `Tab ${tab.number}` : p.tab_id),
+                    agent: p.agent || null,
+                    status: p.agent_status || 'unknown',
+                    title: p.turn_title || p.terminal_title_stripped || '',
+                    cwd: p.cwd ? trimSlash(p.cwd) : null,
+                };
+            }),
+    }));
+}
+
+/** A workspace by id, then label, then the folder its code is in (or one inside it). */
+export function findWorkspace(all: WorkspaceSummary[], query: string): WorkspaceSummary | undefined {
+    const q = query.trim();
+    if (!q) return undefined;
+    const lower = q.toLowerCase();
+    const dir = trimSlash(q.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
+    return (
+        all.find(w => w.workspace_id === q) ??
+        all.find(w => w.label.toLowerCase() === lower) ??
+        all.find(w => w.folder === dir) ??
+        all.find(w => w.folder && dir.startsWith(`${w.folder}/`)) ??
+        (() => {
+            const partial = all.filter(w => w.label.toLowerCase().includes(lower));
+            return partial.length === 1 ? partial[0] : undefined;
+        })()
+    );
+}
+
+/** A chat that can take a task now: an agent there, not mid-turn or waiting on the user. */
+export function isFree(chat: ChatSummary): boolean {
+    return !!chat.agent && (chat.status === 'idle' || chat.status === 'done');
+}
+
+/** The first pane id anywhere in an answer (herdr and herdr-core shape them differently). */
+export function firstPaneId(value: unknown): string | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const o = value as Record<string, unknown>;
+    if (typeof o.pane_id === 'string') return o.pane_id;
+    for (const v of Object.values(o)) {
+        const found = firstPaneId(v);
+        if (found) return found;
+    }
+    return undefined;
+}
+
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Types the task into an agent that herdr doesn't know by name, then presses Enter. */
+async function paste(deps: TaskDeps, pane: string, text: string): Promise<void> {
+    await deps.call('pane.send_text', { pane_id: pane, text: `\u001b[200~${text}\u001b[201~` });
+    await deps.sleep(150);
+    await deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
+}
+
+const PROMPT_SETTLE_MS = 60_000;
+
+async function prompt(deps: TaskDeps, target: string, pane: string, text: string, waitReady: boolean): Promise<void> {
+    for (let waited = 0; ; waited += 500) {
+        try {
+            await deps.call('agent.prompt', { target, text }, 30_000);
+            return;
+        } catch (err) {
+            const message = errText(err);
+            const notReady = err instanceof HerdrRpcError && err.code === 'agent_not_ready';
+            if (notReady && waitReady && waited < PROMPT_SETTLE_MS) {
+                await deps.sleep(500);
+                continue;
+            }
+            // An agent herdr didn't start itself, or one it never saw become ready.
+            if (notReady || /not an active named agent/.test(message)) return paste(deps, pane, text);
+            if (err instanceof HerdrRpcError && err.code === 'agent_blocked') {
+                throw new HerdrRpcError('agent_blocked', 'that chat is waiting on the user; answer it first, or open a new chat');
+            }
+            throw err;
+        }
+    }
+}
+
+/** Opens an agent in a fresh pane; returns the name herdr knows it by, if it started it. */
+async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent): Promise<string | null> {
+    const name = `${agent}-${Math.random().toString(16).slice(2, 10)}`;
+    for (let attempt = 0; attempt < 60; attempt++) {
+        try {
+            await deps.call('agent.start', { name, kind: agent, pane_id: pane }, 40_000);
+            return name;
+        } catch (err) {
+            const message = errText(err);
+            if (/not an available shell/.test(message) && attempt < 59) {
+                await deps.sleep(500);
+                continue;
+            }
+            break;
+        }
+    }
+    // A herdr without agent.start: type the command.
+    await deps.call('pane.send_text', { pane_id: pane, text: agent });
+    await deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
+    await deps.sleep(4_000);
+    return null;
+}
+
+export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskResult> {
+    const text = req.text.trim();
+    if (!text) throw new HerdrRpcError('bad_request', 'the task is empty');
+    const agent: TaskAgent = req.agent ?? 'claude';
+    const all = listWorkspaces(snap(deps));
+
+    // Continue a chat.
+    if (req.pane) {
+        const ws = all.find(w => w.chats.some(c => c.pane_id === req.pane));
+        const chat = ws?.chats.find(c => c.pane_id === req.pane);
+        if (!ws || !chat) throw new HerdrRpcError('not_found', `no herdr chat ${req.pane}; run \`alma herdr chats\``);
+        if (!chat.agent) throw new HerdrRpcError('no_agent', `${req.pane} is a shell with no agent in it; open a new chat in ${ws.label}`);
+        if (chat.status === 'working') throw new HerdrRpcError('busy', `${req.pane} is in the middle of a turn; pick a free chat or open a new one`);
+        if (chat.status === 'blocked') throw new HerdrRpcError('agent_blocked', `${req.pane} is waiting on the user; pick a free chat or open a new one`);
+        await prompt(deps, chat.pane_id, chat.pane_id, text, false);
+        return {
+            pane_id: chat.pane_id,
+            tab_id: chat.tab_id,
+            workspace_id: ws.workspace_id,
+            workspace: ws.label,
+            agent: chat.agent,
+            reused: true,
+            cwd: chat.cwd,
+        };
+    }
+
+    // A new chat in a workspace, opening the workspace first when there is none for the folder.
+    const ws = req.workspace ? findWorkspace(all, req.workspace) : req.cwd ? findWorkspace(all, req.cwd) : undefined;
+    if (req.workspace && !ws && !req.cwd) {
+        throw new HerdrRpcError('not_found', `no herdr workspace matches "${req.workspace}"; run \`alma herdr workspaces\`, or pass --cwd to open one`);
+    }
+    if (!ws && !req.cwd) throw new HerdrRpcError('bad_request', 'say where: --pane, --workspace or --cwd');
+
+    let pane: string | undefined;
+    let workspaceId: string;
+    let label: string;
+    let cwd: string | null;
+    if (ws) {
+        workspaceId = ws.workspace_id;
+        label = ws.label;
+        cwd = req.cwd ? trimSlash(req.cwd) : ws.folder;
+        const params: Record<string, unknown> = { workspace_id: ws.workspace_id, focus: false };
+        if (cwd) params.cwd = cwd;
+        pane = firstPaneId(await deps.call('tab.create', params));
+    } else {
+        cwd = trimSlash(req.cwd!);
+        label = req.workspace || cwd.split('/').pop() || cwd;
+        const made = await deps.call('workspace.create', { label, cwd, focus: false });
+        pane = firstPaneId(made);
+        workspaceId = ((made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id as string) ?? '';
+    }
+    if (!pane) throw new HerdrRpcError('open_failed', 'herdr opened no pane for the new chat');
+
+    const name = await startAgent(deps, pane, agent);
+    await prompt(deps, name ?? pane, pane, text, true);
+
+    // The tab it landed in, once the snapshot has it.
+    let tabId: string | null = null;
+    for (let i = 0; i < 20 && !tabId; i++) {
+        const found = (snap(deps).panes ?? []).find(p => p.pane_id === pane);
+        if (found) {
+            tabId = found.tab_id;
+            if (!workspaceId) workspaceId = found.workspace_id;
+        } else await deps.sleep(100);
+    }
+    if (tabId && req.title?.trim()) {
+        await deps.call('tab.rename', { tab_id: tabId, label: req.title.trim().slice(0, 60) }).catch(() => {});
+    }
+    return { pane_id: pane, tab_id: tabId, workspace_id: workspaceId, workspace: label, agent, reused: false, cwd };
+}
+
+/**
+ * The line `alma herdr` prints for a chat it handed work to. The apps find
+ * it in the turn's tool output and show a card that opens the chat, so its
+ * shape is fixed: `Herdr chat <started|continued>: <pane> [<agent>] in "<workspace>"`.
+ */
+export function taskLine(r: TaskResult): string {
+    return `Herdr chat ${r.reused ? 'continued' : 'started'}: ${r.pane_id} [${r.agent}] in "${r.workspace.replace(/"/g, "'")}"`;
+}

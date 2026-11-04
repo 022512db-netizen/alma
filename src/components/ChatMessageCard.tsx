@@ -31,6 +31,8 @@ import { getCompletionPartText, isAttemptCompletionToolName } from '@/lib/comple
 import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import { EndResourceCards, deriveEndResourcesFromMessage, mergeEndResources } from '@/components/ChatMessageEndResources';
+import { HerdrChatCards } from '@/components/herdr/HerdrChatCards';
+import { herdrChatsInMessage } from '@/lib/herdr/taskCards';
 import { PersonalNoticeActions } from '@/components/personal/PersonalNoticeActions';
 import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import type { WebSearchResultItem } from '@/types/chat';
@@ -2244,6 +2246,11 @@ const ChatMessageContent = memo(function ChatMessageContent({
         const derived = deriveEndResourcesFromMessage(message.message, workspacePath);
         return mergeEndResources(message.metadata?.endResources, derived);
     }, [isStreaming, message.message, message.metadata?.endResources, workspacePath]);
+    // herdr chats this turn handed coding work to (`alma herdr new|send`): each a card that opens it.
+    const herdrChats = useMemo(
+        () => (isStreaming || message.message.role !== 'assistant' ? [] : herdrChatsInMessage(message.message)),
+        [isStreaming, message.message]
+    );
 
     // A turn cut off by Stop ends in unfinished thinking, not an answer.
     const stopped = message.metadata?.stopped === true;
@@ -2742,6 +2749,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                     {message.message.role === 'assistant' && allEndResources.length > 0 && !isStreaming && (
                         <EndResourceCards resources={allEndResources} workspacePath={workspacePath} />
                     )}
+                    {herdrChats.length > 0 && <HerdrChatCards chats={herdrChats} />}
                     {/* Approve / decline for a request a background run is holding (personal agent). */}
                     {message.metadata?.personal?.type === 'approval' && !isStreaming && <PersonalNoticeActions meta={message.metadata.personal} />}
                 </MessageContent>

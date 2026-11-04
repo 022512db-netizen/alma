@@ -591,6 +591,19 @@
             "updated": "Updated",
             "viewSkill": "View Skill"
         },
+        "herdrChat": {
+            "started": "New herdr chat",
+            "continued": "herdr chat, continued",
+            "closed": "herdr chat, closed",
+            "onIt": "{{agent}} is on it",
+            "open": "Open {{title}} in herdr",
+            "status": {
+                "working": "Working",
+                "blocked": "Needs input",
+                "done": "Done",
+                "idle": "Idle"
+            }
+        },
         "endResource": {
             "open": "Open",
             "openMenuLabel": "Open menu",

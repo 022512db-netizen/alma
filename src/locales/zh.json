@@ -589,6 +589,19 @@
             "updated": "更新",
             "viewSkill": "查看技能"
         },
+        "herdrChat": {
+            "started": "新的 herdr 对话",
+            "continued": "接着原来的 herdr 对话",
+            "closed": "herdr 对话已关闭",
+            "onIt": "{{agent}} 正在处理",
+            "open": "在 herdr 中打开 {{title}}",
+            "status": {
+                "working": "进行中",
+                "blocked": "等你回复",
+                "done": "已完成",
+                "idle": "空闲"
+            }
+        },
         "endResource": {
             "open": "打开",
             "openMenuLabel": "打开菜单",

@@ -558,6 +558,19 @@
             "updated": "更新",
             "viewSkill": "スキルを表示"
         },
+        "herdrChat": {
+            "started": "新しい herdr チャット",
+            "continued": "herdr チャットの続き",
+            "closed": "herdr チャットは閉じられました",
+            "onIt": "{{agent}} が作業中",
+            "open": "herdr で {{title}} を開く",
+            "status": {
+                "working": "作業中",
+                "blocked": "入力待ち",
+                "done": "完了",
+                "idle": "待機中"
+            }
+        },
         "endResource": {
             "open": "開く",
             "openMenuLabel": "メニューを開く",
