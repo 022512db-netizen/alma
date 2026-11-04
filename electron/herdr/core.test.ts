@@ -301,9 +301,12 @@ class FakeCore {
                 // hc turns a prompt away from a program waiting on its own question.
                 if (t?.status?.state === 'blocked') return fail('blocked');
                 return t ? ok({}) : fail('not_found');
+            case 'terminal.label':
+                // Kept, as hc does.
+                if (t) t.labels = { ...t.labels, ...(req.params.labels as Record<string, string>) };
+                return t ? ok({}) : fail('not_found');
             case 'terminal.keys':
             case 'terminal.kill':
-            case 'terminal.label':
                 return t ? ok({}) : fail('not_found');
             case 'terminal.run': {
                 const address = `t${this.next++}`;
@@ -747,6 +750,30 @@ describe('HerdrCoreSource', () => {
         core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
         const snap = await source.snapshot();
         expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'resumed' } })]);
+    });
+
+    it('moves a pi seen before it wrote its session to the one it then begins, off the older one it was guessed into', async () => {
+        const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(sessions, { recursive: true });
+        fs.writeFileSync(path.join(sessions, '2026-10-01T08-00-00-000Z_old-one.jsonl'), '');
+        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        // pi writes no file until the first message: alone in the folder, it is guessed into the old one.
+        let snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'old-one' } })]);
+        const stamp = new Date().toISOString().replace(/:/g, '-').replace('.', '-');
+        fs.writeFileSync(path.join(sessions, `${stamp}_its-own.jsonl`), '');
+        snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'its-own' } })]);
+        await expect
+            .poll(() => core.calls.filter(c => c.method === 'terminal.label').map(c => c.params))
+            .toEqual([
+                { terminal: 't1', labels: { 'alma.session': 'pi:id:old-one' } },
+                { terminal: 't1', labels: { 'alma.session': 'pi:id:its-own' } },
+            ]);
+        // Found, it stays: no label again.
+        await source.snapshot();
+        expect(core.calls.filter(c => c.method === 'terminal.label')).toHaveLength(2);
     });
 
     it("answers herdr's pane calls with hc's", async () => {

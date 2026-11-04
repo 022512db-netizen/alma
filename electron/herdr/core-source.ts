@@ -666,11 +666,16 @@ export class HerdrCoreSource {
             .map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true }));
 
         const now = Date.now();
-        const piPanes = panes.filter(p => p.agent === 'pi' && !p.agent_session && p.cwd);
+        // A pi's label is only Alma's guess, so it is looked at again: a pi
+        // seen before it wrote its session file (pi writes none until the
+        // first message) was given an older session in its folder, and kept
+        // it, so the chat never showed what it said.
+        const piPanes = panes.filter(p => p.agent === 'pi' && p.cwd);
         for (const id of this.pi.keys()) if (!piPanes.some(p => p.pane_id === id)) this.pi.delete(id);
         for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         for (const p of piPanes) {
+            const had = p.agent_session?.value;
             if (!this.pi.has(p.pane_id)) this.pi.set(p.pane_id, now);
             if (p.pid && !this.piStarts.has(p.pid)) this.askStart(p.pid);
             // pi names its session file for when it began, which is when its
@@ -678,7 +683,10 @@ export class HerdrCoreSource {
             // for a pi Alma was already watching start.
             const began = (p.pid && this.piStarts.get(p.pid)) || this.pi.get(p.pane_id)!;
             const alone = piPanes.filter(q => q.cwd === p.cwd).length === 1;
-            const id = piSessionIn(this.home, p.cwd!, began - 60_000, claimed, alone);
+            // A labelled pi moves only to another session begun since it
+            // started (`/new`, or the first it wrote), not to whichever file in
+            // its folder was written to last.
+            const id = piSessionIn(this.home, p.cwd!, began - 60_000, claimed, alone && !had);
             if (id) {
                 claimed.add(id);
                 found.push({ address: p.pane_id, value: `pi:id:${id}` });
