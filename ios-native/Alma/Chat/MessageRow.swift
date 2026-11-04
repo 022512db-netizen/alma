@@ -230,12 +230,17 @@ private struct MentionText: View {
     let segments: [MessageText.Segment]
 
     var body: some View {
-        segments.reduce(Text("")) { acc, seg in
+        // One flat attributed run: a reduce of `Text + Text` nests once per
+        // segment, and SwiftUI resolves that nesting recursively.
+        Text(segments.reduce(into: AttributedString()) { acc, seg in
             switch seg {
-            case .text(let s): acc + Text(s)
-            case .ref(let label, _): acc + Text("@" + label).fontWeight(.semibold)
+            case .text(let s): acc += AttributedString(s)
+            case .ref(let label, _):
+                var mention = AttributedString("@" + label)
+                mention.inlinePresentationIntent = .stronglyEmphasized
+                acc += mention
             }
-        }
+        })
     }
 }
 

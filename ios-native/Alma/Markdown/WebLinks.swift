@@ -251,26 +251,46 @@ struct LinkedText: View {
     let text: String
     @State private var glyphs: [String: UIImage] = [:]
 
+    /// Links that get a favicon before them; past this they are plain
+    /// underlined links. Each glyph is one more level of nested `Text`
+    /// interpolation, and SwiftUI resolves that nesting recursively: a
+    /// prompt with hundreds of links overflowed the main thread's stack.
+    static let maxGlyphs = 24
+
     var body: some View {
         let parts = WebLinks.split(text)
-        parts.reduce(Text(verbatim: "")) { line, part in
+        Self.compose(parts, glyph: { glyphs[$0] ?? Favicons.shared.cached($0) })
+            .task(id: text) {
+                for case .link(_, host: let host) in parts.prefix(Self.maxGlyphs * 2) where glyphs[host] == nil {
+                    glyphs[host] = await Favicons.shared.glyph(for: host)
+                }
+            }
+    }
+
+    /// The parts as one `Text`: words and links gathered into flat
+    /// attributed runs, so the nesting depth is bounded by the glyphs
+    /// (at most `maxGlyphs`), not by how many parts the text has.
+    static func compose(_ parts: [WebLinks.Part], glyph: (String) -> UIImage?) -> Text {
+        var line = Text(verbatim: "")
+        var run = AttributedString()
+        var glyphed = 0
+        for part in parts {
             switch part {
             case .text(let words):
-                return Text("\(line)\(Text(verbatim: words))")
+                run += AttributedString(words)
             case .link(let url, let host):
                 var label = AttributedString(WebLinks.describe(url))
                 label.link = url
                 label.underlineStyle = .single
-                guard let glyph = glyphs[host] ?? Favicons.shared.cached(host) else {
-                    return Text("\(line)\(Text(label))")
+                if glyphed < maxGlyphs, let g = glyph(host) {
+                    glyphed += 1
+                    line = Text("\(line)\(Text(run))\(Image(uiImage: g))")
+                    run = label
+                } else {
+                    run += label
                 }
-                return Text("\(line)\(Image(uiImage: glyph))\(Text(label))")
             }
         }
-        .task(id: text) {
-            for case .link(_, host: let host) in parts where glyphs[host] == nil {
-                glyphs[host] = await Favicons.shared.glyph(for: host)
-            }
-        }
+        return Text("\(line)\(Text(run))")
     }
 }

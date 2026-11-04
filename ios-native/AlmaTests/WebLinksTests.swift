@@ -67,4 +67,17 @@ final class WebLinksTests: XCTestCase {
             try png.write(to: URL(fileURLWithPath: out.replacingOccurrences(of: ".png", with: "-\(scheme == .dark ? "dark" : "light").png")))
         }
     }
+
+    /// A prompt with hundreds of links renders: the links don't nest one
+    /// `Text` per part (that overflowed the stack on iOS 27.0.1).
+    @MainActor
+    func testManyLinksRender() throws {
+        let text = (0..<600).map { "see https://example\($0).com/a/b and" }.joined(separator: " ")
+        let parts = WebLinks.split(text)
+        XCTAssertEqual(parts.filter { if case .link = $0 { true } else { false } }.count, 600)
+        let glyph = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
+        let view = LinkedText.compose(parts, glyph: { _ in glyph }).frame(width: 340)
+        let renderer = ImageRenderer(content: view)
+        XCTAssertNotNil(renderer.uiImage)
+    }
 }
