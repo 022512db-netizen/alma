@@ -92,6 +92,7 @@ struct MascotView: UIViewRepresentable {
         if let url = URL(string: "\(MascotFiles.scheme)://alma/index.html?embed&bust") {
             web.load(URLRequest(url: url))
         }
+        web.navigationDelegate = context.coordinator
         context.coordinator.web = web
         context.coordinator.apply(mood: mood, pulse: pulse)
         return web
@@ -101,10 +102,19 @@ struct MascotView: UIViewRepresentable {
         context.coordinator.apply(mood: mood, pulse: pulse)
     }
 
-    @MainActor final class Coordinator {
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         weak var web: WKWebView?
         private var mood: MascotMood?
         private var pulse = 0
+
+        /// A mood sent while the page was still loading went to the blank
+        /// page before it (its window is replaced when the page commits), so
+        /// a face that has just appeared would show her ordinary self while
+        /// every other face of her on screen is sleepy. Say it again now.
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let mood else { return }
+            webView.evaluateJavaScript("window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')", completionHandler: nil)
+        }
 
         func apply(mood: MascotMood, pulse: Int) {
             guard let web else { return }
