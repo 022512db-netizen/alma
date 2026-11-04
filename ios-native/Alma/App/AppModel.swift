@@ -94,6 +94,9 @@ final class AppModel {
     @ObservationIgnored var visibleAgentPane: String?
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
+    /// Bumped when the Mac says its personal agent's runs or approvals
+    /// changed: what the personal pages reload on instead of polling.
+    private(set) var personalTick = 0
     /// The request opens its page over the one showing (Back returns
     /// there), rather than making it the only page.
     var requestedPush = false
@@ -786,8 +789,10 @@ final class AppModel {
             if let id = e.data["id"]?.string, let title = e.data["title"]?.string,
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = title }
         case "personal_state_changed":
-            // A run started, moved on, finished or is waiting: the chips refetch.
+            // A run started, moved on, finished or is waiting: the chips and
+            // the header's running-tasks list both refetch.
             personalRuns.changed(api: api)
+            personalTick &+= 1
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }

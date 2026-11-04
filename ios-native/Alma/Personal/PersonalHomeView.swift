@@ -54,6 +54,7 @@ struct PersonalColumnButton {
 
 struct PersonalHomeView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
     /// nil beside the list (an iPad, a Duo): the list is already on show.
     var onSearch: (() -> Void)?
     /// Where the chat list grows from when search opens it, and shrinks back to.
@@ -71,6 +72,8 @@ struct PersonalHomeView: View {
     @State private var rail = false
     @State private var threadId: String?
     @State private var failed: String?
+    @State private var runs = PersonalRunsModel()
+    @State private var showRuns = false
 
     var body: some View {
         ZStack {
@@ -99,11 +102,23 @@ struct PersonalHomeView: View {
                     railButton(.chat, "Chat", symbol: "bubble.left.and.bubble.right")
                     railButton(.routines, "Routines", symbol: "alarm")
                 }
+                ToolbarItem(placement: .topBarTrailing) { runsButton }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: onMemory) { Image(systemName: "person") }
                         .accessibilityLabel("About you")
                 }
             }
+        }
+        .sheet(isPresented: $showRuns) {
+            PersonalRunsSheet(model: runs)
+                .presentationDetents([.medium, .large])
+                .presentationBackground(Theme.Personal.page)
+        }
+        // A state change from the Mac (a run started, waits or ended) or coming
+        // back online reloads the list behind the header's entry.
+        .task(id: RunsKey(rail: rail, online: app.status.isOnline, tick: app.personalTick)) {
+            guard app.status.isOnline else { return }
+            await runs.load(app.api)
         }
         .background(RailProbe(rail: $rail))
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
@@ -121,6 +136,7 @@ struct PersonalHomeView: View {
             switch ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] {
             case "routines", "routine", "rules": tab = .routines
             case "memory": onMemory()
+            case "runs": showRuns = true
             case "chats": onSearch?()
             default: break
             }
@@ -129,6 +145,7 @@ struct PersonalHomeView: View {
     }
 
     private struct ResolveKey: Equatable { let loaded: Bool; let online: Bool; let pairing: String? }
+    private struct RunsKey: Equatable { let rail: Bool; let online: Bool; let tick: Int }
     private struct SyncKey: Equatable { let threadId: String?; let online: Bool }
 
     /// The Mac's personal agent reports background results into one main
@@ -220,6 +237,17 @@ struct PersonalHomeView: View {
     }
 
     /// The current page's button is filled, the other outlined.
+    private var runsButton: some View {
+        Button {
+            Haptics.selection()
+            showRuns = true
+        } label: {
+            PersonalRunsGlyph.image(runs, scheme: colorScheme)
+        }
+        .accessibilityLabel("Running tasks")
+        .accessibilityValue(runs.active.isEmpty ? Text("None") : Text("\(runs.active.count) in progress"))
+    }
+
     private func railButton(_ t: PersonalTab, _ label: LocalizedStringKey, symbol: String) -> some View {
         Button {
             Haptics.selection()
@@ -242,7 +270,10 @@ struct PersonalHomeView: View {
                     GlassCircleButton(symbol: columnButton.symbol, label: columnButton.label, action: columnButton.action)
                 }
                 Spacer(minLength: 0)
-                if !rail { GlassCircleButton(symbol: "person", label: "About you", action: onMemory) }
+                if !rail {
+                    runsButton
+                    GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
+                }
             }
             // She is the top of the page; the switch hangs under her.
             VStack(spacing: 8) {

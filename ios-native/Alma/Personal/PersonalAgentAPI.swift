@@ -90,6 +90,8 @@ struct BackgroundRun: Identifiable, Equatable, Sendable {
     var summary: String?
     var error: String?
     var costUsd: Double
+    /// While it runs: the latest milestone it reported, else its latest step.
+    var progress: String?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -102,6 +104,7 @@ struct BackgroundRun: Identifiable, Equatable, Sendable {
         summary = j["summary"]?.string
         error = j["error"]?.string
         costUsd = j["costUsd"]?.double ?? 0
+        progress = j["milestone"]?.string ?? j["lastStep"]?.string
     }
 
     var kindLabel: String {
