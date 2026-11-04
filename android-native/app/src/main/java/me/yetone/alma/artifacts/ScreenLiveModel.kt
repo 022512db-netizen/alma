@@ -169,6 +169,8 @@ data class ScreenWindowChoice(
 
 /** How long a timed-out first capture waits before the socket reopens for its retry. */
 private const val TIMEOUT_RETRY_DELAY_MS = 800L
+/** How long an unlock may go unanswered before the card says so. */
+private const val UNLOCK_TIMEOUT_MS = 30_000L
 
 class ScreenLiveModel(private val app: AppModel) {
     /** The last JPEG frame of the display (dropped once video draws). */
@@ -237,6 +239,10 @@ class ScreenLiveModel(private val app: AppModel) {
         private set
     private var rememberPending: String? = null
     private var autoAttempt = false
+    /** Gives up on an unlock the computer never answered (its reply went out
+     *  on a socket that dropped, or an older desktop), so the card is never
+     *  left spinning. Longer than the desktop's own 20s limit on the helper. */
+    private var unlockWatchdog: Job? = null
     /** The remembered password was tried for this lock already: a wrong one
      *  is not typed again and again. */
     private var autoUnlockTried = false
@@ -433,6 +439,10 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (!isActive) return@launch
                 connected = false
                 bound = false
+                // An unlock in flight was answered on the socket that just
+                // dropped, if at all: the next socket's status says whether
+                // the computer is still locked, and the card starts over.
+                abandonUnlock()
                 stopRTC("closed")
                 rtcAttempts = 0
                 attempt += 1
@@ -464,7 +474,7 @@ class ScreenLiveModel(private val app: AppModel) {
         locked = false
         windowsRequest?.cancel()
         windowsLoading = false
-        unlockState = ScreenUnlockState.Idle
+        abandonUnlock()
         autoUnlockTried = false
         dictation.cancel()
     }
@@ -738,8 +748,7 @@ class ScreenLiveModel(private val app: AppModel) {
         rememberPending = if (remember) password else null
         autoAttempt = false
         if (!remember) forgetPassword()
-        unlockState = ScreenUnlockState.Unlocking
-        sendOnSocket(JsonValue.of("type" to "unlock", "password" to password))
+        sendUnlock(password)
     }
 
     /** Lock the computer from the phone. */
@@ -766,11 +775,35 @@ class ScreenLiveModel(private val app: AppModel) {
         autoUnlockTried = true
         rememberPending = null
         autoAttempt = true
+        sendUnlock(password)
+    }
+
+    private fun sendUnlock(password: String) {
+        unlockWatchdog?.cancel()
+        if (socket == null || !connected) {
+            unlockState = ScreenUnlockState.Failed("Not connected to the computer.")
+            return
+        }
         unlockState = ScreenUnlockState.Unlocking
         sendOnSocket(JsonValue.of("type" to "unlock", "password" to password))
+        unlockWatchdog = app.scope.launch {
+            delay(UNLOCK_TIMEOUT_MS)
+            if (!isActive || unlockState != ScreenUnlockState.Unlocking) return@launch
+            rememberPending = null
+            unlockState = ScreenUnlockState.Failed("The computer didn't answer.")
+        }
+    }
+
+    private fun abandonUnlock() {
+        unlockWatchdog?.cancel()
+        unlockWatchdog = null
+        rememberPending = null
+        unlockState = ScreenUnlockState.Idle
     }
 
     private fun finishUnlock(json: JsonValue) {
+        unlockWatchdog?.cancel()
+        unlockWatchdog = null
         val pending = rememberPending
         rememberPending = null
         unlockState = when (json["outcome"]?.string ?: "error") {

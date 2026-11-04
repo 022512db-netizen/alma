@@ -173,6 +173,10 @@ final class ScreenLiveModel: Identifiable {
     private(set) var unlockState: ScreenUnlockState = .idle
     @ObservationIgnored private var rememberPending: String?
     @ObservationIgnored private var autoAttempt = false
+    /// Gives up on an unlock the computer never answered (its reply went out
+    /// on a socket that dropped, or an older desktop), so the card is never
+    /// left spinning. Longer than the desktop's own 20s limit on the helper.
+    @ObservationIgnored private var unlockWatchdog: Task<Void, Never>?
     /// The remembered password was tried for this lock already: a wrong one
     /// is not typed again and again.
     @ObservationIgnored private var autoUnlockTried = false
@@ -435,6 +439,10 @@ final class ScreenLiveModel: Identifiable {
                 guard !Task.isCancelled else { return }
                 connected = false
                 bound = false
+                // An unlock in flight was answered on the socket that just
+                // dropped, if at all: the next socket's status says whether
+                // the computer is still locked, and the card starts over.
+                abandonUnlock()
                 stopRTC(state: "closed")
                 rtcAttempts = 0
                 attempt += 1
@@ -455,7 +463,7 @@ final class ScreenLiveModel: Identifiable {
         bound = false
         frame = nil
         locked = false
-        unlockState = .idle
+        abandonUnlock()
         autoUnlockTried = false
         dictation.cancel()
     }
@@ -676,8 +684,7 @@ final class ScreenLiveModel: Identifiable {
         rememberPending = remember ? password : nil
         autoAttempt = false
         if !remember { forgetPassword() }
-        unlockState = .unlocking
-        sendOnSocket(["type": "unlock", "password": .string(password)])
+        sendUnlock(password)
     }
 
     /// Lock the computer from the phone.
@@ -708,11 +715,35 @@ final class ScreenLiveModel: Identifiable {
         autoUnlockTried = true
         rememberPending = nil
         autoAttempt = true
+        sendUnlock(password)
+    }
+
+    private func sendUnlock(_ password: String) {
+        unlockWatchdog?.cancel()
+        guard socket != nil, connected else {
+            unlockState = .failed(String(localized: "Not connected to the computer."))
+            return
+        }
         unlockState = .unlocking
         sendOnSocket(["type": "unlock", "password": .string(password)])
+        unlockWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard let self, !Task.isCancelled, unlockState == .unlocking else { return }
+            rememberPending = nil
+            unlockState = .failed(String(localized: "The computer didn't answer."))
+        }
+    }
+
+    private func abandonUnlock() {
+        unlockWatchdog?.cancel()
+        unlockWatchdog = nil
+        rememberPending = nil
+        unlockState = .idle
     }
 
     private func finishUnlock(_ json: JSONValue) {
+        unlockWatchdog?.cancel()
+        unlockWatchdog = nil
         let outcome = json["outcome"]?.string ?? "error"
         let pending = rememberPending
         rememberPending = nil
