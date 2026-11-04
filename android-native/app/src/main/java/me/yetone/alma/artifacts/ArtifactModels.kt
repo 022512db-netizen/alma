@@ -262,6 +262,7 @@ enum class FileKind {
 
         fun isImage(name: String): Boolean = pathExtension(name).lowercase() in imageExtensions
         fun isMarkdown(name: String): Boolean = of(name, false) == Markdown
+        fun isHTML(name: String): Boolean = pathExtension(name).lowercase().let { it == "html" || it == "htm" }
 
         /** Binary documents the phone renders natively (PdfRenderer / a viewer app). */
         val documentExtensions = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers", "rtf")

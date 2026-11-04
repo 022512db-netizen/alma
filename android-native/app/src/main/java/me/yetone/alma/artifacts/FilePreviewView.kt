@@ -1,5 +1,6 @@
 // One file from the workspace. Text gets line numbers and highlighting,
-// Markdown renders like a message (source one tap away), images open into
+// Markdown renders like a message and HTML renders as a page (source one
+// tap away for both), images open into
 // the same lightbox as chat images, documents render from their bytes (PDF
 // in place; Office and iWork in the app that opens them). Reloads itself
 // when the Mac reports the file changed.
@@ -130,6 +131,8 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
     val name = path.substringAfterLast('/')
     val isImage = FileKind.isImage(name)
     val isMarkdown = FileKind.isMarkdown(name)
+    /** A page the agent generated: shown rendered, like the desktop preview. */
+    val isHTML = FileKind.isHTML(name)
     val isDocument = FileKind.isDocument(name)
 
     suspend fun load(quiet: Boolean = false) {
@@ -190,7 +193,7 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
         trailing = {
             val c = content
             val img = image
-            val showsMarkdownToggle = isMarkdown && c != null
+            val showsMarkdownToggle = (isMarkdown || isHTML) && c != null
             val showsShare = shareFile != null && (c?.tooLarge == false || document != null)
             val showsCopy = c != null && !c.tooLarge
             val showsImageShare = !showsCopy && img != null && imageFile != null
@@ -198,8 +201,8 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
                 NavButtonGroup {
                     if (showsMarkdownToggle) {
                         NavGroupIcon(
-                            if (showSource) "doc.richtext" else "chevron.left.forwardslash.chevron.right",
-                            contentDescription = if (showSource) "Show rendered" else "Show source",
+                            if (!showSource) "chevron.left.forwardslash.chevron.right" else if (isHTML) "globe" else "doc.richtext",
+                            contentDescription = if (showSource) (if (isHTML) "Show page" else "Show rendered") else "Show source",
                         ) {
                             Haptics.selection()
                             showSource = !showSource
@@ -256,6 +259,9 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
                     if (FileKind.isPDF(name)) PDFDocumentView(doc) else OfficeDocumentView(doc, name)
                 }
                 c != null -> when {
+                    // The page reads its own bytes (whole, with its assets),
+                    // so a file too large for the text preview still renders.
+                    isHTML && !showSource -> HtmlDocumentView(ws, path, version ?: 0)
                     c.tooLarge -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         ContentUnavailable("Too large to preview", "doc.zipper", me.yetone.alma.support.ByteCount.file(c.size.toLong()))
                     }

@@ -1,0 +1,169 @@
+// An HTML file from the workspace, rendered as a page. The agent's
+// generated pages (artifacts mode writes index.html + style.css + script.js)
+// used to open as highlighted source only: there was no way to see the
+// page on the phone. The page loads from a private https origin whose
+// every request is answered with the workspace file at that path, read
+// from the Mac through the same files-binary endpoint the preview already
+// uses, so relative stylesheets, scripts, images and fetch() resolve the
+// way they do in the desktop preview, direct or through the relay.
+
+package me.yetone.alma.artifacts
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.ApiError
+
+/** Serves workspace files under [HtmlPreview.HOST]. */
+object HtmlPreview {
+    const val HOST = "alma-workspace.local"
+
+    /** The page's URL: the workspace-relative path under the private origin. */
+    fun url(path: String): String =
+        Uri.Builder().scheme("https").authority(HOST).path("/" + path.trimStart('/')).build().toString()
+
+    /**
+     * The workspace-relative path a request on the private origin asks for,
+     * or null for any other URL. `..` segments are already resolved by the
+     * URL parser; a path still climbing out is refused here too (the Mac
+     * refuses it as well).
+     */
+    fun workspacePath(url: Uri): String? {
+        if (url.scheme != "https" || url.host != HOST) return null
+        val segments = url.pathSegments ?: return null
+        if (segments.isEmpty() || segments.any { it == ".." || it == "." }) return null
+        return segments.joinToString("/")
+    }
+
+    /** What the bytes are, by extension: module scripts and stylesheets are refused under a wrong type. */
+    fun mimeType(path: String): String = when (FileKind.pathExtension(path).lowercase()) {
+        "html", "htm" -> "text/html"
+        "js", "mjs", "cjs" -> "text/javascript"
+        "css" -> "text/css"
+        "json", "map" -> "application/json"
+        "svg" -> "image/svg+xml"
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "avif" -> "image/avif"
+        "ico" -> "image/x-icon"
+        "wasm" -> "application/wasm"
+        "woff" -> "font/woff"
+        "woff2" -> "font/woff2"
+        "ttf" -> "font/ttf"
+        "otf" -> "font/otf"
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
+        "txt", "md", "csv" -> "text/plain"
+        "xml" -> "application/xml"
+        else -> android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(FileKind.pathExtension(path).lowercase())
+            ?: "application/octet-stream"
+    }
+
+    fun isTextual(mime: String): Boolean =
+        mime.startsWith("text/") || mime == "application/json" || mime == "application/xml" || mime == "image/svg+xml"
+}
+
+/** Where the client reads from; swapped in place when the binding changes. */
+private class WorkspaceTarget(@Volatile var api: AlmaApi?, @Volatile var workspaceId: String?)
+
+private class HtmlPreviewClient(private val target: WorkspaceTarget) : WebViewClient() {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url
+        if (url.host != HtmlPreview.HOST) return null // CDN scripts and the like go to the network.
+        val path = HtmlPreview.workspacePath(url) ?: return status(403, "Forbidden")
+        val api = target.api
+        val wid = target.workspaceId
+        if (api == null || wid == null) return status(503, "Service Unavailable")
+        // Called on a WebView worker thread, never the main one.
+        return try {
+            val bytes = runBlocking(Dispatchers.IO) { api.fileBytes(wid, path) }
+            val mime = HtmlPreview.mimeType(path)
+            WebResourceResponse(
+                mime, if (HtmlPreview.isTextual(mime)) "utf-8" else null, 200, "OK",
+                mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to "*"),
+                bytes.inputStream(),
+            )
+        } catch (e: ApiError) {
+            if (e.status == 404) status(404, "Not Found") else status(502, "Bad Gateway")
+        } catch (_: Throwable) {
+            status(502, "Bad Gateway")
+        }
+    }
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val url = request.url
+        // Links between the workspace's own pages stay in the preview.
+        if (url.host == HtmlPreview.HOST) return false
+        // Everything else (an external site, mailto:) leaves for the app that opens it.
+        if (request.isForMainFrame) {
+            runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return true
+        }
+        return false
+    }
+
+    private fun status(code: Int, reason: String) =
+        WebResourceResponse("text/plain", "utf-8", code, reason, emptyMap(), "".byteInputStream())
+}
+
+/**
+ * [path] rendered as a page. [revision] changes when the Mac reports the
+ * file rewritten, and the page reloads.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: Modifier = Modifier) {
+    val target = remember { WorkspaceTarget(ws.api, ws.workspaceId) }
+    target.api = ws.api
+    target.workspaceId = ws.workspaceId
+    val url = HtmlPreview.url(path)
+    // What the view last loaded, so recompositions only reload on a change.
+    val loaded = remember { arrayOfNulls<Any>(2) }
+    AndroidView(
+        modifier = modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                // A page with no background of its own is drawn on white, as in a browser.
+                setBackgroundColor(AndroidColor.WHITE)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                // A page without a viewport tag lays out at desktop width and fits the screen.
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                webViewClient = HtmlPreviewClient(target)
+            }
+        },
+        update = { web ->
+            if (loaded[0] != url) {
+                loaded[0] = url
+                loaded[1] = revision
+                web.loadUrl(url)
+            } else if (loaded[1] != revision) {
+                loaded[1] = revision
+                web.reload()
+            }
+        },
+        onRelease = { it.destroy() },
+    )
+}
