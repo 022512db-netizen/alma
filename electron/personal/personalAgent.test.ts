@@ -181,6 +181,13 @@ describe('PersonalAgent', () => {
         expect(await agent.dispatchWhileBusy('main', '   ', '')).toBeNull();
     });
 
+    it('hands a busy dispatch the conversation as a file path, not pasted text', async () => {
+        const { agent, turns } = setup();
+        await agent.dispatchWhileBusy('main', '那这个呢', 'user: pasted', '/tmp/snap/main-1.md');
+        expect(turns[0].text).toContain('/tmp/snap/main-1.md');
+        expect(turns[0].text).not.toContain('user: pasted');
+    });
+
     it('reports a dispatched job back to the main conversation', async () => {
         const { agent, posted, turns, pushes } = setup();
         const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });

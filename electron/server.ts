@@ -346,7 +346,8 @@ import {
     missingAttachmentNote,
     savedAttachmentNote,
 } from './services/attachmentFiles';
-import { CronService, recentConversation } from './services/cronService';
+import { CronService, conversationSnapshotDir, recentConversation } from './services/cronService';
+import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
 import { registerPersonalRoutes } from './personal/routes';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
@@ -16499,7 +16500,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             console.log(`[Personal] busy main conversation: answered on the side`);
             return;
         }
-        const run = await agent.dispatchWhileBusy(threadId, text, context);
+        let contextFile: string | null = null;
+        try {
+            contextFile = writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId));
+        } catch {
+            /* context is a courtesy */
+        }
+        const run = await agent.dispatchWhileBusy(threadId, text, context, contextFile);
         if (run) {
             const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
             if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));

@@ -20,6 +20,7 @@
  * cron store, so it is shared by nothing else and survives restarts.
  */
 
+import { conversationFileNote } from '../conversationFile';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -655,7 +656,7 @@ export class PersonalAgent {
      * background run, whose progress and conclusion come back here.
      * Null when this is not the main conversation or no run can start.
      */
-    async dispatchWhileBusy(threadId: string, text: string, context: string): Promise<BackgroundRun | null> {
+    async dispatchWhileBusy(threadId: string, text: string, context: string, contextFile?: string | null): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
         const ask = text.trim();
         if (!main || threadId !== main || !ask) return null;
@@ -663,7 +664,13 @@ export class PersonalAgent {
             ask,
             '',
             "[The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.]",
-            ...(context ? ['', 'The main conversation so far (latest last), for context only:', context] : []),
+            // The conversation is a file the run reads for itself; pasted in,
+            // it is clipped and shows up as the run's first message.
+            ...(contextFile
+                ? ['', conversationFileNote(contextFile, 'The main conversation so far')]
+                : context
+                  ? ['', 'The main conversation so far (latest last), for context only:', context]
+                  : []),
         ].join('\n');
         try {
             return await this.dispatch({ title: clip(conclusionOf(ask, 60) || ask, 60), task, sourceThreadId: threadId, busy: true });

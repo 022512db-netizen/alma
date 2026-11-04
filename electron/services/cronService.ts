@@ -16,6 +16,7 @@ import { getAssistantResponseText, getFinalResponseText } from '../assistantOutp
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
 import { isHeartbeatOkText } from './heartbeatReply';
+import { conversationFileNote, writeConversationFile } from '../conversationFile';
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
@@ -262,6 +263,11 @@ export function isQuietRunReply(text: string): boolean {
 }
 
 /** The last few things said in a conversation, for a run that works beside it. */
+/** Where conversations handed to background runs are written. */
+export function conversationSnapshotDir(): string {
+    return path.join(app.getPath('userData'), 'conversation-snapshots');
+}
+
 export function recentConversation(messages: Array<{ message: { role?: string; parts?: unknown } }>, max = 8, clipAt = 400): string {
     const lines: string[] = [];
     for (const m of messages.slice(-24)) {
@@ -1196,8 +1202,11 @@ export class CronService {
 
         const rawMessage = job.payload.systemEvent || job.payload.agentTurn || `[CronJob: ${job.name}]`;
         let context = '';
+        let contextFile: string | null = null;
         try {
-            context = recentConversation(databaseService.getActivePathMessages(threadId));
+            const messages = databaseService.getActivePathMessages(threadId);
+            contextFile = writeConversationFile(conversationSnapshotDir(), threadId, messages);
+            if (!contextFile) context = recentConversation(messages);
         } catch {
             /* context is a courtesy */
         }
@@ -1208,7 +1217,11 @@ export class CronService {
             job.payload.deliverTo
                 ? `[System: This is your scheduled routine "${job.name}". Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary. If there is NOTHING to report, output EXACTLY "(no output)" and nothing else.]`
                 : `[System: This is your scheduled routine "${job.name}", running quietly in the background; the user never sees this thread. Do what it asks, silently. Your final reply is posted into your conversation with the user as a message from you, so write exactly that message, in the conversation's language and voice — no meta-commentary, no mention of routines, cron or this thread. If there is nothing worth telling the user right now, reply EXACTLY "(no output)" and nothing else.]`,
-            ...(context ? ['', 'The conversation so far (latest last), for context only:', context] : []),
+            ...(contextFile
+                ? ['', conversationFileNote(contextFile)]
+                : context
+                  ? ['', 'The conversation so far (latest last), for context only:', context]
+                  : []),
         ].join('\n');
 
         // Resolve model for this thread
