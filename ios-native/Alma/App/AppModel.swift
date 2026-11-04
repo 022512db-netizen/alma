@@ -113,6 +113,18 @@ final class AppModel {
     private var eventTask: Task<Void, Never>?
     private var questionTask: Task<Void, Never>?
     private var observerToken: UUID?
+    /// When the app last came to the foreground. iOS reclaims a frozen
+    /// app's sockets, so the link usually drops right after, and its full
+    /// redial (TLS, the E2E handshake through the relay, the socket open)
+    /// takes a few seconds: the note used to flash on nearly every unlock.
+    @ObservationIgnored private var resumedAt: ContinuousClock.Instant?
+    static let resumeDropWindow: Duration = .seconds(10)
+    /// How long an expected drop gets to come back before it is reported.
+    static let expectedDropHold: Duration = .seconds(6)
+    /// When the threads socket last dropped, for the "back after" log line.
+    @ObservationIgnored private var linkDownAt: ContinuousClock.Instant?
+    @ObservationIgnored private var bootstrapRetry: Task<Void, Never>?
+    @ObservationIgnored private var bootstrapRetryDelay: Double = 2
 
     init() {
         Log.app.info("launch \(Log.deviceLine)")
@@ -275,6 +287,10 @@ final class AppModel {
         }
         agents?.stop()
         agents = nil
+        bootstrapRetry?.cancel()
+        bootstrapRetry = nil
+        bootstrapRetryDelay = 2
+        linkDownAt = nil
         socket = nil
         questionSocket = nil
         pendingQuestions = []
@@ -289,7 +305,14 @@ final class AppModel {
         guard pairing != nil else { return }
         Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
-        agents?.kick()
+        resumedAt = .now
+        if backend is RelayBackend {
+            // `checkAlive` below proves the tunnel or tears it down, and a
+            // teardown ends the agents' socket so it redials on its own.
+            agents?.recheckIfUnavailable()
+        } else {
+            agents?.kick()
+        }
         Task { [backend, socket, questionSocket] in
             if let relay = backend as? RelayBackend {
                 // A dead tunnel is torn down here, which finishes its sockets
@@ -332,6 +355,7 @@ final class AppModel {
                 selectedModel = settings.defaultModel ?? models.first?.id
             }
             status = .online
+            bootstrapRetryDelay = 2
             learnMacName(api)
             // This Mac is reachable: tell it where to push, and ask the
             // reader once, now that there is something worth hearing about.
@@ -340,7 +364,31 @@ final class AppModel {
             askForNotificationsOnce()
         } catch {
             Log.app.error("bootstrap failed: \(error.localizedDescription)")
-            status = .offline(error.localizedDescription)
+            if let socket, await socket.isConnected {
+                // The live socket says the Mac is there: one request failing
+                // (a slow answer, one endpoint's error) is not a lost link.
+                // Marked offline here, nothing but the socket dropping and
+                // coming back would clear it, so the note stayed up over a
+                // working connection. Try the load again instead.
+                scheduleBootstrapRetry()
+            } else {
+                status = .offline(error.localizedDescription)
+            }
+        }
+    }
+
+    private func scheduleBootstrapRetry() {
+        guard bootstrapRetry == nil else { return }
+        let b = backend
+        let delay = bootstrapRetryDelay
+        bootstrapRetryDelay = min(delay * 2, 30)
+        Log.app.info("bootstrap retry in \(delay)s (threads socket still connected)")
+        bootstrapRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            self.bootstrapRetry = nil
+            guard let b, self.backend === b else { return }
+            await self.bootstrap()
         }
     }
 
@@ -664,12 +712,17 @@ final class AppModel {
         }
     }
 
-    private func holdBannerThroughRouteSwitch(_ relay: RelayBackend) {
-        Log.app.info("sync_disconnected during a route switch; holding the banner")
+    /// A drop we expect (a route or network switch, a return to the
+    /// foreground) stays quiet while the socket redials; only one that is
+    /// still down after `window` says so.
+    private func holdBanner(_ why: String, for window: Duration) {
+        Log.app.info("sync_disconnected (\(why)); holding the banner up to \(window)")
+        guard let b = backend else { return }
         Task { [weak self] in
-            try? await Task.sleep(for: RelayTunnel.routeSwitchWindow)
-            guard let self, self.backend === relay, self.status == .online, let socket = self.socket else { return }
+            try? await Task.sleep(for: window)
+            guard let self, self.backend === b, self.status == .online, let socket = self.socket else { return }
             if await socket.isConnected { return }
+            Log.app.info("link still down after the hold (\(why))")
             self.status = .offline("Reconnecting…")
         }
     }
@@ -679,6 +732,10 @@ final class AppModel {
     private func handle(_ e: ThreadEvent) {
         switch e.type {
         case "sync_connected":
+            if let down = linkDownAt {
+                Log.app.info("link back after \(ContinuousClock.now - down)")
+                linkDownAt = nil
+            }
             Log.app.info("sync_connected; resyncing \(self.threadModels.count) open threads")
             status = .online
             // A first load that failed (the phone had no network yet, as on
@@ -689,11 +746,15 @@ final class AppModel {
             Task { if threadsLoaded { await refreshThreads() } else { await bootstrap() } }
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
+            linkDownAt = linkDownAt ?? .now
             if status == .online {
                 if let relay = backend as? RelayBackend, relay.tunnel.isSwitchingRoute {
-                    // The tunnel moved between relay and direct on purpose;
-                    // the socket is back in a second. Only say so if not.
-                    holdBannerThroughRouteSwitch(relay)
+                    // The tunnel moved between relay and direct on purpose,
+                    // or the network under it changed; the socket is back in
+                    // a moment. Only say so if not.
+                    holdBanner("route or network switch", for: RelayTunnel.routeSwitchWindow)
+                } else if let r = resumedAt, ContinuousClock.now - r < Self.resumeDropWindow {
+                    holdBanner("just back in the foreground", for: Self.expectedDropHold)
                 } else {
                     status = .offline("Reconnecting…")
                 }

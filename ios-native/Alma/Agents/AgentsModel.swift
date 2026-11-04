@@ -100,14 +100,23 @@ final class AgentsModel {
     /// After a resume: an Alma that lacked herdr may have been updated, and
     /// a socket on a dead link redials.
     func kick() {
-        if available == false {
-            available = nil
-            stop()
-            start()
-        } else {
-            let s = socket
-            Task { await s?.close() }
-        }
+        if recheckIfUnavailable() { return }
+        let s = socket
+        Task { await s?.close() }
+    }
+
+    /// Ask an Alma that lacked herdr again, and leave a working socket
+    /// alone. Over the relay this is all a resume needs: the socket rides
+    /// the tunnel, which the resume proves or tears down (ending the socket,
+    /// so it redials by itself). Closing it on every foreground (a glance
+    /// at Control Center counts) only made the page lose the Mac for a beat.
+    @discardableResult
+    func recheckIfUnavailable() -> Bool {
+        guard available == false else { return false }
+        available = nil
+        stop()
+        start()
+        return true
     }
 
     private func run() async {

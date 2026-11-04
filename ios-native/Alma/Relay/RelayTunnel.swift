@@ -135,6 +135,32 @@ actor RelayTunnel {
     static let routeSwitchWindow: Duration = .seconds(8)
     static let routeSwitchReason = "Switching connection route"
 
+    // Suspension
+
+    /// iOS freezes a backgrounded app. A timer that spans the freeze wakes
+    /// already expired, and a timeout fired that way condemned a path the
+    /// app never got to watch: a ping sent just before the lock, or a request
+    /// in flight, "timed out" the instant the phone was unlocked and tore
+    /// down a tunnel that may well have been fine. A wait that comes back
+    /// this much later than asked was frozen, and only counts what it asked.
+    static let frozenSlack: Duration = .seconds(2)
+
+    /// Sleep until `d` of the app's own running time has passed.
+    static func sleepAwake(for d: Duration) async {
+        var left = d
+        while left > .zero, !Task.isCancelled {
+            let step = min(Duration.seconds(5), left)
+            let started = ContinuousClock.now
+            try? await Task.sleep(for: step)
+            left -= awakeTime(step, took: ContinuousClock.now - started)
+        }
+    }
+
+    /// The part of a `step`-long wait that the app was running for.
+    static func awakeTime(_ step: Duration, took: Duration) -> Duration {
+        took > step + frozenSlack ? step : took
+    }
+
     static func dialFailureReason(status: Int?, error: Error) -> String {
         switch status {
         case 502?, 503?:
@@ -610,6 +636,7 @@ actor RelayTunnel {
                 } catch {
                     guard await self.epoch == myEpoch else { return }
                     Log.relay.error("tunnel receive failed: \(error.localizedDescription)")
+                    await self.markIfNetworkMoved()
                     await self.fail(closed)
                     return
                 }
@@ -738,6 +765,10 @@ actor RelayTunnel {
         lastNetwork = snap
         guard previous != snap else { return }
         Log.relay.info("network changed: \(previous.map(String.init(describing:)) ?? "unknown") → \(snap)")
+        // Whatever road the tunnel is on, a socket bound to the old network
+        // is about to die and redial on the new one (Wi-Fi → cellular on the
+        // relay closes it outright): that drop is a switch, not an outage.
+        if state != .idle { routeSwitch.mark(for: Self.routeSwitchWindow) }
         guard case .ready = state else { return }
         switch route {
         case .direct?:
@@ -753,6 +784,15 @@ actor RelayTunnel {
         case nil:
             break
         }
+    }
+
+    /// The socket died on an interface change whose path update hasn't
+    /// reached `networkChanged` yet: mark the switch now, before the
+    /// teardown tells the sockets, so the drop reads as one.
+    private func markIfNetworkMoved() {
+        guard let now = network.current, let last = lastNetwork, now != last else { return }
+        Log.relay.info("tunnel closed during a network change (\(last) → \(now))")
+        routeSwitch.mark(for: Self.routeSwitchWindow)
     }
 
     // MARK: Inbound
@@ -876,9 +916,13 @@ actor RelayTunnel {
         defer { probing = false }
         let started = ContinuousClock.now
         Task { [weak self] in _ = try? await self?.request(method: "GET", path: "/api/health", headers: [:], body: nil) }
-        while ContinuousClock.now - started < timeout {
+        let step: Duration = .milliseconds(200)
+        var awake: Duration = .zero
+        while awake < timeout {
             if lastProgress >= started { return true }
-            try? await Task.sleep(for: .milliseconds(200))
+            let t0 = ContinuousClock.now
+            try? await Task.sleep(for: step)
+            awake += Self.awakeTime(step, took: ContinuousClock.now - t0)
         }
         return lastProgress >= started
     }
@@ -901,11 +945,16 @@ actor RelayTunnel {
     private nonisolated static func ping(_ task: URLSessionWebSocketTask, timeout: Duration) async -> Bool {
         let result = PingResult()
         task.sendPing { error in result.set(error == nil) }
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        // Counted in running time: a ping sent just before the app froze
+        // gets its full timeout after the thaw (see `frozenSlack`).
+        let step: Duration = .milliseconds(100)
+        var awake: Duration = .zero
+        while awake < timeout {
             if let v = result.value { return v }
-            try? await Task.sleep(for: .milliseconds(100))
+            let t0 = ContinuousClock.now
+            try? await Task.sleep(for: step)
             if Task.isCancelled { return true }
+            awake += awakeTime(step, took: ContinuousClock.now - t0)
         }
         return result.value ?? false
     }
@@ -1026,11 +1075,11 @@ actor RelayTunnel {
                 }
             }
             Task { [weak self] in
-                try? await Task.sleep(for: Self.stallProbeAfter)
+                await Self.sleepAwake(for: Self.stallProbeAfter)
                 await self?.probeIfStalled(id, since: sent)
             }
             Task { [weak self, streamed] in
-                try? await Task.sleep(for: Self.headTimeout(bodyBytes: encoded.count + (streamed?.count ?? 0)))
+                await Self.sleepAwake(for: Self.headTimeout(bodyBytes: encoded.count + (streamed?.count ?? 0)))
                 await self?.timeOutHead(id)
             }
         }
@@ -1100,7 +1149,7 @@ actor RelayTunnel {
                 catch { await self?.failOpen(id, error) }
             }
             Task { [weak self] in
-                try? await Task.sleep(for: Self.headTimeout)
+                await Self.sleepAwake(for: Self.headTimeout)
                 guard let self, await self.pendingOpens[id] != nil else { return }
                 Log.relay.error("socket \(id) open timed out")
                 await self.failOpen(id, RelayError.upstream("The computer did not open the socket in time"))

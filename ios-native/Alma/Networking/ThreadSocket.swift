@@ -1,6 +1,7 @@
 // The /ws/threads socket: every thread event for every thread, plus the
 // three client frames (generate_response / steer_generation / stop_generation).
-// Reconnects itself with a flat delay; consumers resync on `.connected`.
+// Reconnects itself (at once after a dropped link, then backing off);
+// consumers resync on `.connected`.
 
 import Foundation
 
@@ -108,6 +109,11 @@ actor ThreadSocket {
         waiters.removeValue(forKey: id)?.resume(returning: false)
     }
 
+    /// A session that lasted this long ended because the link dropped (a
+    /// tunnel teardown, a resume, a kick), not because the Mac refuses it:
+    /// the next dial goes at once. One that keeps ending sooner backs off.
+    static let healthySession: Duration = .seconds(5)
+
     private func run() async {
         var delay: Double = 1
         while !stopped && !Task.isCancelled {
@@ -117,7 +123,7 @@ actor ThreadSocket {
                 socket = s
                 setConnected(true)
                 Log.socket.info("threads socket connected")
-                delay = 1
+                let opened = ContinuousClock.now
                 for await m in s.messages {
                     guard case .text(let text) = m, let json = JSONValue.parse(text), let e = ThreadEvent(json) else { continue }
                     publish(e)
@@ -125,6 +131,9 @@ actor ThreadSocket {
                 Log.socket.info("threads socket ended")
                 socket = nil
                 setConnected(false)
+                // A dropped link used to cost a flat second before the
+                // redial even began, on top of the dial itself.
+                if ContinuousClock.now - opened >= Self.healthySession { delay = 0 }
             } catch {
                 Log.socket.error("threads socket dial failed: \(error.localizedDescription)")
                 socket = nil
@@ -132,8 +141,8 @@ actor ThreadSocket {
             }
             guard !stopped else { return }
             Log.socket.info("threads socket redial in \(delay)s")
-            try? await Task.sleep(for: .seconds(delay))
-            delay = min(delay * 2, 8)
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            delay = delay == 0 ? 1 : min(delay * 2, 8)
         }
     }
 
