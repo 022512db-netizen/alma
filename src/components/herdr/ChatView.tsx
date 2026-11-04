@@ -33,6 +33,7 @@ import { PromptBanner, RestartBar, WorkingBar } from './PaneBars';
 import { SessionInfo } from './SessionInfo';
 import { ENTER, LEAVE, RISE, SPRING } from './motion';
 import { isRunningSubagent, SubagentList, SubagentPill } from './Subagents';
+import { isTextEntry, usePaneFocusRequest } from './paneFocus';
 
 /** Within this of the end, the view follows new items. */
 const BOTTOM_SLACK = 60;
@@ -74,6 +75,10 @@ export function ChatView({
     const [suggestion, setSuggestion] = useState<string | null>(null);
     const [sent, setSent] = useState(0);
     const composer = useRef<ComposerHandle>(null);
+    // Picked in the sidebar: ready to type, unless someone is typing elsewhere.
+    usePaneFocusRequest(pane.id, () => {
+        if (!isTextEntry(document.activeElement)) composer.current?.focus();
+    });
     // This chat's name to the lightbox, which hands a marked-up image back by it.
     const lightboxChat = useId();
     const annotate = useMemo(() => ({ open: (src: string) => composer.current?.annotate(src), chat: lightboxChat }), [lightboxChat]);

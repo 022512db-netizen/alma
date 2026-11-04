@@ -34,6 +34,7 @@ import { AgentMark } from './AgentMark';
 import { HostRouteLine, useHostName, useRouteLook } from './HostRouteLine';
 import { AddComputerDialog, CloseConfirm, ManageComputersDialog, NewWorkspaceDialog, RenameDialog } from './HerdrDialogs';
 import { useShortTime } from './time';
+import { requestPaneFocus } from './paneFocus';
 import { ENTER, ITEM, LEAVE, Reveal, SPRING } from './motion';
 
 interface HerdrSidebarProps {
@@ -178,8 +179,11 @@ export function HerdrSidebar({
         [snapshot, activity, project]
     );
 
+    // Picked here, so the pane opens ready to type into.
     const openPane = (paneID: string | null) => {
-        if (host && paneID) navigate(paneRoute(host.id, paneID));
+        if (!host || !paneID) return;
+        requestPaneFocus(paneID);
+        navigate(paneRoute(host.id, paneID));
     };
 
     const fail = (title: string) => (e: unknown) => toast.error(title, { description: errorText(e) });

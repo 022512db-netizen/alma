@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import { findPane, type HerdrPane } from '@/lib/herdr/models';
 import { pastedText, terminalInput, WHEEL_NOTCH_PX, wheelGoesToApp, wheelInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
+import { focusUnlessTyping, usePaneFocusRequest } from './paneFocus';
 import { ansiLines, fittingRules, reflow, spanColors, stripAnsi, textWidth, trimTrailingBlankLines } from '@/lib/herdr/terminal';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -327,6 +328,8 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     useEffect(() => {
         if (autoFocus) input.current?.focus();
     }, [autoFocus, pane.id]);
+    // Picked in the sidebar: a terminal takes the keys, as a chat's composer does.
+    usePaneFocusRequest(pane.id, () => focusUnlessTyping(input.current));
 
     const columns = feed.cols ?? Math.max(feed.widest, 80);
     const fitSize = viewport > 0 ? Math.min(22, Math.max(5, viewport / (columns * cell))) : fontSize;
