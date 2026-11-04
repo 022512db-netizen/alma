@@ -13,8 +13,10 @@ enum PersonalRoute {
     /// The conversation as a page beside the list (an iPad, a Duo), where
     /// the list rather than the conversation is home.
     static let home = "alma-route:home"
+    /// The chats Alma started in the background, kept off the main list.
+    static let sessions = "alma-route:sessions"
 
-    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home }
+    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home || id == sessions }
 }
 
 enum PersonalTab: Hashable { case chat, routines }

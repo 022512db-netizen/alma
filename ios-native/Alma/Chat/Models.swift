@@ -36,6 +36,10 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var createdAt: Date
     var updatedAt: Date
     var raw: JSONValue
+    /// A chat Alma started for a background task (a dispatched run, a
+    /// herdr follow-up): `metadata.personalRun` on the server. The list
+    /// keeps these off the main page, one row away.
+    var isBackgroundRun: Bool { !(raw["metadata"]?["personalRun"]?.isNull ?? true) }
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }

@@ -90,11 +90,23 @@ struct ThreadsView: View {
         // Beside the list the personal conversation has its own row on top.
         let personal = personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil
         let base = personal.map { id in app.threads.filter { $0.id != id } } ?? app.threads
-        guard !q.isEmpty else { return base }
+        // Chats Alma started in the background sit one row away (see
+        // `sessionsEntry`), unless the reader kept one; a search finds them.
+        guard !q.isEmpty else { return base.filter { !Self.tucked($0, favorited: app.isFavorited($0)) } }
         return base.filter { t in
             t.displayTitle.localizedCaseInsensitiveContains(q)
                 || (app.workspace(for: t)?.displayName.localizedCaseInsensitiveContains(q) ?? false)
         }
+    }
+
+    /// Off the main list: a background run nobody favorited or pinned.
+    fileprivate static func tucked(_ t: ChatThread, favorited: Bool) -> Bool {
+        t.isBackgroundRun && !favorited && t.sidebarPinSlot == nil
+    }
+
+    /// What the "Background sessions" row opens, newest first.
+    private var backgroundSessions: [ChatThread] {
+        app.threads.filter { Self.tucked($0, favorited: app.isFavorited($0)) }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private func isFolded(_ g: ThreadGrouping.Group) -> Bool { collapsed.contains(g.id) && !searching }
@@ -264,6 +276,8 @@ struct ThreadsView: View {
             PersonalHomeView(onSearch: nil, onMemory: { path.append(PersonalRoute.memory) }, columnButton: personalColumnButton)
         } else if id == PersonalRoute.memory {
             MemoryView()
+        } else if id == PersonalRoute.sessions {
+            BackgroundSessionsView()
         } else if AgentRoute.isAgentPage(id) {
             AgentRoute.page(for: id)
         } else {
@@ -776,6 +790,9 @@ struct ThreadsView: View {
         } else {
             ForEach(filtered) { t in row(t, showProject: true, probe: t.id == filtered.first?.id) }
         }
+        if app.threadsLoaded, !searching, !backgroundSessions.isEmpty {
+            sessionsEntry
+        }
     }
 }
 
@@ -822,17 +839,60 @@ extension ThreadsView {
 
     /// Alma's row on top of the list beside a page: her conversation, with
     /// her face rather than a chat glyph.
+    /// A raised card of its own, above the chats in either layout; it
+    /// draws its own picked state, so the row behind it stays clear.
     @ViewBuilder
     fileprivate var personalEntry: some View {
-        let inCard = showsGroups
+        let id = PersonalThread.stored(for: app.pairing?.id)
         let row = rowLink(PersonalRoute.home) {
-            PersonalEntryRow(model: PersonalThread.stored(for: app.pairing?.id).map { app.threadModel(for: $0) })
+            PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
+                             thread: id.flatMap { id in app.threads.first { $0.id == id } },
+                             picked: path.first == PersonalRoute.home)
                 .pullProbe(true) { pulled(to: $0) }
         }
         .accessibilityLabel("Alma, your conversation")
-        .listRowInsets(Self.rowInsets)
+        .listRowInsets(EdgeInsets(top: 6, leading: Self.cardInset, bottom: showsGroups ? 4 : 12, trailing: Self.cardInset))
         .listRowSeparator(.hidden)
-        .listRowBackground(inCard ? AnyView(path.first == PersonalRoute.home ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.home)) : split ? nil : AnyView(Color.clear))
+        .listRowBackground(Color.clear)
+        if showsGroups { Section { row } } else { row }
+    }
+
+    /// The card's side margin: the gutter on a page, a little less in a
+    /// sidebar, whose own inset already pulls rows in.
+    fileprivate static let cardInset: CGFloat = 12
+
+    /// The list's last row: the background sessions, one tap away. Quiet
+    /// on purpose: secondary text, a count, a chevron.
+    @ViewBuilder
+    fileprivate var sessionsEntry: some View {
+        let inCard = showsGroups
+        let count = backgroundSessions.count
+        let row = rowLink(PersonalRoute.sessions) {
+            HStack(spacing: 10) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.subheadline.weight(.medium))
+                    .frame(width: GroupHeader.iconColumn)
+                Text("Background sessions")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(count, format: .number)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(Theme.Text.tertiary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.Text.tertiary)
+            }
+            .foregroundStyle(Theme.Text.secondary)
+            .padding(.vertical, inCard ? 12 : 10)
+        }
+        .accessibilityLabel("Background sessions")
+        .accessibilityValue(Text("\(count) chats"))
+        .accessibilityHint("Chats Alma started for background tasks")
+        .listRowInsets(inCard ? Self.rowInsets : Self.chatInsets)
+        .listRowSeparator(inCard || duoSidebar(false) ? .hidden : .automatic, edges: .top)
+        .listRowSeparator(.hidden, edges: .bottom)
+        .listRowBackground(inCard ? AnyView(path.first == PersonalRoute.sessions ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.sessions)) : split ? nil : AnyView(Color.clear))
         if inCard { Section { row } } else { row }
     }
 
@@ -1226,21 +1286,64 @@ enum LaunchPage: String {
 
 /// The list's Alma row: Alma herself, the same live figure as over her
 /// conversation and acting out the same conversation, then her name.
+/// Alma's card on top of the list: her face, her name, and one quiet line
+/// on what she is doing or when you last talked. The personal look's
+/// glass, raised off the list so she reads as the way in, not one chat
+/// among many.
 struct PersonalEntryRow: View {
     let model: ThreadModel?
+    /// Her conversation's row, for when it last moved.
+    var thread: ChatThread?
+    /// Open beside the list.
+    var picked = false
+
+    private var working: Bool { model?.isGenerating ?? thread?.isGenerating ?? false }
 
     var body: some View {
-        HStack(spacing: 10) {
-            MascotBadge(model: model, size: 36)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        HStack(spacing: 14) {
+            MascotBadge(model: model, size: 52)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            Text("Alma")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.Text.primary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Alma")
+                    .font(.title3.weight(.semibold))
+                    .tracking(-0.3)
+                    .foregroundStyle(Theme.Personal.ink)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    if working {
+                        GeneratingDot()
+                        Text("Working…")
+                    } else if let thread, thread.updatedAt.timeIntervalSinceNow < -1 {
+                        Text("Your assistant · \(thread.updatedAt.formatted(.relative(presentation: .named)))")
+                    } else {
+                        Text("Your assistant")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(Theme.Personal.muted)
                 .lineLimit(1)
-            Spacer(minLength: 0)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Personal.muted.opacity(0.7))
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The glass's own deep shadow is for a card floating on a page; a
+        // list cell clips it into a grey halo. A close one fits the row.
+        .personalGlass(shape, shadow: false)
+        .shadow(color: Theme.Personal.shadowNear, radius: 1, y: 1)
+        .shadow(color: Theme.Personal.shadow, radius: 5, y: 3)
+        // Picked, the card sits solid with an ink edge, as a raised chip
+        // does; the glass alone would look the same open or not.
+        .background { if picked { shape.fill(Theme.Personal.chip) } }
+        .overlay { if picked { shape.strokeBorder(Theme.Personal.ink.opacity(0.22), lineWidth: 1) } }
+        .contentShape(shape)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
