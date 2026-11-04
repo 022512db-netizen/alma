@@ -870,7 +870,14 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             const thread = str(b.thread_id);
             const follower = thread && options.onTaskStopped ? (options.followerOf?.(thread) ?? null) : null;
             if (follower)
-                svc.watches.watch({ paneId: result.pane_id, threadId: follower, task: b.text as string, workspace: result.workspace, agent: result.agent });
+                svc.watches.watch({
+                    paneId: result.pane_id,
+                    threadId: follower,
+                    task: b.text as string,
+                    workspace: result.workspace,
+                    workspaceId: result.workspace_id,
+                    agent: result.agent,
+                });
             const followed = !!follower;
             svc.hub.kick();
             res.json({ result, line: taskLine(result), followed });
@@ -902,7 +909,14 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const p = snap?.panes?.find(x => x.pane_id === pane);
         if (!p) return res.json({ error: { code: 'pane_not_found', message: `no chat ${pane}; see alma herdr chats` } });
         const ws = snap?.workspaces?.find(w => w.workspace_id === p.workspace_id);
-        svc.watches.watch({ paneId: pane, threadId: follower, task, workspace: ws?.label || p.workspace_id, agent: p.agent || 'agent' });
+        svc.watches.watch({
+            paneId: pane,
+            threadId: follower,
+            task,
+            workspace: ws?.label || p.workspace_id,
+            workspaceId: p.workspace_id,
+            agent: p.agent || 'agent',
+        });
         res.json({ ok: true, followed: true });
     });
 

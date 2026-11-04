@@ -16,6 +16,8 @@ export interface HerdrTaskWatch {
     threadId: string;
     task: string;
     workspace: string;
+    /** herdr's id for `workspace` (absent on watches saved before it was kept). */
+    workspaceId?: string;
     agent: string;
     /** Follow-ups so far, each a time the chat stopped. */
     stops: number;

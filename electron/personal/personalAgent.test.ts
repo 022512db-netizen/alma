@@ -244,6 +244,41 @@ describe('PersonalAgent', () => {
         expect(await agent.herdrStopped({ ...stop, watch: { ...stop.watch, threadId: 'other' } })).toBeNull();
     });
 
+    it("names the herdr chat on a follow-up's messages, so the phone can open the chat itself", async () => {
+        const { agent, posted } = setup();
+        const watch = { paneId: 'w1:p2', threadId: 'main', task: 'Fix it', workspace: 'alma', workspaceId: 'w1', agent: 'claude', stops: 1, startedAt: 0 };
+        const run = await agent.herdrStopped({ watch, status: 'done', lastReply: 'Done.', question: null, prompt: null });
+        expect(run?.herdr).toEqual({ paneId: 'w1:p2', workspaceId: 'w1' });
+        agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(posted.at(-1)?.meta).toMatchObject({ runId: run!.id, threadId: run!.threadId, herdrPaneId: 'w1:p2', herdrWorkspaceId: 'w1' });
+        // A watch saved before the workspace id was kept still names its pane.
+        const old = await agent.herdrStopped({
+            watch: { ...watch, paneId: 'p9', workspaceId: undefined },
+            status: 'done',
+            lastReply: 'x',
+            question: null,
+            prompt: null,
+        });
+        expect(old?.herdr).toEqual({ paneId: 'p9' });
+        // Ordinary work names no chat.
+        const plain = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        agent.onThreadEvent('generation_completed', { threadId: plain.threadId!, source: 'dispatch', assistantMessageId: 'a2' });
+        expect(posted.at(-1)?.meta.runId).toBe(plain.id);
+        expect(posted.at(-1)?.meta).not.toHaveProperty('herdrPaneId');
+    });
+
+    it('when no run can follow up, the "it stopped" message still names the chat', async () => {
+        const { agent, posted } = setup({
+            createThread: () => {
+                throw new Error('db gone');
+            },
+        });
+        const watch = { paneId: 'w1:p2', threadId: 'main', task: 'Fix it', workspace: 'alma', workspaceId: 'w1', agent: 'claude', stops: 1, startedAt: 0 };
+        expect(await agent.herdrStopped({ watch, status: 'done', lastReply: 'x', question: null, prompt: null })).toBeNull();
+        expect(posted.at(-1)?.meta).toMatchObject({ type: 'message', herdrPaneId: 'w1:p2', herdrWorkspaceId: 'w1' });
+        expect(posted.at(-1)?.meta.runId).toBeUndefined();
+    });
+
     it('reports a dispatched job back to the main conversation', async () => {
         const { agent, posted, turns, pushes } = setup();
         const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });

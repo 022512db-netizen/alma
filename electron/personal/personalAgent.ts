@@ -100,6 +100,14 @@ export interface BackgroundRun {
      * starts; every message about the run quotes it (replyTarget.ts).
      */
     replyTo?: ChatMessageReplyTo;
+    /** A follow-up on a herdr chat: the chat it is about, so a client can open it rather than this run's thread. */
+    herdr?: HerdrChatRef;
+}
+
+/** A herdr chat (pane) a run or notice is about. */
+export interface HerdrChatRef {
+    paneId: string;
+    workspaceId?: string;
 }
 
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
@@ -155,6 +163,15 @@ export interface PersonalNoticeMeta {
     title?: string;
     approvalId?: string;
     category?: ActionCategory;
+    /** The herdr chat behind the message: the phone's session chip opens it directly. */
+    herdrPaneId?: string;
+    herdrWorkspaceId?: string;
+}
+
+/** The notice fields naming the herdr chat a run follows up on. */
+function herdrMeta(ref: HerdrChatRef | undefined): Pick<PersonalNoticeMeta, 'herdrPaneId' | 'herdrWorkspaceId'> {
+    if (!ref?.paneId) return {};
+    return { herdrPaneId: ref.paneId, ...(ref.workspaceId ? { herdrWorkspaceId: ref.workspaceId } : {}) };
 }
 
 /** Thread metadata fields the personal agent reads. */
@@ -710,8 +727,9 @@ export class PersonalAgent {
         const main = this.mainThreadId();
         if (!main || stop.watch.threadId !== main) return null;
         const task = [stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : [])].join('\n');
+        const herdr: HerdrChatRef = { paneId: stop.watch.paneId, ...(stop.watch.workspaceId ? { workspaceId: stop.watch.workspaceId } : {}) };
         try {
-            return await this.dispatch({ title: clip(`herdr · ${stop.watch.workspace}`, 60), task, sourceThreadId: main, busy: true, followUp: true });
+            return await this.dispatch({ title: clip(`herdr · ${stop.watch.workspace}`, 60), task, sourceThreadId: main, busy: true, followUp: true, herdr });
         } catch (err) {
             console.warn('[Personal] herdr follow-up failed:', err instanceof Error ? err.message : err);
             // Nobody can look at it for the user: say it stopped, without claiming it finished.
@@ -719,7 +737,7 @@ export class PersonalAgent {
             const said = this.speaksCJK(stop.watch.task)
                 ? `「${ws}」里的 herdr 对话停下了，可能在等你回答，去看一眼？`
                 : `The herdr chat in “${ws}” stopped; it may be waiting on you.`;
-            this.notify(said, { type: 'message', status: 'progress', title: ws }, { title: 'Alma', body: clip(said, 140) });
+            this.notify(said, { type: 'message', status: 'progress', title: ws, ...herdrMeta(herdr) }, { title: 'Alma', body: clip(said, 140) });
             return null;
         }
     }
@@ -736,6 +754,8 @@ export class PersonalAgent {
         sourceMessageId?: string;
         /** The user message it answers, when the caller already knows (a message sent mid-turn). */
         replyTo?: ChatMessageReplyTo | null;
+        /** A follow-up on this herdr chat. */
+        herdr?: HerdrChatRef;
     }): Promise<BackgroundRun> {
         const host = this.need();
         const task = (input.task ?? '').trim();
@@ -756,7 +776,13 @@ export class PersonalAgent {
             (!input.followUp && main && (input.sourceThreadId ?? main) === main
                 ? this.replyTarget(main, { before: input.sourceMessageId, always: true })
                 : null);
-        const run = this.newRun({ kind: 'dispatch', title, source: 'dispatch', ...(replyTo ? { replyTo } : {}) });
+        const run = this.newRun({
+            kind: 'dispatch',
+            title,
+            source: 'dispatch',
+            ...(replyTo ? { replyTo } : {}),
+            ...(input.herdr ? { herdr: input.herdr } : {}),
+        });
         const threadId = host.createThread(title, model, {
             personalRun: { runId: run.id, kind: 'dispatch', parentThreadId: input.sourceThreadId ?? s.threadId ?? null },
         });
@@ -817,7 +843,13 @@ export class PersonalAgent {
         if ((run.told ?? 0) >= MILESTONES_PER_RUN || Date.now() - (run.toldAt ?? 0) < MILESTONE_GAP_MS) return;
         run.told = (run.told ?? 0) + 1;
         run.toldAt = Date.now();
-        this.notify(line, { type: 'message', status: 'progress', runId: run.id, kind: run.kind, threadId: run.threadId }, undefined, undefined, run.replyTo);
+        this.notify(
+            line,
+            { type: 'message', status: 'progress', runId: run.id, kind: run.kind, threadId: run.threadId, ...herdrMeta(run.herdr) },
+            undefined,
+            undefined,
+            run.replyTo
+        );
     }
 
     /**
@@ -1161,7 +1193,7 @@ export class PersonalAgent {
         this.notify(
             said,
             // threadId lets a client offer the run as a quiet link (the phone's session chip); still no buttons.
-            { type: 'message', runId: run.id, kind: run.kind, status, title: run.title, threadId: run.threadId },
+            { type: 'message', runId: run.id, kind: run.kind, status, title: run.title, threadId: run.threadId, ...herdrMeta(run.herdr) },
             { title: 'Alma', body: clip(said, 140) },
             `run:${run.id}`,
             run.replyTo

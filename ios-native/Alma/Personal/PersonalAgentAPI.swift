@@ -188,6 +188,10 @@ struct PersonalNotice: Equatable, Sendable {
     var title: String?
     var jobId: String?
     var runId: String?
+    /// The herdr chat behind the message (a follow-up on a chat Alma handed
+    /// work to). Absent on messages from before the Mac sent it.
+    var herdrPaneId: String?
+    var herdrWorkspaceId: String?
 
     init?(_ j: JSONValue?) {
         guard let j, let type = j["type"]?.string else { return nil }
@@ -198,6 +202,8 @@ struct PersonalNotice: Equatable, Sendable {
         title = j["title"]?.string
         jobId = j["jobId"]?.string
         runId = j["runId"]?.string
+        herdrPaneId = j["herdrPaneId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        herdrWorkspaceId = j["herdrWorkspaceId"]?.string
     }
 
     /// A routine's reply: it ran out of sight and this is what it had to say.
