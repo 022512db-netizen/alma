@@ -194,6 +194,9 @@ private struct UserRow: View {
     let generating: Bool
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
+    @State private var deleting = false
+
+    private var quotable: Bool { thread != nil && !message.isOptimistic }
 
     private var files: [Part] { message.parts.filter { $0.kind == .file } }
 
@@ -244,6 +247,7 @@ private struct UserRow: View {
             if let thread, !message.isOptimistic {
                 ReactionPalette(message: message, thread: thread)
                 ReplyMenuItem(thread: thread, message: message, text: parsed.plain)
+                if !parsed.plain.isEmpty { QuoteMenuItem { selecting = true } }
             }
             if let thread, !generating, !message.isOptimistic {
                 Button {
@@ -257,10 +261,16 @@ private struct UserRow: View {
                 Divider()
             }
             MessageMenu(text: parsed.plain) { selecting = true }
+            if thread != nil, !generating, !message.isOptimistic {
+                DeleteMenuItem { deleting = true }
+            }
         } preview: {
             MessagePreview(text: parsed.plain, user: true)
         }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: parsed.plain) }
+        .sheet(isPresented: $selecting) {
+            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: String) -> Void in thread?.beginReply(message, text: s) } : nil)
+        }
+        .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
 }
 
@@ -585,6 +595,10 @@ private struct AssistantRow: View {
     let generating: Bool
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
+    @State private var deleting = false
+
+    /// Not the reply still being written: its id and text are not final.
+    private var quotable: Bool { thread != nil && !streaming && !message.isOptimistic }
 
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     @Environment(\.personalChat) private var personal
@@ -623,9 +637,9 @@ private struct AssistantRow: View {
             if let thread, !streaming {
                 ReactionPalette(message: message, thread: thread)
             }
-            // Not the reply still being written: its id and text are not final.
-            if let thread, !streaming, !message.isOptimistic {
+            if let thread, quotable {
                 ReplyMenuItem(thread: thread, message: message, text: message.plainText)
+                if !message.plainText.isEmpty { QuoteMenuItem { selecting = true } }
             }
             if let thread, !generating {
                 Button {
@@ -635,10 +649,16 @@ private struct AssistantRow: View {
                 Divider()
             }
             MessageMenu(text: message.plainText) { selecting = true }
+            if quotable, !generating {
+                DeleteMenuItem { deleting = true }
+            }
         } preview: {
             MessagePreview(text: message.plainText, user: false)
         }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.plainText) }
+        .sheet(isPresented: $selecting) {
+            SelectTextSheet(text: message.plainText, onQuote: quotable ? { (s: String) -> Void in thread?.beginReply(message, text: s) } : nil)
+        }
+        .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
 
     /// The messenger look: she texts, she doesn't show her work. Thinking
@@ -864,6 +884,50 @@ private struct ReplyMenuItem: View {
     }
 }
 
+/// "Quote…": pick a passage of the message to reply with (the Select Text
+/// sheet, whose Quote action fills the composer's reply).
+private struct QuoteMenuItem: View {
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) { Label("Quote…", systemImage: "text.quote") }
+    }
+}
+
+/// "Delete" at the bottom of a message's long-press menu, as on the Mac.
+private struct DeleteMenuItem: View {
+    let ask: () -> Void
+    var body: some View {
+        Divider()
+        Button(role: .destructive, action: ask) { Label("Delete", systemImage: "trash") }
+    }
+}
+
+/// Asks before deleting (it can't be undone, and it leaves the Mac's copy
+/// gone too), then says so if the Mac refused.
+private struct DeleteMessageConfirm: ViewModifier {
+    let message: ChatMessage
+    let thread: ThreadModel?
+    @Binding var isPresented: Bool
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog("Delete this message?", isPresented: $isPresented, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    Haptics.impact(.medium)
+                    Task { failure = await thread?.delete(message) }
+                }
+            } message: {
+                Text("It's removed from this chat on your computer too. This can't be undone.")
+            }
+            .alert("Couldn't delete the message", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(failure ?? "")
+            }
+    }
+}
+
 /// The message a reply answers, above the reply's bubble (two lines at
 /// most). Tapping it scrolls to the original and flashes it; once the
 /// original is gone from the list (compacted, another branch) it is just a
@@ -971,14 +1035,19 @@ struct MessagePreview: View {
     }
 }
 
-/// The message as plain selectable text: drag the handles to copy any part.
+/// The message as plain selectable text: drag the handles to copy any part,
+/// or quote it: the composer replies to the message with just that passage.
 struct SelectTextSheet: View {
     let text: String
+    /// Reply to the message quoting the selected passage; nil where the
+    /// message can't be replied to (still streaming, not saved yet).
+    var onQuote: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @State private var selection = ""
 
     var body: some View {
         NavigationStack {
-            SelectableText(text: text)
+            SelectableText(text: text, selection: $selection, onQuote: onQuote.map { q in { q($0); dismiss() } })
                 .background(Theme.Surface.background)
                 .navigationTitle("Select Text")
                 .navigationBarTitleDisplayMode(.inline)
@@ -993,6 +1062,23 @@ struct SelectTextSheet: View {
                             dismiss()
                         }
                     }
+                    if let onQuote {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button {
+                                Haptics.selection()
+                                onQuote(selection)
+                                dismiss()
+                            } label: {
+                                // A Label collapses to its icon in a bottom bar.
+                                HStack(spacing: 6) {
+                                    Image(systemName: "text.quote")
+                                    Text(selection.isEmpty ? "Select a passage to quote" : "Quote Selection")
+                                }
+                                .padding(.horizontal, 8)
+                            }
+                            .disabled(selection.isEmpty)
+                        }
+                    }
                 }
         }
         .presentationDetents([.large])
@@ -1002,6 +1088,8 @@ struct SelectTextSheet: View {
 
 private struct SelectableText: UIViewRepresentable {
     let text: String
+    @Binding var selection: String
+    var onQuote: ((String) -> Void)?
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -1015,17 +1103,47 @@ private struct SelectableText: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.alwaysBounceVertical = true
         view.dataDetectorTypes = [.link]
+        view.delegate = context.coordinator
         return view
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.parent = self
         guard context.coordinator.shown != text else { return }
         context.coordinator.shown = text
         view.attributedText = Self.styled(text)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var shown: String? }
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: SelectableText
+        var shown: String?
+        init(parent: SelectableText) { self.parent = parent }
+
+        private static func selected(in view: UITextView) -> String {
+            guard let range = view.selectedTextRange, !range.isEmpty else { return "" }
+            return (view.text(in: range) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        func textViewDidChangeSelection(_ view: UITextView) {
+            let s = Self.selected(in: view)
+            if s != parent.selection { parent.selection = s }
+        }
+
+        /// "Quote" first in the menu over a selection, next to Copy.
+        func textView(_ view: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard let onQuote = parent.onQuote, range.length > 0 else { return nil }
+            let quote = UIAction(title: "Quote", image: UIImage(systemName: "text.quote")) { [weak view] _ in
+                guard let view else { return }
+                let s = Self.selected(in: view)
+                guard !s.isEmpty else { return }
+                Haptics.selection()
+                onQuote(s)
+            }
+            return UIMenu(children: [quote] + suggestedActions)
+        }
+    }
 
     /// Markdown read as text: headings bold, emphasis and code set in their
     /// faces, the markup characters gone. What is copied is what is seen.

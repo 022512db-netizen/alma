@@ -122,6 +122,11 @@ final class AlmaAPI: Sendable {
         _ = try check(await backend.delete("/api/threads/\(id)"))
     }
 
+    /// Remove one message (the Mac broadcasts `message_deleted`).
+    func deleteMessage(_ id: String) async throws {
+        _ = try check(await backend.delete("/api/messages/\(id)"))
+    }
+
     func updateThread(_ id: String, fields: JSONValue) async throws {
         _ = try check(await backend.put("/api/threads/\(id)", json: fields))
     }

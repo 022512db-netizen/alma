@@ -507,6 +507,29 @@ final class ThreadModel {
 
     func cancelReply() { replying = nil }
 
+    // MARK: Deleting
+
+    /// Delete one message, as the Mac's message menu does. Removed from the
+    /// list only once the Mac has it gone: a tombstone then keeps a stale
+    /// snapshot from bringing it back (the `message_deleted` broadcast that
+    /// follows finds it already removed). Returns why it failed, for the
+    /// row to say: the chat's error row offers Retry, which means resend.
+    func delete(_ m: ChatMessage) async -> String? {
+        guard !m.isOptimistic else { return nil }
+        guard let api = app.api else { return RelayError.notConnected.localizedDescription }
+        do {
+            try await api.deleteMessage(m.id)
+        } catch {
+            return error.localizedDescription
+        }
+        ledger.addTombstone(m.id)
+        messages.removeAll { $0.id == m.id }
+        accumulators[m.id] = nil
+        if replying?.messageId == m.id { replying = nil }
+        if editing?.id == m.id { editing = nil }
+        return nil
+    }
+
     /// The reply for the message being sent now, cleared from the composer.
     func takeReply() -> ReplyTo? {
         defer { replying = nil }

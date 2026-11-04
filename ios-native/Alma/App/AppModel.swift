@@ -25,6 +25,12 @@ final class AppModel {
     private(set) var pairings: [Pairing] = []
     private(set) var backend: (any Backend)?
     private(set) var api: AlmaAPI?
+
+    /// Tests: answer requests from `backend` without pairing or a socket.
+    func useBackendForTesting(_ backend: any Backend) {
+        self.backend = backend
+        api = AlmaAPI(backend: backend)
+    }
     private(set) var socket: ThreadSocket?
     private var questionSocket: QuestionSocket?
     /// The coding agents in herdr on this Mac, when its Alma serves them.
