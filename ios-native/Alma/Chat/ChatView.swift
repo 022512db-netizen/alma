@@ -252,8 +252,11 @@ struct ChatView: View {
         }
         var t = Transaction()
         t.disablesAnimations = true
-        withTransaction(t) { settle() }
+        // Not synchronously: this runs from a geometry callback, inside the
+        // layout pass, and a scrollTo there hangs iOS 27.0 (see the
+        // viewport re-pin). The first settle is the next main-actor turn.
         Task { @MainActor in
+            withTransaction(t) { settle() }
             // Again as the rows re-measure at the new width.
             for delay in [30, 90, 180, 300, 400] {
                 try? await Task.sleep(for: .milliseconds(delay))
@@ -598,9 +601,15 @@ struct ChatView: View {
                         // (Tom: "滑到最底部…点一下屏幕或者在聊天框里面输入文字，
                         // 聊天界面从底部会向上滚动"). Again once the rows have
                         // re-measured.
+                        // Never scroll from inside this callback: it runs in
+                        // the layout pass, and on iOS 27.0 a scrollTo there
+                        // re-enters that pass for good. The home opening on
+                        // Alma's conversation hung at launch (watchdog
+                        // 0x8BADF00D) the moment the header's height settled.
+                        // The next main-actor turn is after the commit.
                         if follow, !dragging {
-                            pin(proxy)
                             Task { @MainActor in
+                                if follow, !dragging { pin(proxy) }
                                 try? await Task.sleep(for: .milliseconds(350))
                                 if follow, !dragging { pin(proxy) }
                             }
