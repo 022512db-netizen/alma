@@ -18,6 +18,8 @@ import { randomUUID } from 'crypto';
 import { isHeartbeatOkText } from './heartbeatReply';
 import { conversationFileNote, writeConversationFile } from '../conversationFile';
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
+import { routineReplyTo } from '../personal/replyTarget';
+import type { ChatMessageReplyTo } from '../database-schema';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
 export type ExecutionMode = 'main' | 'isolated';
@@ -47,6 +49,10 @@ export interface CronJobPayload {
     timeoutSeconds?: number | null;
     /** The personal agent's own check-in routine (personalAgent.syncCheckIn). */
     personalCheckIn?: boolean;
+    /** The in-flight message of the turn that ran `alma cron add` (ALMA_MESSAGE_ID); resolved to `replyTo` on create. */
+    sourceMessageId?: string;
+    /** The user message that asked for this routine; its results quote it (personal/replyTarget.ts). */
+    replyTo?: ChatMessageReplyTo;
 }
 
 export interface CronJobRecord {
@@ -314,7 +320,7 @@ export class CronService {
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
     /** Posts a routine's reply into a conversation; null while that conversation is busy. */
-    private postToThread: ((threadId: string, text: string, meta: RoutineReplyMeta) => string | null) | null = null;
+    private postToThread: ((threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null) | null = null;
     // Track active isolated generations: jobId -> threadId
     private activeIsolatedGenerations = new Map<string, ActiveGeneration>();
     private consumedOneShots = new Set<string>();
@@ -547,7 +553,7 @@ export class CronService {
         this.sendToDiscord = fn;
     }
 
-    setPostToThread(fn: (threadId: string, text: string, meta: RoutineReplyMeta) => string | null): void {
+    setPostToThread(fn: (threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null): void {
         this.postToThread = fn;
     }
 
@@ -960,7 +966,9 @@ export class CronService {
                 return;
             }
             // Never cut into a turn the user is having: wait for it to end.
-            const id = post(active.deliverThreadId!, text, meta);
+            // The quote of the message that asked for this routine (none for a check-in).
+            const replyTo = routineReplyTo(job.payload, active.deliverThreadId!);
+            const id = replyTo ? post(active.deliverThreadId!, text, meta, replyTo) : post(active.deliverThreadId!, text, meta);
             if (id) {
                 this.recordRun(job.id, text, '[Delivery Success]');
                 return;

@@ -96,6 +96,8 @@ export function registerPersonalRoutes(app: Application, agent: () => PersonalAg
                 task: typeof b.task === 'string' ? b.task : '',
                 model: typeof b.model === 'string' ? b.model : undefined,
                 sourceThreadId: typeof b.sourceThreadId === 'string' ? b.sourceThreadId : undefined,
+                // The turn that dispatched it, so its result quotes what the user asked.
+                sourceMessageId: typeof b.sourceMessageId === 'string' ? b.sourceMessageId : undefined,
             });
             res.json(run);
         } catch (err) {

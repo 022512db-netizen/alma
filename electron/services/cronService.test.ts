@@ -426,6 +426,26 @@ describe('one-shot cron lifecycle', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(post).toHaveBeenCalledWith('current-thread', 'Josh 在等你回那份 infra 计划。', expect.anything());
     });
+    it('a routine reply quotes the message that asked for it, in that conversation only', async () => {
+        const post = vi.fn(() => 'posted-1');
+        service.setPostToThread(post);
+        const replyTo = { messageId: 'u1', threadId: 'current-thread', role: 'user' as const, excerpt: 'remind me in 3 minutes' };
+        const job = add();
+        service.updateJob(job.id, { payload: { ...job.payload, replyTo } });
+        await vi.advanceTimersByTimeAsync(180_000);
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(post).toHaveBeenCalledWith('current-thread', 'Reminder delivered', expect.anything(), replyTo);
+
+        const other = vi.fn(() => 'posted-2');
+        service.setPostToThread(other);
+        const elsewhere = add();
+        service.updateJob(elsewhere.id, { payload: { ...elsewhere.payload, replyTo: { ...replyTo, threadId: 'another-thread' } } });
+        await vi.advanceTimersByTimeAsync(180_000);
+        complete(elsewhere.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(other).toHaveBeenCalledWith('current-thread', 'Reminder delivered', expect.anything());
+    });
     it('waits for a busy conversation before posting a routine reply', async () => {
         let busy = true;
         const post = vi.fn(() => (busy ? null : 'posted-1'));

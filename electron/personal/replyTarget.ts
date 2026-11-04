@@ -1,0 +1,103 @@
+/**
+ * Which user message a personal-agent message answers, as a Telegram-style
+ * `replyTo` (same data as a user's own reply: src/lib/messageReply.ts).
+ *
+ * Pure: the server hands in the thread's active path; nothing here reads the
+ * database. Two callers want different things:
+ *
+ *   • A result the user waited for (a dispatched job, a routine they asked
+ *     for) ALWAYS quotes what they asked: they see the result and know which
+ *     task it was, wherever it lands.
+ *   • An ordinary reply quotes only when it is not right under the message it
+ *     answers — after a side reply, a steer or a notice landed in between.
+ *     Right under it, a quote would just repeat the bubble above.
+ *
+ * Messages the agent says on its own (a check-in, a notice about mail, the
+ * budget) never get a replyTo: nobody asked.
+ */
+
+import type { ChatMessageReplyTo } from '../database-schema';
+import { buildReplyTo } from '../../src/lib/messageReply';
+
+/** The fields of a stored message row this needs (ChatMessage). */
+export interface PathRow {
+    id: string;
+    message: { role?: string; parts?: unknown };
+    metadata?: object | null;
+}
+
+function rowText(row: PathRow): string {
+    const parts = Array.isArray(row.message?.parts) ? (row.message.parts as { type?: string; text?: unknown }[]) : [];
+    return parts
+        .filter(p => p?.type === 'text' && typeof p.text === 'string')
+        .map(p => p.text as string)
+        .join('\n')
+        .trim();
+}
+
+/**
+ * A request the user made: their own words, not a turn the system wrote in
+ * their place (the keep-your-promise nudge, an approval resume, a routine's
+ * prompt). Attachments-only messages count: the user still asked.
+ */
+export function isUserRequest(row: PathRow | undefined): boolean {
+    if (!row || row.message?.role !== 'user') return false;
+    const meta = (row.metadata ?? {}) as Record<string, unknown>;
+    if (meta.personalNudge || meta.personalApprovalId || meta.personalRunId) return false;
+    const text = rowText(row);
+    if (/^\[(System|System Event - CronJob|The user approved request)\b/.test(text)) return false;
+    const parts = Array.isArray(row.message?.parts) ? row.message.parts : [];
+    return text.length > 0 || parts.length > 0;
+}
+
+export interface ReplyTargetOptions {
+    /** The user message being answered, when the caller knows it. */
+    to?: string;
+    /** Else: the nearest user request before this message (or the end of the path). */
+    before?: string;
+    /** Quote even when the request is the row right above. */
+    always?: boolean;
+}
+
+/** The `replyTo` for a message answering a request on `path`, or null. */
+export function pickReplyTarget(path: readonly PathRow[], threadId: string, opts: ReplyTargetOptions = {}): ChatMessageReplyTo | null {
+    let target = -1;
+    // Where the answering message is (or will be appended).
+    let at = path.length;
+    if (opts.before) {
+        const i = path.findIndex(r => r.id === opts.before);
+        if (i >= 0) at = i;
+    }
+    if (opts.to) {
+        target = path.findIndex(r => r.id === opts.to);
+        // The answered message is gone (deleted, another branch): nothing to quote.
+        if (target < 0 || !isUserRequest(path[target])) return null;
+        if (opts.before && target >= at) return null;
+    } else {
+        for (let i = at - 1; i >= 0; i--) {
+            if (isUserRequest(path[i])) {
+                target = i;
+                break;
+            }
+        }
+        if (target < 0) return null;
+    }
+    if (!opts.always && target === at - 1) return null;
+    const row = path[target];
+    return buildReplyTo({ id: row.id, threadId, role: 'user', text: rowText(row) });
+}
+
+/**
+ * The quote a routine's result carries in the conversation it is posted to:
+ * the message that asked for the routine (stamped on the job when `alma cron
+ * add` created it), if that message is in this conversation. A check-in is
+ * Alma texting first and quotes nothing.
+ */
+export function routineReplyTo(
+    payload: { personalCheckIn?: boolean; replyTo?: ChatMessageReplyTo } | undefined,
+    threadId: string | null | undefined
+): ChatMessageReplyTo | undefined {
+    const r = payload?.replyTo;
+    if (payload?.personalCheckIn || !r || !threadId || r.threadId !== threadId) return undefined;
+    return r;
+}

@@ -3,6 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHECK_IN_SCHEDULE, FOLLOWUP_SOURCE, FOLLOWUP_TEXT, PersonalAgent, type PersonalHost, type PersonalNoticeMeta } from './personalAgent';
+import { pickReplyTarget, type PathRow } from './replyTarget';
+import type { ChatMessageReplyTo } from '../database-schema';
 import {
     classifyToolCall,
     conclusionOf,
@@ -99,6 +101,7 @@ interface Posted {
     threadId: string;
     text: string;
     meta: PersonalNoticeMeta;
+    replyTo?: ChatMessageReplyTo;
 }
 
 function makeHost(over: Partial<PersonalHost> = {}) {
@@ -114,10 +117,10 @@ function makeHost(over: Partial<PersonalHost> = {}) {
         threadModel: () => 'p:model',
         defaultModel: () => 'p:model',
         isGenerating: id => generating.has(id),
-        postNotice: (threadId, text, meta) => {
+        postNotice: (threadId, text, meta, replyTo) => {
             if (generating.has(threadId)) return null;
             const id = `m${++n}`;
-            posted.push({ id, threadId, text, meta });
+            posted.push({ id, threadId, text, meta, ...(replyTo ? { replyTo } : {}) });
             return id;
         },
         updateNoticeMeta: (id, meta) => {
@@ -507,5 +510,143 @@ describe('PersonalAgent', () => {
         again.attach(makeHost().host);
         expect(again.listRuns(5)).toHaveLength(1);
         expect(again.settings().threadId).toBe('main');
+    });
+
+    // ── replies quote what the user asked (replyTarget.ts) ──────────────
+
+    describe('replyTo', () => {
+        const user = (id: string, text: string, metadata: Record<string, unknown> = {}): PathRow => ({
+            id,
+            message: { role: 'user', parts: [{ type: 'text', text }] },
+            metadata,
+        });
+        const bot = (id: string, text = 'ok'): PathRow => ({ id, message: { role: 'assistant', parts: [{ type: 'text', text }] } });
+
+        /** A host whose main conversation is `path`, answering replyTarget/setReplyTo like the server. */
+        function withPath(path: PathRow[], over: Partial<PersonalHost> = {}) {
+            const tagged: { messageId: string; replyTo: ChatMessageReplyTo }[] = [];
+            const h = setup({
+                replyTarget: (threadId, opts) => (threadId === 'main' ? pickReplyTarget(path, threadId, opts) : null),
+                setReplyTo: (messageId, replyTo) => tagged.push({ messageId, replyTo }),
+                ...over,
+            });
+            return { ...h, tagged, path };
+        }
+
+        it('a dispatched job’s result, milestone and approval quote the message that asked for it', async () => {
+            const { agent, posted, path } = withPath([user('u1', 'Find me flights to Tokyo in May')]);
+            const run = await agent.dispatch({ title: 'Flights', task: 'Find flights', sourceThreadId: 'main', sourceMessageId: 'a1' });
+            expect(run.replyTo).toEqual({ messageId: 'u1', threadId: 'main', role: 'user', excerpt: 'Find me flights to Tokyo in May' });
+            // Later rows don't change what it answers: the snapshot was taken at dispatch.
+            path.push(bot('a1', 'On it'), user('u2', 'thanks'));
+            agent.reportProgress(run.threadId!, 'Found 3 options under ¥80k');
+            await agent.gate('Bash', { command: 'alma mail send x' }, { threadId: run.threadId, source: 'dispatch' });
+            agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'r1' });
+            expect(posted.length).toBeGreaterThanOrEqual(2);
+            for (const p of posted) expect(p.replyTo?.messageId).toBe('u1');
+        });
+
+        it('a failed dispatch still says which task failed', async () => {
+            const { agent, posted } = withPath([user('u1', 'Book the restaurant')]);
+            const run = await agent.dispatch({ task: 'Book it', sourceThreadId: 'main' });
+            agent.onThreadEvent('generation_error', { threadId: run.threadId!, error: 'provider down' });
+            expect(posted).toHaveLength(1);
+            expect(posted[0].replyTo?.messageId).toBe('u1');
+        });
+
+        it('a message sent while busy: its run’s result quotes exactly that message', async () => {
+            const { agent, posted } = withPath([user('u1', 'first task'), bot('a1', '…streaming'), user('u2', '顺便查下明天天气')]);
+            const run = await agent.dispatchWhileBusy('main', '顺便查下明天天气', '', null, 'u2');
+            expect(run?.replyTo?.messageId).toBe('u2');
+            agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'r1' });
+            expect(posted.at(-1)?.replyTo?.messageId).toBe('u2');
+        });
+
+        it('a dispatch from another thread, or a herdr follow-up, quotes nothing', async () => {
+            const { agent } = withPath([user('u1', 'x')]);
+            const elsewhere = await agent.dispatch({ task: 'y', sourceThreadId: 'other' });
+            expect(elsewhere.replyTo).toBeUndefined();
+            const herdr = await agent.herdrStopped({
+                watch: { paneId: 'p', threadId: 'main', task: 'Fix it', workspace: 'alma', agent: 'claude', stops: 1, startedAt: 0 },
+                status: 'done',
+                lastReply: 'done',
+                question: null,
+                prompt: null,
+            });
+            expect(herdr?.replyTo).toBeUndefined();
+        });
+
+        it('a routine’s result quotes the message that set it up; a check-in quotes nothing', () => {
+            const { agent, posted } = withPath([]);
+            const replyTo = { messageId: 'u1', threadId: 'main', role: 'user' as const, excerpt: 'every morning tell me the news' };
+            const obs = agent.cronObserver();
+            obs.onRunStart({ id: 'j', name: 'News' }, 'r1', 'c1');
+            obs.onRunEnd({ id: 'j', name: 'News', payload: { replyTo } }, 'r1', 'Three things happened today.', null, 'c1');
+            obs.onRunStart({ id: 'k', name: 'Check in' }, 'r2', 'c2');
+            obs.onRunEnd({ id: 'k', name: 'Check in', payload: { replyTo, personalCheckIn: true } }, 'r2', 'Hey, how did it go?', null, 'c2');
+            expect(posted[0].replyTo).toEqual(replyTo);
+            expect(posted.slice(1).every(p => !p.replyTo)).toBe(true);
+        });
+
+        it('notices nobody asked for quote nothing (inbound mail, budget)', async () => {
+            const { agent, posted } = withPath([user('u1', 'hello')], {
+                smallText: async () => '{"action":"notify","interrupt":false,"summary":"Dinner tonight?","reason":"friend"}',
+            });
+            await agent.inbound({ source: 'email', from: 'amy@x.com', subject: 'Dinner?', text: 'Free tonight?' });
+            agent.updateSettings({ dailyBudgetUsd: 0.01 });
+            agent.onThreadEvent('generation_completed', { threadId: 'x', source: 'cron', model: 'm', usage: { inputTokens: 1 } });
+            agent.beforeRoutine({ id: 'j', name: 'News' });
+            expect(posted.length).toBeGreaterThan(0);
+            expect(posted.every(p => !p.replyTo)).toBe(true);
+        });
+
+        it('a quote from another conversation is never posted into the main one', async () => {
+            const { agent, posted } = withPath([]);
+            const run = await agent.dispatch({
+                task: 'x',
+                replyTo: { messageId: 'u9', threadId: 'other', role: 'user', excerpt: 'elsewhere' },
+            });
+            agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'r1' });
+            expect(posted).toHaveLength(1);
+            expect(posted[0].replyTo).toBeUndefined();
+        });
+
+        it('an ordinary reply is tagged only when it does not sit right under the request', () => {
+            const { agent, tagged, path } = withPath([user('u1', 'hi'), bot('a1')]);
+            agent.onThreadEvent('generation_completed', { threadId: 'main', assistantMessageId: 'a1' });
+            expect(tagged).toEqual([]);
+            // A steer answered later, after a side reply landed in between.
+            path.push(user('u2', 'and the weather?'), bot('s2', 'sunny'), bot('a2'));
+            agent.onThreadEvent('generation_completed', { threadId: 'main', source: 'steering-followup', assistantMessageId: 'a2' });
+            expect(tagged).toEqual([{ messageId: 'a2', replyTo: expect.objectContaining({ messageId: 'u2', role: 'user' }) }]);
+        });
+
+        it('the follow-up that keeps a promise quotes the request, not the system nudge', () => {
+            const { agent, tagged, path } = withPath([user('u1', '帮我订周五的餐厅'), bot('a0', '好，我去查一下')]);
+            path.push(user('n1', '[System: do it]', { personalNudge: true }), bot('a1', '订好了'));
+            agent.onThreadEvent('generation_completed', { threadId: 'main', source: FOLLOWUP_SOURCE, assistantMessageId: 'a1' });
+            expect(tagged[0]).toMatchObject({ messageId: 'a1', replyTo: { messageId: 'u1', excerpt: '帮我订周五的餐厅' } });
+        });
+
+        it('turns nobody started (routines, runs, other threads) are never tagged', () => {
+            const { agent, tagged, path } = withPath([user('u1', 'x'), bot('a0'), bot('a1')]);
+            agent.onThreadEvent('generation_completed', { threadId: 'main', source: 'cron', assistantMessageId: 'a1' });
+            agent.onThreadEvent('generation_completed', { threadId: 'main', source: 'dispatch', assistantMessageId: 'a1' });
+            agent.onThreadEvent('generation_completed', { threadId: 'other', assistantMessageId: 'a1' });
+            expect(path).toHaveLength(3);
+            expect(tagged).toEqual([]);
+        });
+
+        it('a host that cannot resolve a target never breaks a report', async () => {
+            const { agent, posted } = setup({
+                replyTarget: () => {
+                    throw new Error('db gone');
+                },
+            });
+            const run = await agent.dispatch({ task: 'x', sourceThreadId: 'main' });
+            expect(run.replyTo).toBeUndefined();
+            agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'r1' });
+            expect(posted).toHaveLength(1);
+        });
     });
 });

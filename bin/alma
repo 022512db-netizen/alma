@@ -4843,7 +4843,13 @@ Environment:
                 console.error('Usage: alma personal dispatch [--title "<short title>"] "<full task>"');
                 process.exit(1);
             }
-            const run = await api('POST', '/api/personal/dispatch', { title, task, model, sourceThreadId: process.env.ALMA_THREAD_ID || undefined });
+            const run = await api('POST', '/api/personal/dispatch', {
+                title,
+                task,
+                model,
+                sourceThreadId: process.env.ALMA_THREAD_ID || undefined,
+                sourceMessageId: process.env.ALMA_MESSAGE_ID || undefined,
+            });
             console.log(`Dispatched "${run.title}" (run ${run.id}) to thread ${run.threadId}. Its conclusion will be posted to the main conversation when it finishes.`);
             return;
         }
@@ -5007,6 +5013,8 @@ Environment:
             // Remember which conversation asked for this, so the job can point
             // back to it (time clues). Not a dispatch target — that is --thread-id.
             if (process.env.ALMA_THREAD_ID) body.payload.sourceThreadId = process.env.ALMA_THREAD_ID;
+            // The turn that asked, so a routine's results can quote the user's request.
+            if (process.env.ALMA_THREAD_ID && process.env.ALMA_MESSAGE_ID) body.payload.sourceMessageId = process.env.ALMA_MESSAGE_ID;
             const job = await api('POST', '/api/cron/jobs', body);
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}`);

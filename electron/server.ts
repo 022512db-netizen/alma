@@ -351,6 +351,8 @@ import { CronService, conversationSnapshotDir, recentConversation } from './serv
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
 import { registerPersonalRoutes } from './personal/routes';
+import { pickReplyTarget } from './personal/replyTarget';
+import { normalizeReplyTo } from '../src/lib/messageReply';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
 import Database from 'better-sqlite3';
@@ -7655,7 +7657,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.app.post('/api/cron/jobs', (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
             try {
-                const job = this.cronService.addJob(req.body);
+                const job = this.cronService.addJob(this.withRoutineReplyTo(req.body));
                 res.json(job);
             } catch (err: unknown) {
                 res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -16531,14 +16533,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const agent = getPersonalAgent();
         if (!agent) return;
         const side = await agent.sideReply(text, context);
-        const say = (reply: string, runId?: string) =>
-            this.appendToMainPath(
+        const say = (reply: string, runId?: string) => {
+            // Quotes the message it answers once other rows landed under it (replyTarget.ts).
+            const replyTo = agent.replyTarget(threadId, { to: savedId });
+            return this.appendToMainPath(
                 threadId,
                 { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text: reply }] },
                 {
                     personal: runId ? { type: 'message', runId } : { type: 'message' },
+                    ...(replyTo ? { replyTo } : {}),
                 }
             );
+        };
         if (side && !side.work) {
             say(side.reply);
             console.log(`[Personal] busy main conversation: answered on the side`);
@@ -16550,7 +16556,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } catch {
             /* context is a courtesy */
         }
-        const run = await agent.dispatchWhileBusy(threadId, text, context, contextFile);
+        const run = await agent.dispatchWhileBusy(threadId, text, context, contextFile, savedId);
         if (run) {
             const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
             if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
@@ -16571,6 +16577,33 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /** Appends a message at the end of a thread's active path and tells the clients. */
+    /**
+     * A routine set up from the personal main conversation remembers the
+     * message that asked for it, so every result quotes it (replyTarget.ts).
+     * Resolved here, from the turn's own message (ALMA_MESSAGE_ID, sent by
+     * `alma cron add`), never taken from the client.
+     */
+    private withRoutineReplyTo<T>(body: T): T {
+        if (!body || typeof body !== 'object') return body;
+        const b = body as { payload?: Record<string, unknown> };
+        if (!b.payload || typeof b.payload !== 'object') return body;
+        const { sourceMessageId, replyTo: _ignored, ...payload } = b.payload;
+        const main = getPersonalAgent()?.mainThreadId();
+        const source = typeof payload.sourceThreadId === 'string' ? payload.sourceThreadId : null;
+        let replyTo = null;
+        if (main && source === main && !payload.personalCheckIn) {
+            try {
+                replyTo = pickReplyTarget(databaseService.getActivePathMessages(main), main, {
+                    before: typeof sourceMessageId === 'string' ? sourceMessageId : undefined,
+                    always: true,
+                });
+            } catch {
+                replyTo = null;
+            }
+        }
+        return { ...b, payload: { ...payload, ...(replyTo ? { replyTo } : {}) } } as T;
+    }
+
     private appendToMainPath(threadId: string, message: UIMessage, metadata: Record<string, unknown>) {
         const thread = databaseService.getThreadById(threadId);
         const path: string[] = Array.isArray(thread?.metadata?.activePath) ? (thread!.metadata!.activePath as string[]) : [];
@@ -32941,14 +32974,19 @@ ${result.logs}
             threadModel: id => databaseService.getThreadById(id)?.model || null,
             defaultModel,
             isGenerating: id => this.activeGenerations.has(id),
-            postNotice: (threadId, text, meta) => {
+            postNotice: (threadId, text, meta, replyTo) => {
                 const thread = databaseService.getThreadById(threadId);
                 if (!thread || this.activeGenerations.has(threadId)) return null;
                 const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+                const quote = normalizeReplyTo(replyTo);
                 const [saved] = databaseService.addMessage(
                     threadId,
                     { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
-                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal: meta } }
+                    {
+                        parentId: activePath.at(-1) ?? null,
+                        appendToActivePath: true,
+                        metadata: { personal: meta, ...(quote ? { replyTo: quote } : {}) },
+                    }
                 );
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
                 return saved.id;
@@ -33024,6 +33062,15 @@ ${result.logs}
                     .map(t => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt ?? undefined }));
             },
             broadcast: (type, data) => this.broadcastThreadSync(type, data),
+            replyTarget: (threadId, opts) => pickReplyTarget(databaseService.getActivePathMessages(threadId), threadId, opts),
+            setReplyTo: (messageId, replyTo) => {
+                const quote = normalizeReplyTo(replyTo);
+                const existing = databaseService.getMessageById(messageId);
+                // Never overwrite a reply someone already chose.
+                if (!quote || !existing || existing.metadata?.replyTo) return;
+                const updated = databaseService.updateMessageMetadata(messageId, { replyTo: quote });
+                if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+            },
             recentUserText: threadId => {
                 const messages = databaseService.getActivePathMessages(threadId);
                 for (let i = messages.length - 1; i >= 0; i--) {
@@ -33144,16 +33191,18 @@ ${result.logs}
 
             // A routine's reply joins its conversation as one message from
             // Alma; the run that produced it stays in its hidden thread.
-            this.cronService.setPostToThread((threadId, text, meta) => {
+            this.cronService.setPostToThread((threadId, text, meta, replyTo) => {
                 const thread = databaseService.getThreadById(threadId);
                 if (!thread || thread.isGenerating || this.activeGenerations.has(threadId)) return null;
                 const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
                 // A check-in is Alma texting first: a plain message, not a routine card.
                 const personal = meta.checkIn ? { type: 'message', jobId: meta.jobId } : meta;
+                // The message that asked for the routine, so its result says which one it is.
+                const quote = meta.checkIn ? undefined : normalizeReplyTo(replyTo);
                 const [saved] = databaseService.addMessage(
                     threadId,
                     { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
-                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal } }
+                    { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal, ...(quote ? { replyTo: quote } : {}) } }
                 );
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
                 setImmediate(() => fireBackgroundReplyNotification(threadId, saved.id));

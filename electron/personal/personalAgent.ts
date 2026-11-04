@@ -22,6 +22,8 @@
 
 import { conversationFileNote } from '../conversationFile';
 import { DONE_MEANS, stopBrief, type HerdrTaskStop } from '../herdr/watch';
+import type { ChatMessageReplyTo } from '../database-schema';
+import { routineReplyTo, type ReplyTargetOptions } from './replyTarget';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -89,6 +91,12 @@ export interface BackgroundRun {
     /** Milestones told to the user so far, and when the last one was. */
     told?: number;
     toldAt?: number;
+    /**
+     * The user message that asked for this run (dispatch: the message being
+     * answered; routine: the one that set it up). Snapshot taken when the run
+     * starts; every message about the run quotes it (replyTarget.ts).
+     */
+    replyTo?: ChatMessageReplyTo;
 }
 
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
@@ -117,6 +125,8 @@ interface PendingNotice {
     push?: { title: string; body: string };
     /** Called with the posted message id. */
     onPosted?: string; // 'run:<id>' | 'approval:<id>'
+    /** The user message this notice answers (results of work they asked for). */
+    replyTo?: ChatMessageReplyTo;
 }
 
 interface State {
@@ -171,7 +181,7 @@ export interface PersonalHost {
     defaultModel(): string | null;
     isGenerating(threadId: string): boolean;
     /** Append an assistant notice; null when the thread is mid-turn (try later). */
-    postNotice(threadId: string, text: string, meta: PersonalNoticeMeta): string | null;
+    postNotice(threadId: string, text: string, meta: PersonalNoticeMeta, replyTo?: ChatMessageReplyTo): string | null;
     updateNoticeMeta(messageId: string, meta: PersonalNoticeMeta): void;
     createThread(title: string, model: string, metadata: Record<string, unknown>): string;
     /** Start a turn (or fold into the running one). */
@@ -184,6 +194,10 @@ export interface PersonalHost {
     broadcast(type: string, data: unknown): void;
     /** The user's latest words in a thread (to answer in their language). */
     recentUserText?(threadId: string): string | null;
+    /** The user message a message in `threadId` answers (replyTarget.ts), or null. */
+    replyTarget?(threadId: string, opts: ReplyTargetOptions): ChatMessageReplyTo | null;
+    /** Mark an existing message as a reply (metadata.replyTo). */
+    setReplyTo?(messageId: string, replyTo: ChatMessageReplyTo): void;
 }
 
 /** What the agent needs of the cron service to keep its check-in routine. */
@@ -452,7 +466,8 @@ export class PersonalAgent {
             text,
             { type: 'approval', approvalId: approval.id, runId: run?.id, threadId, category, status: 'pending', title },
             { title: 'Needs your OK', body: `${title} wants to ${CATEGORY_LABELS[category]}` },
-            `approval:${approval.id}`
+            `approval:${approval.id}`,
+            run?.replyTo
         );
         this.changed();
         return approval;
@@ -540,16 +555,12 @@ export class PersonalAgent {
         this.newRun({ kind: 'routine', title: job.name, source: 'cron', jobId: job.id, cronRunId, threadId });
     }
 
-    onRoutineEnd(
-        job: { id: string; name: string; payload?: { threadId?: string } },
-        cronRunId: string,
-        result: string | null,
-        error: string | null,
-        threadId?: string
-    ): void {
+    onRoutineEnd(job: RoutineJob, cronRunId: string, result: string | null, error: string | null, threadId?: string): void {
         let run = this.state.runs.find(r => r.cronRunId === cronRunId);
         if (!run) run = this.newRun({ kind: 'routine', title: job.name, source: 'cron', jobId: job.id, cronRunId, threadId });
         if (threadId) run.threadId = threadId;
+        // A routine the user asked for answers that ask; a check-in is Alma texting first.
+        if (!run.replyTo) run.replyTo = routineReplyTo(job.payload, this.settings().threadId);
         if (error?.startsWith('[Skipped]')) {
             this.finishRun(run, 'skipped', error.replace(/^\[Skipped\]\s*/, ''), undefined, false);
             return;
@@ -639,13 +650,8 @@ export class PersonalAgent {
         return {
             beforeRun: (job: { id: string; name: string }) => this.beforeRoutine(job),
             onRunStart: (job: { id: string; name: string }, runId: string, threadId: string) => this.onRoutineStart(job, runId, threadId),
-            onRunEnd: (
-                job: { id: string; name: string; payload?: { threadId?: string } },
-                runId: string,
-                result: string | null,
-                error: string | null,
-                threadId?: string
-            ) => this.onRoutineEnd(job, runId, result, error, threadId),
+            onRunEnd: (job: RoutineJob, runId: string, result: string | null, error: string | null, threadId?: string) =>
+                this.onRoutineEnd(job, runId, result, error, threadId),
         };
     }
 
@@ -657,7 +663,13 @@ export class PersonalAgent {
      * background run, whose progress and conclusion come back here.
      * Null when this is not the main conversation or no run can start.
      */
-    async dispatchWhileBusy(threadId: string, text: string, context: string, contextFile?: string | null): Promise<BackgroundRun | null> {
+    async dispatchWhileBusy(
+        threadId: string,
+        text: string,
+        context: string,
+        contextFile?: string | null,
+        userMessageId?: string
+    ): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
         const ask = text.trim();
         if (!main || threadId !== main || !ask) return null;
@@ -674,7 +686,13 @@ export class PersonalAgent {
                   : []),
         ].join('\n');
         try {
-            return await this.dispatch({ title: clip(conclusionOf(ask, 60) || ask, 60), task, sourceThreadId: threadId, busy: true });
+            return await this.dispatch({
+                title: clip(conclusionOf(ask, 60) || ask, 60),
+                task,
+                sourceThreadId: threadId,
+                busy: true,
+                replyTo: this.replyTarget(threadId, { to: userMessageId, always: true }),
+            });
         } catch (err) {
             console.warn('[Personal] busy dispatch failed:', err instanceof Error ? err.message : err);
             return null;
@@ -713,6 +731,10 @@ export class PersonalAgent {
         busy?: boolean;
         /** The task says all it needs; no dispatch note after it. */
         followUp?: boolean;
+        /** The message of the main conversation's turn that dispatched it (ALMA_MESSAGE_ID). */
+        sourceMessageId?: string;
+        /** The user message it answers, when the caller already knows (a message sent mid-turn). */
+        replyTo?: ChatMessageReplyTo | null;
     }): Promise<BackgroundRun> {
         const host = this.need();
         const task = (input.task ?? '').trim();
@@ -724,7 +746,16 @@ export class PersonalAgent {
         const title = clip((input.title ?? '').trim() || conclusionOf(task, 60) || 'Work', 80);
         const model = input.model || (s.threadId ? host.threadModel(s.threadId) : null) || host.defaultModel();
         if (!model) throw new PersonalError(400, 'No model configured');
-        const run = this.newRun({ kind: 'dispatch', title, source: 'dispatch' });
+        // What the user asked for, so its result quotes it. A herdr follow-up
+        // answers no message of theirs; a dispatch from another thread has
+        // nothing in the main conversation to point at.
+        const main = this.mainThreadId();
+        const replyTo =
+            input.replyTo ??
+            (!input.followUp && main && (input.sourceThreadId ?? main) === main
+                ? this.replyTarget(main, { before: input.sourceMessageId, always: true })
+                : null);
+        const run = this.newRun({ kind: 'dispatch', title, source: 'dispatch', ...(replyTo ? { replyTo } : {}) });
         const threadId = host.createThread(title, model, {
             personalRun: { runId: run.id, kind: 'dispatch', parentThreadId: input.sourceThreadId ?? s.threadId ?? null },
         });
@@ -771,7 +802,7 @@ export class PersonalAgent {
         if ((run.told ?? 0) >= MILESTONES_PER_RUN || Date.now() - (run.toldAt ?? 0) < MILESTONE_GAP_MS) return;
         run.told = (run.told ?? 0) + 1;
         run.toldAt = Date.now();
-        this.notify(line, { type: 'message', status: 'progress', runId: run.id, kind: run.kind });
+        this.notify(line, { type: 'message', status: 'progress', runId: run.id, kind: run.kind }, undefined, undefined, run.replyTo);
     }
 
     /**
@@ -954,6 +985,7 @@ export class PersonalAgent {
         if (!this.host || !data?.threadId) return;
         if (type === 'generation_completed') {
             this.onCompleted(data);
+            this.tagReply(data);
             this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
         } else if (type === 'generation_error') this.onError(data);
     }
@@ -1026,6 +1058,35 @@ export class PersonalAgent {
         return true;
     }
 
+    /**
+     * A reply in the main conversation to something the user said quotes it
+     * when it does not sit right under it (a side reply, a steer, a notice
+     * landed in between; the follow-up that keeps a promise). Only turns the
+     * user started: a routine or a run's turn answers nobody.
+     */
+    private tagReply(data: ThreadEventData): void {
+        const host = this.host;
+        const main = this.mainThreadId();
+        if (!host?.setReplyTo || !main || data.threadId !== main || !data.assistantMessageId) return;
+        if (data.source && !REPLYING_SOURCES.has(data.source)) return;
+        const replyTo = this.replyTarget(main, { before: data.assistantMessageId, always: false });
+        if (!replyTo) return;
+        try {
+            host.setReplyTo(data.assistantMessageId, replyTo);
+        } catch (err) {
+            console.warn('[Personal] reply tag failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    /** The user message a message in `threadId` answers; null when there is none (never throws). */
+    replyTarget(threadId: string, opts: ReplyTargetOptions): ChatMessageReplyTo | null {
+        try {
+            return this.host?.replyTarget?.(threadId, opts) ?? null;
+        } catch {
+            return null;
+        }
+    }
+
     private onError(data: ThreadEventData): void {
         const run = this.runForThread(data.threadId);
         if (!run || run.status !== 'running' || (run.kind === 'routine' && !run.resumed)) return;
@@ -1078,7 +1139,8 @@ export class PersonalAgent {
             said,
             { type: 'message', runId: run.id, kind: run.kind, status, title: run.title },
             { title: 'Alma', body: clip(said, 140) },
-            `run:${run.id}`
+            `run:${run.id}`,
+            run.replyTo
         );
     }
 
@@ -1108,9 +1170,12 @@ export class PersonalAgent {
     }
 
     /** Post into the main conversation now, or as soon as its current turn ends. */
-    private notify(text: string, meta: PersonalNoticeMeta, push?: { title: string; body: string }, onPosted?: string): void {
-        if (!this.mainThreadId()) return;
-        this.state.queue.push({ text, meta, push, onPosted });
+    private notify(text: string, meta: PersonalNoticeMeta, push?: { title: string; body: string }, onPosted?: string, replyTo?: ChatMessageReplyTo): void {
+        const main = this.mainThreadId();
+        if (!main) return;
+        // A quote of another conversation's message would point at nothing here.
+        const quote = replyTo && replyTo.threadId === main ? replyTo : undefined;
+        this.state.queue.push({ text, meta, push, onPosted, ...(quote ? { replyTo: quote } : {}) });
         this.save();
         this.flush();
     }
@@ -1121,7 +1186,7 @@ export class PersonalAgent {
         if (!host || !main) return;
         while (this.state.queue.length) {
             const n = this.state.queue[0];
-            const id = host.postNotice(main, n.text, n.meta);
+            const id = host.postNotice(main, n.text, n.meta, n.replyTo && n.replyTo.threadId === main ? n.replyTo : undefined);
             if (!id) break;
             this.state.queue.shift();
             if (n.onPosted?.startsWith('run:')) {
@@ -1221,6 +1286,16 @@ function capitalize(s: string): string {
     const known = SOURCE_NAMES[s.toLowerCase()];
     if (known) return known;
     return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+/** Turn sources that answer the user (no source: they typed it). */
+const REPLYING_SOURCES = new Set(['steering-followup', FOLLOWUP_SOURCE]);
+
+/** The cron job fields the agent reads. */
+export interface RoutineJob {
+    id: string;
+    name: string;
+    payload?: { threadId?: string; personalCheckIn?: boolean; replyTo?: ChatMessageReplyTo };
 }
 
 let current: PersonalAgent | null = null;
