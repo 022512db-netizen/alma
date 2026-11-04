@@ -81,7 +81,8 @@ const WRITTEN_TTL_MS = 30_000;
 export class CodexSessionFinder {
     /** When each Codex pane without a session was first seen. */
     private firstSeen = new Map<string, number>();
-    private metas = new Map<string, Rollout | null>();
+    /** Each rollout's first line, or for one not yet readable, the size it had then. */
+    private metas = new Map<string, Rollout | number>();
     private reported = new Set<string>();
     private procs: { at: number; list: CodexProcess[] } | null = null;
     private writtenCache: { at: number; since: number; list: Rollout[] } | null = null;
@@ -301,8 +302,21 @@ export class CodexSessionFinder {
     }
 
     private meta(file: string): Rollout | null {
-        if (!this.metas.has(file)) this.metas.set(file, readMeta(file));
-        return this.metas.get(file) ?? null;
+        const known = this.metas.get(file);
+        if (known !== undefined && typeof known !== 'number') return known;
+        // Codex writes the ~20KB first line in pieces: one read mid-write must
+        // not hide the thread for good, so an unreadable rollout is read again
+        // once it grows.
+        let size: number;
+        try {
+            size = fs.statSync(file).size;
+        } catch {
+            return null;
+        }
+        if (known === size) return null;
+        const meta = readMeta(file);
+        this.metas.set(file, meta ?? size);
+        return meta;
     }
 }
 

@@ -131,8 +131,8 @@ export interface ClaudeSessionFinderDeps {
     configDirs(): Promise<string[]>;
     /** The pids of the processes in a pane's foreground (herdr's `pane.process_info`). */
     paneProcesses(paneId: string): Promise<number[]>;
-    /** Whether Claude has written a transcript for the session. */
-    transcriptExists(sessionId: string, cwd: string | undefined, configDirs: string[]): boolean;
+    /** When Claude last wrote the session's transcript (ms), or null when it has written none. */
+    transcriptWritten(sessionId: string, cwd: string | undefined, configDirs: string[]): number | null;
     alive?: (pid: number) => boolean;
     now?: () => number;
 }
@@ -144,8 +144,15 @@ const RECHECK_MS = 15_000;
  * Names, and keeps named, the sessions of the herdr command line's Claude
  * panes that herdr's hook didn't: unnamed panes, panes Alma named (a /clear
  * moves Claude to another session, and only the hook would say), and panes
- * whose named session has no transcript while the pane's Claude is in another
- * one that has.
+ * whose named session no running Claude is in while the pane's Claude writes
+ * another one.
+ *
+ * That last kind kept the chat on an old turn while the terminal went on
+ * (Discord: jplay0647): a session Alma named before it restarted (an update)
+ * looked like the hook's after it, and a session with a transcript was taken
+ * for the hook's word for good, so the pane never followed its Claude on
+ * through a /clear or /resume. A session no Claude is in has been left; the
+ * pane's Claude moves the pane on when its own session was written since.
  */
 export class ClaudeSessionFinder {
     /** The session Alma last said each pane is in. */
@@ -155,13 +162,18 @@ export class ClaudeSessionFinder {
     constructor(private readonly deps: ClaudeSessionFinderDeps) {}
 
     /** Whether a pane is worth a look now. */
-    private candidate(p: UnnamedPane, dirs: string[] | null, now: number): boolean {
+    private candidate(p: UnnamedPane, dirs: string[], live: LiveClaude[], now: number): boolean {
         const value = p.agent_session?.value;
         if (!value || this.named.get(p.pane_id) === value) return true;
         const at = this.checkedAt.get(p.pane_id) ?? 0;
         if (now - at < RECHECK_MS) return false;
         this.checkedAt.set(p.pane_id, now);
-        return !!dirs && !this.deps.transcriptExists(value, p.foreground_cwd || p.cwd || undefined, dirs);
+        // A session some Claude is in, with its transcript, is herdr's word.
+        return !live.some(s => s.id === value) || this.written(value, p, dirs) === null;
+    }
+
+    private written(sessionId: string, p: UnnamedPane, dirs: string[]): number | null {
+        return this.deps.transcriptWritten(sessionId, p.foreground_cwd || p.cwd || undefined, dirs);
     }
 
     async find(allPanes: UnnamedPane[]): Promise<{ paneId: string; sessionId: string }[]> {
@@ -172,10 +184,10 @@ export class ClaudeSessionFinder {
         for (const id of [...this.checkedAt.keys()]) if (!ids.has(id)) this.checkedAt.delete(id);
         if (panes.length === 0) return [];
         const dirs = await this.deps.configDirs();
-        const candidates = panes.filter(p => this.candidate(p, dirs, now));
-        if (candidates.length === 0) return [];
         const live = liveClaudeSessions(dirs, this.deps.alive);
         if (live.length === 0) return [];
+        const candidates = panes.filter(p => this.candidate(p, dirs, live, now));
+        if (candidates.length === 0) return [];
 
         const out: { paneId: string; sessionId: string }[] = [];
         const give = (paneId: string, sessionId: string) => {
@@ -193,7 +205,16 @@ export class ClaudeSessionFinder {
         );
         for (const p of candidates) {
             const id = byPid.get(p.pane_id);
-            if (id && id !== p.agent_session?.value) give(p.pane_id, id);
+            const value = p.agent_session?.value;
+            if (!id || id === value) continue;
+            if (value && this.named.get(p.pane_id) !== value) {
+                // Not Alma's own naming: moved on only to a session written
+                // since, never back to one the pane's Claude left.
+                const was = this.written(value, p, dirs);
+                const is = this.written(id, p, dirs);
+                if (was !== null && (is === null || is < was)) continue;
+            }
+            give(p.pane_id, id);
         }
         // By folder: a guess, so only for panes with no session at all, and
         // only where the session can't be anyone else's.

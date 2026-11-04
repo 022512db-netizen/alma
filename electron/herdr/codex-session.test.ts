@@ -82,6 +82,25 @@ describe('CodexSessionFinder', () => {
         expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'new' }]);
     });
 
+    it('reads a rollout again once Codex finishes writing its first line', () => {
+        const dir = home();
+        let t = NOW;
+        const finder = new CodexSessionFinder(
+            dir,
+            () => t,
+            () => []
+        );
+        const file = rollout(dir, 'new', '/p', NOW - 1_000);
+        const whole = fs.readFileSync(file, 'utf8');
+        fs.writeFileSync(file, whole.slice(0, 40));
+        fs.utimesSync(file, new Date(NOW - 1_000), new Date(NOW - 1_000));
+        expect(finder.find([codex('w1:a', '/p')])).toEqual([]);
+        t += 5_000;
+        fs.writeFileSync(file, whole);
+        fs.utimesSync(file, new Date(NOW + 1_000), new Date(NOW + 1_000));
+        expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'new' }]);
+    });
+
     it('tells panes in one folder apart by their Codex process', () => {
         const dir = home();
         rollout(dir, 'a-thread', '/p', NOW - 600_000 + 3_000);

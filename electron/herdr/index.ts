@@ -247,7 +247,14 @@ class HerdrService {
             };
             return (r?.process_info?.foreground_processes ?? []).map(p => Number(p.pid)).filter(pid => Number.isInteger(pid) && pid > 0);
         },
-        transcriptExists: (id, cwd, dirs) => findClaudeTranscript(id, cwd, os.homedir(), dirs) !== null,
+        transcriptWritten: (id, cwd, dirs) => {
+            const file = findClaudeTranscript(id, cwd, os.homedir(), dirs);
+            try {
+                return file ? fs.statSync(file).mtimeMs : null;
+            } catch {
+                return null;
+            }
+        },
     });
     /** The panes of the last snapshot, for the Claude finder's next look. */
     private claudePanes: PaneSession[] = [];

@@ -107,11 +107,12 @@ describe('the chat finds the Claude in a pane (Discord: sunset3279)', () => {
         fs.rmSync(config, { recursive: true, force: true });
     });
 
-    function finder(config: string, processes: Record<string, number[]>, transcripts: Set<string>, clock = { t: 0 }) {
+    /** `transcripts`: the sessions with a transcript, or each one's last write. */
+    function finder(config: string, processes: Record<string, number[]>, transcripts: Set<string> | Map<string, number>, clock = { t: 0 }) {
         return new ClaudeSessionFinder({
             configDirs: async () => [config],
             paneProcesses: async paneId => processes[paneId] ?? [],
-            transcriptExists: id => transcripts.has(id),
+            transcriptWritten: id => (transcripts instanceof Map ? (transcripts.get(id) ?? null) : transcripts.has(id) ? 1 : null),
             alive: () => true,
             now: () => clock.t,
         });
@@ -141,6 +142,50 @@ describe('the chat finds the Claude in a pane (Discord: sunset3279)', () => {
         // /clear: Claude Code rewrites its pid file with the new session.
         fs.writeFileSync(path.join(config, 'sessions', '301.json'), JSON.stringify({ sessionId: 'sess-after', cwd: A }));
         expect(await f.find([pane])).toEqual([{ paneId: 'w1:p1', sessionId: 'sess-after' }]);
+        fs.rmSync(config, { recursive: true, force: true });
+    });
+
+    it("follows the pane's Claude off a session it left, though Alma restarted since naming it (Discord: jplay0647)", async () => {
+        // Alma named the pane before it restarted; the new Alma can't tell
+        // that naming from the hook's. The Claude has since moved on.
+        const config = configWith({ 501: ['sess-after', A] });
+        const clock = { t: 100_000 };
+        const f = finder(
+            config,
+            { 'w1:p1': [501] },
+            new Map([
+                ['sess-before', 50_000],
+                ['sess-after', 90_000],
+            ]),
+            clock
+        );
+        const pane = { pane_id: 'w1:p1', agent: 'claude', cwd: A, agent_session: { value: 'sess-before' } };
+        expect(await f.find([pane])).toEqual([{ paneId: 'w1:p1', sessionId: 'sess-after' }]);
+        fs.rmSync(config, { recursive: true, force: true });
+    });
+
+    it('leaves a hooked session some Claude is in, and never moves a pane back to a session written before its own', async () => {
+        const config = configWith({ 601: ['sess-old', A], 602: ['sess-other', B] });
+        const clock = { t: 100_000 };
+        const written = new Map([
+            ['sess-old', 10_000],
+            ['sess-new', 90_000],
+            ['sess-other', 95_000],
+        ]);
+        const asked: string[] = [];
+        const f = new ClaudeSessionFinder({
+            configDirs: async () => [config],
+            paneProcesses: async paneId => (asked.push(paneId), paneId === 'w1:p1' ? [601] : [602]),
+            transcriptWritten: id => written.get(id) ?? null,
+            alive: () => true,
+            now: () => clock.t,
+        });
+        // The pid file still says the session before a /clear the hook just reported.
+        const moved = { pane_id: 'w1:p1', agent: 'claude', cwd: A, agent_session: { value: 'sess-new' } };
+        // A pane whose session a running Claude is in isn't asked about at all.
+        const settled = { pane_id: 'w1:p2', agent: 'claude', cwd: B, agent_session: { value: 'sess-other' } };
+        expect(await f.find([moved, settled])).toEqual([]);
+        expect(asked).toEqual(['w1:p1']);
         fs.rmSync(config, { recursive: true, force: true });
     });
 
