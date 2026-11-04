@@ -297,45 +297,47 @@ private struct PersonalTabSwitch: View {
     }
 }
 
-/// The controls float over the conversation with no bar under them. Rows
-/// that scroll up under the status bar, Alma and the switch blur out into
-/// the page, the blur fading off below the switch, so text never runs into
-/// the controls and there is still no hard edge. The inset keeps the first
-/// row from starting beneath them.
+/// The controls float over the conversation with no bar under them, the
+/// way Muse's do. Only a thin strip at the very top, about the status bar's
+/// height, blurs what scrolls under it, fading out within a few points;
+/// below that, rows pass under Alma and the switch in plain sight. The
+/// inset keeps the first row from starting beneath them.
 private struct PersonalHeaderBar<H: View>: ViewModifier {
     let header: H
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            header.background(alignment: .top) {
-                PersonalTopFade()
-                    .padding(.bottom, -PersonalTopFade.tail)
+        GeometryReader { g in
+            content
+                // Under the header, so Alma and the buttons stay sharp.
+                .overlay(alignment: .top) {
+                    VStack(spacing: 0) {
+                        PersonalTopFade().frame(height: max(g.safeAreaInsets.top, 20) + PersonalTopFade.tail)
+                        Spacer(minLength: 0)
+                    }
                     .ignoresSafeArea(edges: .top)
-            }
+                }
+                .safeAreaInset(edge: .top, spacing: 0) { header }
         }
     }
 }
 
-/// Frosted page colour, solid at the top of the screen and fading to clear
-/// a little below the header.
+/// A blur strip: full at the top edge, gone a few points below the status bar.
 private struct PersonalTopFade: View {
-    static let tail: CGFloat = 28
+    static let tail: CGFloat = 22
     @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
-        ZStack {
+        SwiftUI.Group {
             if solid {
                 Theme.Personal.page
             } else {
                 Rectangle().fill(.ultraThinMaterial)
-                Theme.Personal.page.opacity(0.55)
             }
         }
         .mask {
             LinearGradient(stops: [
                 .init(color: .black, location: 0),
-                .init(color: .black, location: 0.5),
-                .init(color: .black.opacity(0.75), location: 0.72),
+                .init(color: .black, location: 0.45),
                 .init(color: .clear, location: 1),
             ], startPoint: .top, endPoint: .bottom)
         }
