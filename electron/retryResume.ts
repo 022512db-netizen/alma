@@ -40,8 +40,79 @@ export function messagesToFoldInOnRetry(known: ReadonlySet<string>, effective: U
         if (known.has(message.id)) return false;
         // An assistant row with no parts is not context, and an empty content
         // block is exactly what strict providers reject.
-        return Array.isArray(message.parts) && message.parts.length > 0;
+        return hasParts(message);
     });
+}
+
+function hasParts(message: UIMessage): boolean {
+    return Array.isArray(message.parts) && message.parts.length > 0;
+}
+
+function partOffsetOf(message: UIMessage | undefined): number {
+    const raw = (message?.metadata as { compactedPartsBefore?: unknown } | undefined)?.compactedPartsBefore;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+function isCompactionSummaryMessage(message: UIMessage): boolean {
+    return (message.metadata as { isCompactionSummary?: unknown } | undefined)?.isCompactionSummary === true;
+}
+
+/**
+ * The prompt a retry starts from, given what the failed attempt persisted.
+ *
+ * The failed attempt may have COMPACTED the thread: pre-send auto-compaction
+ * (or a mid-turn one that persisted) marked rows `isCompacted`, moved a part
+ * boundary and appended an indicator carrying the summary. That rewrite lived
+ * only in the attempt's own locals, while the retry restarted from the array
+ * read before the turn began -- the full, uncompacted history. So every retry
+ * re-ran the same compaction over the same rows (three "11 messages
+ * summarized" dividers in a row, one per empty-stream retry, and the turn
+ * never continued), and a retry that skipped re-compaction sent the whole
+ * history again, with the new summary folded in at the end on top of it.
+ *
+ * When the database says the history was compacted since `current` was built,
+ * rebase on the fresh effective view: the database decides which rows are
+ * live and where the summary sits. The only thing `current` carries that the
+ * database does not is edits to USER messages (stripped channel context, the
+ * screen snippet / ephemeral context on the latest ask), so a user message
+ * still live in the fresh view keeps its in-memory version. Without a
+ * compaction this is the additive fold-in it always was.
+ */
+export function retryPromptAfterFailedAttempt(
+    current: UIMessage[],
+    freshRows: ReadonlyArray<{ message: UIMessage; metadata?: { isCompacted?: unknown } | null }>,
+    fresh: UIMessage[]
+): { messages: UIMessage[]; added: number; rebased: boolean } {
+    const currentById = new Map(current.map(message => [message.id, message]));
+    const compactedIds = new Set(freshRows.filter(row => row.metadata?.isCompacted).map(row => row.message.id));
+
+    const compactedSinceRead =
+        // A row the current prompt still carries that is now folded into a summary.
+        current.some(message => compactedIds.has(message.id)) ||
+        // A summary the current prompt has never carried (a new indicator).
+        fresh.some(message => isCompactionSummaryMessage(message) && !currentById.has(message.id)) ||
+        // A part boundary that moved inside a row both views carry.
+        fresh.some(message => currentById.has(message.id) && partOffsetOf(message) !== partOffsetOf(currentById.get(message.id)));
+
+    if (!compactedSinceRead) {
+        const added = messagesToFoldInOnRetry(new Set(currentById.keys()), fresh);
+        return { messages: added.length > 0 ? [...current, ...added] : current, added: added.length, rebased: false };
+    }
+
+    let added = 0;
+    const messages = fresh.filter(hasParts).map(message => {
+        const mine = currentById.get(message.id);
+        if (!mine) {
+            added++;
+            return message;
+        }
+        // Whole user rows keep their in-memory version (edits that never
+        // reached the database). A row whose boundary moved is the database's.
+        if (message.role === 'user' && mine.role === 'user' && !isCompactionSummaryMessage(message) && partOffsetOf(message) === partOffsetOf(mine))
+            return mine;
+        return message;
+    });
+    return { messages, added, rebased: true };
 }
 
 /**

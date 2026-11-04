@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
-import { messagesToFoldInOnRetry, regenerateRetryTarget, sliceBeforeRetriedMessage } from './retryResume';
+import { messagesToFoldInOnRetry, regenerateRetryTarget, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
 
 const msg = (id: string, role: UIMessage['role'], parts: UIMessage['parts'] = [{ type: 'text', text: id }]): UIMessage => ({ id, role, parts }) as UIMessage;
 
@@ -70,5 +70,74 @@ describe('regenerateRetryTarget', () => {
         expect(regenerateRetryTarget({ generating: true, inflightMessageStorageId: 't--a1' })).toBeNull();
         expect(regenerateRetryTarget({ regenerate: true, retryOfMessageId: 't--a0', generating: true, inflightMessageStorageId: 't--a1' })).toBeNull();
         expect(regenerateRetryTarget({ regenerate: true, replaceMessageId: 't--u0', generating: true, inflightMessageStorageId: 't--a1' })).toBeNull();
+    });
+});
+
+describe('retryPromptAfterFailedAttempt', () => {
+    const summary = (id: string) => ({ ...msg(id, 'user'), metadata: { isCompactionSummary: true } }) as UIMessage;
+    const rowOf = (message: UIMessage, metadata: Record<string, unknown> | null = null) => ({ message, metadata });
+
+    it('folds in additively when nothing was compacted (the old behaviour)', () => {
+        const current = [msg('u1', 'user'), msg('a1', 'assistant'), msg('u2', 'user')];
+        const partial = msg('a2', 'assistant');
+        const fresh = [...current, partial];
+        const out = retryPromptAfterFailedAttempt(
+            current,
+            fresh.map(m => rowOf(m)),
+            fresh
+        );
+        expect(out.rebased).toBe(false);
+        expect(out.messages.map(m => m.id)).toEqual(['u1', 'a1', 'u2', 'a2']);
+        expect(out.messages[0]).toBe(current[0]);
+    });
+
+    it('rebases on the compaction the failed attempt persisted instead of appending the summary', () => {
+        const edited = msg('u2', 'user', [{ type: 'text', text: 'screen snippet + ask' }] as UIMessage['parts']);
+        const current = [msg('u1', 'user'), msg('a1', 'assistant'), edited];
+        const fresh = [summary('ind1'), msg('u2', 'user')];
+        const rows = [
+            rowOf(current[0], { isCompacted: true }),
+            rowOf(current[1], { isCompacted: true }),
+            rowOf(msg('u2', 'user')),
+            rowOf(msg('ind1', 'assistant'), { isCompactionIndicator: true }),
+        ];
+        const out = retryPromptAfterFailedAttempt(current, rows, fresh);
+        expect(out.rebased).toBe(true);
+        expect(out.messages.map(m => m.id)).toEqual(['ind1', 'u2']);
+        // The in-memory edit on the live user message survives the rebase.
+        expect(out.messages[1]).toBe(edited);
+    });
+
+    it("drops a token-limit recovery's synthetic summary for the persisted one", () => {
+        const current = [
+            summary('summary-1'),
+            { ...msg('summary-ack-1', 'assistant'), metadata: { isCompactionSummary: true } } as UIMessage,
+            msg('u2', 'user'),
+        ];
+        const fresh = [summary('ind1'), msg('u2', 'user')];
+        const out = retryPromptAfterFailedAttempt(
+            current,
+            fresh.map(m => rowOf(m)),
+            fresh
+        );
+        expect(out.rebased).toBe(true);
+        expect(out.messages.map(m => m.id)).toEqual(['ind1', 'u2']);
+    });
+
+    it('takes the database row when a part boundary moved', () => {
+        const whole = msg('a1', 'assistant', [
+            { type: 'text', text: 'one' },
+            { type: 'text', text: 'two' },
+        ] as UIMessage['parts']);
+        const sliced = { ...msg('a1', 'assistant', [{ type: 'text', text: 'two' }] as UIMessage['parts']), metadata: { compactedPartsBefore: 1 } } as UIMessage;
+        const current = [msg('u1', 'user'), whole];
+        const fresh = [msg('u1', 'user'), sliced];
+        const out = retryPromptAfterFailedAttempt(
+            current,
+            fresh.map(m => rowOf(m)),
+            fresh
+        );
+        expect(out.rebased).toBe(true);
+        expect(out.messages[1]).toBe(sliced);
     });
 });

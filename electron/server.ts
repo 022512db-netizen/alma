@@ -260,9 +260,9 @@ import {
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection } from './contextLimits';
 import { resolveNativeContextManagement } from './native-context-management';
-import { buildEffectiveMessages } from './compaction-view';
+import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
-import { messagesToFoldInOnRetry, regenerateRetryTarget, sliceBeforeRetriedMessage } from './retryResume';
+import { regenerateRetryTarget, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
 import { OVERFLOW_DIR, spillOverflow } from './tools/overflowStore';
 import {
     applyDecision,
@@ -13389,29 +13389,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             return;
         }
 
-        // Mark compacted messages (don't delete them, just mark for LLM to skip)
-        const compactedIdSet = new Set(compactionResult.compactedMessageIds);
-        const compactedDbIds: string[] = [];
-
-        for (const dbMsg of dbMessages) {
-            const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
-            if (compactedIdSet.has(uiMsgId)) {
-                compactedDbIds.push(dbMsg.id);
-                // Mark message as compacted (will be skipped when sending to LLM)
-                databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
-            }
-        }
-
+        // Mark compacted messages (don't delete them, just mark for LLM to skip).
         // A partially compacted row keeps its tail live; only the part boundary
         // moves (buildEffectiveMessages slices from it).
-        const partialIds = new Set(compactionResult.partialCompactions?.map(p => p.messageId) ?? []);
-        for (const dbMsg of dbMessages) {
-            const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
-            if (!partialIds.has(uiMsgId)) continue;
-            const partial = compactionResult.partialCompactions!.find(p => p.messageId === uiMsgId)!;
-            compactedDbIds.push(dbMsg.id);
-            databaseService.updateMessageMetadata(dbMsg.id, { compactedPartsBefore: partial.keepFromPart });
-        }
+        const marks = planCompactionMarks(threadId, compactionResult, dbMessages);
+        for (const dbId of marks.compacted) databaseService.updateMessageMetadata(dbId, { isCompacted: true });
+        for (const { dbId, keepFromPart } of marks.partial) databaseService.updateMessageMetadata(dbId, { compactedPartsBefore: keepFromPart });
+        const compactedDbIds = marks.compactedDbIds;
 
         // Broadcast metadata updates so frontend knows these messages are compacted
         for (const dbId of compactedDbIds) {
@@ -18719,12 +18703,21 @@ ${memoryList}`;
         // into `messages` rather than rebuilding the array: it carries edits that exist
         // nowhere in the database (stripped channel context, the screen snippet
         // prepended to the last user message), and a rebuild would silently drop them.
-        const foldInMessagesPersistedSinceLastRead = (): number => {
-            const fresh = sliceBeforeRetriedMessage(databaseService.getThreadWithMessages(threadId)?.messages ?? [], opts?.retryOfMessageId);
-            const added = messagesToFoldInOnRetry(new Set(messages.map(m => m.id)), buildEffectiveMessages(fresh));
-            if (added.length === 0) return 0;
-            messages = [...messages, ...added];
-            return added.length;
+        //
+        // The failed attempt may also have COMPACTED the thread (pre-send auto-
+        // compaction persists its marks + indicator, but only rewrote the attempt's
+        // local copy). Retrying from the pre-compaction `messages` re-ran the same
+        // compaction over the same rows on every retry -- three "11 messages
+        // summarized" dividers and a turn that never continued -- or resent the
+        // whole history with the new summary appended after it. When the database
+        // shows a compaction since the last read, rebase on the fresh view instead
+        // (retryPromptAfterFailedAttempt keeps the in-memory user-message edits).
+        const refreshMessagesForRetry = (opts2: { onlyIfCompacted: boolean }): { added: number; rebased: boolean } => {
+            const freshRows = sliceBeforeRetriedMessage(databaseService.getThreadWithMessages(threadId)?.messages ?? [], opts?.retryOfMessageId);
+            const result = retryPromptAfterFailedAttempt(messages, freshRows, buildEffectiveMessages(freshRows));
+            if (opts2.onlyIfCompacted && !result.rebased) return { added: 0, rebased: false };
+            messages = result.messages;
+            return { added: result.added, rebased: result.rebased };
         };
 
         // Strip legacy embedded context from older messages (for threads created before ephemeral context fix).
@@ -24658,6 +24651,12 @@ Never:
                         }
                         // Small delay before retry
                         await new Promise(resolve => setTimeout(resolve, 500));
+                        // The empty attempt's bubble is discarded, but a compaction it
+                        // ran before sending is persisted: retry on the compacted view,
+                        // or this attempt re-compacts the same rows (another divider).
+                        if (refreshMessagesForRetry({ onlyIfCompacted: true }).rebased) {
+                            console.log(`[RETRY] Rebased the retry prompt on the compaction the empty attempt persisted`);
+                        }
                         continue;
                     }
 
@@ -24719,9 +24718,12 @@ Never:
                             return;
                         }
                         // Resume from the partial turn instead of replaying the prompt.
-                        const resumedCount = foldInMessagesPersistedSinceLastRead();
-                        if (resumedCount > 0) {
-                            console.log(`[RETRY] Resuming from ${resumedCount} message(s) persisted by the interrupted attempt`);
+                        const resumed = refreshMessagesForRetry({ onlyIfCompacted: false });
+                        if (resumed.rebased) {
+                            console.log(`[RETRY] Rebased the retry prompt on the compaction the interrupted attempt persisted`);
+                        }
+                        if (resumed.added > 0) {
+                            console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
                         }
                         continue;
                     }

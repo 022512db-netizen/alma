@@ -55,16 +55,47 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
     // recognised it as a leading summary to merge). Remember where the first
     // row this summary replaced would have been and splice it in there.
     let summarySlot: number | null = null;
+    // Rows the open slot's summary stands in for, and the last summary emitted
+    // with the rows it covered. A retry that restarted from the pre-compaction
+    // prompt used to re-run the SAME compaction and append a second (and third)
+    // indicator covering exactly the rows the first one already covered. Those
+    // threads exist on disk: the duplicate summary has no slot, so it landed
+    // AFTER the live tail -- the same history twice, the copy after the user's
+    // last ask. A slot-less indicator whose rows are all covered by the previous
+    // summary is a re-run of it, not new context: it replaces it in place.
+    let openCovered = new Set<string>();
+    let lastSummary: { message: UIMessage; covered: Set<string> } | null = null;
 
     for (const row of rows) {
         if (row.metadata?.isCompacted) {
             summarySlot ??= messages.length;
+            openCovered.add(row.id);
             continue;
         }
 
         if (row.metadata?.isCompactionIndicator) {
             const summaryMessage = summaryMessageOf(row);
-            if (summaryMessage) messages.splice(summarySlot ?? messages.length, 0, summaryMessage);
+            const covered = openCovered;
+            openCovered = new Set<string>();
+            const ids = row.metadata?.compactedMessageIds;
+            const isRerun =
+                summarySlot === null &&
+                lastSummary !== null &&
+                Array.isArray(ids) &&
+                ids.length > 0 &&
+                ids.every(id => typeof id === 'string' && lastSummary!.covered.has(id));
+            if (isRerun) {
+                const previousIndex = messages.indexOf(lastSummary!.message);
+                if (summaryMessage && previousIndex >= 0) {
+                    messages[previousIndex] = summaryMessage;
+                    lastSummary = { message: summaryMessage, covered: lastSummary!.covered };
+                }
+                continue;
+            }
+            if (summaryMessage) {
+                messages.splice(summarySlot ?? messages.length, 0, summaryMessage);
+                lastSummary = { message: summaryMessage, covered };
+            }
             summarySlot = null;
             continue;
         }
@@ -77,6 +108,7 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
         const parts = row.message.parts || [];
         // The boundary swallowed every part: the row is effectively dead.
         summarySlot ??= messages.length;
+        openCovered.add(row.id);
         if (compactedPartsBefore >= parts.length) continue;
         // So is an assistant row whose live tail holds nothing but a step-start,
         // reasoning or blank text: sent as is it is an assistant message with
@@ -90,6 +122,27 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
     }
 
     return messages;
+}
+
+/**
+ * Which stored rows a compaction marks, as database ids: rows folded whole
+ * into the summary get `isCompacted`, a row split inside its parts gets
+ * `compactedPartsBefore`. `compactedDbIds` (both kinds, in row order of each
+ * kind) is what the indicator records as `compactedMessageIds`.
+ */
+export function planCompactionMarks(
+    threadId: string,
+    result: { compactedMessageIds: string[]; partialCompactions?: Array<{ messageId: string; keepFromPart: number }> },
+    dbMessages: ReadonlyArray<{ id: string }>
+): { compacted: string[]; partial: Array<{ dbId: string; keepFromPart: number }>; compactedDbIds: string[] } {
+    const uiIdOf = (dbId: string) => dbId.replace(`${threadId}--`, '');
+    const compactedIdSet = new Set(result.compactedMessageIds);
+    const compacted = dbMessages.filter(row => compactedIdSet.has(uiIdOf(row.id))).map(row => row.id);
+    const partialByUiId = new Map((result.partialCompactions ?? []).map(p => [p.messageId, p.keepFromPart]));
+    const partial = dbMessages
+        .filter(row => partialByUiId.has(uiIdOf(row.id)))
+        .map(row => ({ dbId: row.id, keepFromPart: partialByUiId.get(uiIdOf(row.id))! }));
+    return { compacted, partial, compactedDbIds: [...compacted, ...partial.map(p => p.dbId)] };
 }
 
 /**

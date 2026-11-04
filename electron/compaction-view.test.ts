@@ -208,3 +208,48 @@ describe('buildEffectiveMessages — partially compacted rows (compactedPartsBef
         expect(out.map(m => m.id)).toEqual(['u1', 'ind1']);
     });
 });
+
+describe('buildEffectiveMessages — a compaction re-run over the same rows', () => {
+    const covering = (ids: string[], summary: string) => ({
+        isCompactionIndicator: true,
+        compactionSummary: summary,
+        compactedMessageIds: ids.map(id => `t--${id}`),
+    });
+
+    it('collapses repeated indicators over the same rows into the one leading summary (newest wins)', () => {
+        // A retry that restarted from the stale prompt compacted u1/a1 three times.
+        const out = buildEffectiveMessages([
+            row('u1', 'user', 'old', { isCompacted: true }),
+            row('a1', 'assistant', 'old answer', { isCompacted: true }),
+            row('u2', 'user', 'kept'),
+            row('a2', 'assistant', 'kept answer'),
+            row('u3', 'user', '把所有修改先递交了'),
+            row('ind1', 'assistant', '🗜️', covering(['u1', 'a1'], 'S1')),
+            row('ind2', 'assistant', '🗜️', covering(['u1', 'a1'], 'S2')),
+            row('ind3', 'assistant', '🗜️', covering(['u1', 'a1'], 'S3')),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['ind3', 'u2', 'a2', 'u3']);
+        expect(JSON.stringify(out[0])).toContain('S3');
+    });
+
+    it('keeps a later indicator that covers new rows (a real second compaction)', () => {
+        const out = buildEffectiveMessages([
+            row('u1', 'user', 'old', { isCompacted: true }),
+            row('ind1', 'assistant', '🗜️', covering(['u1'], 'S1')),
+            row('u2', 'user', 'more', { isCompacted: true }),
+            row('u3', 'user', 'live'),
+            row('ind2', 'assistant', '🗜️', covering(['u2'], 'S2')),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['ind1', 'ind2', 'u3']);
+    });
+
+    it('keeps a slot-less indicator whose rows the previous summary did not cover', () => {
+        const out = buildEffectiveMessages([
+            row('u1', 'user', 'old', { isCompacted: true }),
+            row('ind1', 'assistant', '🗜️', covering(['u1'], 'S1')),
+            row('u2', 'user', 'live'),
+            row('ind2', 'assistant', '🗜️', covering(['zz'], 'S2')),
+        ]);
+        expect(out.map(m => m.id)).toEqual(['ind1', 'u2', 'ind2']);
+    });
+});
