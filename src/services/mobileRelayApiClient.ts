@@ -33,6 +33,17 @@ class MobileRelayAPIClient {
     async removePairedPhone(id: string): Promise<{ revocable: boolean }> {
         return this.request<{ ok: true; revocable: boolean }>(`/api/mobile-relay/phones/${encodeURIComponent(id)}`, { method: 'DELETE' });
     }
+
+    /** Windows: add the firewall rule for LAN direct. Shows a UAC prompt; `blocked` is the state after. */
+    async allowLanThroughFirewall(): Promise<{ blocked: boolean }> {
+        if (!this.baseURL) await this.initialize();
+        if (!this.baseURL) throw new Error('API server not available');
+        // The user may sit on the UAC prompt for a while.
+        const response = await fetchWithTimeout(`${this.baseURL}/api/mobile-relay/lan-firewall/allow`, { method: 'POST' }, 5 * 60_000);
+        const body = (await response.json().catch(() => ({}))) as { blocked?: boolean; error?: string };
+        if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+        return { blocked: !!body.blocked };
+    }
 }
 
 export const mobileRelayApiClient = new MobileRelayAPIClient();

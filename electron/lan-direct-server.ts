@@ -80,6 +80,106 @@ export async function detectLinuxFirewall(): Promise<LinuxFirewall | null> {
     return firewalld ? 'firewalld' : null;
 }
 
+/** The Windows rule this app adds when the user asks to allow the phone in. */
+export const WINDOWS_RULE_NAME = 'Alma LAN direct';
+
+function psString(value: string): string {
+    return `'${value.replace(/'/g, "''")}'`;
+}
+
+/**
+ * PowerShell that prints `blocked` when Windows Defender Firewall drops an
+ * inbound TCP connect to `port` from the current network, `ok` otherwise.
+ * Home Wi-Fi is often a Public network, where the default is to block, and
+ * the first-run "allow access" prompt only covers Private networks (a
+ * dismissed prompt even adds Block rules for the app).
+ */
+export function windowsFirewallCheckScript(exe: string, port: number): string {
+    return `$ErrorActionPreference = 'SilentlyContinue'
+$exe = ${psString(exe)}
+$port = '${port}'
+$cats = @(Get-NetConnectionProfile | ForEach-Object { $c = "$($_.NetworkCategory)"; if ($c -eq 'DomainAuthenticated') { 'Domain' } else { $c } })
+$on = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { "$($_.Enabled)" -eq 'True' -and "$($_.DefaultInboundAction)" -ne 'Allow' } | ForEach-Object { "$($_.Name)" })
+$need = @($cats | Where-Object { $on -contains $_ } | Select-Object -Unique)
+if ($need.Count -eq 0) { 'ok'; exit 0 }
+$cand = @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore | Where-Object { $_.Program -ieq $exe } | Get-NetFirewallRule -PolicyStore ActiveStore)
+$cand += @(Get-NetFirewallPortFilter -PolicyStore ActiveStore | Where-Object { @($_.LocalPort) -contains $port } | Get-NetFirewallRule -PolicyStore ActiveStore)
+$rules = @()
+foreach ($r in $cand) {
+    if ("$($r.Enabled)" -ne 'True' -or "$($r.Direction)" -ne 'Inbound') { continue }
+    $pf = $r | Get-NetFirewallPortFilter
+    $af = $r | Get-NetFirewallApplicationFilter
+    if (@('TCP', 'Any') -notcontains "$($pf.Protocol)") { continue }
+    $lp = @($pf.LocalPort)
+    if ($lp -notcontains 'Any' -and $lp -notcontains $port) { continue }
+    if ("$($af.Program)" -ne 'Any' -and $af.Program -ine $exe) { continue }
+    $rules += $r
+}
+foreach ($p in $need) {
+    $hit = @($rules | Where-Object { $s = "$($_.Profile)"; $s -eq 'Any' -or $s -match $p })
+    $allow = @($hit | Where-Object { "$($_.Action)" -eq 'Allow' })
+    $block = @($hit | Where-Object { "$($_.Action)" -eq 'Block' })
+    if ($allow.Count -eq 0 -or $block.Count -gt 0) { 'blocked'; exit 0 }
+}
+'ok'
+`;
+}
+
+/**
+ * Elevated PowerShell that lets the LAN reach Alma's port: turns off the
+ * Block rules a dismissed first-run prompt left for the app and adds one
+ * Allow rule, limited to TCP `port` from the local subnet, on every profile.
+ */
+export function windowsFirewallAllowScript(exe: string, port: number): string {
+    return `$ErrorActionPreference = 'Stop'
+$exe = ${psString(exe)}
+Get-NetFirewallApplicationFilter | Where-Object { $_.Program -ieq $exe } | Get-NetFirewallRule | Where-Object { "$($_.Direction)" -eq 'Inbound' -and "$($_.Action)" -eq 'Block' } | Disable-NetFirewallRule
+Get-NetFirewallRule -DisplayName ${psString(WINDOWS_RULE_NAME)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName ${psString(WINDOWS_RULE_NAME)} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -Program $exe -Profile Any -RemoteAddress LocalSubnet | Out-Null
+`;
+}
+
+function encodePowerShell(script: string): string {
+    return Buffer.from(script, 'utf16le').toString('base64');
+}
+
+function runPowerShell(script: string, timeoutMs: number): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+    return new Promise(resolve =>
+        execFile(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePowerShell(script)],
+            { timeout: timeoutMs, windowsHide: true },
+            (error, stdout, stderr) => resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) })
+        )
+    );
+}
+
+export async function detectWindowsFirewall(exe: string, port: number): Promise<boolean> {
+    if (process.platform !== 'win32') return false;
+    const result = await runPowerShell(windowsFirewallCheckScript(exe, port), 30_000);
+    return result.stdout.trim().split(/\s+/).pop() === 'blocked';
+}
+
+/** Shows the UAC prompt; rejects when the user declines it or the rule fails. */
+export async function allowThroughWindowsFirewall(exe: string, port: number): Promise<void> {
+    if (process.platform !== 'win32') throw new Error('Windows only');
+    const inner = encodePowerShell(windowsFirewallAllowScript(exe, port));
+    // Declining UAC throws in Start-Process; its message is localized, so mark it ourselves.
+    const outer = `try { $p = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${inner}' } catch { 'ALMA_UAC_DECLINED'; exit 2 }
+exit $p.ExitCode
+`;
+    const result = await runPowerShell(outer, 5 * 60_000);
+    if (result.stdout.includes('ALMA_UAC_DECLINED')) throw new Error('cancelled');
+    if (!result.ok) throw new Error('Could not add the Windows Firewall rule');
+}
+
+export type LanFirewall = LinuxFirewall | 'windows';
+
+async function detectFirewall(port: number): Promise<LanFirewall | null> {
+    if (process.platform === 'win32') return (await detectWindowsFirewall(process.execPath, port)) ? 'windows' : null;
+    return detectLinuxFirewall();
+}
+
 export class LanDirectServer {
     private code: string;
     private localPort: number;
@@ -88,7 +188,7 @@ export class LanDirectServer {
     private pingTimer: ReturnType<typeof setInterval> | null = null;
     private alive = new WeakSet<WebSocket>();
     private listeningPort: number | null = null;
-    private firewallFound: LinuxFirewall | null = null;
+    private firewallFound: LanFirewall | null = null;
 
     constructor(opts: { code: string; localPort: number }) {
         this.code = opts.code;
@@ -99,8 +199,8 @@ export class LanDirectServer {
         return this.listeningPort;
     }
 
-    /** The Linux firewall seen at start, which likely blocks the phone. */
-    get firewall(): LinuxFirewall | null {
+    /** The firewall seen at start, which likely blocks the phone. */
+    get firewall(): LanFirewall | null {
         return this.listeningPort === null ? null : this.firewallFound;
     }
 
@@ -156,11 +256,26 @@ export class LanDirectServer {
         }, PING_INTERVAL_MS);
         this.pingTimer.unref?.();
 
-        void detectLinuxFirewall().then(found => {
-            if (this.server !== server) return;
-            this.firewallFound = found;
-            if (found) console.warn(`[LanDirect] ${found} is on; the phone reaches tcp/${this.listeningPort} only if it is allowed`);
-        });
+        void this.recheckFirewall();
+    }
+
+    async recheckFirewall(): Promise<LanFirewall | null> {
+        const server = this.server;
+        const port = this.listeningPort;
+        if (!server || port === null) return null;
+        const found = await detectFirewall(port).catch(() => null);
+        if (this.server !== server) return null;
+        this.firewallFound = found;
+        if (found) console.warn(`[LanDirect] ${found} firewall is on; the phone reaches tcp/${port} only if it is allowed`);
+        return found;
+    }
+
+    /** Windows: add the Allow rule (UAC prompt), then look again. */
+    async allowThroughFirewall(): Promise<LanFirewall | null> {
+        const port = this.listeningPort;
+        if (port === null) throw new Error('LAN direct is not running');
+        await allowThroughWindowsFirewall(process.execPath, port);
+        return this.recheckFirewall();
     }
 
     stop(): void {

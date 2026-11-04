@@ -4,7 +4,7 @@ import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { E2ESession } from '../src/lib/relayE2E/session';
-import { LanDirectServer, lanHosts, ufwEnabled } from './lan-direct-server';
+import { LanDirectServer, lanHosts, ufwEnabled, windowsFirewallAllowScript, windowsFirewallCheckScript } from './lan-direct-server';
 
 const CODE = 'A'.repeat(43);
 
@@ -172,5 +172,17 @@ describe('ufwEnabled', () => {
         expect(ufwEnabled('ENABLED="yes"')).toBe(true);
         expect(ufwEnabled('ENABLED=no\n')).toBe(false);
         expect(ufwEnabled('#ENABLED=yes\n')).toBe(false);
+    });
+});
+
+describe('Windows firewall scripts', () => {
+    it('quotes the exe path and carries the port', () => {
+        const exe = "C:\\Users\\o'neil\\AppData\\Local\\Programs\\Alma\\Alma.exe";
+        const check = windowsFirewallCheckScript(exe, 23019);
+        expect(check).toContain("$exe = 'C:\\Users\\o''neil\\AppData\\Local\\Programs\\Alma\\Alma.exe'");
+        expect(check).toContain("$port = '23019'");
+        const allow = windowsFirewallAllowScript(exe, 23019);
+        expect(allow).toContain('-LocalPort 23019 -Program $exe -Profile Any -RemoteAddress LocalSubnet');
+        expect(allow).toContain("-DisplayName 'Alma LAN direct'");
     });
 });

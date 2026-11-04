@@ -55,7 +55,7 @@ interface RelayStatus {
     connectedAt: number | null;
     phones?: PairedPhonesStatus;
     /** Linux only: a firewall that likely keeps the phone off the LAN-direct port. */
-    lanFirewall?: { name: 'ufw' | 'firewalld'; port: number } | null;
+    lanFirewall?: { name: 'ufw' | 'firewalld' | 'windows'; port: number } | null;
     /** The machine's own name, shown when no Device name is set. */
     autoDeviceName?: string;
 }
@@ -154,6 +154,51 @@ function formatLastSeen(lastSeenAt: number, language: string, justNow: string): 
     const hours = Math.round(minutes / 60);
     if (hours < 24) return rtf.format(-hours, 'hour');
     return rtf.format(-Math.round(hours / 24), 'day');
+}
+
+/** Windows Defender Firewall blocks the phone's LAN probe; one click adds the rule (UAC). */
+function WindowsFirewallHint({ port, onChanged }: { port: number; onChanged: () => void }) {
+    const { t } = useI18n();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const allow = async () => {
+        setBusy(true);
+        setError(null);
+        try {
+            const { blocked } = await mobileRelayApiClient.allowLanThroughFirewall();
+            if (blocked)
+                setError(
+                    t(
+                        'settings.mobileRelay.windowsFirewallStillBlocked',
+                        'The rule was added, but Windows still blocks the port. Check other firewall software.'
+                    )
+                );
+            onChanged();
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            if (message !== 'cancelled') setError(message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="rounded-md border border-border bg-muted/50 px-3 py-2 text-left text-xs text-muted-foreground space-y-2">
+            <p>
+                {t(
+                    'settings.mobileRelay.windowsFirewallHint',
+                    'Windows Firewall blocks TCP {{port}} on this network, so a phone on the same Wi-Fi goes through the relay. Allow it to connect directly (needs administrator approval):',
+                    { port }
+                )}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => void allow()} disabled={busy}>
+                {busy && <Loader2 size={14} className="mr-1.5 animate-spin" />}
+                {t('settings.mobileRelay.windowsFirewallAllow', 'Allow in Windows Firewall')}
+            </Button>
+            {error && <p className="text-destructive">{error}</p>}
+        </div>
+    );
 }
 
 function PairedPhones({ phones, onChanged }: { phones: PairedPhonesStatus | undefined; onChanged: () => void }) {
@@ -810,7 +855,8 @@ export function MobileRelaySettings(_props: MobileRelaySettingsProps) {
                     </p>
                     <div className="space-y-4">
                         <PairedPhones phones={status.phones} onChanged={() => void mutateStatus()} />
-                        {status.lanFirewall && (
+                        {status.lanFirewall?.name === 'windows' && <WindowsFirewallHint port={status.lanFirewall.port} onChanged={() => void mutateStatus()} />}
+                        {status.lanFirewall && status.lanFirewall.name !== 'windows' && (
                             <div className="rounded-md border border-border bg-muted/50 px-3 py-2 text-left text-xs text-muted-foreground space-y-1.5">
                                 <p>
                                     {t(

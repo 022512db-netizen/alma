@@ -4344,6 +4344,17 @@ export class APIServer {
         this.app.get('/api/mobile-relay/status', (_req, res) => {
             res.json(this.getMobileRelayPublicStatus());
         });
+        // Windows: let the phone on the same Wi-Fi reach LAN direct (UAC prompt).
+        this.app.post('/api/mobile-relay/lan-firewall/allow', async (_req, res) => {
+            try {
+                if (!this.lanDirect) throw new Error('LAN direct is not running');
+                const firewall = await this.lanDirect.allowThroughFirewall();
+                res.json({ ok: true, blocked: !!firewall });
+            } catch (error: any) {
+                const message = error?.message || 'Could not add the firewall rule';
+                res.status(message === 'cancelled' ? 409 : 500).json({ error: message });
+            }
+        });
 
         // Phone push registration (electron/mobile-push.ts). The iOS app posts
         // its APNs token on every launch; the desktop keeps one row per token
