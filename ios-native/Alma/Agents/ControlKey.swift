@@ -55,6 +55,14 @@ enum ControlKey {
         return mods.contains("ctrl") || mods.contains("control") ? key : "ctrl+" + key
     }
 
+    /// A strip key pressed while ⌃ is armed. A single character is the
+    /// chord typing it would make (` is Ctrl-` = NUL, "ctrl+space"), so a
+    /// strip key and the keyboard agree; any other key gains ctrl+.
+    static func withCtrl(key: String) -> String {
+        if key.count == 1, let ch = key.first, let chord = herdrKey(for: ch) { return chord }
+        return adding(to: key)
+    }
+
     /// The one character typed between `old` and `new`, if that edit was
     /// exactly one character inserted (a paste, a deletion or an
     /// autocorrect rewrite is not a keystroke to take).

@@ -57,4 +57,29 @@ final class ControlKeyTests: XCTestCase {
         XCTAssertNil(ControlKey.typedCharacter(from: "teh", to: "the "))
         XCTAssertNil(ControlKey.typedCharacter(from: "abc", to: "abc"))
     }
+
+    func testBacktickStripKeyIsLiteralAndItsCtrlChordMatchesTheKeyboard() {
+        // herdr names ` on its own (herdr-core keys.rs), so it goes as a key.
+        XCTAssertEqual(ControlKey.withCtrl(key: "`"), ControlKey.herdrKey(for: "`"))
+        XCTAssertEqual(ControlKey.withCtrl(key: "`"), "ctrl+space")
+        XCTAssertEqual(ControlKey.byte(for: "`"), 0x00)
+        XCTAssertEqual(ControlKey.withCtrl(key: "left"), "ctrl+left")
+        XCTAssertEqual(ControlKey.withCtrl(key: "ctrl+c"), "ctrl+c")
+    }
+
+    @MainActor
+    func testTerminalBacktickKeyGoesAfterTheLineAndAsNULWithCtrl() {
+        let state = TerminalSessionState()
+        var sent: [String] = []
+        state.send = { sent.append($0); return true }
+        state.line = "echo "
+        state.press(.backtick)
+        XCTAssertEqual(sent, ["echo `"])
+        XCTAssertEqual(state.line, "")
+        state.ctrlArmed = true
+        state.press(.backtick)
+        XCTAssertEqual(sent.last, "\u{00}")
+        XCTAssertFalse(state.ctrlArmed)
+        XCTAssertEqual(TerminalKey.backtick.sequence(applicationCursor: true), "`")
+    }
 }

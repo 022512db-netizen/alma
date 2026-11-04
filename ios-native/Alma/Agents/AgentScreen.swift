@@ -1069,7 +1069,9 @@ struct AgentKeyStrip: View {
     let send: ([String]) -> Void
 
     private static let keys: [(label: String, keys: [String])] = [
-        ("esc", ["esc"]), ("⌃C", ["ctrl+c"]), ("⇧⇥", ["shift+tab"]), ("⇥", ["tab"]),
+        // ` alone: a common tmux prefix, and the phone keyboard hides it
+        // behind a long press (and smart punctuation may curl it).
+        ("esc", ["esc"]), ("`", ["`"]), ("⌃C", ["ctrl+c"]), ("⇧⇥", ["shift+tab"]), ("⇥", ["tab"]),
         ("↑", ["up"]), ("↓", ["down"]), ("←", ["left"]), ("→", ["right"]), ("⏎", ["enter"]), ("⌫", ["backspace"]),
     ]
 
@@ -1098,7 +1100,7 @@ struct AgentKeyStrip: View {
                 ForEach(Self.keys, id: \.label) { key in
                     Button {
                         Haptics.impact(.light)
-                        let keys = ctrlArmed ? key.keys.map(ControlKey.adding(to:)) : key.keys
+                        let keys = ctrlArmed ? key.keys.map(ControlKey.withCtrl(key:)) : key.keys
                         ctrlArmed = false
                         send(keys)
                     } label: {
@@ -1112,6 +1114,7 @@ struct AgentKeyStrip: View {
                             .floatingChrome(Capsule())
                     }
                     .buttonStyle(.pressable)
+                    .accessibilityLabel(key.label == "`" ? "Backtick" : key.label)
                 }
             }
             .padding(.horizontal, Theme.Spacing.gutter)

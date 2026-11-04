@@ -177,6 +177,10 @@ final class TerminalSessionState {
                 let final = key.sequence(applicationCursor: false).last.map(String.init) ?? ""
                 _ = send?("\u{1b}[1;5" + final)
                 return
+            // Ctrl-` is the same chord the keyboard's ` makes while armed.
+            case .backtick:
+                control("`")
+                return
             default: break
             }
         }
@@ -184,6 +188,9 @@ final class TerminalSessionState {
         // Tab completes what has been typed so far: it goes with the line.
         case .tab:
             if send?(line + "\t") == true { line = "" }
+        // A literal ` (a common tmux prefix), after what has been typed.
+        case .backtick:
+            if send?(line + "`") == true { line = "" }
         // Ctrl-C drops the line, as the shell would.
         case .interrupt:
             if send?("\u{03}") == true { line = "" }
@@ -227,11 +234,12 @@ final class TerminalSessionState {
 
 /// The keys line input still sends straight away.
 enum TerminalKey: CaseIterable {
-    case escape, tab, interrupt, left, up, down, right
+    case escape, backtick, tab, interrupt, left, up, down, right
 
     var label: String {
         switch self {
         case .escape: "esc"
+        case .backtick: "`"
         case .tab: "tab"
         case .interrupt: "⌃C"
         case .left: "←"
@@ -254,6 +262,7 @@ enum TerminalKey: CaseIterable {
     var accessibilityName: String {
         switch self {
         case .escape: "Escape"
+        case .backtick: "Backtick"
         case .tab: "Tab"
         case .interrupt: "Control C"
         case .left: "Left arrow"
@@ -266,6 +275,7 @@ enum TerminalKey: CaseIterable {
     func sequence(applicationCursor app: Bool) -> String {
         switch self {
         case .escape: "\u{1b}"
+        case .backtick: "`"
         case .tab: "\t"
         case .interrupt: "\u{03}"
         case .left: app ? "\u{1b}OD" : "\u{1b}[D"
