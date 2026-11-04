@@ -19,7 +19,7 @@ import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
 import { isCoreId } from './core-snapshot';
 import { claudeTurn, tailLines } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
-import { ClaudeSessionFinder, claudeConfigDirs } from './claude-session';
+import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
 import { PiSessionFinder, piSessionReport } from './pi-session';
 import { paneFilePath } from './files';
@@ -402,9 +402,8 @@ class HerdrService {
         look.running = true;
         try {
             for (const { paneId, sessionId } of await this.claudeSessions.find(this.claudePanes)) {
-                const params = { pane_id: paneId, source: 'herdr:claude', agent: 'claude', seq: Date.now() * 1_000_000, agent_session_id: sessionId };
                 this.client
-                    .call('pane.report_agent_session', params, 2_000)
+                    .call('pane.report_agent_session', claudeSessionReport(paneId, sessionId), 2_000)
                     .catch(err => console.warn(`[herdr] naming ${paneId}'s Claude session failed: ${err}`));
             }
         } catch (err) {

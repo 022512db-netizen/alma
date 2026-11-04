@@ -126,6 +126,20 @@ export function claudeSessionByPids(pids: number[], live: LiveClaude[]): string 
     return null;
 }
 
+/**
+ * herdr's `pane.report_agent_session` for a Claude pane's session. herdr hears
+ * Claude's lifecycle (`herdr:claude`), so it lets a report replace the
+ * session a pane has only with one of Claude's own session_start reasons
+ * ("resume", "clear" or "compact"). Without one herdr answered ok and kept
+ * the old session, so after a /clear or /resume the chat stayed on the old
+ * talk while the terminal went on with the new one (Discord: jplay0647).
+ * "resume" is what Alma names: a session that already began, taken up by the
+ * pane; herdr takes it for a first name too.
+ */
+export function claudeSessionReport(paneId: string, sessionId: string, now = Date.now()) {
+    return { pane_id: paneId, source: 'herdr:claude', agent: 'claude', seq: now * 1_000_000, agent_session_id: sessionId, session_start_source: 'resume' };
+}
+
 export interface ClaudeSessionFinderDeps {
     /** The folders Claude keeps its state in (see claudeConfigDirs). */
     configDirs(): Promise<string[]>;

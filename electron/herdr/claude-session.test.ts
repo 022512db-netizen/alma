@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
+import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport, claudeSessionsByFolder, liveClaudeSessions } from './claude-session';
 
 const A = '/work/a';
 const B = '/work/b';
@@ -203,5 +203,16 @@ describe('the chat finds the Claude in a pane (Discord: sunset3279)', () => {
         clock.t += 15_000;
         expect(await f.find([stale])).toEqual([{ paneId: 'w1:p1', sessionId: 'sess-real' }]);
         fs.rmSync(config, { recursive: true, force: true });
+    });
+});
+
+describe('herdr takes the session Alma names for a Claude pane (Discord: jplay0647)', () => {
+    it('reports with a session_start_source herdr lets replace a session after /clear or /resume', () => {
+        // herdr 0.9.1 drops a herdr:claude report that would replace a pane's
+        // session unless it says resume, clear or compact (it still answers ok),
+        // so the chat stayed on the talk before the /clear.
+        const report = claudeSessionReport('w1:p1', 'sess-bbbb', 1);
+        expect(report).toMatchObject({ pane_id: 'w1:p1', source: 'herdr:claude', agent: 'claude', agent_session_id: 'sess-bbbb', seq: 1_000_000 });
+        expect(['resume', 'clear', 'compact']).toContain(report.session_start_source);
     });
 });
