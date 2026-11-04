@@ -68,4 +68,58 @@ final class PersonalSessionChipTests: XCTestCase {
         XCTAssertNil(store.threadId(for: ref))
         XCTAssertEqual(store.threadId(for: PersonalSessionRef(threadId: "t5", runId: "r1")), "t5")
     }
+
+    // MARK: What a tap does
+
+    private func run(_ status: String, thread: String?) -> BackgroundRun {
+        let t = thread.map { #","threadId":"\#($0)""# } ?? ""
+        return BackgroundRun(json(#"{"id":"r1","status":"\#(status)"\#(t)}"#))!
+    }
+
+    private func state(_ ref: PersonalSessionRef, run: BackgroundRun? = nil, loaded: Bool = true, gone: Bool = false, _ status: ConnectionStatus) -> PersonalSessionChipState {
+        PersonalSessionChipState.resolve(ref: ref, run: run, runsLoaded: loaded, runGone: gone, status: status)
+    }
+
+    private let named = PersonalSessionRef(threadId: "t9", runId: "r1", title: "herdr · alma", noticeStatus: "done")
+    private let runOnly = PersonalSessionRef(threadId: nil, runId: "r1", title: "herdr · alma", noticeStatus: "done")
+
+    func testOnlineAChipWithAThreadOpensIt() {
+        // The thread the notice names, run listed or not.
+        XCTAssertEqual(state(named, run: run("done", thread: "t9"), .online), .open(threadId: "t9"))
+        XCTAssertEqual(state(named, run: nil, .online), .open(threadId: "t9"))
+        XCTAssertEqual(state(named, run: nil, loaded: false, .online), .open(threadId: "t9"))
+        // A notice that names only its run opens the run's thread.
+        XCTAssertEqual(state(runOnly, run: run("done", thread: "t4"), .online), .open(threadId: "t4"))
+    }
+
+    func testNotOnlineTheChipSaysSoInsteadOfDoingNothing() {
+        // Connecting (the first second after launch, coming back to the
+        // foreground) and offline both leave a chip with a thread tappable
+        // for a hint, never a silent disabled button.
+        for status: ConnectionStatus in [.connecting, .offline("Reconnecting…"), .unpaired] {
+            XCTAssertEqual(state(named, run: run("done", thread: "t9"), status), .offline, "\(status)")
+            XCTAssertEqual(state(named, run: nil, loaded: false, status), .offline, "\(status)")
+            XCTAssertEqual(state(runOnly, run: run("running", thread: "t4"), status), .offline, "\(status)")
+            // Nothing known yet and no way to ask: still says why.
+            XCTAssertEqual(state(runOnly, run: nil, loaded: false, status), .offline, "\(status)")
+        }
+        XCTAssertEqual(PersonalSessionChipState.offlineHint(.connecting), "Connecting to your Mac…")
+        XCTAssertEqual(PersonalSessionChipState.offlineHint(.offline("x")), "Your Mac is offline")
+    }
+
+    func testARunThatIsGoneOrHasNoThreadIsGreyedOut() {
+        for status: ConnectionStatus in [.online, .connecting, .offline("x")] {
+            // The Mac answered 404 for the run.
+            XCTAssertEqual(state(runOnly, run: nil, loaded: false, gone: true, status), .unavailable, "\(status)")
+            // The list came back and the run is not in it.
+            XCTAssertEqual(state(runOnly, run: nil, loaded: true, status), .unavailable, "\(status)")
+            // The run is there but never got a thread.
+            XCTAssertEqual(state(runOnly, run: run("done", thread: nil), status), .unavailable, "\(status)")
+            XCTAssertEqual(state(runOnly, run: run("failed", thread: nil), loaded: false, status), .unavailable, "\(status)")
+        }
+    }
+
+    func testOnlineAndNotAskedYetThereIsNoChipYet() {
+        XCTAssertEqual(state(runOnly, run: nil, loaded: false, .online), .resolving)
+    }
 }

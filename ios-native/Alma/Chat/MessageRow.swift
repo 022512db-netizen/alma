@@ -682,9 +682,10 @@ private struct AssistantRow: View {
     /// One quiet chip per session behind the message; nothing when none.
     @ViewBuilder
     private var sessionChips: some View {
-        // Only a session the phone can open gets a chip: a report that
-        // names just its run waits for the run list to say which thread.
-        let shown = app.map { app in sessionRefs.filter { app.personalRuns.threadId(for: $0) != nil } } ?? []
+        // A report that names just its run waits for the run list to say
+        // which thread; once it has answered, a run with no thread to open
+        // still gets its (greyed) chip rather than none.
+        let shown = app.map { app in sessionRefs.filter { PersonalSessionChipState.of($0, in: app) != .resolving } } ?? []
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(shown) { PersonalSessionChip(ref: $0) }

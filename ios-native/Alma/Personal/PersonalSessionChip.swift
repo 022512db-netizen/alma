@@ -104,46 +104,133 @@ enum PersonalSessionPhase: Equatable {
     }
 }
 
+/// What the chip can do right now. Never a silent no-op: a chip either
+/// opens its session, says why it can't, or shows plainly that it leads
+/// nowhere.
+enum PersonalSessionChipState: Equatable {
+    /// Tapped, the session's thread opens.
+    case open(threadId: String)
+    /// The Mac isn't reachable (still connecting, or offline). Dimmed; a
+    /// tap says so instead of doing nothing (a chip `.disabled` while the
+    /// link came up read as "the chip is broken").
+    case offline
+    /// The Mac no longer has the run, or the run has no thread to open.
+    /// Dimmed and not tappable.
+    case unavailable
+    /// The run list hasn't answered yet and nothing names the thread: no
+    /// chip until it does, so none flickers from grey to live.
+    case resolving
+
+    /// `run`: the run the store holds for the ref, if any. `runsLoaded`: the
+    /// list has arrived once. `runGone`: the Mac answered 404 for the run.
+    static func resolve(ref: PersonalSessionRef, run: BackgroundRun?, runsLoaded: Bool, runGone: Bool, status: ConnectionStatus) -> Self {
+        if let tid = ref.threadId ?? run?.threadId {
+            return status.isOnline ? .open(threadId: tid) : .offline
+        }
+        // Nothing to open, and the Mac has said so: the run is gone, it
+        // never got a thread, or the list came back without it.
+        if run != nil || runGone || runsLoaded { return .unavailable }
+        // Not asked yet. Offline, we can't ask: say that rather than nothing.
+        return status.isOnline ? .resolving : .offline
+    }
+
+    @MainActor
+    static func of(_ ref: PersonalSessionRef, in app: AppModel) -> Self {
+        let store = app.personalRuns
+        return resolve(
+            ref: ref,
+            run: store.run(id: ref.runId, thread: ref.threadId),
+            runsLoaded: store.loaded,
+            runGone: store.isGone(ref.runId),
+            status: app.status
+        )
+    }
+
+    /// What a tap on an offline chip says.
+    static func offlineHint(_ status: ConnectionStatus) -> String {
+        switch status {
+        case .connecting: String(localized: "Connecting to your Mac…")
+        default: String(localized: "Your Mac is offline")
+        }
+    }
+}
+
 struct PersonalSessionChip: View {
     @Environment(AppModel.self) private var app
     let ref: PersonalSessionRef
+    /// The offline hint, shown in place of the status for a moment.
+    @State private var hint: String?
+    @State private var hintTask: Task<Void, Never>?
 
     private var run: BackgroundRun? { app.personalRuns.run(id: ref.runId, thread: ref.threadId) }
-    private var threadId: String? { app.personalRuns.threadId(for: ref) }
 
     var body: some View {
-        let tid = threadId
+        let state = PersonalSessionChipState.of(ref, in: app)
+        let tid = app.personalRuns.threadId(for: ref)
         let phase = PersonalSessionPhase.resolve(
             run: run,
             noticeStatus: ref.noticeStatus,
             generating: tid.map(app.generatingIds.contains) ?? false,
             loaded: app.personalRuns.loaded
         )
+        let name = title(tid)
         SwiftUI.Group {
-            if let tid {
+            switch state {
+            case .open(let target):
                 Button {
                     Haptics.selection()
-                    app.open(threadId: tid, push: true)
+                    Log.app.info("session chip open \(target.suffix(8)) run=\(ref.runId ?? "-")")
+                    app.open(threadId: target, push: true)
                 } label: {
-                    label(title: title(tid), phase: phase)
+                    label(title: name, phase: phase, status: nil, chevron: true)
                 }
                 .buttonStyle(.pressable)
-                .disabled(!app.status.isOnline)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(title(tid)), \(phase.label)"))
+                .accessibilityLabel(Text(verbatim: "\(name), \(phase.label)"))
                 .accessibilityHint(Text("Opens the session"))
+            case .offline:
+                Button {
+                    Haptics.notify(.warning)
+                    Log.app.info("session chip tapped while \(String(describing: app.status)); hinting")
+                    showHint(PersonalSessionChipState.offlineHint(app.status))
+                } label: {
+                    label(title: name, phase: phase, status: hint, chevron: true)
+                        .opacity(0.55)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(name), \(PersonalSessionChipState.offlineHint(app.status))"))
+            case .unavailable:
+                label(title: name, phase: phase, status: String(localized: "Unavailable"), chevron: false)
+                    .opacity(0.55)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: "\(name), \(String(localized: "Unavailable"))"))
+            case .resolving:
+                EmptyView()
             }
+        }
+        .onChange(of: state) { _, s in if s != .offline { hint = nil } }
+    }
+
+    private func showHint(_ text: String) {
+        withAnimation(Motion.snappy) { hint = text }
+        hintTask?.cancel()
+        hintTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.snappy) { hint = nil }
         }
     }
 
-    private func title(_ tid: String) -> String {
+    private func title(_ tid: String?) -> String {
         if let t = run?.title, !t.isEmpty { return t }
         if let t = ref.title, !t.isEmpty { return t }
-        if let t = app.threads.first(where: { $0.id == tid })?.title, !t.isEmpty { return t }
+        if let tid, let t = app.threads.first(where: { $0.id == tid })?.title, !t.isEmpty { return t }
         return String(localized: "Session")
     }
 
-    private func label(title: String, phase: PersonalSessionPhase) -> some View {
+    /// `status`: words shown in place of the phase (a hint, "Unavailable").
+    private func label(title: String, phase: PersonalSessionPhase, status: String?, chevron: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: "link")
                 .font(.system(size: 9.5, weight: .semibold))
@@ -157,15 +244,18 @@ struct PersonalSessionChip: View {
             Text(verbatim: "·")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.Personal.muted.opacity(0.6))
-            PersonalSessionDot(phase: phase)
-            Text(phase.label)
+            if status == nil { PersonalSessionDot(phase: phase) }
+            Text(status ?? phase.label)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.Personal.muted)
                 .lineLimit(1)
                 .fixedSize()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(Theme.Personal.muted.opacity(0.7))
+                .contentTransition(.opacity)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Theme.Personal.muted.opacity(0.7))
+            }
         }
         .padding(.leading, 9)
         .padding(.trailing, 8)
@@ -214,8 +304,9 @@ final class PersonalRunStore {
     @ObservationIgnored private var watchers = 0
     @ObservationIgnored private var stale = true
     @ObservationIgnored private var wanted: Set<String> = []
-    /// Ids the Mac answered 404 for; not asked again.
-    @ObservationIgnored private var gone: Set<String> = []
+    /// Ids the Mac answered 404 for; not asked again. Observed: a chip
+    /// waiting on one turns "Unavailable" when the answer comes.
+    private var gone: Set<String> = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var again = false
     @ObservationIgnored private weak var lastAPI: AlmaAPI?
@@ -225,6 +316,9 @@ final class PersonalRunStore {
         if let thread, let rid = byThread[thread] { return runs[rid] }
         return nil
     }
+
+    /// The Mac answered 404 for this run.
+    func isGone(_ id: String?) -> Bool { id.map(gone.contains) ?? false }
 
     /// The thread a chip opens: the one the message named, else its run's.
     func threadId(for ref: PersonalSessionRef) -> String? {
