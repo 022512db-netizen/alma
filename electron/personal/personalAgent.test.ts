@@ -229,12 +229,13 @@ describe('PersonalAgent', () => {
             usage: { inputTokens: 10 },
         });
         expect(agent.getRun(run.id)).toMatchObject({ status: 'done', costUsd: 0.5, summary: 'Booked nothing; found 3 options.' });
-        // The result is just a message: no link to the run, nothing to open.
+        // The result is just a message: no link in the text, no buttons. Its
+        // metadata names the run's thread, which a client may offer as a
+        // quiet session link under it (the phone's session chip).
         expect(posted).toHaveLength(1);
         expect(posted[0].threadId).toBe('main');
         expect(posted[0].text).not.toContain('alma://thread/');
-        expect(posted[0].meta).toMatchObject({ type: 'message', runId: run.id });
-        expect(posted[0].meta.threadId).toBeUndefined();
+        expect(posted[0].meta).toMatchObject({ type: 'message', runId: run.id, status: 'done', threadId: run.threadId });
         expect(pushes).toHaveLength(1);
         expect(agent.spentToday()).toBe(0.5);
     });

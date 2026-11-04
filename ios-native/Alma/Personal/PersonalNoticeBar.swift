@@ -1,7 +1,8 @@
-// Under a notice the Mac's personal agent posted into the main
-// conversation: open the run it is about, and, for a request that waits
-// for the user's OK, Approve / Decline. Once decided, the Mac rewrites the
-// notice's metadata and the buttons become a one-line status.
+// Under a request the Mac's personal agent posted into the main
+// conversation that waits for the user's OK: Approve / Decline. (The run
+// it is about opens from the PersonalSessionChip above it.) Once decided,
+// the Mac rewrites the notice's metadata and the buttons become a
+// one-line status.
 
 import SwiftUI
 
@@ -17,16 +18,10 @@ struct PersonalNoticeBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if notice.isPendingApproval {
+            if notice.isPendingApproval {
+                HStack(spacing: 8) {
                     pill("Approve", primary: true) { decide(true) }
                     pill("Decline", primary: false) { decide(false) }
-                }
-                if let id = notice.threadId {
-                    pill(notice.type == "approval" ? "Open the run" : "Open", primary: false) {
-                        Haptics.selection()
-                        app.open(threadId: id, push: true)
-                    }
                 }
             }
             if let status = settled {

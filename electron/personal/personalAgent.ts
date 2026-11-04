@@ -802,7 +802,7 @@ export class PersonalAgent {
         if ((run.told ?? 0) >= MILESTONES_PER_RUN || Date.now() - (run.toldAt ?? 0) < MILESTONE_GAP_MS) return;
         run.told = (run.told ?? 0) + 1;
         run.toldAt = Date.now();
-        this.notify(line, { type: 'message', status: 'progress', runId: run.id, kind: run.kind }, undefined, undefined, run.replyTo);
+        this.notify(line, { type: 'message', status: 'progress', runId: run.id, kind: run.kind, threadId: run.threadId }, undefined, undefined, run.replyTo);
     }
 
     /**
@@ -1127,7 +1127,7 @@ export class PersonalAgent {
         this.state.queue = this.state.queue.filter(n => !(n.meta.runId === run.id && n.meta.status === 'progress'));
         if (!report || !this.settings().reportResults || !this.mainThreadId()) return;
         // Told as Alma would text it: what came of it, not a report about a
-        // run. Just the message — no link to the run, no buttons under it.
+        // run. Just the message — no link in the text, no buttons under it.
         const zh = this.speaksCJK(run.title);
         const said =
             status === 'failed'
@@ -1137,7 +1137,8 @@ export class PersonalAgent {
                 : summary || (zh ? `「${run.title}」弄好了。` : `“${run.title}” is done.`);
         this.notify(
             said,
-            { type: 'message', runId: run.id, kind: run.kind, status, title: run.title },
+            // threadId lets a client offer the run as a quiet link (the phone's session chip); still no buttons.
+            { type: 'message', runId: run.id, kind: run.kind, status, title: run.title, threadId: run.threadId },
             { title: 'Alma', body: clip(said, 140) },
             `run:${run.id}`,
             run.replyTo

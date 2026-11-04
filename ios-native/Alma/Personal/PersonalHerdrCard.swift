@@ -30,7 +30,8 @@ struct HerdrChatMade: Equatable, Identifiable {
         }
     }
 
-    private static func text(_ v: JSONValue) -> String {
+    /// A tool part's output as plain text (also read for dispatched runs).
+    static func text(_ v: JSONValue) -> String {
         switch v {
         case .string(let s): return s
         case .array(let a): return a.map(text).joined(separator: "\n")

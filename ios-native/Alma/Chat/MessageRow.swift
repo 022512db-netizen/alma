@@ -555,6 +555,14 @@ private struct AssistantRow: View {
 
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     @Environment(\.personalChat) private var personal
+    @Environment(AppModel.self) private var app: AppModel?
+
+    /// The sessions this message stands for (a dispatched job, a routed
+    /// message's work thread). Read once the message is whole, like the
+    /// herdr and routine cards.
+    private var sessionRefs: [PersonalSessionRef] {
+        streaming ? [] : PersonalSessionRef.find(notice: notice, parts: message.parts, ownThread: message.threadId)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -569,6 +577,14 @@ private struct AssistantRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.gutter)
+        // While this row is on screen, the runs it points at stay live.
+        .task(id: sessionRefs.map(\.id)) {
+            let refs = sessionRefs
+            guard !refs.isEmpty, let store = app?.personalRuns else { return }
+            store.appeared(runIds: refs.compactMap(\.runId), api: app?.api)
+            try? await Task.sleep(for: .seconds(86_400 * 365))
+            store.disappeared()
+        }
         .contextMenu {
             // Not the reply still being written: its id and text are not final.
             if let thread, !streaming, !message.isOptimistic {
@@ -627,6 +643,7 @@ private struct AssistantRow: View {
         ForEach(chats) { chat in
             PersonalHerdrCard(made: chat)
         }
+        sessionChips
         if let notice, notice.hasBar, !streaming {
             PersonalNoticeBar(notice: notice)
         }
@@ -656,6 +673,22 @@ private struct AssistantRow: View {
         return out
     }
 
+    /// One quiet chip per session behind the message; nothing when none.
+    @ViewBuilder
+    private var sessionChips: some View {
+        // Only a session the phone can open gets a chip: a report that
+        // names just its run waits for the run list to say which thread.
+        let shown = app.map { app in sessionRefs.filter { app.personalRuns.threadId(for: $0) != nil } } ?? []
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(shown) { PersonalSessionChip(ref: $0) }
+            }
+            // The 36pt hit area already spaces it; pull it up to its bubble.
+            .padding(.top, -10)
+            .padding(.bottom, -6)
+        }
+    }
+
     @ViewBuilder
     private func workLogBody(_ groups: [Group]) -> some View {
             let answer = answerStart(groups)
@@ -670,6 +703,7 @@ private struct AssistantRow: View {
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
             }
+            sessionChips
             if let notice, notice.hasBar, !streaming {
                 PersonalNoticeBar(notice: notice)
             }

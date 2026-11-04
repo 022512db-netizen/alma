@@ -68,6 +68,8 @@ final class AppModel {
     private(set) var models: [ModelInfo] = []
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
+    /// The personal agent's background runs, for the session chips on screen.
+    let personalRuns = PersonalRunStore()
     private(set) var threadsLoaded = false
     private(set) var workspaces: [Workspace] = []
 
@@ -214,6 +216,7 @@ final class AppModel {
         threadsLoaded = false
         models = []
         generatingIds = []
+        personalRuns.reset()
         requestedThreadId = nil
         landOnAnswerThreadId = nil
         status = .unpaired
@@ -744,6 +747,8 @@ final class AppModel {
             // the status online the banner's Retry was gone too, so only a
             // relaunch recovered (Been: "更新以后第一次连不上…不重启就不显示内容").
             Task { if threadsLoaded { await refreshThreads() } else { await bootstrap() } }
+            // Runs may have moved on while the link was down.
+            personalRuns.changed(api: api)
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
             linkDownAt = linkDownAt ?? .now
@@ -780,6 +785,9 @@ final class AppModel {
         case "title_generated":
             if let id = e.data["id"]?.string, let title = e.data["title"]?.string,
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = title }
+        case "personal_state_changed":
+            // A run started, moved on, finished or is waiting: the chips refetch.
+            personalRuns.changed(api: api)
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }

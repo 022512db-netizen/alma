@@ -1,0 +1,71 @@
+import XCTest
+@testable import Alma
+
+/// The session chip under a personal-agent message: which session a
+/// message stands for, and how its status reads.
+final class PersonalSessionChipTests: XCTestCase {
+    private func json(_ s: String) -> JSONValue { JSONValue.parse(s)! }
+
+    private func bash(_ command: String, output: String) -> Part {
+        Part(json(#"{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":\#(String(reflecting: command))},"output":\#(String(reflecting: output))}"#))
+    }
+
+    func testReadsTheRunAndThreadANoticeNames() {
+        let n = PersonalNotice(json(#"{"type":"message","runId":"r1","threadId":"t9","status":"done","title":"Flights"}"#))
+        let refs = PersonalSessionRef.find(notice: n, parts: [], ownThread: "main")
+        XCTAssertEqual(refs, [PersonalSessionRef(threadId: "t9", runId: "r1", title: "Flights", noticeStatus: "done")])
+    }
+
+    func testAMessageWithNothingBehindItHasNoChip() {
+        // An ack, a herdr-stopped fallback, a budget notice: no run, no thread.
+        XCTAssertTrue(PersonalSessionRef.find(notice: PersonalNotice(json(#"{"type":"message","status":"progress","title":"alma"}"#)), parts: [], ownThread: "main").isEmpty)
+        XCTAssertTrue(PersonalSessionRef.find(notice: nil, parts: [], ownThread: "main").isEmpty)
+        // A routine's reply draws its own card.
+        XCTAssertTrue(PersonalSessionRef.find(notice: PersonalNotice(json(#"{"type":"routine","threadId":"t2"}"#)), parts: [], ownThread: "main").isEmpty)
+        // A message never links to the conversation it is in.
+        XCTAssertTrue(PersonalSessionRef.find(notice: PersonalNotice(json(#"{"type":"inbound","threadId":"main"}"#)), parts: [], ownThread: "main").isEmpty)
+    }
+
+    func testFindsWorkTheTurnDispatchedItself() {
+        let out = #"Dispatched "Book a hotel" (run 3f2a-91) to thread th_abc123. Its conclusion will be posted to the main conversation when it finishes."#
+        let parts = [
+            bash(#"alma personal dispatch --title "Book a hotel" "Find and book…""#, output: out),
+            // The same words in some other command's output are not a dispatch.
+            bash("cat notes.txt", output: #"Dispatched "Old" (run x) to thread y."#),
+        ]
+        let refs = PersonalSessionRef.find(notice: nil, parts: parts, ownThread: "main")
+        XCTAssertEqual(refs, [PersonalSessionRef(threadId: "th_abc123", runId: "3f2a-91", title: "Book a hotel", noticeStatus: "running")])
+    }
+
+    func testEachSessionOnce() {
+        let n = PersonalNotice(json(#"{"type":"inbound","runId":"r1","threadId":"t1","status":"running"}"#))
+        let parts = [bash("alma personal dispatch x", output: #"Dispatched "X" (run r1) to thread t1."#)]
+        XCTAssertEqual(PersonalSessionRef.find(notice: n, parts: parts, ownThread: "main").count, 1)
+    }
+
+    func testStatusFollowsTheRunThenTheThread() {
+        let run = { (s: String) in BackgroundRun(self.json(#"{"id":"r1","status":"\#(s)","threadId":"t1"}"#)) }
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: run("waiting"), noticeStatus: "running", generating: false, loaded: true), .waiting)
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: run("done"), noticeStatus: "running", generating: false, loaded: true), .done)
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: run("failed"), noticeStatus: nil, generating: false, loaded: true), .failed)
+        // A turn going in the thread is running, whatever was last recorded.
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: run("done"), noticeStatus: "done", generating: true, loaded: true), .running)
+    }
+
+    func testWithoutARunTheNoticeStandsIn() {
+        // Before the list arrives the notice's word is taken…
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: nil, noticeStatus: "running", generating: false, loaded: false), .running)
+        // …after it, a "running" nobody confirms is just idle.
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: nil, noticeStatus: "running", generating: false, loaded: true), .idle)
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: nil, noticeStatus: "done", generating: false, loaded: true), .done)
+        XCTAssertEqual(PersonalSessionPhase.resolve(run: nil, noticeStatus: nil, generating: false, loaded: true), .idle)
+    }
+
+    @MainActor
+    func testAReportNamingOnlyItsRunOpensOnceTheRunIsKnown() {
+        let store = PersonalRunStore()
+        let ref = PersonalSessionRef(threadId: nil, runId: "r1", title: nil, noticeStatus: "done")
+        XCTAssertNil(store.threadId(for: ref))
+        XCTAssertEqual(store.threadId(for: PersonalSessionRef(threadId: "t5", runId: "r1")), "t5")
+    }
+}

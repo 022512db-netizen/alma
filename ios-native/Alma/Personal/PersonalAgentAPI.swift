@@ -150,6 +150,7 @@ struct PersonalNotice: Equatable, Sendable {
     var approvalId: String?
     var title: String?
     var jobId: String?
+    var runId: String?
 
     init?(_ j: JSONValue?) {
         guard let j, let type = j["type"]?.string else { return nil }
@@ -159,6 +160,7 @@ struct PersonalNotice: Equatable, Sendable {
         approvalId = j["approvalId"]?.string
         title = j["title"]?.string
         jobId = j["jobId"]?.string
+        runId = j["runId"]?.string
     }
 
     /// A routine's reply: it ran out of sight and this is what it had to say.
@@ -166,8 +168,9 @@ struct PersonalNotice: Equatable, Sendable {
 
     var isPendingApproval: Bool { type == "approval" && approvalId != nil && (status ?? "pending") == "pending" }
 
-    /// Something under the message to show: a run to open, or an approval.
-    var hasBar: Bool { type == "approval" || (threadId != nil && type != "message") }
+    /// Approve / Decline (or how it was decided) under the message. The run
+    /// itself opens from the PersonalSessionChip.
+    var hasBar: Bool { type == "approval" }
 }
 
 enum PersonalMoney {
@@ -198,6 +201,16 @@ extension AlmaAPI {
         let r = try check(await backend.get("/api/personal/runs" + Self.query([("limit", String(limit))])))
         return ((r.json?["runs"]?.array ?? []).compactMap(BackgroundRun.init),
                 (r.json?["approvals"]?.array ?? []).compactMap(PersonalApproval.init))
+    }
+
+    enum RunLookup: Sendable { case found(BackgroundRun), missing, failed }
+
+    /// One run by id: `missing` when the Mac no longer keeps it (404).
+    func personalRun(_ id: String) async -> RunLookup {
+        guard let r = try? await backend.get("/api/personal/runs/\(id)") else { return .failed }
+        if r.status == 404 { return .missing }
+        guard let j = try? check(r).json, let run = BackgroundRun(j) else { return .failed }
+        return .found(run)
     }
 
     func decidePersonal(_ approvalId: String, approve: Bool) async throws {
