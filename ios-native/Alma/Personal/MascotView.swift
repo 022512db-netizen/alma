@@ -235,8 +235,9 @@ struct MascotBadge: View {
             if model.lastError != nil { show(.embarrassed, for: 3); return }
             guard let last = model.messages.last, last.role == .assistant,
                   last.parts.contains(where: { $0.kind == .text }) else { return }
-            // How the reply ends is how she feels about it; a plain good answer is a smile.
-            let f = MascotCue.feeling(in: String(replyText.suffix(240))) ?? .happy
+            // How the reply ends is how she feels about it; a plain good answer
+            // is a smile, unless she is really tired or low right now.
+            guard let f = MascotCue.feeling(in: String(replyText.suffix(240))) ?? (vitals.vitals?.face == nil ? .happy : nil) else { return }
             if MascotMood.lingering.contains(f) { linger = f } else { show(f, for: 2.4) }
         }
         .onChange(of: model?.composerFocused ?? false) { _, now in if now { linger = nil } }
@@ -270,10 +271,12 @@ struct MascotBadge: View {
         if let flash { return flash }
         if model.isGenerating { return talking ? .speak : longRun ? .busy : .think }
         if model.composerFocused { return .listen }
-        if let linger { return linger }
-        // Otherwise her face is how she actually is on the Mac: tired
-        // after a long night, sad, in love…
+        // Between turns her face is how she actually is on the Mac (tired
+        // after a long night, sad, in love…), set by the fatigue and emotion
+        // systems. That outranks a mood guessed from the words of her last
+        // reply, or two faces of her on screen would disagree.
         if let face = vitals.vitals?.face { return face }
+        if let linger { return linger }
         return lazing ? .relaxed : .idle
     }
 
