@@ -421,7 +421,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             if (captureFailures === 1) {
                 // A window that never captured has sent no status yet.
                 if (windowId !== undefined && !windowInfo) sendStatus();
-                sendError(`Screen capture failed: ${message}`, true);
+                sendError(e instanceof Error && e.name === 'DisplayAsleepError' ? message : `Screen capture failed: ${message}`, true);
             }
             pumpBusy = false;
             schedule(Math.min(5_000, 500 * captureFailures));

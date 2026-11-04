@@ -178,3 +178,76 @@ describe('matchOutputs', () => {
         expect(m.get(1)?.name).toBe('Virtual-1');
     });
 });
+
+describe('display power', async () => {
+    const { asleepOutputs, createDisplayWaker, DisplayAsleepError } = await import('./screen-linux');
+    // The Discord report: two monitors side by side, both asleep.
+    const twoAsleep = JSON.stringify([
+        { name: 'DP-1', width: 1920, height: 1080, x: 0, y: 0, scale: 1, transform: 0, dpmsStatus: false },
+        { name: 'DP-2', width: 3840, height: 2160, x: 1920, y: 0, scale: 1.6, transform: 0, dpmsStatus: false },
+    ]);
+    const right = { x: 1920, y: 0, width: 2400, height: 1350 };
+
+    it('reads DPMS from Hyprland and Sway', () => {
+        expect(parseHyprMonitors(twoAsleep).map(o => o.dpms)).toEqual([false, false]);
+        const sway = JSON.stringify([
+            { name: 'a', active: true, power: false, rect: { x: 0, y: 0, width: 10, height: 10 } },
+            { name: 'b', active: true, dpms: true, rect: { x: 10, y: 0, width: 10, height: 10 } },
+            { name: 'c', active: true, rect: { x: 20, y: 0, width: 10, height: 10 } },
+        ]);
+        expect(parseSwayOutputs(sway).map(o => o.dpms)).toEqual([false, true, undefined]);
+    });
+
+    it('names only the asleep outputs the region covers', () => {
+        expect(asleepOutputs(parseHyprMonitors(twoAsleep), right).map(o => o.name)).toEqual(['DP-2']);
+        expect(asleepOutputs(parseHyprMonitors(twoAsleep), { x: 0, y: 0, width: 4320, height: 1350 }).map(o => o.name)).toEqual(['DP-1', 'DP-2']);
+    });
+
+    const fake = (wakes: boolean) => {
+        let on = false;
+        let t = 0;
+        const woke: string[][] = [];
+        const deps = {
+            outputs: async () => parseHyprMonitors(on ? twoAsleep.replaceAll('false', 'true') : twoAsleep),
+            wake: async (names: string[]) => {
+                woke.push(names);
+                if (wakes) on = true;
+            },
+            wait: async (ms: number) => {
+                t += ms;
+            },
+            now: () => t,
+        };
+        return { deps, woke, advance: (ms: number) => (t += ms) };
+    };
+
+    it('wakes the monitor before capturing it', async () => {
+        const f = fake(true);
+        const ensure = createDisplayWaker(f.deps);
+        await expect(ensure(right)).resolves.toBe(true);
+        expect(f.woke).toEqual([['DP-2']]);
+        // Awake now, and not asked again until the interval passes.
+        await expect(ensure(right)).resolves.toBe(false);
+        f.advance(5_000);
+        await expect(ensure(right)).resolves.toBe(false);
+        expect(f.woke).toHaveLength(1);
+    });
+
+    it('says the display is asleep when it will not wake', async () => {
+        const f = fake(false);
+        const ensure = createDisplayWaker(f.deps, { tries: 3 });
+        const err = await ensure(right).catch(e => e);
+        expect(err).toBeInstanceOf(DisplayAsleepError);
+        expect(err.name).toBe('DisplayAsleepError');
+        expect(err.message).toMatch(/display is asleep \(DP-2/);
+        // Throwing re-arms the check: the next frame tries again instead of hanging in grim.
+        await expect(ensure(right)).rejects.toBeInstanceOf(DisplayAsleepError);
+        expect(f.woke).toHaveLength(2);
+    });
+
+    it('leaves awake or unknown monitors alone', async () => {
+        const deps = { outputs: async () => null, wake: vi.fn(async () => undefined), wait: async () => undefined, now: () => 0 };
+        await expect(createDisplayWaker(deps)(right, true)).resolves.toBe(false);
+        expect(deps.wake).not.toHaveBeenCalled();
+    });
+});

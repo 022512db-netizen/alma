@@ -22,6 +22,9 @@ import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, connectVirtualPointer, type VirtualPoi
 /** Wheel pixels per xdotool wheel click. */
 const WHEEL_STEP_PX = 40;
 
+/** How long one grim frame may take before it counts as hung. */
+const GRIM_TIMEOUT_MS = 3_000;
+
 export interface LinuxScreen {
     shot(args: { maxWidth: number; quality: number; displayId?: number }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
@@ -55,6 +58,8 @@ export interface CompositorOutput {
     width: number;
     height: number;
     focused: boolean;
+    /** Whether the monitor is powered (false while DPMS has it asleep); undefined when the compositor doesn't say. */
+    dpms?: boolean;
 }
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -79,6 +84,7 @@ export function parseHyprMonitors(json: string): CompositorOutput[] {
                 width: Math.round(w / scale),
                 height: Math.round(h / scale),
                 focused: m.focused === true,
+                dpms: typeof m.dpmsStatus === 'boolean' ? m.dpmsStatus : undefined,
             };
         });
 }
@@ -99,8 +105,89 @@ export function parseSwayOutputs(json: string): CompositorOutput[] {
                 width: Number(o.rect.width) || 0,
                 height: Number(o.rect.height) || 0,
                 focused: o.focused === true,
+                // Sway 1.8+ says `power`; older ones `dpms`.
+                dpms: typeof o.power === 'boolean' ? o.power : typeof o.dpms === 'boolean' ? o.dpms : undefined,
             };
         });
+}
+
+/** The outputs a capture region (logical layout) overlaps that are asleep. */
+export function asleepOutputs(outputs: CompositorOutput[], region: Rect): CompositorOutput[] {
+    return outputs.filter(
+        o => o.dpms === false && o.x < region.x + region.width && region.x < o.x + o.width && o.y < region.y + region.height && region.y < o.y + o.height
+    );
+}
+
+/** The monitors are off (DPMS) and couldn't be woken: grim would only hang on them. */
+export class DisplayAsleepError extends Error {
+    constructor(names: string[]) {
+        super(
+            `The display is asleep (${names.join(', ')} is powered off) and didn't wake up. ` +
+                'Wake it at the computer (move the mouse or press a key), then try again.'
+        );
+        this.name = 'DisplayAsleepError';
+    }
+}
+
+export interface DisplayWakerDeps {
+    outputs(): Promise<CompositorOutput[] | null>;
+    wake(names: string[]): Promise<void>;
+    wait(ms: number): Promise<void>;
+    now(): number;
+}
+
+/**
+ * Keeps the monitors a capture needs awake. With DPMS off, wlr-screencopy
+ * never delivers a frame and grim hangs (Discord report: Hyprland with both
+ * monitors asleep showed only a grim timeout). So before capturing — at most
+ * every `checkEveryMs`, or at once with `force` after a failure — ask the
+ * compositor, power on what the region needs, and wait for it to come up.
+ * Resolves true when it woke something; throws DisplayAsleepError when the
+ * monitors stay off.
+ */
+export function createDisplayWaker(deps: DisplayWakerDeps, opts: { checkEveryMs?: number; settleMs?: number; tries?: number } = {}) {
+    const checkEveryMs = opts.checkEveryMs ?? 2_000;
+    const settleMs = opts.settleMs ?? 250;
+    const tries = opts.tries ?? 8;
+    let checkedAt = -Infinity;
+    return async (region: Rect, force = false): Promise<boolean> => {
+        if (!force && deps.now() - checkedAt < checkEveryMs) return false;
+        checkedAt = deps.now();
+        const outputs = await deps.outputs();
+        if (!outputs) return false;
+        let asleep = asleepOutputs(outputs, region);
+        if (!asleep.length) return false;
+        const names = asleep.map(o => o.name);
+        console.log('[screen-linux] waking asleep displays', names.join(', '));
+        await deps.wake(names).catch(e => console.warn('[screen-linux] wake failed', e));
+        for (let i = 0; i < tries; i++) {
+            await deps.wait(settleMs);
+            const now = await deps.outputs();
+            asleep = now ? asleepOutputs(now, region) : [];
+            if (!asleep.length) {
+                // Powered on is not yet painted: give the compositor a frame or two.
+                await deps.wait(settleMs);
+                return true;
+            }
+        }
+        // Check again next time rather than letting grim hang on it.
+        checkedAt = -Infinity;
+        throw new DisplayAsleepError(asleep.map(o => o.name));
+    };
+}
+
+/** Power the named outputs on, the compositor's way. */
+async function wakeOutputs(names: string[]): Promise<void> {
+    if (process.env.HYPRLAND_INSTANCE_SIGNATURE) {
+        for (const name of names) await run('hyprctl', ['dispatch', 'dpms', 'on', name]);
+        return;
+    }
+    if (process.env.SWAYSOCK) {
+        for (const name of names) {
+            // `power` since Sway 1.8, `dpms` before it.
+            await run('swaymsg', ['output', name, 'power', 'on']).catch(() => run('swaymsg', ['output', name, 'dpms', 'on']));
+        }
+    }
 }
 
 /**
@@ -256,13 +343,15 @@ export function xdotoolKey(combo: string): string | null {
     return [...mods, key].join('+');
 }
 
-function run(tool: string, args: string[], opts: { buffer?: boolean } = {}): Promise<Buffer> {
+function run(tool: string, args: string[], opts: { buffer?: boolean; timeoutMs?: number } = {}): Promise<Buffer> {
+    const timeout = opts.timeoutMs ?? 5_000;
     return new Promise((resolve, reject) => {
-        execFile(tool, args, { timeout: 5_000, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+        execFile(tool, args, { timeout, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
             if (!err) return resolve(opts.buffer ? stdout : Buffer.alloc(0));
             if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
                 return reject(new Error(`Install ${tool} on this computer to stream and control it (e.g. sudo apt install ${tool})`));
             }
+            if (err.killed) return reject(new Error(`${tool} gave no picture within ${timeout / 1000}s`));
             reject(err);
         });
     });
@@ -371,6 +460,18 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
         return p;
     };
     const code = (b?: string) => (b === 'right' ? BTN_RIGHT : b === 'middle' ? BTN_MIDDLE : BTN_LEFT);
+    const ensureAwake = createDisplayWaker({
+        outputs: compositorOutputs,
+        wake: wakeOutputs,
+        wait: ms => new Promise(r => setTimeout(r, ms)),
+        now: Date.now,
+    });
+    const grim = (b: Rect, s: number, quality: number) =>
+        // A frame normally takes well under a second; a hung screencopy shouldn't hold the stream for long.
+        run('grim', ['-t', 'jpeg', '-q', String(Math.round(quality * 100)), '-s', s.toFixed(3), '-g', `${b.x},${b.y} ${b.width}x${b.height}`, '-'], {
+            buffer: true,
+            timeoutMs: GRIM_TIMEOUT_MS,
+        });
     const click = async (p: VirtualPointer, c: number, times = 1) => {
         for (let n = 0; n < times; n++) {
             if (n) await new Promise(r => setTimeout(r, 30));
@@ -384,11 +485,15 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
             const { d } = display(displayId);
             const b = d.bounds;
             const s = Math.min(d.scaleFactor || 1, maxWidth / b.width);
-            const jpeg = await run(
-                'grim',
-                ['-t', 'jpeg', '-q', String(Math.round(quality * 100)), '-s', s.toFixed(3), '-g', `${b.x},${b.y} ${b.width}x${b.height}`, '-'],
-                { buffer: true }
-            );
+            await ensureAwake(b);
+            let jpeg: Buffer;
+            try {
+                jpeg = await grim(b, s, quality);
+            } catch (e) {
+                // The monitors may have gone to sleep since the last check: wake them and try once more.
+                if (!(await ensureAwake(b, true))) throw e;
+                jpeg = await grim(b, s, quality);
+            }
             const size = jpegSize(jpeg) ?? { width: Math.round(b.width * s), height: Math.round(b.height * s) };
             return { data: jpeg.toString('base64'), ...size };
         },
