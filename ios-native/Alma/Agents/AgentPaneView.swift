@@ -363,7 +363,7 @@ extension AgentStatus {
 
 private struct AgentChatView: View {
     @Environment(AppModel.self) private var app
-    @Environment(Lightbox.self) private var lightbox
+    @Environment(Lightbox.self) private var lightbox: Lightbox?
     @Environment(\.agentTitleLift) private var titleLift
     let agents: AgentsModel
     let pane: HerdrPane
@@ -522,7 +522,7 @@ private struct AgentChatView: View {
         }
         // The new process writes to the same session; read it promptly.
         .onChange(of: restart?.phase) { model.nudge() }
-        .onAppear { [model] in lightbox.gallery = { model.items.flatMap(\.imageURLs) } }
+        .onAppear { [model] in lightbox?.gallery = { model.items.flatMap(\.imageURLs) } }
         #if DEBUG
         .task {
             // A restart for a simulator run: ALMA_DEV_RESTART=1, or =continue.
@@ -1399,7 +1399,7 @@ private struct AgentComposer: View {
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
-    @Environment(Lightbox.self) private var lightbox
+    @Environment(Lightbox.self) private var lightbox: Lightbox?
 
     @State private var text = ""
     @State private var draftFocus = 0
@@ -1555,8 +1555,8 @@ private struct AgentComposer: View {
             guard case .success(let urls) = result else { return }
             for url in urls.prefix(6) { Task { await attach(file: url) } }
         }
-        .onChange(of: lightbox.draft?.id, initial: true) {
-            guard let result = lightbox.draft?.result else { return }
+        .onChange(of: lightbox?.draft?.id, initial: true) {
+            guard let lightbox, let result = lightbox.draft?.result else { return }
             lightbox.draft = nil
             let words = ImageEditInstruction.draft(marks: result.marks, note: result.note)
             text = [text.trimmingCharacters(in: .whitespacesAndNewlines), words].filter { !$0.isEmpty }.joined(separator: "\n\n")

@@ -27,7 +27,7 @@ struct FilePreviewView: View {
     /// A temp copy under the file's own name, so the share sheet can hand
     /// it to another app (e.g. a `.conf` straight into Surge).
     @State private var shareURL: URL?
-    @Environment(Lightbox.self) private var lightbox
+    @Environment(Lightbox.self) private var lightbox: Lightbox?
 
     private var name: String { (path as NSString).lastPathComponent }
     private var isImage: Bool { FileKind.isImage(name) }
@@ -118,7 +118,7 @@ struct FilePreviewView: View {
     private func imageBody(_ image: UIImage) -> some View {
         GeometryReader { geo in
             Button {
-                lightbox.show(image, url: path)
+                lightbox?.show(image, url: path)
             } label: {
                 Image(uiImage: image)
                     .resizable()
