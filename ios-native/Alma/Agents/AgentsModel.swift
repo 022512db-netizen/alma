@@ -647,8 +647,14 @@ final class AgentChatModel {
                 if items.isEmpty { phase = .failed("The computer answered with HTTP \(r.status).") }
                 return
             }
-            if mustReplace || items.isEmpty {
+            // More arrived while the link was down than one page holds: the
+            // page starts past what was followed, and merging it left the
+            // messages between out with nothing to show they were missing.
+            // Start over from the page, the older ones a scroll up.
+            let gap = !items.isEmpty && end > 0 && page.start > end
+            if mustReplace || items.isEmpty || gap {
                 replace(with: page.items)
+                if gap { appendCount += 1 }
                 olderCount = 0
                 start = page.start
                 // Another session is another file: following it from the old
@@ -676,6 +682,7 @@ final class AgentChatModel {
     /// Follows the transcript until the socket closes. Returns true when the
     /// pane moved to another session and the history must be reloaded.
     private static let silenceLimit: Duration = .seconds(30)
+    private static let untickedSilenceLimit: Duration = .seconds(90)
     @ObservationIgnored private var heard = ContinuousClock.now
     @ObservationIgnored private var ticks = false
 
@@ -695,7 +702,11 @@ final class AgentChatModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard !Task.isCancelled, let self else { return }
-                if self.ticks, ContinuousClock.now - self.heard > Self.silenceLimit {
+                // A stream that never ticked: a Mac too old to tick, or one
+                // whose far side was gone from the start (the Mac restarted
+                // under it). Given longer, then reopened all the same.
+                let limit = self.ticks ? Self.silenceLimit : Self.untickedSilenceLimit
+                if ContinuousClock.now - self.heard > limit {
                     Log.relay.info("herdr chat stream silent; reopening")
                     await s?.close()
                     return
