@@ -80,7 +80,7 @@ struct MascotView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(MascotFiles(), forURLScheme: MascotFiles.scheme)
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = MascotWebView(frame: .zero, configuration: config)
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
@@ -116,6 +116,13 @@ struct MascotView: UIViewRepresentable {
             webView.evaluateJavaScript("window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')", completionHandler: nil)
         }
 
+        /// iOS kills a web view's content process under memory pressure or
+        /// in the background; the view then keeps her last frame, frozen.
+        /// Load her again (didFinish sends the mood back).
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.reload()
+        }
+
         func apply(mood: MascotMood, pulse: Int) {
             guard let web else { return }
             if mood != self.mood {
@@ -129,6 +136,16 @@ struct MascotView: UIViewRepresentable {
                 web.evaluateJavaScript("window.alma&&window.alma.pulse()", completionHandler: nil)
             }
         }
+    }
+}
+
+/// Each time she is put back on screen (a list cell reused, a page pushed
+/// back), make sure her frame loop is running: WebKit can leave
+/// requestAnimationFrame stopped after a view leaves and rejoins a window.
+final class MascotWebView: WKWebView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { evaluateJavaScript("window.alma&&window.alma.kick&&window.alma.kick()", completionHandler: nil) }
     }
 }
 
