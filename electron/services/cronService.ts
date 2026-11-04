@@ -15,7 +15,7 @@ import { databaseService } from '../database-sqlite';
 import { getAssistantResponseText, getFinalResponseText } from '../assistantOutput';
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
-import { isHeartbeatOkText } from './heartbeatReply';
+import { isQuietRunReply } from './heartbeatReply';
 import { conversationFileNote, writeConversationFile } from '../conversationFile';
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
 import { routineReplyTo } from '../personal/replyTarget';
@@ -261,12 +261,8 @@ export interface RoutineReplyMeta {
     checkIn?: boolean;
 }
 
-/** The reply of a background run that has nothing to say. */
-export function isQuietRunReply(text: string): boolean {
-    const t = text.trim();
-    // "(no output)" on its own last line still means silence, even after a stray preamble.
-    return !t || t === '(no output)' || /(^|\n)\s*\(no output\)\s*$/.test(t) || isHeartbeatOkText(t);
-}
+/** The reply of a background run that has nothing to say (one rule, in heartbeatReply). */
+export { isQuietRunReply };
 
 /** The last few things said in a conversation, for a run that works beside it. */
 /** Where conversations handed to background runs are written. */
@@ -877,6 +873,14 @@ export class CronService {
             // AttemptCompletion carries the final answer for models that end the
             // turn through it; reading only text parts dropped those reminders.
             const responseText = getAssistantResponseText(response.message);
+            // A main-session run that only worked through tools has nothing to
+            // say: that is a quiet success, not a failure to report. A reply
+            // with no parts at all is still a broken generation.
+            const parts = Array.isArray(response.message.parts) ? response.message.parts : [];
+            if (!responseText && active?.deliverThreadId && parts.length > 0) {
+                await this.deliverToThread(job, active, '', stillCurrent);
+                return;
+            }
             if (!responseText) {
                 this.failRun(jobId, 'Generation completed without a text result', active?.runId);
                 return;
@@ -888,11 +892,11 @@ export class CronService {
             const deliver = platform === 'discord' ? this.sendToDiscord : this.sendToTelegram;
             console.log(`[CronService] Delivery check: platform=${platform}, hasTarget=${!!job.payload.deliverTo}, hasSendFn=${!!deliver}`);
             if (job.payload.deliverTo && deliver && responseText) {
-                // The job prompt defines an exact sentinel. Natural-language
+                // The job prompt defines a sentinel (matched whole, in any
+                // language/punctuation the model writes it). Natural-language
                 // substring guessing also suppressed real reminders containing
                 // words such as "无需" or "skip".
-                const trimmed = responseText.trim();
-                const shouldSkip = trimmed === '(no output)';
+                const shouldSkip = isQuietRunReply(responseText);
                 if (shouldSkip) {
                     console.log(`[CronService] Skipping delivery — response indicates nothing to report: ${responseText.substring(0, 80)}`);
                     this.recordRun(jobId, responseText, '[Delivery Skipped] Nothing to report');

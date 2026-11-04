@@ -346,7 +346,7 @@ describe('one-shot cron lifecycle', () => {
         service['loadAndScheduleAll']();
         expect(service.getJob(job.id)?.schedule).toBe(job.schedule);
     });
-    it.each(['无需重复操作，三分钟已到。', '(no output)'])('only the exact no-output sentinel suppresses delivery: %s', async text => {
+    it.each(['无需重复操作，三分钟已到。', '(no output)', '（无输出）'])('only the no-output sentinel suppresses delivery: %s', async text => {
         const job = add();
         service.updateJob(job.id, { payload: { ...job.payload, deliverTo: 'test-chat' } });
         const deliver = vi.fn(async () => {});
@@ -358,8 +358,9 @@ describe('one-shot cron lifecycle', () => {
         });
         complete(job.id);
         await vi.advanceTimersByTimeAsync(0);
-        expect(deliver).toHaveBeenCalledTimes(text === '(no output)' ? 0 : 1);
-        expect(service.getJobRuns(job.id)[0].error).toBe(text === '(no output)' ? '[Delivery Skipped] Nothing to report' : '[Delivery Success]');
+        const quiet = text !== '无需重复操作，三分钟已到。';
+        expect(deliver).toHaveBeenCalledTimes(quiet ? 0 : 1);
+        expect(service.getJobRuns(job.id)[0].error).toBe(quiet ? '[Delivery Skipped] Nothing to report' : '[Delivery Success]');
     });
     it('runs a main-session routine out of sight and posts only its reply into the conversation', async () => {
         const post = vi.fn(() => 'posted-1');
@@ -383,13 +384,29 @@ describe('one-shot cron lifecycle', () => {
         });
         expect(service.getJobRuns(job.id)[0]).toMatchObject({ result: 'Reminder delivered', error: '[Delivery Success]' });
     });
-    it.each(['(no output)', 'HEARTBEAT_OK'])('posts nothing when the routine has nothing to say (%s)', async text => {
+    it.each(['(no output)', 'HEARTBEAT_OK', '（无输出）', '(无输出)', '**(no output)**'])(
+        'posts nothing when the routine has nothing to say (%s)',
+        async text => {
+            const post = vi.fn(() => 'posted-1');
+            service.setPostToThread(post);
+            const job = add();
+            await vi.advanceTimersByTimeAsync(180_000);
+            const info = service['activeIsolatedGenerations'].get(job.id)!;
+            mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: [{ type: 'text', text }] } });
+            complete(job.id);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(post).not.toHaveBeenCalled();
+            expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Skipped] Nothing to report');
+        }
+    );
+    it('posts nothing, and does not fail, when a main-session routine only used tools', async () => {
         const post = vi.fn(() => 'posted-1');
         service.setPostToThread(post);
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);
         const info = service['activeIsolatedGenerations'].get(job.id)!;
-        mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: [{ type: 'text', text }] } });
+        const tool = { type: 'tool-Bash', state: 'output-available', input: {}, output: 'ok' };
+        mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: [tool] as never[] } });
         complete(job.id);
         await vi.advanceTimersByTimeAsync(0);
         expect(post).not.toHaveBeenCalled();

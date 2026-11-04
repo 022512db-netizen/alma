@@ -24,6 +24,7 @@ import { conversationFileNote } from '../conversationFile';
 import { DONE_MEANS, stopBrief, type HerdrTaskStop } from '../herdr/watch';
 import type { ChatMessageReplyTo } from '../database-schema';
 import { routineReplyTo, type ReplyTargetOptions } from './replyTarget';
+import { isQuietRunReply } from '../services/heartbeatReply';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -574,7 +575,7 @@ export class PersonalAgent {
             this.finishRun(run, 'skipped', error.replace(/^\[Skipped\]\s*/, ''), undefined, false);
             return;
         }
-        const nothing = (result ?? '').trim() === '(no output)' || !!error?.startsWith('[Delivery Skipped]');
+        const nothing = isQuietRunReply(result) || !!error?.startsWith('[Delivery Skipped]');
         // A routine that already speaks in the main conversation needs no report of itself.
         const main = this.settings().threadId;
         const inMain = !!main && ((!!run.threadId && run.threadId === main) || job.payload?.threadId === main);
@@ -590,7 +591,8 @@ export class PersonalAgent {
             failed ? 'failed' : 'done',
             failed ? undefined : nothing ? 'Nothing to report' : conclusionOf(result),
             failed ? error! : undefined,
-            !nothing && !inMain
+            // A failure always speaks (no words is not "nothing to report" when it broke).
+            !inMain && (failed || !nothing)
         );
     }
 
@@ -1041,8 +1043,10 @@ export class PersonalAgent {
             return;
         }
         const text = data.assistantMessageId ? host.messageText(data.assistantMessageId) : null;
-        // A run with nothing to tell (a herdr chat it answered for the user) stays quiet.
-        if ((text ?? '').trim() === '(no output)') {
+        // A run with nothing to tell — no text at all (it only used tools), or
+        // the no-output sentinel in any wording (a herdr chat it answered for
+        // the user) — stays quiet: no bubble, no placeholder.
+        if (isQuietRunReply(text)) {
             this.finishRun(run, 'done', 'Nothing to report', undefined, false);
             return;
         }
@@ -1142,6 +1146,9 @@ export class PersonalAgent {
         // A milestone still waiting for the main conversation is old news now.
         this.state.queue = this.state.queue.filter(n => !(n.meta.runId === run.id && n.meta.status === 'progress'));
         if (!report || !this.settings().reportResults || !this.mainThreadId()) return;
+        // A success with nothing to say posts nothing: no placeholder bubble.
+        // A failure always speaks, so the user can see why.
+        if (status !== 'failed' && isQuietRunReply(summary)) return;
         // Told as Alma would text it: what came of it, not a report about a
         // run. Just the message — no link in the text, no buttons under it.
         const zh = this.speaksCJK(run.title);
@@ -1150,7 +1157,7 @@ export class PersonalAgent {
                 ? zh
                     ? `「${run.title}」没弄成：${clip(error ?? '不知道哪里出了错', 300)}`
                     : `I couldn't finish “${run.title}”: ${clip(error ?? 'something went wrong', 300)}`
-                : summary || (zh ? `「${run.title}」弄好了。` : `“${run.title}” is done.`);
+                : summary!;
         this.notify(
             said,
             // threadId lets a client offer the run as a quiet link (the phone's session chip); still no buttons.

@@ -275,7 +275,7 @@ describe('PersonalAgent', () => {
         const run = await agent.dispatch({ task: 'x' });
         expect(posted).toHaveLength(0);
         setGenerating(['main']);
-        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
         expect(posted).toHaveLength(0);
         setGenerating([]);
         vi.advanceTimersByTime(4100);
@@ -305,23 +305,25 @@ describe('PersonalAgent', () => {
         const run = await agent.dispatch({ title: 'Draft', task: 'Write it' });
         setGenerating(['main']);
         agent.reportProgress(run.threadId!, 'Outline done');
-        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
         setGenerating([]);
         vi.advanceTimersByTime(4100);
         expect(posted.map(p => p.meta.type)).toEqual(['message']);
         expect(() => agent.reportProgress(run.threadId!, 'late')).toThrow(/not a running background run/);
     });
 
-    it('says the result as a text, in the language the user writes in', async () => {
+    it('says the result as a text, in the language the user writes in; no words posts no placeholder', async () => {
         const { agent, posted, pushes } = setup({ messageText: () => '', recentUserText: () => '帮我看看机票' });
         const run = await agent.dispatch({ title: '机票', task: 'x' });
         agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch' });
-        expect(posted[0].text).toMatch(/^「机票」弄好了。/);
-        expect(posted[0].text).not.toContain('**');
-        expect(pushes).toEqual(['Alma']);
+        // Done with nothing to say: no "「机票」弄好了。" stand-in.
+        expect(posted).toHaveLength(0);
+        expect(agent.getRun(run.id)?.status).toBe('done');
         const failed = await agent.dispatch({ title: 'Hotel', task: 'y' });
         agent.onThreadEvent('generation_error', { threadId: failed.threadId!, error: 'rate limited' });
-        expect(posted[1].text).toMatch(/^「Hotel」没弄成：rate limited/);
+        expect(posted[0].text).toMatch(/^「Hotel」没弄成：rate limited/);
+        expect(posted[0].text).not.toContain('**');
+        expect(pushes).toEqual(['Alma']);
     });
 
     it('answers a message sent while busy on the side, and says when it is work', async () => {
@@ -508,6 +510,41 @@ describe('PersonalAgent', () => {
         obs.onRunEnd({ id: 'k', name: 'Check-in' }, 'r3', 'Hi!', null, 'main');
         expect(posted.map(p => p.text)).toEqual([expect.stringContaining('Three things happened today.')]);
         expect(agent.listRuns(10).map(r => r.status)).toEqual(['done', 'done', 'done']);
+    });
+
+    it.each([null, '', '   \n ', '（无输出）', '(无输出)', '"(no output)"', 'Checked the PR, nothing new.\n\n(无输出)'])(
+        'posts nothing when a dispatch run ends with no words: %j',
+        async text => {
+            const { agent, posted } = setup({ messageText: () => text });
+            const run = await agent.dispatch({ title: 'herdr · alma', task: 'Watch the chat' });
+            agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+            expect(posted).toHaveLength(0);
+            expect(agent.getRun(run.id)).toMatchObject({ status: 'done', summary: 'Nothing to report' });
+        }
+    );
+
+    it('still reports a dispatch run that failed', async () => {
+        const { agent, posted } = setup({ messageText: () => '' });
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        agent.onThreadEvent('generation_error', { threadId: run.threadId!, source: 'dispatch', error: 'Provider returned 529' });
+        expect(posted).toHaveLength(1);
+        expect(posted[0].text).toContain('Provider returned 529');
+        expect(agent.getRun(run.id)?.status).toBe('failed');
+    });
+
+    it('posts nothing for a routine with no words, but still reports one that failed', () => {
+        const { agent, posted } = setup();
+        const obs = agent.cronObserver();
+        for (const [i, result] of ([null, '', '  ', '（无输出）', '(出力なし)'] as const).entries()) {
+            obs.onRunStart({ id: 'j', name: 'Slack 相关消息巡检' }, `q${i}`, `c${i}`);
+            obs.onRunEnd({ id: 'j', name: 'Slack 相关消息巡检' }, `q${i}`, result, null, `c${i}`);
+        }
+        expect(posted).toHaveLength(0);
+        obs.onRunStart({ id: 'j', name: 'Slack 相关消息巡检' }, 'qf', 'cf');
+        obs.onRunEnd({ id: 'j', name: 'Slack 相关消息巡检' }, 'qf', null, 'Generation completed without a text result', 'cf');
+        expect(posted).toHaveLength(1);
+        expect(posted[0].text).toContain('Generation completed without a text result');
+        expect(agent.listRuns(10)[0].status).toBe('failed');
     });
 
     it('routes an inbound message and keeps the conversation in one thread', async () => {
