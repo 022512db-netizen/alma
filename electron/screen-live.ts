@@ -52,6 +52,7 @@ import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay } from './screen-linux';
+import { readScreenLockSetting } from './screenLockSetting';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 
@@ -111,7 +112,7 @@ const UNLOCK_COOLDOWN_MS = 60_000;
 
 /**
  * A Mac unlocked from the phone is locked again once the phone has been gone
- * this long. The grace covers a socket that reopens (another monitor picked,
+ * this long (unless its lock screen is turned off: see screenLockSetting.ts). The grace covers a socket that reopens (another monitor picked,
  * a network blip, the app coming back from the background) without the desk
  * standing open after the phone is really gone.
  */
@@ -132,10 +133,17 @@ function scheduleRelock() {
     relockTimer = setTimeout(() => {
         relockTimer = null;
         if (liveSockets > 0) return;
-        void computerUseManager
-            .sessionState()
-            .then(s => (s.locked ? undefined : computerUseManager.lockScreen()))
-            .catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
+        void (async () => {
+            // A Mac whose owner turned the lock screen off ("Require password
+            // ... Never") never locks itself: leave it the way they keep it,
+            // rather than turning every phone visit into a lock screen.
+            if ((await readScreenLockSetting()) === 'off') {
+                console.log('[screen-live] not re-locking: this Mac has its lock screen turned off');
+                return;
+            }
+            const s = await computerUseManager.sessionState();
+            if (!s.locked) await computerUseManager.lockScreen();
+        })().catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
     }, RELOCK_GRACE_MS);
 }
 
