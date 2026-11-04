@@ -1,7 +1,7 @@
 // A pane's screen as a terminal: what each key press sends.
 
 import { describe, expect, it } from 'vitest';
-import { pastedText, terminalInput, wheelGoesToApp, wheelInput } from './terminalKeys';
+import { pageKeyScrollsView, pastedText, terminalInput, wheelGoesToApp, wheelInput } from './terminalKeys';
 
 const press = (key: string, code = '', mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
     terminalInput({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
@@ -73,5 +73,50 @@ describe('the wheel on a full-screen Claude Code (Discord: ferock)', () => {
         expect(wheelInput(1)).toBe('\x1b[<65;1;1M');
         expect(wheelInput(0)).toBe('');
         expect(wheelInput(50).length).toBe(10 * '\x1b[<65;1;1M'.length);
+    });
+});
+
+describe('pageKeyScrollsView', () => {
+    const key = (k: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({
+        key: k,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        ...mods,
+    });
+    const shell = { scrollback: 1200 };
+    const fullScreen = { scrollback: 0 };
+    const unknown = { scrollback: null };
+
+    it('pages the view on Shift+PageUp/Down, whatever the app', () => {
+        for (const pane of [shell, fullScreen, unknown]) {
+            expect(pageKeyScrollsView(key('PageUp', { shiftKey: true }), pane, false)).toBe('up');
+            expect(pageKeyScrollsView(key('PageDown', { shiftKey: true }), pane, false)).toBe('down');
+        }
+    });
+
+    it('pages the view on plain PageUp/Down when herdr keeps history (a shell, pi, omp)', () => {
+        expect(pageKeyScrollsView(key('PageUp'), shell, false)).toBe('up');
+        expect(pageKeyScrollsView(key('PageDown'), shell, false)).toBe('down');
+    });
+
+    it('leaves plain PageUp/Down to a full-screen app, or when herdr does not say', () => {
+        expect(pageKeyScrollsView(key('PageUp'), fullScreen, false)).toBeNull();
+        expect(pageKeyScrollsView(key('PageDown'), unknown, false)).toBeNull();
+        // ...which then gets xterm's bytes.
+        expect(terminalInput({ ...key('PageUp'), code: 'PageUp' })).toEqual({ text: '\x1b[5~' });
+    });
+
+    it('keeps paging the view once it is scrolled back', () => {
+        expect(pageKeyScrollsView(key('PageDown'), fullScreen, true)).toBe('down');
+        expect(pageKeyScrollsView(key('PageUp'), unknown, true)).toBe('up');
+    });
+
+    it('leaves modified page keys and other keys alone', () => {
+        expect(pageKeyScrollsView(key('PageUp', { ctrlKey: true }), shell, true)).toBeNull();
+        expect(pageKeyScrollsView(key('PageDown', { altKey: true, shiftKey: true }), shell, false)).toBeNull();
+        expect(pageKeyScrollsView(key('PageUp', { metaKey: true }), shell, false)).toBeNull();
+        expect(pageKeyScrollsView(key('ArrowUp', { shiftKey: true }), shell, true)).toBeNull();
     });
 });

@@ -97,6 +97,33 @@ export function wheelGoesToApp(pane: { agent: string | null; scrollback?: number
     return pane.agent === 'claude' && pane.scrollback === 0;
 }
 
+/**
+ * Whether Page Up / Page Down pages the view through the screen and its
+ * history rather than going to the app, and which way; null sends the key
+ * to the app as xterm's bytes.
+ *
+ * - Shift+Page Up/Down always pages the view, as in Terminal.app, iTerm2,
+ *   Ghostty and xterm.
+ * - Plain Page Up/Down pages the view while the view is scrolled back (up
+ *   from the bottom, or into history), or when herdr keeps lines above the screen (`scrollback > 0`):
+ *   a shell, or an agent drawn in the main screen (pi, omp) that has no
+ *   use for the key. A full-screen app (the alternate screen: vim, less,
+ *   htop, Claude Code's renderer) keeps none, so herdr says 0 and the key
+ *   goes to it; so it does when herdr doesn't say.
+ * - With ⌃, ⌥ or ⌘ it is the app's key (or the page's).
+ */
+export function pageKeyScrollsView(
+    e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+    pane: { scrollback?: number | null },
+    scrolledBack: boolean
+): 'up' | 'down' | null {
+    if (e.key !== 'PageUp' && e.key !== 'PageDown') return null;
+    if (e.metaKey || e.ctrlKey || e.altKey) return null;
+    const dir = e.key === 'PageUp' ? 'up' : 'down';
+    if (e.shiftKey || scrolledBack) return dir;
+    return typeof pane.scrollback === 'number' && pane.scrollback > 0 ? dir : null;
+}
+
 /** Pixels of wheel that make one notch sent to the app. */
 export const WHEEL_NOTCH_PX = 40;
 

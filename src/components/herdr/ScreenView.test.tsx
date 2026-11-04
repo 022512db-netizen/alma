@@ -1,0 +1,203 @@
+// @vitest-environment jsdom
+// The pane's screen while an agent streams: only rows that changed are
+// drawn again, a redraw never pulls the view into history, and Page Up /
+// Page Down page the view or go to the app.
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./useTerminalFace', () => ({
+    useTerminalFace: () => ({ fontFamily: 'monospace', fontSize: 13, cursorBlink: false }),
+}));
+vi.mock('@/hooks/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+
+import { ScreenView, TerminalText } from './ScreenView';
+import type { HerdrPane } from '@/lib/herdr/models';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+} as unknown as typeof ResizeObserver;
+
+let cleanup = async () => {};
+afterEach(async () => {
+    await cleanup();
+    cleanup = async () => {};
+});
+
+async function mount(node: React.ReactNode) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(node));
+    cleanup = async () => {
+        await act(async () => root.unmount());
+        host.remove();
+    };
+    return { host, render: (n: React.ReactNode) => act(async () => root.render(n)) };
+}
+
+const rowsOf = (host: HTMLElement) => Array.from(host.querySelectorAll<HTMLElement>('.whitespace-pre > div'));
+
+describe('TerminalText while a screen streams', () => {
+    it('leaves rows that did not change untouched', async () => {
+        const { host, render } = await mount(<TerminalText raw={'header\n\x1b[32mstreaming\x1b[0m tex\nfooter'} />);
+        const before = rowsOf(host);
+        const changed: Node[] = [];
+        const mo = new MutationObserver(records => records.forEach(r => changed.push(r.target)));
+        mo.observe(host, { subtree: true, childList: true, characterData: true, attributes: true });
+
+        await render(<TerminalText raw={'header\n\x1b[32mstreaming\x1b[0m text\nfooter'} />);
+        await Promise.resolve();
+        const records = mo.takeRecords();
+        records.forEach(r => changed.push(r.target));
+        mo.disconnect();
+
+        const after = rowsOf(host);
+        expect(after.map(r => r.textContent)).toEqual(['header', 'streaming text', 'footer']);
+        expect(after[0]).toBe(before[0]);
+        expect(after[2]).toBe(before[2]);
+        // Nothing in the first or last row was written.
+        for (const target of changed) {
+            expect(before[0].contains(target)).toBe(false);
+            expect(before[2].contains(target)).toBe(false);
+        }
+    });
+
+    it('keeps the DOM of rows that scrolled up a line', async () => {
+        const { host, render } = await mount(<TerminalText raw={'one\ntwo\nthree\nfour'} />);
+        const before = rowsOf(host);
+        await render(<TerminalText raw={'two\nthree\nfour\nfive'} />);
+        const after = rowsOf(host);
+        expect(after.map(r => r.textContent)).toEqual(['two', 'three', 'four', 'five']);
+        expect(after.slice(0, 3)).toEqual(before.slice(1));
+    });
+});
+
+// A screen view over a store whose screen is read by polling (no socket).
+function fakeStore(pane: HerdrPane, screen: () => string) {
+    const reads: string[] = [];
+    const sent: string[] = [];
+    const store = {
+        backend: {
+            socket: () => {
+                throw new Error('no socket');
+            },
+        },
+        getState: () => ({ snapshot: { version: null, workspaces: [], tabs: [], panes: [pane] } }),
+        rpc: vi.fn(async (method: string, params: { source?: string }) => {
+            if (method === 'pane.layout') return { layout: { panes: [{ pane_id: pane.id, rect: { width: 80, height: 24 } }] } };
+            if (method === 'pane.read') {
+                reads.push(params.source ?? '');
+                if (params.source === 'recent') return { read: { text: Array.from({ length: 60 }, (_, i) => `old ${i}`).join('\n') } };
+                return { read: { text: screen() } };
+            }
+            return null;
+        }),
+        sendText: vi.fn(async (_p: HerdrPane, text: string) => void sent.push(text)),
+        sendKeys: vi.fn(async () => {}),
+        upload: vi.fn(),
+    };
+    return { store, reads, sent };
+}
+
+const pane = (scrollback: number | null): HerdrPane => ({
+    id: 'p1',
+    workspaceID: 'w1',
+    tabID: 't1',
+    cwd: null,
+    agent: 'pi',
+    title: null,
+    agentStatus: 'working',
+    sessionAgent: null,
+    sessionKind: null,
+    sessionID: null,
+    scrollback,
+});
+
+/** Gives the scroller a layout jsdom doesn't have. */
+function layout(el: HTMLElement, box: { height: number; client: number }) {
+    let top = 0;
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => box.height });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => box.client });
+    Object.defineProperty(el, 'scrollTop', {
+        configurable: true,
+        get: () => top,
+        set: v => (top = Math.max(0, Math.min(v, box.height - box.client))),
+    });
+}
+
+async function screenView(scrollback: number | null) {
+    const p = pane(scrollback);
+    const fake = fakeStore(p, () => 'line one\nline two\n$ ');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { host } = await mount(<ScreenView store={fake.store as any} pane={p} />);
+    await act(async () => new Promise(r => setTimeout(r, 20)));
+    const scroller = host.querySelector<HTMLElement>('.overflow-y-auto')!;
+    const input = host.querySelector('textarea')!;
+    const key = (k: string, shiftKey = false) =>
+        act(async () => {
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, shiftKey, bubbles: true }));
+            await new Promise(r => setTimeout(r, 10));
+        });
+    return { ...fake, host, scroller, key };
+}
+
+describe('ScreenView scrolling', () => {
+    it('does not load history when a redraw clamps the view to the top', async () => {
+        const v = await screenView(500);
+        const box = { height: 400, client: 300 };
+        layout(v.scroller, box);
+        v.scroller.scrollTop = 100;
+        await act(async () => v.scroller.dispatchEvent(new Event('scroll')));
+        // A shorter frame: the content shrinks and the browser clamps the view to 0.
+        box.height = 300;
+        v.scroller.scrollTop = 0;
+        await act(async () => v.scroller.dispatchEvent(new Event('scroll')));
+        expect(v.reads).not.toContain('recent');
+    });
+
+    it('loads history when the user scrolls to the top', async () => {
+        const v = await screenView(500);
+        const box = { height: 400, client: 300 };
+        layout(v.scroller, box);
+        v.scroller.scrollTop = 100;
+        await act(async () => v.scroller.dispatchEvent(new Event('scroll')));
+        v.scroller.scrollTop = 0;
+        await act(async () => v.scroller.dispatchEvent(new Event('scroll')));
+        expect(v.reads).toContain('recent');
+    });
+
+    it('pages the view on plain Page Up in a pane with history, into history at the top', async () => {
+        const v = await screenView(500);
+        layout(v.scroller, { height: 300, client: 300 });
+        await v.key('PageUp');
+        expect(v.reads).toContain('recent');
+        expect(v.sent).toEqual([]);
+    });
+
+    it('sends plain Page Up to a full-screen app, and pages the view on Shift+Page Up', async () => {
+        const v = await screenView(0);
+        layout(v.scroller, { height: 300, client: 300 });
+        await v.key('PageUp');
+        expect(v.sent).toEqual(['\x1b[5~']);
+        expect(v.reads).not.toContain('recent');
+        await v.key('PageUp', true);
+        expect(v.reads).toContain('recent');
+        expect(v.sent).toEqual(['\x1b[5~']);
+    });
+
+    it('pages down a screenful, and back to the live screen at the end', async () => {
+        const v = await screenView(500);
+        const box = { height: 1000, client: 300 };
+        layout(v.scroller, box);
+        v.scroller.scrollTop = 0;
+        await act(async () => v.scroller.dispatchEvent(new Event('scroll')));
+        await v.key('PageDown');
+        expect(v.scroller.scrollTop).toBeGreaterThan(200);
+        expect(v.scroller.scrollTop).toBeLessThan(300);
+        expect(v.sent).toEqual([]);
+    });
+});

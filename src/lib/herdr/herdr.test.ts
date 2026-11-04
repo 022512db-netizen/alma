@@ -16,7 +16,7 @@ import {
     type HerdrSnapshot,
 } from './models';
 import { isFreeText, isSameQuestion, moveKeys, parsePrompt, rowOfOption, stepsTo, type PendingPrompt } from './prompt';
-import { ansiLines, cursorFrom, fittingRules, parseAnsi, reflow, stripAnsi, textWidth, trimTrailingBlankLines, withCursor } from './terminal';
+import { ansiLines, cursorFrom, fittingRules, parseAnsi, reflow, rowKeys, stripAnsi, textWidth, trimTrailingBlankLines, withCursor } from './terminal';
 import { nerdFallbacks, terminalFontStack } from './terminalFace';
 import { agentsRoute, isAgentsPath, paneRoute } from './hooks';
 
@@ -462,5 +462,34 @@ describe('the terminal face', () => {
         expect(stack.endsWith('monospace')).toBe(true);
         expect(stack.match(/monospace/g)).toHaveLength(2); // ui-monospace and monospace
         expect(terminalFontStack('', []).startsWith('Menlo, Monaco, "Courier New"')).toBe(true);
+    });
+});
+
+describe('rowKeys', () => {
+    const keys = (raw: string) => rowKeys(ansiLines(raw)).map(r => r.key);
+
+    it('keys a row by what it draws, so a screen scrolled by a line keeps its rows', () => {
+        const before = keys('one\n\x1b[31mtwo\x1b[0m\nthree');
+        const after = keys('\x1b[31mtwo\x1b[0m\nthree\nfour');
+        expect(after.slice(0, 2)).toEqual(before.slice(1));
+    });
+
+    it('tells rows drawn alike apart, and the same text in another color', () => {
+        const k = keys('a\n\n\na\n\x1b[32ma\x1b[0m');
+        expect(new Set(k).size).toBe(k.length);
+    });
+
+    it('changes the key of a row only when the row changes', () => {
+        const a = keys('header\nstreaming tex\nfooter');
+        const b = keys('header\nstreaming text\nfooter');
+        expect(b[0]).toBe(a[0]);
+        expect(b[1]).not.toBe(a[1]);
+        expect(b[2]).toBe(a[2]);
+    });
+
+    it('moves the cursor row to a new key', () => {
+        const at = (col: number) => keys(withCursor('$ ls\nok', 0, col));
+        expect(at(2)[0]).not.toBe(at(3)[0]);
+        expect(at(2)[1]).toBe(at(3)[1]);
     });
 });

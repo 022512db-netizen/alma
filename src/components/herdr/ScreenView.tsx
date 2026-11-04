@@ -10,18 +10,20 @@ import { useI18n } from '@/hooks/useI18n';
 import { cn } from '@/lib/utils';
 import type { AgentsStore } from '@/lib/herdr/agentsStore';
 import { findPane, type HerdrPane } from '@/lib/herdr/models';
-import { pastedText, terminalInput, WHEEL_NOTCH_PX, wheelGoesToApp, wheelInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
+import { pageKeyScrollsView, pastedText, terminalInput, WHEEL_NOTCH_PX, wheelGoesToApp, wheelInput, type TerminalInput } from '@/lib/herdr/terminalKeys';
 import { focusUnlessTyping, usePaneFocusRequest } from './paneFocus';
 import {
     ansiLines,
     cursorFrom,
     fittingRules,
     reflow,
+    rowKeys,
     spanColors,
     stripAnsi,
     textWidth,
     trimTrailingBlankLines,
     withCursor,
+    type AnsiSpan,
     type TerminalCursor,
 } from '@/lib/herdr/terminal';
 import { useTerminalFace } from './useTerminalFace';
@@ -38,7 +40,12 @@ export interface ScreenState {
     text: string;
     cols: number | null;
     rows: number | null;
-    /** The widest line, in cells. */
+    /**
+     * The widest line seen since the pane opened, in cells: what the screen
+     * is laid out for when herdr doesn't say its width. Never narrower, so a
+     * streaming screen doesn't change its layout (or its fit size) whenever
+     * its longest line scrolls off.
+     */
     widest: number;
     /** Where the terminal's cursor is, when the pane's herdr says. */
     cursor: TerminalCursor | null;
@@ -80,7 +87,7 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState &
                     if (text !== prev.text) {
                         const widest = stripAnsi(text)
                             .split('\n')
-                            .reduce((w, l) => Math.max(w, textWidth(l)), 0);
+                            .reduce((w, l) => Math.max(w, textWidth(l)), prev.widest);
                         next = { ...next, text, widest };
                     }
                 }
@@ -180,6 +187,67 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState &
     return useMemo(() => ({ ...state, wake }), [state, wake]);
 }
 
+type CursorLook = 'block' | 'outline';
+
+/**
+ * One row. Drawn again only when what it draws changes (`sig`), or, on the
+ * cursor's row, how the cursor looks: a streaming screen repaints the rows
+ * that changed and leaves the rest alone.
+ */
+const TerminalRow = memo(
+    function TerminalRow({ spans, cursor, blink }: { spans: AnsiSpan[]; sig: string; cursor?: CursorLook; blink?: boolean }) {
+        return (
+            <div className="min-h-[1.25em]">
+                {spans.map((s, k) => {
+                    const c = spanColors(s.style);
+                    if (s.style.cursor) {
+                        const fg = c.color ?? 'var(--foreground)';
+                        const bg = c.background ?? 'var(--background)';
+                        return (
+                            <span
+                                key={k}
+                                data-terminal-cursor
+                                className={cursor === 'block' ? cn('herdr-cursor-block', blink && 'herdr-cursor-blink') : 'herdr-cursor-outline'}
+                                style={
+                                    {
+                                        '--cell-fg': fg,
+                                        '--cell-bg': c.background ?? 'transparent',
+                                        '--cursor-fg': bg,
+                                        '--cursor-bg': fg,
+                                        color: cursor === 'block' ? undefined : c.color,
+                                        background: cursor === 'block' ? undefined : c.background,
+                                        fontWeight: s.style.bold ? 600 : undefined,
+                                        fontStyle: s.style.italic ? 'italic' : undefined,
+                                        textDecoration: s.style.underline ? 'underline' : undefined,
+                                    } as React.CSSProperties
+                                }
+                            >
+                                {s.text}
+                            </span>
+                        );
+                    }
+                    return (
+                        <span
+                            key={k}
+                            style={{
+                                color: c.color,
+                                background: c.background,
+                                opacity: c.opacity,
+                                fontWeight: s.style.bold ? 600 : undefined,
+                                fontStyle: s.style.italic ? 'italic' : undefined,
+                                textDecoration: s.style.underline ? 'underline' : undefined,
+                            }}
+                        >
+                            {s.text}
+                        </span>
+                    );
+                })}
+            </div>
+        );
+    },
+    (a, b) => a.sig === b.sig && a.cursor === b.cursor && a.blink === b.blink
+);
+
 /** ANSI text drawn in the terminal face, one row per line. */
 export const TerminalText = memo(function TerminalText({
     raw,
@@ -194,64 +262,23 @@ export const TerminalText = memo(function TerminalText({
     /** A `font-family` stack; Settings → Terminal's face when left out. */
     fontFamily?: string;
     /** How a cell marked by `withCursor` is drawn: a block while the screen has the keys. */
-    cursor?: 'block' | 'outline';
+    cursor?: CursorLook;
     blink?: boolean;
     className?: string;
 }) {
     const face = useTerminalFace();
-    const lines = useMemo(() => ansiLines(raw), [raw]);
+    const rows = useMemo(() => {
+        const lines = ansiLines(raw);
+        const keys = rowKeys(lines);
+        return lines.map((spans, i) => ({ spans, ...keys[i], hasCursor: spans.some(s => s.style.cursor) }));
+    }, [raw]);
     return (
         <div
             className={cn('select-text whitespace-pre leading-[1.25]', className)}
             style={{ fontSize: fontSize ?? face.fontSize, fontFamily: fontFamily ?? face.fontFamily, fontVariantLigatures: 'none' }}
         >
-            {lines.map((spans, i) => (
-                <div key={i} className="min-h-[1.25em]">
-                    {spans.map((s, k) => {
-                        const c = spanColors(s.style);
-                        if (s.style.cursor) {
-                            const fg = c.color ?? 'var(--foreground)';
-                            const bg = c.background ?? 'var(--background)';
-                            return (
-                                <span
-                                    key={k}
-                                    data-terminal-cursor
-                                    className={cursor === 'block' ? cn('herdr-cursor-block', blink && 'herdr-cursor-blink') : 'herdr-cursor-outline'}
-                                    style={
-                                        {
-                                            '--cell-fg': fg,
-                                            '--cell-bg': c.background ?? 'transparent',
-                                            '--cursor-fg': bg,
-                                            '--cursor-bg': fg,
-                                            color: cursor === 'block' ? undefined : c.color,
-                                            background: cursor === 'block' ? undefined : c.background,
-                                            fontWeight: s.style.bold ? 600 : undefined,
-                                            fontStyle: s.style.italic ? 'italic' : undefined,
-                                            textDecoration: s.style.underline ? 'underline' : undefined,
-                                        } as React.CSSProperties
-                                    }
-                                >
-                                    {s.text}
-                                </span>
-                            );
-                        }
-                        return (
-                            <span
-                                key={k}
-                                style={{
-                                    color: c.color,
-                                    background: c.background,
-                                    opacity: c.opacity,
-                                    fontWeight: s.style.bold ? 600 : undefined,
-                                    fontStyle: s.style.italic ? 'italic' : undefined,
-                                    textDecoration: s.style.underline ? 'underline' : undefined,
-                                }}
-                            >
-                                {s.text}
-                            </span>
-                        );
-                    })}
-                </div>
+            {rows.map(r => (
+                <TerminalRow key={r.key} sig={r.sig} spans={r.spans} cursor={r.hasCursor ? cursor : undefined} blink={r.hasCursor ? blink : undefined} />
             ))}
         </div>
     );
@@ -431,6 +458,14 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
 
     // Follow the bottom, as a terminal does, unless the user scrolled up.
     const pinned = useRef(true);
+    /**
+     * Where the view was after the last scroll or redraw. A scroll event that
+     * comes with the content's height unchanged since then is the user's (the
+     * wheel, the scrollbar, a page key); one from the content changing (a
+     * frame shorter than the last clamps the view) is not, and must not load
+     * history: that left a streaming screen stuck on a page of old text.
+     */
+    const lastScroll = useRef({ top: 0, height: 0 });
     useLayoutEffect(() => {
         const el = scroller.current;
         if (!el) return;
@@ -439,7 +474,28 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
             el.scrollTop = el.scrollHeight - keepFromBottom.current;
             keepFromBottom.current = null;
         } else if (pinned.current) el.scrollTop = el.scrollHeight;
+        lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
     }, [raw, shownSize]);
+
+    /** Page Up / Page Down on the view: a screenful less two lines, into history past the top, back to live past the end. */
+    const pageView = (dir: 'up' | 'down') => {
+        const el = scroller.current;
+        if (!el) return;
+        const line = shownSize * 1.25;
+        const step = Math.max(line, el.clientHeight - 2 * line);
+        if (dir === 'up') {
+            // The scroll event that follows unpins the view, and loads history once it reaches the top.
+            if (el.scrollTop <= 0) loadHistory();
+            else el.scrollTop = Math.max(0, el.scrollTop - step);
+            return;
+        }
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 2) {
+            if (history !== null) setHistory(null);
+            pinned.current = true;
+            return;
+        }
+        el.scrollTop += step;
+    };
 
     const setSize = (s: number | null) => {
         const v = s === null ? null : Math.min(24, Math.max(8, Math.round(s)));
@@ -522,6 +578,13 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
             setSize(e.key === '0' ? null : fontSize + (e.key === '-' ? -1 : 1));
             return;
         }
+        const page = pageKeyScrollsView(e.nativeEvent, pane, history !== null || !pinned.current);
+        if (page) {
+            e.preventDefault();
+            e.stopPropagation();
+            pageView(page);
+            return;
+        }
         const out = terminalInput(e.nativeEvent);
         if (!out) return;
         e.preventDefault();
@@ -564,8 +627,13 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 onMouseUp={focusUnlessSelecting}
                 onScroll={e => {
                     const el = e.currentTarget;
-                    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-                    if (el.scrollTop <= 0) loadHistory();
+                    const last = lastScroll.current;
+                    lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+                    const byUser = el.scrollHeight === last.height;
+                    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                    // A redraw can bring the view nearer the bottom, never take it away from it.
+                    pinned.current = byUser ? nearBottom : pinned.current || nearBottom;
+                    if (byUser && el.scrollTop <= 0 && el.scrollTop < last.top) loadHistory();
                 }}
                 onWheel={e => {
                     const el = e.currentTarget;
@@ -587,6 +655,9 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                     // Scrolling on past the end goes back to the live screen.
                     else if (e.deltaY > 0 && history !== null && atBottom) setHistory(null);
                 }}
+                // A stable gutter: a scrollbar coming and going would change the width, so the
+                // reflow, so the height, so the scrollbar again, redrawing the screen in a loop.
+                style={{ scrollbarGutter: 'stable' }}
                 className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4', mode === 'original' ? 'overflow-x-auto' : 'overflow-x-hidden')}
             >
                 {shown ? (

@@ -300,6 +300,29 @@ export function ansiLines(input: string): AnsiSpan[][] {
     return lines;
 }
 
+const styleSig = (s: AnsiStyle) => `${s.fg ?? ''}|${s.bg ?? ''}|${+s.bold}${+s.dim}${+s.italic}${+s.underline}${+s.inverse}${s.cursor ? 'c' : ''}`;
+
+/** A row's runs as one string: two rows with the same one draw the same. */
+export const rowSignature = (spans: AnsiSpan[]) => spans.map(s => `${styleSig(s.style)}\u0001${s.text}`).join('\u0002');
+
+/**
+ * A React key per row, from what the row draws (and which copy of it, for
+ * rows drawn alike, the blank ones above all). As a screen streams, most
+ * rows stay as they were or move up a few: keyed by what they draw, they
+ * keep their DOM nodes and only the rows that changed are drawn again.
+ * Keyed by position, every row of a screen that scrolled by one line was
+ * rewritten (and its selection lost) on every push.
+ */
+export function rowKeys(lines: AnsiSpan[][]): { key: string; sig: string }[] {
+    const seen = new Map<string, number>();
+    return lines.map(spans => {
+        const sig = rowSignature(spans);
+        const n = seen.get(sig) ?? 0;
+        seen.set(sig, n + 1);
+        return { key: `${n}\u0003${sig}`, sig };
+    });
+}
+
 export function trimTrailingBlankLines(s: string): string {
     const lines = s.split('\n');
     while (lines.length && !lines[lines.length - 1].includes(CURSOR_MARK) && stripAnsi(lines[lines.length - 1]).trim() === '') lines.pop();
