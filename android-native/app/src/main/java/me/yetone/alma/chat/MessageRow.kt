@@ -12,7 +12,7 @@ import me.yetone.alma.personal.PersonalRoutineCard
 import me.yetone.alma.personal.PersonalRoutineReply
 import me.yetone.alma.personal.RoutineMade
 import me.yetone.alma.personal.PersonalStampView
-import me.yetone.alma.personal.PersonalWorkRow
+import me.yetone.alma.personal.PersonalTyping
 import me.yetone.alma.personal.PersonalNotice
 import me.yetone.alma.personal.PersonalNoticeBar
 import me.yetone.alma.personal.PersonalNoticeText
@@ -40,6 +40,7 @@ import android.util.TypedValue
 import android.widget.TextView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -105,6 +106,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -184,6 +186,9 @@ fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamp
 private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean) {
     if (message.metadata.isCompactionSummary) {
         // Model-facing context; the indicator row is the reader's view of it.
+        return
+    } else if (message.role == MessageRole.User && message.metadata.raw["personalNudge"]?.bool == true) {
+        // The Mac reminding Alma to keep a promise: not something the user said.
         return
     } else if (message.metadata.isCompactionIndicator) {
         CompactionRow(message)
@@ -753,14 +758,14 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                     }
                 }
             }
-            if (streaming && message.parts.isEmpty()) {
+            if (streaming && message.parts.isEmpty() && !LocalPersonalChat.current) {
                 ThinkingIndicator()
             }
             // A routine she made this turn ends the reply as a card.
             if (LocalPersonalChat.current && !streaming) {
                 remember(message.parts) { RoutineMade.find(message.parts) }?.let { PersonalRoutineCard(it) }
             }
-            if (notice != null && !notice.isRoutineReply && !streaming) {
+            if (notice != null && notice.hasBar && !notice.isRoutineReply && !streaming) {
                 PersonalNoticeBar(notice)
             }
             if ((message.metadata.versionCount ?: 1) > 1) {
@@ -776,72 +781,60 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     if (selecting) SelectTextSheet(message.plainText) { selecting = false }
 }
 
-/** Thinking and tool rows run together; everything else stands alone. */
-private sealed class Run {
-    data class Work(val gs: List<Group>) : Run()
-    data class One(val g: Group) : Run()
-
-    val id: String
-        get() = when (this) {
-            is Work -> "w" + (gs.firstOrNull()?.id ?: "")
-            is One -> g.id
-        }
-}
-
-private fun workRuns(groups: List<Group>): List<Run> {
-    val out = mutableListOf<Run>()
-    for (g in groups) {
-        if (g is Group.Reasoning || g is Group.Tools) {
-            val last = out.lastOrNull()
-            if (last is Run.Work) out[out.size - 1] = Run.Work(last.gs + g) else out.add(Run.Work(listOf(g)))
-        } else {
-            out.add(Run.One(g))
+/**
+ * What she has sent so far. Her words once finished; what she shows or
+ * asks (images, widgets, a question); a step only when it waits on the
+ * user's OK. The last group of a streaming turn is still being written.
+ */
+private fun sent(groups: List<Group>, streaming: Boolean): List<Group> {
+    val out = mutableListOf<Group>()
+    groups.forEachIndexed { i, g ->
+        val writing = streaming && i == groups.size - 1
+        when (g) {
+            is Group.Reasoning -> {}
+            is Group.Tools -> if (g.ps.any { it.state == "approval-requested" }) out.add(g)
+            is Group.Text, is Group.Completion, is Group.Widget -> if (!writing) out.add(g)
+            is Group.Image, is Group.Question -> out.add(g)
         }
     }
     return out
 }
 
 /**
- * The messenger look: runs of thinking and tool calls fold into one line
- * each, and the words she says sit in bubbles.
+ * The messenger look: she texts, she doesn't show her work. Thinking and
+ * tool calls never appear; a message appears whole once she has finished
+ * it (the text before a tool call is finished when the call starts), and
+ * until the turn ends a typing bubble says she's on it.
  */
 @Composable
 private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: String?, streaming: Boolean) {
-    val runs = workRuns(groups)
+    val shown = sent(groups, streaming)
     // With a routine card under the reply, the last bubble stretches to the
     // same width so the two line up.
     val made = if (streaming) null else remember(message.parts) { RoutineMade.find(message.parts) }
-    val lastText = if (made == null) null else groups.lastOrNull { it is Group.Text }?.id
-    runs.forEach { run ->
-        androidx.compose.runtime.key(run.id) {
-            when (run) {
-                is Run.Work -> {
-                    val parts = run.gs.flatMap { g ->
-                        when (g) {
-                            is Group.Reasoning -> g.ps
-                            is Group.Tools -> g.ps
-                            else -> emptyList()
-                        }
-                    }
-                    PersonalWorkRow(parts, running = streaming && run.id == runs.lastOrNull()?.id, since = message.createdAt) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            run.gs.forEach { g -> androidx.compose.runtime.key(g.id) { GroupView(message, g, streaming, isLast = false) } }
-                        }
-                    }
-                }
-                is Run.One -> {
-                    val g = run.g
-                    val last = g.id == groups.lastOrNull()?.id
-                    Box(if (g.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
-                        if (g is Group.Text || g is Group.Completion) {
-                            PersonalBubble(fill = g.id == lastText) { GroupView(message, g, streaming, isLast = last) }
-                        } else {
-                            GroupView(message, g, streaming, isLast = last)
-                        }
-                    }
+    val lastText = if (made == null) null else shown.lastOrNull { it is Group.Text }?.id
+    shown.forEach { g ->
+        androidx.compose.runtime.key(g.id) {
+            // Each message arrives whole: it pops in from her side.
+            val appear = remember { Animatable(if (streaming) 0f else 1f) }
+            LaunchedEffect(Unit) { appear.animateTo(1f, Motion.snappy()) }
+            Box(
+                (if (g.id == answer) Modifier.answerAnchor(message.id) else Modifier).graphicsLayer {
+                    val k = 0.94f + 0.06f * appear.value
+                    scaleX = k; scaleY = k; alpha = appear.value
+                    transformOrigin = TransformOrigin(0f, 1f)
+                },
+            ) {
+                if (g is Group.Text || g is Group.Completion) {
+                    PersonalBubble(fill = g.id == lastText) { GroupView(message, g, streaming, isLast = false) }
+                } else {
+                    GroupView(message, g, streaming, isLast = false)
                 }
             }
         }
+    }
+    AnimatedVisibility(streaming, enter = fadeIn(), exit = fadeOut()) {
+        PersonalTyping()
     }
 }
 

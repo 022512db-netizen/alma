@@ -768,17 +768,40 @@ fun TerminalGrid(raw: String, fontSize: Float, columns: Int) {
     val measurer = rememberTextMeasurer()
     val family = TerminalFont.current.fontFamily
     val colors = ansiColors()
-    val text = remember(raw, family, colors.primary, colors.secondary, colors.background) { TerminalCells.aligned(raw, measurer, family, colors) }
-    val cellDp = with(LocalDensity.current) { (TerminalCells.cellEm(measurer, family) * fontSize).sp.toDp() }
-    SelectionContainer {
-        Text(
-            text,
-            style = terminalFace(fontSize),
-            color = Theme.Text.primary,
-            softWrap = false,
-            modifier = Modifier.widthIn(min = cellDp * columns),
-        )
+    // Built once per frame and size, not on every recomposition of the page.
+    val lines = remember(raw, family, colors.primary, colors.secondary, colors.background) {
+        terminalLines(TerminalCells.aligned(raw, measurer, family, colors))
     }
+    val cellDp = with(LocalDensity.current) { (TerminalCells.cellEm(measurer, family) * fontSize).sp.toDp() }
+    val face = terminalFace(fontSize)
+    // A Text per line, not one for the screen: a frame usually changes a
+    // line or two, and only those are laid out again. One Text for a whole
+    // Claude Code screen was laid out again on every pushed frame.
+    SelectionContainer {
+        Column(Modifier.widthIn(min = cellDp * columns)) {
+            lines.forEachIndexed { i, line ->
+                key(i) {
+                    Text(line, style = face, color = Theme.Text.primary, softWrap = false, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Splits styled text at its line breaks; an empty line keeps a space so
+ *  it still takes a line's height. */
+private fun terminalLines(text: AnnotatedString): List<AnnotatedString> {
+    val out = mutableListOf<AnnotatedString>()
+    var start = 0
+    val s = text.text
+    while (true) {
+        val nl = s.indexOf('\n', start)
+        val end = if (nl < 0) s.length else nl
+        out.add(if (end == start) AnnotatedString(" ") else text.subSequence(start, end))
+        if (nl < 0) break
+        start = nl + 1
+    }
+    return out
 }
 
 /** A pane's screen as the Mac pushes it over /ws/herdr/screen, or, from an

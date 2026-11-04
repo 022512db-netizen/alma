@@ -102,6 +102,7 @@ data class MemorySleep(val sleeping: Boolean, val nextRun: Instant?, val lastRun
 
 data class PersonalRules(
     val reportResults: Boolean,
+    val proactive: Boolean,
     val permissions: Map<String, Mode>,
     val dailyBudgetUsd: Double?,
     val routeEmail: Boolean,
@@ -122,6 +123,7 @@ data class PersonalRules(
             }
             return PersonalRules(
                 reportResults = j?.get("reportResults")?.bool ?: true,
+                proactive = j?.get("proactive")?.bool ?: true,
                 permissions = p,
                 dailyBudgetUsd = j?.get("dailyBudgetUsd")?.double,
                 routeEmail = j?.get("routing")?.get("email")?.bool ?: false,
@@ -246,6 +248,9 @@ data class PersonalNotice(
     val isRoutineReply: Boolean get() = type == "routine"
 
     val isPendingApproval: Boolean get() = type == "approval" && approvalId != null && (status ?: "pending") == "pending"
+
+    /** Something under the message to show: a run to open, or an approval. */
+    val hasBar: Boolean get() = type == "approval" || (threadId != null && type != "message")
 
     companion object {
         fun from(j: JsonValue?): PersonalNotice? {

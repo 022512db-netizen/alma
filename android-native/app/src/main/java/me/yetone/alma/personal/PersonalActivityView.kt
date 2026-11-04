@@ -396,7 +396,11 @@ fun PersonalRulesView(app: AppModel, model: PersonalActivityModel) {
         }
 
         Card {
-            Toggle("Report results to the chat", "A short conclusion with a link to the run.", rules.reportResults) {
+            Toggle("Text you first", "A few times a day Alma looks around and texts you when something is worth saying.", rules.proactive) {
+                JsonValue.of("proactive" to it)
+            }
+            Hairline0()
+            Toggle("Report results to the chat", "What came of work Alma did on the side, as a message from her.", rules.reportResults) {
                 JsonValue.of("reportResults" to it)
             }
             Hairline0()

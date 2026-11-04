@@ -119,6 +119,7 @@ import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.Motion
+import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
@@ -211,8 +212,11 @@ fun ComposerView(model: ThreadModel) {
     // Where this thread's unsent text is kept; a new chat has none until its row exists.
     val draftKey: String? = if (model.draftId == null || model.thread != null) model.threadId else null
     // While a reply streams, an empty field offers Stop; typed text turns
-    // the button back into Send, which steers the running turn.
-    val showsStop = model.isGenerating && !canSend
+    // the button back into Send, which steers the running turn. Talking
+    // with Alma herself there is no Stop: you just keep texting, and what
+    // you send joins the turn she is on.
+    val personalChat = LocalPersonalChat.current
+    val showsStop = model.isGenerating && !canSend && !personalChat
 
     // MARK: attachments
 
@@ -715,7 +719,7 @@ fun ComposerView(model: ThreadModel) {
             }
 
             AnimatedVisibility(
-                model.isGenerating || canSend,
+                canSend || (model.isGenerating && !personalChat),
                 enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
                 exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
             ) {

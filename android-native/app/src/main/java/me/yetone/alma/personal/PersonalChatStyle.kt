@@ -1,12 +1,21 @@
 // The personal conversation reads like a messenger, not a work log:
-// Alma's words sit in left bubbles and the reader's in right ones, a
-// centered time marks where the day picks up again, and the work behind
-// a reply (thinking, tool calls) folds into one quiet line that opens on
-// tap. While she is still working, that line is a live pill with a clock.
+// Alma's words sit in left bubbles and the reader's in right ones,
+// and a centered time marks where the day picks up again. Like a person
+// texting, she shows no work and no half-written words: a typing bubble
+// while she's at it, then each message whole.
 // Port of Personal/PersonalChatStyle.swift.
 
 package me.yetone.alma.personal
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import me.yetone.alma.design.LocalReduceMotion
+import kotlin.math.sin
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -124,74 +133,36 @@ fun PersonalBubble(fill: Boolean = false, content: @Composable () -> Unit) {
     }
 }
 
-/**
- * The work behind a reply, folded into one line: what she did, how many
- * steps. While a step is still running it is a pill with a spinner and the
- * time since the turn began; tapped, the full thinking and tool rows open.
- */
+/** She's typing: three dots in her bubble while a turn is under way. */
 @Composable
-fun PersonalWorkRow(parts: List<Part>, running: Boolean, since: Instant, detail: @Composable () -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(DevFlags.expandAll) }
-    val tools = parts.filter { it.kind == PartKind.Tool }
-    val current = (tools.lastOrNull { it.state?.startsWith("input") == true } ?: tools.lastOrNull())
-        ?.let { phrase(ToolRowLabel.from(it)) } ?: "Thinking"
-    val summary = tools.firstOrNull()?.let { first ->
-        val head = phrase(ToolRowLabel.from(first))
-        val more = tools.size - 1
-        if (more > 0) "$head and $more more" else head
-    } ?: "Thought it over"
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.padding(end = 40.dp)) {
-            Row(
-                Modifier.height(32.dp)
-                    .personalGlass(CircleShape, GlassWeight.Light, shadow = false)
-                    .pressable {
-                        Haptics.selection()
-                        expanded = !expanded
-                    }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                val style = IosFont.subheadline
-                if (running) {
-                    Spinner(12.dp, Theme.Personal.muted)
-                    // A TimelineView(.periodic(by: 1)): the clock ticks once a second.
-                    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                    LaunchedEffect(since) {
-                        while (true) {
-                            now = System.currentTimeMillis()
-                            delay(1000 - now % 1000)
-                        }
-                    }
-                    T(
-                        "$current · ${clock((now - since.toEpochMilli()) / 1000)}",
-                        style.copy(fontFeatureSettings = "tnum"), Theme.Personal.muted, maxLines = 1,
-                    )
-                } else {
-                    T(summary, style, Theme.Personal.muted, maxLines = 1)
-                    Sym("chevron.right", 11.dp, Theme.Personal.muted, Modifier.rotate(if (expanded) 90f else 0f))
-                }
-            }
-        }
-        AnimatedVisibility(expanded, enter = fadeIn(), exit = fadeOut()) {
-            detail()
+fun PersonalTyping(modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    var t by remember { mutableDoubleStateOf(0.0) }
+    if (!reduceMotion) {
+        LaunchedEffect(Unit) {
+            while (true) withFrameNanos { t = it / 1e9 }
         }
     }
-}
-
-/**
- * "Check calendar", not "Ran Check calendar": a described command reads as
- * its description; a raw command or path only as its verb.
- */
-private fun phrase(l: ToolRowLabel): String {
-    if (l.`object`.isEmpty() || l.mono) return l.verb
-    return if (l.verb == "Ran") l.`object` else "${l.verb} ${l.`object`}"
-}
-
-private fun clock(s: Long): String {
-    val t = maxOf(0L, s)
-    return if (t >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60)
-    else String.format(Locale.ROOT, "%d:%02d", t / 60, t % 60)
+    Box(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Alma is typing" }) {
+        Row(
+            Modifier.height(38.dp)
+                .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false)
+                .padding(horizontal = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            for (i in 0 until 3) {
+                // A wave across the dots, one cycle a little over a second.
+                val phase = if (reduceMotion) 0.5f else ((sin(t * 5.2 - i * 0.9) + 1) / 2).toFloat()
+                Box(
+                    Modifier.size(7.dp)
+                        .graphicsLayer {
+                            alpha = 0.35f + 0.55f * phase
+                            translationY = if (reduceMotion) 0f else -2.5f * phase * density
+                        }
+                        .background(Theme.Personal.muted, CircleShape),
+                )
+            }
+        }
+    }
 }

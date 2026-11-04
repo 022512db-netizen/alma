@@ -650,8 +650,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
                 return
             }
-            if (mustReplace || items.isEmpty()) {
+            // More arrived while the link was down than one page holds: the
+            // page starts past what was followed, and merging it left the
+            // messages between out with nothing to show they were missing.
+            // Start over from the page, the older ones a scroll up.
+            val gap = items.isNotEmpty() && end > 0 && page.start > end
+            if (mustReplace || items.isEmpty() || gap) {
                 replace(page.items)
+                if (gap) appendCount += 1
                 olderCount = 0
                 start = page.start
                 // Another session is another file: following it from the old
@@ -682,6 +688,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
 
     private companion object {
         const val CHAT_SILENCE_LIMIT_MS = 30_000L
+        const val CHAT_UNTICKED_SILENCE_LIMIT_MS = 90_000L
     }
 
     /** Follows the transcript until the socket closes. Returns true when the
@@ -702,11 +709,11 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         var ticks = false
         try {
             while (true) {
-                val next = if (ticks) {
-                    withTimeoutOrNull(CHAT_SILENCE_LIMIT_MS) { s.messages.receiveCatching() } ?: return false
-                } else {
-                    s.messages.receiveCatching()
-                }
+                // A stream that never ticked: a Mac too old to tick, or one
+                // whose far side was gone from the start (the Mac restarted
+                // under it). Given longer, then reopened all the same.
+                val limit = if (ticks) CHAT_SILENCE_LIMIT_MS else CHAT_UNTICKED_SILENCE_LIMIT_MS
+                val next = withTimeoutOrNull(limit) { s.messages.receiveCatching() } ?: return false
                 val m = next.getOrNull() ?: return false
                 if (!coroutineContext.isActive) return false
                 val text = (m as? SocketMessage.Text)?.text ?: continue

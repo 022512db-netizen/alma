@@ -6,6 +6,7 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.personal.LocalPersonalChat
+import me.yetone.alma.personal.PersonalTyping
 import me.yetone.alma.personal.PersonalStamp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -612,7 +613,8 @@ fun ChatView(
                                     }
                                 }
                                 if (model.isGenerating && messages.lastOrNull()?.role != MessageRole.Assistant) {
-                                    ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
+                                    if (personalChat) PersonalTyping(Modifier.padding(horizontal = Theme.Spacing.gutter))
+                                    else ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
                                 }
                                 model.lastError?.let { err ->
                                     ErrorRow(err) { app.scope.launch { model.retryLast() } }
