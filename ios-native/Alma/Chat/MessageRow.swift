@@ -12,7 +12,10 @@ struct MessageRow: View, Equatable {
     var stamped = false
 
     var body: some View {
-        if stamped {
+        if message.isNoOutputNotice {
+            // A background run's "（无输出）" says nothing: show nothing.
+            EmptyView()
+        } else if stamped {
             VStack(spacing: Theme.Spacing.messageGap) {
                 PersonalStamp(date: message.createdAt)
                 row
@@ -48,6 +51,26 @@ struct MessageRow: View, Equatable {
 extension ChatMessage {
     /// Posted in one piece by the personal agent, not streamed by a turn.
     var isPostedWhole: Bool { role == .assistant && metadata.raw["personal"] != nil }
+
+    /// A notice the Mac posted that says only "(no output)" in some wording
+    /// (older Macs posted "（无输出）" when a background run had nothing to
+    /// say). Mirrors `isNoOutputNotice` in src/lib/noOutputReply.ts.
+    var isNoOutputNotice: Bool {
+        guard isPostedWhole, !parts.isEmpty, parts.allSatisfy({ $0.kind == .text }) else { return false }
+        return Self.isNoOutputSentinel(parts.map(\.text).joined(separator: "\n"))
+    }
+
+    static func isNoOutputSentinel(_ raw: String) -> Bool {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        let bare = #"^[\s"'`*_“”「」『』]*"# + noOutputWords + #"[\s"'`*_“”「」『』。.]*$"#
+        func matches(_ s: String, _ p: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+        // Ending in the bracketed sentinel is the model's verdict of silence, even after narration.
+        let tail = #"[(（]\s*"# + noOutputWords + #"\s*[)）][\s"'`*_“”「」『』。.]*$"#
+        return matches(t, bare) || matches(t, tail)
+    }
+
+    private static let noOutputWords = "(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)"
 }
 
 /// Where the conversation was folded: a quiet seam across the thread,

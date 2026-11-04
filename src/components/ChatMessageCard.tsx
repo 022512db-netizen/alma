@@ -1,4 +1,5 @@
 import { chatApiClient, type ChatMessage } from '@/services';
+import { isNoOutputNotice } from '@/lib/noOutputReply';
 import { dataUrlToBlobUrlAsync, releaseBlobUrl } from '@/lib/imageBlobUrl';
 import { readImageDimensionsFromDataUrl, recallImageDimensions, rememberImageDimensions, reservedImageBox } from '@/lib/imageDimensions';
 import { ToolResultImage } from '@/components/ai-elements/tool-result-image';
@@ -2795,7 +2796,17 @@ interface ChatMessageProps {
     isInLiveTurn?: boolean;
 }
 
-export const ChatMessageCard = memo(function ChatMessageCard({
+/**
+ * A background run's "（无输出）" notice says nothing: render nothing. The
+ * server no longer posts these; this hides ones stored before it stopped.
+ * The message stays in the list (thread state is untouched), only unseen.
+ */
+export const ChatMessageCard = memo(function ChatMessageCard(props: ChatMessageProps) {
+    if (isNoOutputNotice(props.message.message, props.message.metadata as Record<string, unknown> | undefined)) return null;
+    return <ChatMessageCardBody {...props} />;
+});
+
+const ChatMessageCardBody = memo(function ChatMessageCardBody({
     threadId,
     threadModel,
     enableArtifacts,
