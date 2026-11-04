@@ -36,6 +36,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.app.topChromeHeader
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.hazeEffect
 import me.yetone.alma.chat.ChatView
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.ApiError
@@ -119,6 +122,11 @@ fun PersonalHomeView(
     var threadId by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val runs = remember { PersonalRunsModel() }
+    var showRuns by remember { mutableStateOf(false) }
+    // A state change from the computer (a run started, waits or ended) or
+    // coming back online reloads the list behind the header's entry.
+    PersonalRunsLoader(app, runs)
 
     /**
      * Open the stored conversation straight away; once the thread list is
@@ -219,6 +227,7 @@ fun PersonalHomeView(
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "routines", "routine", "rules" -> setTab(PersonalTab.Routines)
             "memory" -> onMemory()
+            "runs" -> showRuns = true
             "chats" -> onSearch?.invoke()
         }
     }
@@ -227,7 +236,9 @@ fun PersonalHomeView(
     // and one built per page meant two loading at once (and a blank face on
     // some GPUs). The chat gets an empty slot of the same height, so its
     // first row starts below the header. The controls float over the rows
-    // like a messenger's: no bar, no band, no fade under them.
+    // like a messenger's: no bar, no band, no grey tint under them; rows
+    // blur out progressively toward the screen's top edge (iOS's soft
+    // scroll edge, as Muse does), while Alma and the switch stay sharp.
     val headerHeight = PersonalHeaderHeight
     val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(headerHeight)) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -250,11 +261,39 @@ fun PersonalHomeView(
                         RoutinesView(top = statusTop + headerHeight) { setTab(PersonalTab.Chat) }
                 }
             }
-            Box(Modifier.fillMaxWidth().statusBarsPadding()) {
-                PersonalHeader(app, tab, threadId, onSearch, onMemory, setTab = setTab)
+            SoftTopEdge(statusTop + headerHeight)
+            // Registered while on top, so the reconnecting note sits under it.
+            val nav = LocalNav.current
+            val onTop = nav == null || nav.ids.isEmpty() || nav.ids.lastOrNull() == PersonalRoute.HOME
+            Box(Modifier.fillMaxWidth().statusBarsPadding().topChromeHeader(onTop)) {
+                PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, setTab = setTab)
             }
+            if (showRuns) PersonalRunsSheet(app, runs) { showRuns = false }
         }
     }
+}
+
+/**
+ * The page's top edge: the rows under it blur, fully at the screen edge and
+ * fading out toward [height], with no tint. Without a glass source or
+ * RenderEffect (before Android 12) the edge is left plain rather than drawn
+ * as a band.
+ */
+@Composable
+private fun SoftTopEdge(height: androidx.compose.ui.unit.Dp) {
+    val state = LocalHaze.current ?: return
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+    val page = Theme.Personal.page
+    Box(
+        Modifier.fillMaxWidth().height(height).hazeEffect(state) {
+            // A list records only its glyphs; the blur sits on the page.
+            backgroundColor = page
+            blurRadius = 10.dp
+            noiseFactor = 0f
+            tints = emptyList()
+            progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
+        },
+    )
 }
 
 @Composable
@@ -282,6 +321,8 @@ private fun PersonalHeader(
     threadId: String?,
     onSearch: (() -> Unit)?,
     onMemory: () -> Unit,
+    runs: PersonalRunsModel,
+    onRuns: () -> Unit,
     setTab: (PersonalTab) -> Unit,
 ) {
     Box(
@@ -289,10 +330,9 @@ private fun PersonalHeader(
             .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onSearch != null) {
-                GlassCircleButton("magnifyingglass", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
-            }
+            if (onSearch != null) SearchButton(app, onSearch)
             Spacer(Modifier.weight(1f))
+            PersonalRunsButton(app, runs, onRuns)
             GlassCircleButton("person", "About you", action = onMemory)
         }
         // She is the top of the page; the switch hangs under her.
@@ -305,6 +345,17 @@ private fun PersonalHeader(
             PersonalTabSwitch(tab, setTab)
         }
     }
+}
+
+/**
+ * Search reads herdr's live state (a badge when a chat needs you) here, in
+ * a composable of its own: the computer sends a new snapshot every couple
+ * of seconds while an agent works, and read in the header each one would
+ * rebuild the whole header, Alma's face included.
+ */
+@Composable
+private fun SearchButton(app: AppModel, onSearch: () -> Unit) {
+    GlassCircleButton("magnifyingglass", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
 }
 
 /** Chat | Routines: one frosted capsule, the current page a raised chip. */

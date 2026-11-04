@@ -15,6 +15,11 @@ import me.yetone.alma.personal.PersonalStampView
 import me.yetone.alma.personal.PersonalTyping
 import me.yetone.alma.personal.PersonalNotice
 import me.yetone.alma.personal.PersonalNoticeBar
+import me.yetone.alma.personal.HerdrChatMade
+import me.yetone.alma.personal.PersonalHerdrCard
+import me.yetone.alma.personal.PersonalSessionChips
+import me.yetone.alma.personal.PersonalSessionRef
+import me.yetone.alma.personal.isPostedWhole
 import me.yetone.alma.personal.PersonalNoticeText
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.design.iosBottomSafeArea
@@ -57,6 +62,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.unit.sp
+import me.yetone.alma.app.LocalApp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -117,6 +126,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -172,7 +182,10 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
 /** [stamped]: the personal look's centered time above this message. */
 @Composable
 fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false) {
-    if (stamped) {
+    if (message.isNoOutputNotice) {
+        // A background run's "（无输出）" says nothing: show nothing.
+        return
+    } else if (stamped) {
         Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
             PersonalStampView(message.createdAt)
             MessageBody(message, isLast, generating)
@@ -195,7 +208,10 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
     } else {
         when (message.role) {
             MessageRole.User -> UserRow(message, generating)
-            MessageRole.Assistant -> AssistantRow(message, streaming = isLast && generating, generating = generating)
+            // A message the Mac posts whole (a side reply sent while she is
+            // busy, a result) is never the one being written, even when it
+            // lands last in a turn that is still going.
+            MessageRole.Assistant -> AssistantRow(message, streaming = isLast && generating && !message.isPostedWhole, generating = generating)
             MessageRole.System -> {}
         }
     }
@@ -307,6 +323,12 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
     val parsed = remember(message.plainText) { MessageText.cached(message.plainText) }
 
     val menuItems = buildList {
+        if (thread != null && !message.isOptimistic) {
+            add(MenuItem("Reply", "arrowshape.turn.up.left") {
+                Haptics.selection()
+                thread.beginReply(message, parsed.plain)
+            })
+        }
         if (thread != null && !generating && !message.isOptimistic) {
             add(MenuItem("Edit", "pencil") {
                 Haptics.selection()
@@ -335,6 +357,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            message.metadata.replyTo?.let { ReplyQuote(it) }
             files.filter { (it.mediaType ?: "").startsWith("image/") }.forEach { p ->
                 androidx.compose.runtime.key(p.id) { RemoteImage(p.url ?: "", maxHeight = 220.dp) }
             }
@@ -355,13 +378,17 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
                         .padding(horizontal = 15.dp, vertical = 10.dp),
                 )
             }
+            ReactionChips(message)
             if ((message.metadata.versionCount ?: 1) > 1) {
                 VersionPager(message, locked = generating)
             }
         }
     }
     if (menu) {
-        MessageContextMenu(menuItems, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) {
+        MessageContextMenu(
+            menuItems, alignEnd = true, anchor = anchor, onDismiss = { menu = false },
+            header = if (thread != null && !message.isOptimistic) { d -> ReactionPalette(message, d) } else null,
+        ) {
             MessagePreview(parsed.plain, user = true)
         }
     }
@@ -727,6 +754,12 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     val scope = rememberCoroutineScope()
 
     val menuItems = buildList {
+        if (thread != null && !streaming) {
+            add(MenuItem("Reply", "arrowshape.turn.up.left") {
+                Haptics.selection()
+                thread.beginReply(message, MessageText.stripToolPlaceholderLines(message.plainText))
+            })
+        }
         if (thread != null && !generating) {
             add(MenuItem("Retry", "arrow.clockwise") {
                 Haptics.impact(Haptics.Impact.Light)
@@ -764,17 +797,25 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             // A routine she made this turn ends the reply as a card.
             if (LocalPersonalChat.current && !streaming) {
                 remember(message.parts) { RoutineMade.find(message.parts) }?.let { PersonalRoutineCard(it) }
+                // So does a chat she handed coding work to in herdr.
+                remember(message.parts) { HerdrChatMade.find(message.parts) }.forEach { PersonalHerdrCard(it) }
             }
+            // The sessions this message stands for, read once it is whole.
+            if (!streaming) PersonalSessionChips(remember(message.parts, notice) { PersonalSessionRef.find(notice, message.parts, message.threadId) })
             if (notice != null && notice.hasBar && !notice.isRoutineReply && !streaming) {
                 PersonalNoticeBar(notice)
             }
+            if (!streaming) ReactionChips(message)
             if ((message.metadata.versionCount ?: 1) > 1) {
                 VersionPager(message, locked = generating, modifier = Modifier.offset(x = (-8).dp))
             }
         }
     }
     if (menu) {
-        MessageContextMenu(menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) {
+        MessageContextMenu(
+            menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false },
+            header = if (thread != null && !streaming) { d -> ReactionPalette(message, d) } else null,
+        ) {
             MessagePreview(message.plainText, user = false)
         }
     }
@@ -812,7 +853,8 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
     // With a routine card under the reply, the last bubble stretches to the
     // same width so the two line up.
     val made = if (streaming) null else remember(message.parts) { RoutineMade.find(message.parts) }
-    val lastText = if (made == null) null else shown.lastOrNull { it is Group.Text }?.id
+    val chats = if (streaming) emptyList() else remember(message.parts) { HerdrChatMade.find(message.parts) }
+    val lastText = if (made == null && chats.isEmpty()) null else shown.lastOrNull { it is Group.Text }?.id
     shown.forEach { g ->
         androidx.compose.runtime.key(g.id) {
             // Each message arrives whole: it pops in from her side.
@@ -865,6 +907,87 @@ private fun GroupView(message: ChatMessage, group: Group, streaming: Boolean, is
         is Group.Completion -> MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
         is Group.Image -> RemoteImage(group.p.url ?: "")
+    }
+}
+
+// MARK: - Reply & reactions
+
+/**
+ * The message a user message answers, Telegram-style: an accent bar, who
+ * wrote it, two lines of it. Tapping jumps there while it is still listed.
+ */
+@Composable
+private fun ReplyQuote(reply: ReplyTo) {
+    val thread = LocalThread.current
+    val listed = thread?.isListed(reply.messageId) == true
+    Row(
+        Modifier.widthIn(max = 320.dp)
+            .alpha(if (listed) 1f else 0.75f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Theme.Surface.code)
+            .clickable(enabled = listed) { Haptics.selection(); thread?.jump(reply.messageId) }
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(Theme.accent))
+        Column(Modifier.padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            T(if (reply.role == MessageRole.User) "You" else "Alma", IosFont.caption.semibold, Theme.accent, maxLines = 1)
+            T(reply.excerpt.ifEmpty { "Attachment" }, IosFont.caption, Sys.secondaryLabel, maxLines = 2)
+        }
+    }
+}
+
+/** The emoji on a message, each a capsule; tapping one takes it off. */
+@Composable
+private fun ReactionChips(message: ChatMessage) {
+    val reactions = message.metadata.reactions
+    if (reactions.isEmpty()) return
+    val thread = LocalThread.current
+    val app = LocalApp.current ?: return
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        reactions.forEach { r ->
+            androidx.compose.runtime.key(r.emoji) {
+                Box(
+                    Modifier.height(26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Theme.accent.copy(alpha = 0.12f))
+                        .border(0.5.dp, Theme.accent.copy(alpha = 0.3f), RoundedCornerShape(50))
+                        .clickable(enabled = thread != null) {
+                            Haptics.selection()
+                            app.scope.launch { thread?.toggleReaction(message.id, r.emoji) }
+                        }
+                        .padding(horizontal = 8.dp)
+                        .semantics { contentDescription = "Remove ${r.emoji}" },
+                    contentAlignment = Alignment.Center,
+                ) { androidx.compose.material3.Text(r.emoji, fontSize = 15.sp) }
+            }
+        }
+    }
+}
+
+/** The quick emoji row at the top of a message's long-press menu. */
+@Composable
+private fun ReactionPalette(message: ChatMessage, dismiss: () -> Unit) {
+    val thread = LocalThread.current ?: return
+    val app = LocalApp.current ?: return
+    val active = message.metadata.reactions.map { it.emoji }.toSet()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        MessageReaction.quick.forEach { emoji ->
+            val on = emoji in active
+            Box(
+                Modifier.size(36.dp).clip(CircleShape)
+                    .background(if (on) Theme.accent.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable {
+                        Haptics.selection()
+                        dismiss()
+                        app.scope.launch { thread.toggleReaction(message.id, emoji) }
+                    }
+                    .semantics { contentDescription = if (on) "Remove $emoji" else "React with $emoji" },
+                contentAlignment = Alignment.Center,
+            ) { androidx.compose.material3.Text(emoji, fontSize = 22.sp) }
+        }
     }
 }
 
@@ -931,7 +1054,11 @@ internal fun Modifier.longPressMenu(onLongPress: () -> Unit): Modifier = pointer
  * `.contextMenu(menuItems:preview:)` shows.
  */
 @Composable
-internal fun MessageContextMenu(items: List<MenuItem>, alignEnd: Boolean, anchor: ContextMenuAnchor, onDismiss: () -> Unit, preview: @Composable () -> Unit) {
+internal fun MessageContextMenu(
+    items: List<MenuItem>, alignEnd: Boolean, anchor: ContextMenuAnchor, onDismiss: () -> Unit,
+    header: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    preview: @Composable () -> Unit,
+) {
     // iOS `.contextMenu { } preview: { }` on a message: the preview stands
     // over the message, its text where the message's was (the preview's
     // 16pt padding above it), the menu centred under it.
@@ -939,6 +1066,7 @@ internal fun MessageContextMenu(items: List<MenuItem>, alignEnd: Boolean, anchor
         true, onDismiss, items, anchor,
         previewBackground = Color.Transparent, previewShape = RoundedCornerShape(18.dp),
         menuCentered = true, ownSize = true, previewEnd = alignEnd, previewTop = if (alignEnd) 0.dp else (-16).dp,
+        menuHeader = header,
         preview = preview,
     )
 }
@@ -1616,8 +1744,17 @@ fun Modifier.shimmer(active: Boolean): Modifier = composed {
     if (!active || reduceMotion) return@composed this
     /** Seconds per sweep, the desktop's `shimmerTextSweep` period. */
     val period = 2000
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val phase by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Restart), label = "shimmer-phase")
+    // 30 fps, and read only where it is drawn: a sweep that runs as long as
+    // a tool does shouldn't recompose the row every frame.
+    val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var start = -1L
+        var last = 0L
+        while (true) androidx.compose.runtime.withFrameNanos { t ->
+            if (start < 0) start = t
+            if (t - last >= me.yetone.alma.design.FRAME_30_NS) { last = t; phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period }
+        }
+    }
     val highlight = Sys.label.copy(alpha = 0.75f)
     this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1625,7 +1762,7 @@ fun Modifier.shimmer(active: Boolean): Modifier = composed {
             drawContent()
             val band = max(size.width * 0.4f, 32.dp.toPx())
             // Fully off the leading edge to fully off the trailing one.
-            val x = -band + phase * (size.width + band)
+            val x = -band + phaseState.floatValue * (size.width + band)
             drawRect(
                 Brush.horizontalGradient(listOf(Color.Transparent, highlight, Color.Transparent), startX = x, endX = x + band),
                 blendMode = BlendMode.SrcAtop,

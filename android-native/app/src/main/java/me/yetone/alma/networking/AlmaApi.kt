@@ -141,6 +141,12 @@ class AlmaApi(val backend: Backend) {
         check(backend.post("/api/messages/$messageId/switch-version", JsonValue.of("direction" to direction))).json
             ?.get("activePath")?.array.orEmpty().mapNotNull { it.string }
 
+    /** Add or remove one emoji reaction. The Mac stores it in the message's
+     *  metadata and sends every client the row as message_updated; the row
+     *  it returns is the same one. */
+    suspend fun setReaction(messageId: String, emoji: String, add: Boolean): ChatMessage? =
+        ChatMessage.from(check(backend.post("/api/messages/$messageId/reactions", JsonValue.of("emoji" to emoji, "op" to if (add) "add" else "remove"))).json)
+
     suspend fun subagentMessages(threadId: String): List<Pair<String, ChatMessage>> =
         check(backend.get("/api/threads/$threadId/subagent-messages")).json?.array.orEmpty().mapNotNull { row ->
             val call = row["parentToolCallId"]?.string ?: return@mapNotNull null

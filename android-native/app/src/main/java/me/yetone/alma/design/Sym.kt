@@ -100,6 +100,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "arrow.up.right" -> SymIcons.ArrowUpRight
     "arrow.uturn.forward" -> SymIcons.Redo2
     "arrow.uturn.backward" -> SymIcons.Undo2
+    "arrowshape.turn.up.left" -> SymIcons.Reply
     "arrow.up.left.and.arrow.down.right" -> SymIcons.Maximize2
     "waveform.path" -> SymIcons.AudioWaveform
     "text.quote" -> SymIcons.TextQuote

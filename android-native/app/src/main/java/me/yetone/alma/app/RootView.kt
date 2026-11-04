@@ -21,11 +21,14 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
 import me.yetone.alma.design.*
 import me.yetone.alma.pairing.PairingView
@@ -48,7 +51,7 @@ fun RootView(app: AppModel) {
                 key(pairing.id) { ThreadsView(app) }
             }
             Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
-                ReconnectingNote(app)
+                ReconnectingNote(app, TopChrome.placement())
                 LocalRouteNote(app)
             }
         }
@@ -69,6 +72,54 @@ fun RootView(app: AppModel) {
     }
 }
 
+/**
+ * Headers a page draws itself in place of a navigation bar (Personal
+ * home's search, Alma and the Chat | Routines switch), in window
+ * coordinates, while on screen. See [topChromeHeader]. A note over the
+ * window goes under the lowest of them, centred on it, rather than at the
+ * usual bar height (which put it over Alma's face).
+ */
+object TopChrome {
+    data class Placement(val gap: androidx.compose.ui.unit.Dp, val shift: androidx.compose.ui.unit.Dp)
+
+    private val headers = mutableStateMapOf<Any, androidx.compose.ui.geometry.Rect>()
+
+    fun set(key: Any, rect: androidx.compose.ui.geometry.Rect?) {
+        if (rect == null) headers.remove(key) else if (headers[key] != rect) headers[key] = rect
+    }
+
+    /** Under the lowest registered header on screen, centred on it (never
+     *  far from the middle: the note is wide and must stay on screen); null
+     *  with none, for the usual place. */
+    @Composable
+    fun placement(): Placement? {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+        val statusTop = WindowInsets.statusBars.getTop(density)
+        val w = window.width.toFloat()
+        val h = window.height.toFloat()
+        // Inside the window: a page slid aside by one pushed over it is not shown.
+        val header = headers.values
+            .filter { it.width > 0 && it.height > 0 && it.left >= -1 && it.right <= w + 1 && it.top < h / 3 }
+            .maxByOrNull { it.bottom } ?: return null
+        val limit = w / 8
+        val shift = (header.center.x - w / 2).coerceIn(-limit, limit)
+        return with(density) { Placement(((header.bottom - statusTop).coerceAtLeast(0f)).toDp() + 4.dp, shift.toDp()) }
+    }
+}
+
+/** Marks a header a page draws in place of a navigation bar, while [shown]. */
+fun Modifier.topChromeHeader(shown: Boolean): Modifier = composed {
+    val key = remember { Any() }
+    DisposableEffect(shown) {
+        if (!shown) TopChrome.set(key, null)
+        onDispose { TopChrome.set(key, null) }
+    }
+    if (!shown) this else this.then(
+        Modifier.onGloballyPositioned { c -> TopChrome.set(key, c.boundsInWindow()) },
+    )
+}
+
 private val noteEnter = slideInVertically(iosSpring(0.45, 0.8)) { -it } +
     fadeIn(tween(200)) + scaleIn(iosSpring(0.45, 0.8), 0.9f, TransformOrigin(0.5f, 0f))
 private val noteExit = slideOutVertically(iosSpring(0.45, 0.8)) { -it } +
@@ -80,7 +131,7 @@ private val noteExit = slideOutVertically(iosSpring(0.45, 0.8)) { -it } +
  * phone is already working on it. A tap retries now.
  */
 @Composable
-private fun ReconnectingNote(app: AppModel) {
+private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
     var shown by remember { mutableStateOf(false) }
     var downSince by remember { mutableStateOf<Long?>(null) }
     val agents = app.agents
@@ -105,7 +156,8 @@ private fun ReconnectingNote(app: AppModel) {
         val connecting = app.status == ConnectionStatus.Connecting
         Row(
             Modifier
-                .padding(top = 58.dp)
+                .padding(top = place?.gap ?: 58.dp)
+                .offset(x = place?.shift ?: 0.dp)
                 .floatingChrome(CircleShape)
                 .clickable(remember { MutableInteractionSource() }, null) { app.resume() }
                 .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),

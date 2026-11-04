@@ -24,9 +24,18 @@ object ThreadGrouping {
         return current
     }
 
+    // The last list's id map: every row asks for its project on each
+    // render, and building the map per row made a long list slow.
+    @Volatile private var mapCache: Pair<List<Workspace>, Map<String, Workspace>>? = null
+
+    private fun byId(workspaces: List<Workspace>): Map<String, Workspace> {
+        mapCache?.let { (of, map) -> if (of === workspaces) return map }
+        return workspaces.associateBy { it.id }.also { mapCache = workspaces to it }
+    }
+
     fun project(thread: ChatThread, workspaces: List<Workspace>): Workspace? {
         val wid = thread.workspaceId ?: return null
-        val map = workspaces.associateBy { it.id }
+        val map = byId(workspaces)
         if (map[wid] == null) return null
         return map[rootId(wid, map)]
     }

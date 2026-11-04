@@ -1,5 +1,7 @@
 // The /ws/threads socket: every thread event for every thread, plus the
-// client frames. Port of Networking/ThreadSocket.swift.
+// client frames. Reconnects itself (at once after a dropped link, then
+// backing off); consumers resync on `sync_connected`.
+// Port of Networking/ThreadSocket.swift.
 
 package me.yetone.alma.networking
 
@@ -91,6 +93,11 @@ class ThreadSocket(private val backend: Backend) {
         return withTimeoutOrNull(timeoutMs) { d.await() } ?: run { waiters.remove(d); false }
     }
 
+    /** A session that lasted this long ended because the link dropped (a
+     *  tunnel teardown, a resume, a kick), not because the Mac refuses it:
+     *  the next dial goes at once. One that keeps ending sooner backs off. */
+    private val healthySessionMs = 5_000L
+
     private suspend fun run() {
         var wait = 1.0
         while (!stopped && scope.isActive) {
@@ -100,7 +107,7 @@ class ThreadSocket(private val backend: Backend) {
                 socket = s
                 setConnected(true)
                 Log.socket.info("threads socket connected")
-                wait = 1.0
+                val opened = android.os.SystemClock.elapsedRealtime()
                 for (m in s.messages) {
                     val text = (m as? SocketMessage.Text)?.text ?: continue
                     val e = JsonValue.parse(text)?.let { ThreadEvent.from(it) } ?: continue
@@ -109,6 +116,9 @@ class ThreadSocket(private val backend: Backend) {
                 Log.socket.info("threads socket ended")
                 socket = null
                 setConnected(false)
+                // A dropped link used to cost a flat second before the
+                // redial even began, on top of the dial itself.
+                if (android.os.SystemClock.elapsedRealtime() - opened >= healthySessionMs) wait = 0.0
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -118,8 +128,8 @@ class ThreadSocket(private val backend: Backend) {
             }
             if (stopped) return
             Log.socket.info("threads socket redial in ${wait}s")
-            delay((wait * 1000).toLong())
-            wait = minOf(wait * 2, 8.0)
+            if (wait > 0) delay((wait * 1000).toLong())
+            wait = if (wait == 0.0) 1.0 else minOf(wait * 2, 8.0)
         }
     }
 
@@ -148,6 +158,8 @@ class ThreadSocket(private val backend: Backend) {
         val reasoningEffort: String? = null,
         /** Fold the message into the running turn (mid-turn steering). */
         val steer: Boolean = false,
+        /** The message this one answers (`userMessageMetadata.replyTo`). */
+        val replyTo: me.yetone.alma.chat.ReplyTo? = null,
     )
 
     suspend fun generate(r: GenerateRequest) {
@@ -167,6 +179,7 @@ class ThreadSocket(private val backend: Backend) {
         r.reasoningEffort?.let { data["reasoningEffort"] = JsonValue.Str(it) }
         val meta = linkedMapOf<String, JsonValue>("sentAtTimeZone" to JsonValue.Str(TimeZone.getDefault().id))
         if (r.optimisticId != null && r.replaceMessageId == null) meta["optimisticId"] = JsonValue.Str(r.optimisticId)
+        r.replyTo?.let { meta["replyTo"] = it.json }
         data["userMessageMetadata"] = JsonValue.Obj(meta)
         data["fromQuickChat"] = JsonValue.Bool(false)
         send(if (r.steer) "steer_generation" else "generate_response", JsonValue.Obj(data))

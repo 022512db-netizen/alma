@@ -1310,6 +1310,9 @@ private fun AgentComposer(
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showKeys by remember { mutableStateOf(false) }
+    /** ⌃ armed on the key strip: the next character typed goes to the
+     *  pane as a Ctrl chord and not into the draft. */
+    var ctrlArmed by remember { mutableStateOf(false) }
     var attachMenu by remember { mutableStateOf(false) }
     var settingsMenu by remember { mutableStateOf(false) }
     var typingModel by remember { mutableStateOf(false) }
@@ -1540,7 +1543,11 @@ private fun AgentComposer(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AnimatedVisibility(showKeys, enter = floatUpEnter(), exit = floatUpExit()) {
-            AgentKeyStrip { keys -> scope.launch { runCatching { agents.sendKeys(pane, keys) } } }
+            AgentKeyStrip(
+                ctrlArmed = ctrlArmed,
+                onCtrlArmedChange = { ctrlArmed = it },
+                onArm = { draftFocus += 1 },
+            ) { keys -> scope.launch { runCatching { agents.sendKeys(pane, keys) } } }
         }
         AnimatedVisibility(suggestion != null && text.isEmpty() && attachments.isEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf(suggestion ?: "") }
@@ -1703,6 +1710,18 @@ private fun AgentComposer(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 focusRequest = focusRequest + draftFocus,
                 onReturn = { if (canSend) submit() },
+                ctrlArmed = ctrlArmed,
+                onControl = { ch ->
+                    // The character was the chord's: it never reaches the draft.
+                    ctrlArmed = false
+                    Haptics.impact(Haptics.Impact.Light)
+                    scope.launch {
+                        runCatching {
+                            val key = ControlKey.herdrKey(ch)
+                            if (key != null) agents.sendKeys(pane, listOf(key)) else agents.sendText(pane, ch)
+                        }
+                    }
+                },
             ) { images ->
                 for (image in images.take(6)) scope.launch { attach(image) }
             }

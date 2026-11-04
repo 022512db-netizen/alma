@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -55,6 +56,10 @@ fun AgentComposerField(
     /** A hardware keyboard's Return: sends, as in Alma's own chats.
      *  Shift-Return still breaks the line. */
     onReturn: (() -> Unit)? = null,
+    /** ⌃ is armed on the key strip: the next character typed goes to
+     *  `onControl`, not into the field. */
+    ctrlArmed: Boolean = false,
+    onControl: (String) -> Unit = {},
     onPasteImages: (List<Bitmap>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -64,6 +69,19 @@ fun AgentComposerField(
     val currentOnPaste by rememberUpdatedState(onPasteImages)
     val currentOnReturn by rememberUpdatedState(onReturn)
     var lastFocusRequest by remember { mutableIntStateOf(focusRequest) }
+    val currentCtrlArmed by rememberUpdatedState(ctrlArmed)
+    val currentOnControl by rememberUpdatedState(onControl)
+    // One keystroke while ⌃ is armed is the chord's (a paste or a rewrite
+    // is not): it is taken back out before the field shows it.
+    val ctrlChord = remember {
+        InputTransformation {
+            if (!currentCtrlArmed) return@InputTransformation
+            val ch = ControlKey.typedCharacter(originalText.toString(), asCharSequence().toString())
+                ?: return@InputTransformation
+            revertAllChanges()
+            currentOnControl(ch)
+        }
+    }
 
     // The binding, both ways: what's typed goes up, a cleared or replaced
     // draft comes down.
@@ -105,6 +123,7 @@ fun AgentComposerField(
     val style = IosFont.body.copy(color = Theme.Text.primary)
     BasicTextField(
         state = state,
+        inputTransformation = ctrlChord,
         modifier = modifier.fillMaxWidth().focusRequester(focus).contentReceiver(receiver)
             .onPreviewKeyEvent { e ->
                 val send = currentOnReturn

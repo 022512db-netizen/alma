@@ -7,11 +7,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -143,7 +139,15 @@ fun ThreadsView(app: AppModel) {
     fun openRequestedThread() {
         val id = app.requestedThreadId ?: return
         app.requestedThreadId = null
+        val push = app.requestedPush
+        app.requestedPush = false
         showSettings = false
+        // Opened from a page (a card in Alma's conversation): over that
+        // page, so Back returns to it.
+        if (push) {
+            if (path.ids.lastOrNull() != id) path.push(id)
+            return
+        }
         // The personal conversation is home itself, not a page over it.
         if (personalHome && id == personalId) {
             if (!path.isEmpty) path.set(emptyList())
@@ -190,16 +194,32 @@ fun ThreadsView(app: AppModel) {
 
     val projects = ThreadGrouping.ordered(app.projectWorkspaces, app.projectOrder, { it.id }, { it.displayName })
     val searching = query.isNotBlank()
-    val filtered = run {
+    // Each of these walks every chat: worked out once per change of what
+    // they read, never per row or on every recomposition of the page (with
+    // hundreds of background sessions every tap on the list stalled on iOS).
+    val threadsNow = app.threads
+    val workspacesNow = app.workspaces
+    val orderNow = app.projectOrder
+    val favoritesNow = app.pendingFavorites
+    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId) {
         val q = query.trim()
         // Beside the list the personal conversation has its own row on top.
-        val base = if (personalEntryShown && personalId != null) app.threads.filter { it.id != personalId } else app.threads
-        if (q.isEmpty()) base else base.filter { t ->
+        val base = if (personalEntryShown && personalId != null) threadsNow.filter { it.id != personalId } else threadsNow
+        // Chats Alma started in the background sit one row away (the
+        // "Background sessions" row), unless the reader kept one; a search
+        // finds them.
+        if (q.isEmpty()) base.filter { !BackgroundSessions.tucked(it, app.isFavorited(it)) } else base.filter { t ->
             t.displayTitle.contains(q, ignoreCase = true) || (app.workspace(t)?.displayName?.contains(q, ignoreCase = true) ?: false)
         }
     }
+    // What the "Background sessions" row at the foot of the list opens.
+    val backgroundCount = remember(threadsNow, favoritesNow, searching) {
+        if (searching) 0 else threadsNow.count { BackgroundSessions.tucked(it, app.isFavorited(it)) }
+    }
     // Starred chats lead their own project (568790d2), counting a star still on its way.
-    val groups = ThreadGrouping.groups(filtered, app.workspaces, app.projectOrder) { app.isFavorited(it) }
+    val groups = remember(filtered, workspacesNow, orderNow) {
+        ThreadGrouping.groups(filtered, workspacesNow, orderNow) { app.isFavorited(it) }
+    }
     val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
     val showsGroups = layout == ThreadsLayout.Projects && groups.any { it.isProject }
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
@@ -292,7 +312,7 @@ fun ThreadsView(app: AppModel) {
                             contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + 60.dp + iosBottomInset),
                         ) {
                             if (personalEntryShown && !searching) {
-                                personalEntry(showsGroups, almaSlot) { route -> path.set(listOf(route)) }
+                                personalEntry(app, showsGroups, almaSlot, personalId) { route -> path.set(listOf(route)) }
                             }
                             when {
                                 !app.threadsLoaded -> items(6) { ThreadRowSkeleton() }
@@ -359,8 +379,16 @@ fun ThreadsView(app: AppModel) {
                                         cardEnd("new-project")
                                     }
                                 }
-                                else -> items(filtered, key = { it.id }) { t ->
-                                    ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == filtered.firstOrNull()?.id, actions)
+                                else -> {
+                                    val firstId = filtered.firstOrNull()?.id
+                                    items(filtered, key = { it.id }) { t ->
+                                        ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions)
+                                    }
+                                }
+                            }
+                            if (app.threadsLoaded && backgroundCount > 0) {
+                                sessionsEntry(showsGroups, backgroundCount) {
+                                    if (wide) path.set(listOf(BackgroundSessions.ROUTE)) else path.push(BackgroundSessions.ROUTE)
                                 }
                             }
                         }
@@ -439,6 +467,7 @@ fun ThreadsView(app: AppModel) {
                 onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
         }
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
+        else if (id == BackgroundSessions.ROUTE) BackgroundSessionsView(app, actions)
         else if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
         else ChatView(app, app.threadModel(id))
     }
@@ -460,7 +489,7 @@ fun ThreadsView(app: AppModel) {
 }
 
 /** What a row's long-press menu and swipes do. */
-private class RowActions(
+internal class RowActions(
     val app: AppModel,
     val open: (ChatThread) -> Unit,
     val rename: (ChatThread) -> Unit,
@@ -470,57 +499,128 @@ private class RowActions(
 private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
 
+/** Alma's card on the chat list: white on the white list, a lighter step
+ *  on the dark one; its edge and its lift. */
+private object EntryCard {
+    val fill = dyn(hex(0xFFFFFF, 1f), hex(0xFFFFFF, 0.06f))
+    val edge = dyn(hex(0x1F2D46, 0.09f), hex(0xFFFFFF, 0.09f))
+    val shadow = dyn(hex(0x1F2D46, 0.14f), hex(0x000000, 0.45f))
+    val shape = RoundedCornerShape(20.dp)
+    /** The card's side margin, a little less than the gutter. */
+    val inset = 12.dp
+}
+
 /**
- * Alma's row on top of the list beside a page: her conversation, with her
- * face rather than a chat glyph. Her page draws its own Chat | Routines.
+ * Alma's card on top of the list beside a page: her conversation, with her
+ * face rather than a chat glyph. A raised card of its own above the chats
+ * in either layout; it draws its own picked state. Her page draws its own
+ * Chat | Routines.
  */
-private fun LazyListScope.personalEntry(inCard: Boolean, slot: AlmaSlot, open: (String) -> Unit) {
+private fun LazyListScope.personalEntry(app: AppModel, inCard: Boolean, slot: AlmaSlot, personalId: String?, open: (String) -> Unit) {
     val home = me.yetone.alma.personal.PersonalRoute.HOME
-    if (inCard) {
-        // A card of its own, like a Section of one row.
-        item(key = "card-head-alma") {
-            val selection = LocalSidebarSelection.current
-            Column {
-                Box(
-                    Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                        .background(if (selection == home) Theme.Surface.composer else Theme.Surface.card)
-                        .pressableRow(onClick = { open(home) }).padding(horizontal = gutter),
-                ) { PersonalEntryRow(slot) }
-                Spacer(Modifier.height(cardGap))
-            }
-        }
-    } else {
-        item(key = "alma-entry-$home") {
-            val sidebar = LocalInSidebar.current
-            val selected = LocalSidebarSelection.current == home
-            Box(
-                (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
-                    .pressableRow(onClick = { open(home) })
-                    .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
-            ) {
-                PersonalEntryRow(slot)
-            }
+    item(key = "alma-entry-$home") {
+        val picked = LocalSidebarSelection.current == home
+        val model = personalId?.let { app.threadModel(it) }
+        val thread = if (personalId != null) app.threads.firstOrNull { it.id == personalId } else null
+        // Kept inside the row's room (6 over, 12 under): the lift's shadow
+        // must not be cut by the next row.
+        Box(Modifier.padding(start = EntryCard.inset, end = EntryCard.inset, top = 6.dp, bottom = if (inCard) 4.dp + cardGap else 12.dp)) {
+            PersonalEntryRow(slot, model, thread, picked) { open(home) }
         }
     }
 }
 
+/**
+ * Alma's card: her face, her name, and one quiet line on what she is doing
+ * or when you last talked. A solid card with a crisp hairline and a soft
+ * lift, so she reads as the way in, not one chat among many.
+ */
 @Composable
-private fun PersonalEntryRow(slot: AlmaSlot) {
-    run {
-        // Alma herself: the same live figure as over her conversation,
-        // acting out the same conversation, then her name.
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                .clearAndSetSemantics { contentDescription = "Alma, your conversation" },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // Her place in the row; [AlmaFigure] draws her over it.
+private fun PersonalEntryRow(
+    slot: AlmaSlot,
+    model: me.yetone.alma.chat.ThreadModel?,
+    thread: ChatThread?,
+    picked: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = EntryCard.shape
+    val working = model?.isGenerating ?: thread?.isGenerating ?: false
+    Row(
+        Modifier.fillMaxWidth()
+            .shadow(3.dp, shape, ambientColor = EntryCard.shadow.value, spotColor = EntryCard.shadow.value)
+            // Picked, the card sits solid with an ink edge, as a raised chip does.
+            .background(if (picked) Theme.Personal.chip else EntryCard.fill.value, shape)
+            .border(if (picked) 1.dp else 0.5.dp, if (picked) Theme.Personal.ink.copy(alpha = 0.22f) else EntryCard.edge.value, shape)
+            .clip(shape)
+            .pressableRow(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .clearAndSetSemantics { contentDescription = "Alma, your conversation" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Her place in the card; [AlmaFigure] draws her over it.
+        Box(Modifier.size(52.dp).onGloballyPositioned { c -> slot.at = c.boundsInWindow().topLeft })
+        DisposableEffect(slot) { onDispose { slot.at = null } }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            T("Alma", IosFont.title3.semibold.copy(letterSpacing = (-0.3).sp), Theme.Personal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val line = when {
+                    working -> "Working…"
+                    thread != null && thread.updatedAt.isBefore(java.time.Instant.now().minusSeconds(1)) ->
+                        "Your assistant · ${relative(thread.updatedAt.toEpochMilli())}"
+                    else -> "Your assistant"
+                }
+                if (working) GeneratingDot()
+                T(line, IosFont.footnote, Theme.Personal.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Sym("chevron.right", IosFont.footnote.semibold, Theme.Personal.muted.copy(alpha = 0.7f))
+    }
+}
+
+/**
+ * The list's last row: the background sessions, one tap away. Quiet on
+ * purpose: secondary text, a count, a chevron.
+ */
+private fun LazyListScope.sessionsEntry(inCard: Boolean, count: Int, open: () -> Unit) {
+    val route = BackgroundSessions.ROUTE
+    item(key = "sessions-entry") {
+        val sidebar = LocalInSidebar.current
+        val selected = LocalSidebarSelection.current == route
+        val row: @Composable (Modifier) -> Unit = { m ->
+            Row(
+                m.fillMaxWidth().semantics { contentDescription = "Background sessions, $count chats" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.width(iconColumn), contentAlignment = Alignment.Center) {
+                    Sym("clock.arrow.circlepath", IosFont.subheadline.medium, Theme.Text.secondary)
+                }
+                Box(Modifier.weight(1f)) {
+                    T("Background sessions", IosFont.subheadline.medium, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                T(java.text.NumberFormat.getIntegerInstance().format(count), IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
+                Sym("chevron.right", IosFont.caption.semibold, Theme.Text.tertiary)
+            }
+        }
+        if (inCard) {
+            // A card of its own under the projects, like a Section of one row.
             Box(
-                Modifier.offset(x = (-4).dp).size(36.dp).onGloballyPositioned { c -> slot.at = c.boundsInWindow().topLeft },
-            )
-            DisposableEffect(slot) { onDispose { slot.at = null } }
-            T("Alma", IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                    .background(if (selected) Theme.Surface.composer else Theme.Surface.card)
+                    .pressableRow(onClick = open).padding(horizontal = gutter),
+            ) { row(Modifier.padding(vertical = 12.dp)) }
+        } else {
+            Box {
+                Box(
+                    (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
+                        .pressableRow(onClick = open)
+                        .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
+                ) { row(Modifier.padding(vertical = 10.dp)) }
+                if (!sidebar) ListSeparator(Modifier.padding(horizontal = gutter).align(Alignment.TopStart))
+            }
         }
     }
 }
@@ -571,7 +671,7 @@ private fun LazyListScope.cardEnd(id: String) {
 }
 
 @Composable
-private fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, first: Boolean, a: RowActions) {
+internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, first: Boolean, a: RowActions) {
     var menu by remember { mutableStateOf(false) }
     val app = a.app
     val start: Dp = if (inCard) gutter + iconColumn + iconSpacing else gutter
@@ -745,9 +845,9 @@ fun ThreadRowSkeleton() {
 
 @Composable
 fun GeneratingDot() {
-    val t = rememberInfiniteTransition(label = "dot")
-    val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot-a")
-    Box(Modifier.size(7.dp).background(Theme.accent.copy(alpha = a), CircleShape))
+    // Breathes in the layer, not in composition: a row "Working…" for an
+    // hour must not re-run the row every frame.
+    BreathingDot(Theme.accent, 7.dp, breathing = true)
 }
 
 
@@ -887,7 +987,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlo
             Modifier.offset { androidx.compose.ui.unit.IntOffset((at.x - origin.x).toInt(), (at.y - origin.y).toInt()) }
                 .clickable(interactionSource = null, indication = null, onClick = open),
         ) {
-            me.yetone.alma.personal.MascotBadge(model, size = 36.dp)
+            me.yetone.alma.personal.MascotBadge(model, size = 52.dp)
         }
     }
 }

@@ -16,6 +16,7 @@
 
 package me.yetone.alma.artifacts
 
+import me.yetone.alma.agents.ControlKey
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -269,6 +270,9 @@ class TerminalSessionState {
     /** Put the caret in the line field (the switch was turned on, or the
      *  grid was tapped while line input is on); the field clears it. */
     var wantsLineFocus: Boolean by mutableStateOf(false)
+    /** ⌃ armed on the bar: the next character typed (or bar key) goes
+     *  over as a Ctrl chord. */
+    var ctrlArmed: Boolean by mutableStateOf(false)
     /** The session's input path (the same ordered queue the keys use);
      *  false when there is no socket to take it. */
     var send: ((String) -> Boolean)? = null
@@ -284,13 +288,40 @@ class TerminalSessionState {
     }
 
     fun press(key: TerminalKey) {
+        if (ctrlArmed) {
+            ctrlArmed = false
+            when (key) {
+                // Ctrl-arrow: xterm's modifier 5 (word left/right in a shell).
+                TerminalKey.Left, TerminalKey.Up, TerminalKey.Down, TerminalKey.Right -> {
+                    send?.invoke("\u001b[1;5" + key.sequence(false).last())
+                    return
+                }
+                // Ctrl-` is the same chord the keyboard's ` makes while armed.
+                TerminalKey.Backtick -> {
+                    control("`")
+                    return
+                }
+                else -> {}
+            }
+        }
         when (key) {
             // Tab completes what has been typed so far: it goes with the line.
             TerminalKey.Tab -> if (send?.invoke(line + "\t") == true) line = ""
+            // A literal ` (a common tmux prefix), after what has been typed.
+            TerminalKey.Backtick -> if (send?.invoke(line + "`") == true) line = ""
             // Ctrl-C drops the line, as the shell would.
             TerminalKey.Interrupt -> if (send?.invoke("\u0003") == true) line = ""
             else -> send?.invoke(key.sequence(applicationCursor?.invoke() ?: false))
         }
+    }
+
+    /** A character typed while ⌃ is armed: its control byte goes straight
+     *  out (Ctrl-B is 0x02, the tmux prefix), the field never gets it.
+     *  One with no control form is sent as typed. */
+    fun control(ch: String) {
+        ctrlArmed = false
+        val b = ControlKey.byte(ch)
+        send?.invoke(if (b != null) b.toChar().toString() else ch)
     }
 
     /** ALMA_DEV_TERMINAL_TYPE: type this once the socket is up, through
@@ -315,6 +346,7 @@ class TerminalSessionState {
 /** The keys line input still sends straight away. */
 enum class TerminalKey(val label: String, val symbol: String?, val accessibilityName: String) {
     Escape("esc", null, "Escape"),
+    Backtick("`", null, "Backtick"),
     Tab("tab", null, "Tab"),
     Interrupt("⌃C", null, "Control C"),
     Left("←", "arrow.left", "Left arrow"),
@@ -324,6 +356,7 @@ enum class TerminalKey(val label: String, val symbol: String?, val accessibility
 
     fun sequence(applicationCursor: Boolean): String = when (this) {
         Escape -> "\u001b"
+        Backtick -> "`"
         Tab -> "\t"
         Interrupt -> "\u0003"
         Left -> if (applicationCursor) "\u001bOD" else "\u001b[D"
@@ -350,6 +383,24 @@ private fun TerminalLineBar(state: TerminalSessionState) {
                 .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 8.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val armed = state.ctrlArmed
+            Box(
+                Modifier.height(30.dp).widthIn(min = 50.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(if (armed) Theme.accent else Theme.Surface.composer)
+                    .pressable {
+                        Haptics.selection()
+                        state.ctrlArmed = !state.ctrlArmed
+                        if (state.ctrlArmed) state.wantsLineFocus = true
+                    }
+                    .padding(horizontal = 8.dp)
+                    .semantics {
+                        contentDescription = "Control"
+                        stateDescription = if (armed) "On" else "Off"
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                T("⌃", IosFont.footnote.semibold, if (armed) Theme.Palette.primaryForeground else Theme.Text.primary)
+            }
             TerminalKey.entries.forEach { k ->
                 Box(
                     Modifier.height(30.dp).widthIn(min = 50.dp)
@@ -377,7 +428,11 @@ private fun TerminalLineBar(state: TerminalSessionState) {
             val style = IosFont.subheadline.copy(fontFamily = FontFamily.Monospace, color = textColor)
             BasicTextField(
                 state.line,
-                { state.line = it },
+                { now ->
+                    // One keystroke while ⌃ is armed is the chord's (not a paste).
+                    val ch = if (state.ctrlArmed) ControlKey.typedCharacter(state.line, now) else null
+                    if (ch != null) state.control(ch) else state.line = now
+                },
                 Modifier.weight(1f).height(36.dp).clip(CircleShape).background(Theme.Surface.composer)
                     .focusRequester(focus)
                     .onPreviewKeyEvent { e ->

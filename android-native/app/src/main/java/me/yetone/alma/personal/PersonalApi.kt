@@ -189,6 +189,8 @@ data class BackgroundRun(
     val summary: String?,
     val error: String?,
     val costUsd: Double,
+    /** While it runs: the latest milestone it reported, else its latest step. */
+    val progress: String? = null,
 ) {
     enum class Status { Running, Waiting, Done, Failed, Skipped }
 
@@ -221,10 +223,57 @@ data class BackgroundRun(
                 summary = j["summary"]?.string,
                 error = j["error"]?.string,
                 costUsd = j["costUsd"]?.double ?: 0.0,
+                progress = j["milestone"]?.string ?: j["lastStep"]?.string,
             )
         }
     }
 }
+
+/**
+ * A herdr chat the personal agent handed coding work to and follows until
+ * it is over (`herdrChats` beside the runs). It is listed while it works,
+ * long before a follow-up run reports on it.
+ */
+data class FollowedHerdrChat(
+    val paneId: String,
+    val workspace: String,
+    val agent: String,
+    /** Its latest turn once named, else its terminal title. */
+    val title: String?,
+    /** The first line of what it was asked. */
+    val task: String,
+    /** As the computer saw it when the list was fetched; the phone's own
+     *  herdr snapshot, live, takes over when it has the pane. */
+    val status: me.yetone.alma.agents.AgentStatus,
+    val cwd: String?,
+    val startedAt: Instant?,
+    val activeAt: Instant?,
+) {
+    companion object {
+        fun from(j: JsonValue): FollowedHerdrChat? {
+            val pane = j["paneId"]?.string ?: return null
+            return FollowedHerdrChat(
+                paneId = pane,
+                workspace = j["workspace"]?.string ?: "",
+                agent = j["agent"]?.string ?: "agent",
+                title = j["title"]?.string,
+                task = j["task"]?.string ?: "",
+                status = me.yetone.alma.agents.AgentStatus.of(j["status"]),
+                cwd = j["cwd"]?.string,
+                startedAt = Iso.parse(j["startedAt"]?.string),
+                activeAt = Iso.parse(j["activeAt"]?.string),
+            )
+        }
+    }
+}
+
+/** `/api/personal/runs`. [herdrChats] is empty when herdr isn't running,
+ *  or the computer's Alma predates it. */
+data class PersonalActivity(
+    val runs: List<BackgroundRun>,
+    val approvals: List<PersonalApproval>,
+    val herdrChats: List<FollowedHerdrChat>,
+)
 
 data class PersonalApproval(val id: String, val threadId: String?, val category: String, val action: String, val createdAt: Instant?) {
     companion object {
@@ -242,20 +291,28 @@ data class PersonalApproval(val id: String, val threadId: String?, val category:
  */
 data class PersonalNotice(
     val type: String, val status: String?, val threadId: String?, val approvalId: String?,
-    val title: String? = null, val jobId: String? = null,
+    val title: String? = null, val jobId: String? = null, val runId: String? = null,
+    /** The herdr chat behind the message (a follow-up on a chat Alma handed
+     *  work to). Absent on messages from before the computer sent it. */
+    val herdrPaneId: String? = null,
+    val herdrWorkspaceId: String? = null,
 ) {
     /** A routine's reply: it ran out of sight and this is what it had to say. */
     val isRoutineReply: Boolean get() = type == "routine"
 
     val isPendingApproval: Boolean get() = type == "approval" && approvalId != null && (status ?: "pending") == "pending"
 
-    /** Something under the message to show: a run to open, or an approval. */
-    val hasBar: Boolean get() = type == "approval" || (threadId != null && type != "message")
+    /** Approve / Decline (or how it was decided) under the message. The run
+     *  itself opens from the PersonalSessionChip. */
+    val hasBar: Boolean get() = type == "approval"
 
     companion object {
         fun from(j: JsonValue?): PersonalNotice? {
             val type = j?.get("type")?.string ?: return null
-            return PersonalNotice(type, j["status"]?.string, j["threadId"]?.string, j["approvalId"]?.string, j["title"]?.string, j["jobId"]?.string)
+            return PersonalNotice(type, j["status"]?.string, j["threadId"]?.string, j["approvalId"]?.string, j["title"]?.string, j["jobId"]?.string, j["runId"]?.string,
+                herdrPaneId = j["herdrPaneId"]?.string?.takeIf { it.isNotEmpty() },
+                herdrWorkspaceId = j["herdrWorkspaceId"]?.string,
+            )
         }
     }
 }
@@ -309,10 +366,27 @@ suspend fun AlmaApi.setPersonalMain(threadId: String): PersonalOverview =
 suspend fun AlmaApi.updatePersonalRules(patch: JsonValue): PersonalOverview =
     PersonalOverview.from(check(backend.put("/api/personal/settings", patch)).json)
 
-suspend fun AlmaApi.personalActivity(limit: Int = 30): Pair<List<BackgroundRun>, List<PersonalApproval>> {
+suspend fun AlmaApi.personalActivity(limit: Int = 30): PersonalActivity {
     val j = check(backend.get("/api/personal/runs" + AlmaApi.query("limit" to limit.toString()))).json
-    return j?.get("runs")?.array.orEmpty().mapNotNull { BackgroundRun.from(it) } to
-        j?.get("approvals")?.array.orEmpty().mapNotNull { PersonalApproval.from(it) }
+    return PersonalActivity(
+        j?.get("runs")?.array.orEmpty().mapNotNull { BackgroundRun.from(it) },
+        j?.get("approvals")?.array.orEmpty().mapNotNull { PersonalApproval.from(it) },
+        j?.get("herdrChats")?.array.orEmpty().mapNotNull { FollowedHerdrChat.from(it) },
+    )
+}
+
+sealed interface RunLookup {
+    data class Found(val run: BackgroundRun) : RunLookup
+    data object Missing : RunLookup
+    data object Failed : RunLookup
+}
+
+/** One run by id: [RunLookup.Missing] when the computer no longer keeps it (404). */
+suspend fun AlmaApi.personalRun(id: String): RunLookup {
+    val r = try { backend.get("/api/personal/runs/$id") } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { return RunLookup.Failed }
+    if (r.status == 404) return RunLookup.Missing
+    val j = try { check(r).json } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+    return j?.let { BackgroundRun.from(it) }?.let { RunLookup.Found(it) } ?: RunLookup.Failed
 }
 
 suspend fun AlmaApi.decidePersonal(approvalId: String, approve: Boolean) {

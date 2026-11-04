@@ -308,6 +308,13 @@ function compose(full) {
 // ---------- WebGL: the art on a grid, warped per vertex ----------
 const canvas = document.getElementById('stage');
 const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: true, alpha: true });
+// No context at all (iOS caps how many a process may hold): try again
+// shortly, once she is on screen, rather than stay blank for good.
+if (!gl) {
+  const retry = () => document.hidden ? setTimeout(retry, 1000) : location.reload();
+  setTimeout(retry, 3000);
+  throw new Error('mascot: no WebGL context');
+}
 const vs = `#version 300 es
 in vec2 aUV;
 uniform sampler2D uRig;
@@ -419,7 +426,6 @@ window.alma = {
   pulse: () => { if (talk) return; P.mouth.t = 0.35 + Math.random() * 0.65; mouthOff = now() + 0.11; },
   poke,
 };
-if (window.__mood) setMood(window.__mood);
 
 let nextBlink = now() + 1.5, blinkPhase = -1, doubleBlink = false;
 let gaze = { x: 0, y: 0 }, nextGaze = now() + 2;
@@ -437,6 +443,9 @@ function setMood(m) {
   if (m === 'speak' && !embed) { talk = { text: LINES[Math.floor(Math.random() * LINES.length)], i: 0, t: now() }; }
 }
 document.getElementById('moods').addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mood; if (m) setMood(m); });
+// A mood the app sent while her art was loading; only now is everything
+// setMood touches (talk, LINES) declared.
+if (window.__mood) setMood(window.__mood);
 
 function behave(t, dt) {
   const following = !embed && t - lastPointer < 2.5 && pointer;
@@ -606,10 +615,14 @@ function outline(fill, stroke, wOut, wIn) {
 }
 function drawFx(t) {
   const k = fx.width / S;
-  fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, fx.width, fx.height);
   const a = P.anger.v, sw = P.sweat.v, sp = P.spark.v, no = P.note.v;
   const hs = P.hearts.v, si = P.sigh.v, so = P.soul.v, pl = P.plaster.v;
-  if (Math.max(a, sw, sp, no, hs, si, so, pl) < 0.02) return;
+  const any = Math.max(a, sw, sp, no, hs, si, so, pl) >= 0.02;
+  // an empty overlay stays empty: no clear, no repaint
+  if (!any && !fxDrawn) return;
+  fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, fx.width, fx.height);
+  fxDrawn = any;
+  if (!any) return;
   const big = embed ? 1.35 : 1;
   const at = (x, y, sc) => { const [hx, hy] = headAt(x, y); fc.setTransform(k * sc, 0, 0, k * sc, hx * k, hy * k); };
   if (a > 0.02) {
@@ -727,8 +740,33 @@ function drawFx(t) {
 let last = now();
 let script = null;
 if (params.has('demo')) { document.body.classList.add('rec'); script = demo(); }
+// Embedded in the app she is a small avatar that is on screen for hours.
+// Her motion (head, breath, hair: a mesh warp on the GPU) is cheap and
+// runs at the display's rate, so she always moves smoothly. What kept
+// phones hot was redrawing her face texture every frame (2D redraw, GPU
+// readback, upload, mipmaps): that happens only when her face changed,
+// and at most 30 times a second while a feeling keeps it wobbling for
+// hours (sleepy, in tears…); a blink or a syllable still gets every frame.
+const GL_ONLY = new Set(['yaw', 'pitch', 'roll', 'lean', 'trem']);
+let faceSig = '', fxDrawn = true, lastFace = -1e9;
+function faceDue(t) {
+  if (!embed || manual) return true;
+  let feeling = false;
+  for (const k of FEEL) if (P[k].v > 0.01) { feeling = true; break; }
+  if (feeling && t - lastFace < 1 / 30 - 0.004) return false;
+  if (!faceChanged()) return false;
+  lastFace = t; return true;
+}
+function faceChanged() {
+  // feelings wobble on their own clock: redraw while any shows
+  for (const k of FEEL) if (P[k].v > 0.01) return true;
+  let s = '';
+  for (const k in P) if (!GL_ONLY.has(k)) s += Math.round(P[k].v * 400) + ',';
+  if (s === faceSig) return false;
+  faceSig = s; return true;
+}
 function frame() {
-  const t = now(); const dt = Math.min(1 / 30, t - last); last = t; frameT = t;
+  const t = now(); const dt = Math.min(embed ? 0.1 : 1 / 30, t - last); last = t; frameT = t;
   if (script) script(t);
   behave(t, dt);
   for (const s of Object.values(P)) s.step(dt);
@@ -739,12 +777,14 @@ function frame() {
   const drive = -yawV * 0.55 - rollV * 1.4 + Math.sin(t * 0.9) * 0.05;
   for (let i = 0, n = Math.ceil(dt * 480), h = dt / n; i < n; i++) { hair.v += (-kH * hair.x - cH * hair.v + drive * 9) * h; hair.x += hair.v * h; }
 
-  const r = compose(false);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  const img = cx.getImageData(r.x, r.y, r.w, r.h);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  if (faceDue(t)) {
+    const r = compose(false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    const img = cx.getImageData(r.x, r.y, r.w, r.h);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   // trembling rides on top of the springs: too fast to ease
@@ -756,13 +796,52 @@ function frame() {
   gl.uniform1f(U('uLean'), P.lean.v);
   gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
   drawFx(t);
-  if (!manual) requestAnimationFrame(frame);
 }
+// She must never freeze. The loop is one rAF chain that always comes back,
+// even when a frame throws; a watchdog restarts it when the view sees no
+// frames (WKWebView can stop rAF after a view leaves and rejoins a window),
+// and drives her on a timer while rAF stays dead.
+let rafId = 0, tmId = 0, lastTick = performance.now(), rafDead = false;
+function tick(ts) {
+  if (ts !== undefined) { rafDead = false; rafId = 0; }  // a real rAF: the timer can stop
+  clearTimeout(tmId); tmId = 0;
+  lastTick = performance.now();
+  try { frame(); } catch (e) { console.error('mascot frame', e); }
+  schedule();
+}
+function schedule() {
+  if (manual || document.hidden) return;
+  if (!rafId) rafId = requestAnimationFrame(tick);
+  if (rafDead && !tmId) tmId = setTimeout(tick, 16);
+}
+function kick() {
+  if (manual || document.hidden) return;
+  if (performance.now() - lastTick > 600) { rafDead = performance.now() - lastTick > 1200; cancelAnimationFrame(rafId); rafId = 0; tick(); }
+}
+setInterval(kick, 500);
+// Back on screen: drop any rAF asked for before she was hidden (it may
+// never come back) and start a fresh one.
+function resume() { if (document.hidden) return; cancelAnimationFrame(rafId); rafId = 0; lastTick = performance.now(); schedule(); }
+document.addEventListener('visibilitychange', resume);
+addEventListener('pageshow', resume);
+window.alma.kick = kick;
+// iOS drops WebGL contexts (backgrounding, memory pressure); without this
+// her last frame stays on screen, frozen. Get a fresh page instead: the app
+// sends the mood again when it loads.
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => location.reload());
+// Lost and never given back: reload, but never sooner than 5 s after this
+// page loaded, so a context that keeps failing can't spin reloads. (Page
+// age, not sessionStorage: a custom-scheme page may not have storage.)
+setInterval(() => {
+  if (manual || document.hidden || !gl.isContextLost() || performance.now() < 5000) return;
+  location.reload();
+}, 1500);
 if (manual) {
   // recordings: advance a virtual clock in fixed frames, render on demand
   clock = 0; last = 0;
   window.__advance = (sec, fps = 30) => { const n = Math.round(sec * fps); for (let i = 0; i < n; i++) { clock += 1 / fps; frame(); } };
-} else requestAnimationFrame(frame);
+} else schedule();
 
 // scripted tour for recordings: a virtual pointer and the moods in turn
 function demo() {

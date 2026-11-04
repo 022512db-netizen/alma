@@ -142,6 +142,31 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         const val ROUTE_SWITCH_WINDOW = 8_000L
         const val ROUTE_SWITCH_REASON = "Switching connection route"
 
+        // Suspension
+
+        /** Android freezes a cached app's process. A timer that spans the
+         *  freeze wakes already expired, and a timeout fired that way
+         *  condemned a path the app never got to watch: a ping sent just
+         *  before the lock, or a request in flight, "timed out" the instant
+         *  the phone was unlocked and tore down a tunnel that may well have
+         *  been fine. A wait that comes back this much later than asked was
+         *  frozen, and only counts what it asked. */
+        const val FROZEN_SLACK = 2_000L
+
+        /** Sleep until `ms` of the app's own running time has passed. */
+        suspend fun sleepAwake(ms: Long) {
+            var left = ms
+            while (left > 0 && kotlin.coroutines.coroutineContext.isActive) {
+                val step = minOf(5_000L, left)
+                val started = now()
+                delay(step)
+                left -= awakeTime(step, now() - started)
+            }
+        }
+
+        /** The part of a `step`-long wait that the app was running for. */
+        fun awakeTime(step: Long, took: Long): Long = if (took > step + FROZEN_SLACK) step else took
+
         fun dialFailureReason(status: Int?, error: Throwable): String = when (status) {
             502, 503 -> "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
             null -> "Couldn't reach the relay: ${error.message ?: error.javaClass.simpleName}"
@@ -452,6 +477,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 if (epoch != myEpoch) return@launch
                 if (m is WsIn.Closed) {
                     Log.relay.error("tunnel receive failed: ${m.reason.ifEmpty { "closed (${m.code})" }}")
+                    markIfNetworkMoved()
                     fail(closed)
                     return@launch
                 }
@@ -570,6 +596,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         lastNetwork = snap
         if (previous == snap) return
         Log.relay.info("network changed: ${previous ?: "unknown"} → $snap")
+        // Whatever road the tunnel is on, a socket bound to the old network
+        // is about to die and redial on the new one (Wi-Fi → cellular on the
+        // relay closes it outright): that drop is a switch, not an outage.
+        if (state != TunnelState.Idle) routeSwitch.mark(ROUTE_SWITCH_WINDOW)
         if (state != TunnelState.Ready) return
         when (route) {
             TunnelRoute.Direct -> {
@@ -585,6 +615,17 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             }
             null -> Unit
         }
+    }
+
+    /** The socket died on an interface change whose callback hasn't
+     *  reached `networkChanged` yet: mark the switch now, before the
+     *  teardown tells the sockets, so the drop reads as one. */
+    private fun markIfNetworkMoved() {
+        val now = network.current ?: return
+        val last = lastNetwork ?: return
+        if (now == last) return
+        Log.relay.info("tunnel closed during a network change ($last → $now)")
+        routeSwitch.mark(ROUTE_SWITCH_WINDOW)
     }
 
     // MARK: Inbound
@@ -669,9 +710,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         try {
             val started = now()
             scope.launch { runCatching { requestInternal("GET", "/api/health", emptyMap(), null).second.readAll() } }
-            while (now() - started < timeoutMs) {
+            // Counted in running time (see FROZEN_SLACK).
+            var awake = 0L
+            while (awake < timeoutMs) {
                 if (lastProgress >= started) return true
+                val t0 = now()
                 delay(200)
+                awake += awakeTime(200, now() - t0)
             }
             return lastProgress >= started
         } finally {
@@ -692,11 +737,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** True when the edge answers the ping in time; polled, never awaited. */
     private suspend fun ping(ws: WsLink, timeoutMs: Long): Boolean {
         val sentAt = ws.ping() ?: return false
-        val deadline = now() + timeoutMs
-        while (now() < deadline) {
+        // Counted in running time: a ping sent just before the app froze
+        // gets its full timeout after the thaw (see FROZEN_SLACK).
+        var awake = 0L
+        while (awake < timeoutMs) {
             if (ws.lastPongAt >= sentAt) return true
             if (ws.closed) return false
+            val t0 = now()
             delay(100)
+            awake += awakeTime(100, now() - t0)
         }
         return ws.lastPongAt >= sentAt
     }
@@ -789,11 +838,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             failCall(id, e)
         }
         scope.launch {
-            delay(STALL_PROBE_AFTER)
+            sleepAwake(STALL_PROBE_AFTER)
             probeIfStalled(id, sent)
         }
         scope.launch {
-            delay(headTimeout(encoded.size))
+            sleepAwake(headTimeout(encoded.size))
             timeOutHead(id)
         }
         val h = try {
@@ -840,7 +889,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             failOpen(id, e)
         }
         scope.launch {
-            delay(HEAD_TIMEOUT)
+            sleepAwake(HEAD_TIMEOUT)
             if (pendingOpens[id] == null) return@launch
             Log.relay.error("socket $id open timed out")
             failOpen(id, RelayError.Upstream("The computer did not open the socket in time"))

@@ -61,8 +61,15 @@ class ThreadModel private constructor(
     /** The composer has the keyboard (Alma's character listens). */
     var composerFocused by mutableStateOf(false)
 
-    data class EditTarget(val id: String, val text: String)
+    data class EditTarget(val id: String, val text: String, val replyTo: ReplyTo? = null)
     var editing by mutableStateOf<EditTarget?>(null); private set
+    /** The message the composer is replying to (Telegram-style); the
+     *  composer takes it when it sends (`takeReply`). */
+    var replying by mutableStateOf<ReplyTo?>(null); private set
+    /** A reply's quote was tapped: ChatView scrolls to the original and
+     *  flashes it. The token lets the same quote be tapped twice. */
+    data class JumpRequest(val messageId: String, val token: Int)
+    var jumpRequest by mutableStateOf<JumpRequest?>(null); private set
 
     private val ledger = ThreadLedger()
     private val accumulators = HashMap<String, DeltaAccumulator>()
@@ -248,27 +255,29 @@ class ThreadModel private constructor(
 
     // Sending
 
-    private data class PendingSend(val optimisticId: String, val text: String, val files: List<FileAttachment>, val attempt: Int = 0)
+    private data class PendingSend(val optimisticId: String, val text: String, val files: List<FileAttachment>, val attempt: Int = 0, val replyTo: ReplyTo? = null)
     private var pendingSend: PendingSend? = null
     private val unacked = HashMap<String, PendingSend>()
     private val ackWatches = HashMap<String, Job>()
 
     val hasPendingWork: Boolean get() = isGenerating || unacked.isNotEmpty() || pendingSend != null
 
-    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0) {
+    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0, replyTo: ReplyTo? = null) {
         val t0 = Instant.now()
         val replacing = editing?.id
+        // An edit keeps the reply the original message carried.
+        val replyTo = if (replacing == null) replyTo else replyTo ?: editing?.replyTo
         editing = null
         val optimisticId = if (replacing == null) "optimistic-${System.currentTimeMillis()}" else null
         val steer = isGenerating && replacing == null
-        if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files))
+        if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo))
         isGenerating = true
         lastError = null
         pendingSend = null
         sendTick += 1
         Log.chat.info("send: optimistic ${optimisticId ?: "none (edit)"} messages=${messages.size}")
         fun fail(reason: String) {
-            pendingSend = optimisticId?.let { PendingSend(it, text, files, attempt) }
+            pendingSend = optimisticId?.let { PendingSend(it, text, files, attempt, replyTo) }
             if (!steer) isGenerating = false
             lastError = reason
         }
@@ -297,10 +306,10 @@ class ThreadModel private constructor(
         val model = thread?.model ?: app.selectedModel
         val effort = if (app.models.firstOrNull { it.id == model }?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort else null
         try {
-            socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer))
+            socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo))
             Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}")
             if (optimisticId != null) {
-                unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt)
+                unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo)
                 watchAck(optimisticId)
             }
         } catch (e: CancellationException) {
@@ -392,7 +401,7 @@ class ThreadModel private constructor(
             Log.chat.error("send $id never reached the Mac; resending")
             messages = messages.filter { it.id != id }
             SendOutbox.remove(threadId, id)
-            send(p.text, p.files, p.attempt + 1)
+            send(p.text, p.files, p.attempt + 1, p.replyTo)
         }
     }
 
@@ -417,7 +426,7 @@ class ThreadModel private constructor(
             pendingSend = null
             messages = messages.filter { it.id != p.optimisticId }
             SendOutbox.remove(threadId, p.optimisticId)
-            send(p.text, p.files)
+            send(p.text, p.files, replyTo = p.replyTo)
             return
         }
         if (draftId != null && thread == null) { ensureCreated(); return }
@@ -426,8 +435,63 @@ class ThreadModel private constructor(
 
     // Versions
 
-    fun beginEdit(m: ChatMessage) { editing = EditTarget(m.id, m.plainText) }
+    fun beginEdit(m: ChatMessage) {
+        replying = null
+        editing = EditTarget(m.id, m.plainText, m.metadata.replyTo)
+    }
     fun cancelEdit() { editing = null }
+
+    // Replies
+
+    /** Reply to `m`, whose visible text is `text`. Not while an edit is in
+     *  the field: the edit owns it (and keeps its own reply). */
+    fun beginReply(m: ChatMessage, text: String) {
+        if (editing != null) return
+        replying = ReplyTo.replyingTo(m, text) ?: return
+    }
+
+    fun cancelReply() { replying = null }
+
+    /** The reply for the message being sent now, cleared from the composer. */
+    fun takeReply(): ReplyTo? = replying.also { replying = null }
+
+    /** Whether the message a quote points at is in the list (else the quote
+     *  is inert: compacted away, on another branch, or not loaded). */
+    fun isListed(messageId: String): Boolean = messages.any { it.id == messageId }
+
+    fun jump(messageId: String) {
+        if (!isListed(messageId)) return
+        jumpRequest = JumpRequest(messageId, (jumpRequest?.token ?: 0) + 1)
+    }
+
+    // Reactions
+
+    /** Put an emoji on a message, or take it back off. The list changes here
+     *  first; the Mac's answer (and its message_updated to every client)
+     *  settles it, and a failure puts the old list back. */
+    suspend fun toggleReaction(messageId: String, emoji: String) {
+        val api = app.api ?: return
+        val current = messages.firstOrNull { it.id == messageId } ?: return
+        val before = current.metadata.reactions
+        val add = before.none { it.emoji == emoji }
+        if (add && before.size >= MessageReaction.MAX_PER_MESSAGE) return
+        val next = if (add) before + MessageReaction(emoji, Instant.now().toString()) else before.filter { it.emoji != emoji }
+        setReactions(next, messageId)
+        try {
+            api.setReaction(messageId, emoji, add)?.let { setReactions(it.metadata.reactions, messageId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            setReactions(before, messageId)
+            lastError = e.message
+        }
+    }
+
+    private fun setReactions(list: List<MessageReaction>, messageId: String) {
+        messages = messages.map {
+            if (it.id == messageId) it.copy(metadata = it.metadata.merge(JsonValue.of("reactions" to JsonValue.Arr(list.map { r -> r.json })))) else it
+        }
+    }
 
     suspend fun switchVersion(messageId: String, direction: String) {
         val api = app.api ?: return

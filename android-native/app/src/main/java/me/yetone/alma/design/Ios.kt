@@ -749,7 +749,7 @@ private val LocalMenuTint = androidx.compose.runtime.staticCompositionLocalOf<Co
 
 /** The menu's glass panel: rows, dividers, headers and in-place submenus. */
 @Composable
-private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit) {
+private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit, header: (@Composable (dismiss: () -> Unit) -> Unit)? = null) {
     val dark = LocalDark.current
     // The open submenu, if any: iOS 26 expands it inside the same
     // panel, the parent row on top as its header (tap to go back).
@@ -771,6 +771,10 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit) {
             label = "submenu",
         ) { sub ->
             Column {
+                if (sub == null && header != null) {
+                    header(onDismiss)
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).height(0.5.dp).background(Sys.separator))
+                }
                 if (sub != null) {
                     MenuRow(sub, Sys.label, bold = true, trailing = "chevron.down") { open = null }
                     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(8.dp).background(Sys.label.copy(alpha = 0.05f)))
@@ -840,6 +844,8 @@ fun IosContextMenu(
     ownSize: Boolean = false,
     previewEnd: Boolean = false,
     previewTop: Dp = 0.dp,
+    /** A custom row over the items (the reaction palette); it gets the dismiss. */
+    menuHeader: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     preview: @Composable () -> Unit,
 ) {
     if (!expanded) return
@@ -872,7 +878,7 @@ fun IosContextMenu(
                         shown,
                         enter = fadeIn(tween(120)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.6f, transformOrigin = TransformOrigin(if (menuCentered) 0.5f else 0f, 0f)),
                         exit = fadeOut(tween(100)),
-                    ) { MenuPanel(items, width, onDismiss) }
+                    ) { MenuPanel(items, width, onDismiss, menuHeader) }
                 }
             },
         ) { measurables, c ->

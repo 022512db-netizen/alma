@@ -204,14 +204,22 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** After a resume: an Alma that lacked herdr may have been updated, and
      *  a socket on a dead link redials. */
     fun kick() {
-        if (available == false) {
-            available = null
-            stop()
-            start()
-        } else {
-            val s = socket
-            CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
-        }
+        if (recheckIfUnavailable()) return
+        val s = socket
+        CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
+    }
+
+    /** Ask an Alma that lacked herdr again, and leave a working socket
+     *  alone. Over the relay this is all a resume needs: the socket rides
+     *  the tunnel, which the resume proves or tears down (ending the socket,
+     *  so it redials by itself). Closing it on every foreground only made
+     *  the page lose the Mac for a beat. */
+    fun recheckIfUnavailable(): Boolean {
+        if (available != false) return false
+        available = null
+        stop()
+        start()
+        return true
     }
 
     private suspend fun run() {
@@ -566,6 +574,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     var olderCount by mutableIntStateOf(0); private set
     /** The pane moved to another session: the next load starts over. */
     private var mustReplace = true
+    /** The session the items are from, as the computer said. */
+    private var session: String? = null
 
     private var start by mutableStateOf(0L)
     private var end = 0L
@@ -603,7 +613,13 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                     waitForNudge()
                     continue
                 }
-                if (phase != Phase.Ready) return
+                // A first load that failed (the tunnel still coming up) left
+                // the page from the cache on screen: ending here froze the
+                // chat on that old page while the agent went on.
+                if (phase != Phase.Ready) {
+                    delay(2_000)
+                    continue
+                }
                 val changed = follow(backend)
                 if (changed) mustReplace = true else delay(1_000)
             }
@@ -630,18 +646,30 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         if (nudges != seen) delay(400)
     }
 
-    private fun chatPath(before: Long? = null): String {
+    private fun chatPath(before: Long? = null, since: Long? = null): String {
         var p = "/api/herdr/chat?pane=${queryEncode(paneID)}&limit=60"
         if (before != null) p += "&before=$before"
+        if (since != null) p += "&since=$since"
         return p
     }
 
     private suspend fun loadLatest(backend: Backend) {
         try {
-            val r = backend.get(chatPath())
+            // Holding the chat up to `end`, ask for everything after it: a
+            // Mac that knows `since` answers with all that came meanwhile, so
+            // nothing is skipped however long the link was down.
+            val resume = !mustReplace && items.isNotEmpty() && end > 0
+            val r = backend.get(chatPath(since = if (resume) end else null))
             val json = r.json
             val code = json?.get("error")?.get("code")?.string
             if (code != null) {
+                // No conversation now (the agent quit, or a new one hasn't
+                // written yet): what comes next is another session's, not
+                // more of this one.
+                if (code != "read_failed") {
+                    mustReplace = true
+                    session = null
+                }
                 phase = Phase.Unavailable(code)
                 return
             }
@@ -649,6 +677,13 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             if (page == null) {
                 if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
                 return
+            }
+            // Another session than the one shown, though no stream said so
+            // (the link dropped while the pane moved on): merged, the new
+            // session's page sat below the old one's whole talk.
+            json?.get("session_id")?.string?.takeIf { it.isNotEmpty() }?.let { id ->
+                if (session != null && session != id) mustReplace = true
+                session = id
             }
             // More arrived while the link was down than one page holds: the
             // page starts past what was followed, and merging it left the

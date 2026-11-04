@@ -688,7 +688,12 @@ fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp, time: Doubl
     val clock by produceState(0.0, time) {
         if (time != null) return@produceState
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { value = ((it - start) / 1e9) % 3600 }
+        // 15 fps: three blurs and an alpha cut per frame, for each agent
+        // that works, often for hours.
+        var last = start
+        while (true) withFrameNanos {
+            if (it - last >= 1_000_000_000L / 15 - 4_000_000L) { last = it; value = ((it - start) / 1e9) % 3600 }
+        }
     }
     val ink = Theme.Text.secondary
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }.coerceAtLeast(1)

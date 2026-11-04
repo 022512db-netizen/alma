@@ -270,18 +270,23 @@ fun LoadFavicons(hosts: Collection<String>) {
  * underlined, in the text's own colour (on a bubble the accent is lost, and
  * Messages draws them this way).
  */
+private const val MAX_GLYPHS = 24
+
 @Composable
 fun LinkedText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     val parts = remember(text) { WebLinks.split(text) }
     val version = Favicons.version.intValue
-    val hosts = parts.mapNotNull { (it as? WebLinks.Part.Link)?.host }
-    LoadFavicons(hosts)
+    // Favicons on the first MAX_GLYPHS links only (iOS 3afec508): a prompt
+    // with hundreds of links stays plain underlined links past that.
+    val hosts = parts.mapNotNull { (it as? WebLinks.Part.Link)?.host }.take(MAX_GLYPHS)
+    LoadFavicons(hosts.distinct())
     val annotated = remember(parts, color, version) {
+        var glyphed = 0
         buildAnnotatedString {
             for (part in parts) when (part) {
                 is WebLinks.Part.Text -> append(part.text)
                 is WebLinks.Part.Link -> {
-                    with(WebLinks) { appendFavicon(part.host) }
+                    if (glyphed < MAX_GLYPHS) { glyphed += 1; with(WebLinks) { appendFavicon(part.host) } }
                     withLink(LinkAnnotation.Url(part.url, TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline)))) {
                         append(WebLinks.describe(part.url))
                     }

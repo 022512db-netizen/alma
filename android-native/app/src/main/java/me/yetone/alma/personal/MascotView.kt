@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -150,7 +151,34 @@ object MascotCue {
  * page and its images share an origin (WebGL refuses art it may not read,
  * and fetch does not work on file URLs).
  */
-private class MascotClient(private val context: Context) : WebViewClient() {
+private class MascotClient(
+    private val context: Context,
+    /** The mood the page should show now (null before the first). */
+    private val mood: () -> MascotMood?,
+    /** The page's renderer died: this WebView is unusable, build a new one. */
+    private val onGone: () -> Unit,
+) : WebViewClient() {
+    /**
+     * A mood sent while the page was still loading went to the blank page
+     * before it, so a face that has just appeared would show her ordinary
+     * self while every other face of her on screen is sleepy. Say it again
+     * now that the page is here.
+     */
+    override fun onPageFinished(view: WebView, url: String?) {
+        val m = mood() ?: return
+        view.evaluateJavascript("window.__mood='${m.raw}';window.alma&&window.alma.setMood('${m.raw}')", null)
+    }
+
+    /**
+     * Android kills a WebView's renderer under memory pressure; the view
+     * then keeps her last frame, frozen, and can't be reloaded. Drop it and
+     * let the host build her again (the new page gets the mood on load).
+     */
+    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+        onGone()  // the host drops this view (and destroys it) on the next composition
+        return true
+    }
+
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         if (url.host != HOST) return null
@@ -186,6 +214,9 @@ fun MascotView(
     clip: Triple<Float, Float, Float>? = null,
 ) {
     // What the page was last told, so a recomposition sends only changes.
+    // Bumped when the renderer dies: a fresh WebView replaces the dead one.
+    var generation by remember { mutableIntStateOf(0) }
+    key(generation) {
     val sent = remember { arrayOf<Any?>(null, pulse) }
     AndroidView(
         modifier = modifier,
@@ -201,7 +232,17 @@ fun MascotView(
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                webViewClient = MascotClient(ctx)
+                webViewClient = MascotClient(ctx, { sent[0] as? MascotMood }, { generation++ })
+                // Each time she is put back on screen (a list row reused, a
+                // page popped back to), make sure her frame loop runs: the
+                // WebView can leave requestAnimationFrame stopped after it
+                // leaves and rejoins a window.
+                addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: android.view.View) {
+                        (v as WebView).evaluateJavascript("window.alma&&window.alma.kick&&window.alma.kick()", null)
+                    }
+                    override fun onViewDetachedFromWindow(v: android.view.View) {}
+                })
                 // Taps go to the badge, not the page.
                 setOnTouchListener { _, _ -> false }
                 val c = clip?.let { "&clip=${it.first},${it.second},${it.third}" } ?: ""
@@ -222,6 +263,7 @@ fun MascotView(
         },
         onRelease = { it.destroy() },
     )
+    }
 }
 
 /**
@@ -328,10 +370,12 @@ fun MascotBadge(
                 if (m.lastError != null) {
                     show(MascotMood.Embarrassed, 3.0)
                 } else if (last != null && last.role == MessageRole.Assistant && last.parts.any { it.kind == PartKind.Text }) {
-                    // How the reply ends is how she feels about it; a plain good answer is a smile.
+                    // How the reply ends is how she feels about it; a plain good answer
+                    // is a smile, unless she is really tired or low right now.
                     val text = last.parts.filter { it.kind == PartKind.Text }.joinToString("\n") { it.text }
-                    val f = MascotCue.feeling(text.takeLast(240)) ?: MascotMood.Happy
-                    if (f in MascotMood.lingering) linger = f else show(f, 2.4)
+                    val f = MascotCue.feeling(text.takeLast(240))
+                        ?: (if (AlmaVitalsModel.vitals?.face == null) MascotMood.Happy else null)
+                    if (f != null) { if (f in MascotMood.lingering) linger = f else show(f, 2.4) }
                 }
             }
             was = now
@@ -345,10 +389,12 @@ fun MascotBadge(
         flash != null -> flash!!
         model.isGenerating -> if (talking) MascotMood.Speak else if (longRun) MascotMood.Busy else MascotMood.Think
         model.composerFocused -> MascotMood.Listen
-        linger != null -> linger!!
-        // Otherwise her face is how she actually is on the computer: tired
-        // after a long night, sad, in love…
+        // Between turns her face is how she actually is on the computer (tired
+        // after a long night, sad, in love…), set by the fatigue and emotion
+        // systems. That outranks a mood guessed from the words of her last
+        // reply, or two faces of her on screen would disagree.
         AlmaVitalsModel.vitals?.face != null -> AlmaVitalsModel.vitals!!.face!!
+        linger != null -> linger!!
         lazing -> MascotMood.Relaxed
         else -> MascotMood.Idle
     }

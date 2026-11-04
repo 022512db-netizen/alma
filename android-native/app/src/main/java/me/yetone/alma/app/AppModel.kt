@@ -56,6 +56,13 @@ sealed class ConnectionStatus {
 }
 
 class AppModel {
+    private companion object {
+        /** A drop this soon after coming to the foreground is expected. */
+        const val RESUME_DROP_WINDOW_MS = 10_000L
+        /** How long an expected drop gets to come back before it is reported. */
+        const val EXPECTED_DROP_HOLD_MS = 6_000L
+    }
+
     /** Main-thread scope: every state write happens here, like @MainActor. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -68,6 +75,17 @@ class AppModel {
     var agents by mutableStateOf<AgentsModel?>(null); private set
     var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
     var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Unpaired); private set
+
+    /** When the app last came to the foreground. Android may drop a
+     *  backgrounded app's sockets, so the link often drops right after, and
+     *  its full redial (TLS, the E2E handshake through the relay, the socket
+     *  open) takes a few seconds: the note used to flash on nearly every
+     *  unlock. */
+    private var resumedAt: Long? = null
+    /** When the threads socket last dropped, for the "back after" log line. */
+    private var linkDownAt: Long? = null
+    private var bootstrapRetry: Job? = null
+    private var bootstrapRetryDelayMs = 2_000L
 
     private var lastRoute: TunnelRoute? = null
     var route by mutableStateOf<TunnelRoute?>(null); private set
@@ -86,6 +104,8 @@ class AppModel {
     var models by mutableStateOf<List<ModelInfo>>(emptyList()); private set
     var threads by mutableStateOf<List<ChatThread>>(emptyList()); private set
     var generatingIds by mutableStateOf<Set<String>>(emptySet()); private set
+    /** The personal agent's background runs, for the session chips on screen. */
+    val personalRuns = me.yetone.alma.personal.PersonalRunStore(scope)
     var threadsLoaded by mutableStateOf(false); private set
     var workspaces by mutableStateOf<List<Workspace>>(emptyList()); private set
 
@@ -94,6 +114,9 @@ class AppModel {
     /** The conversation on screen; its notifications stay silent. */
     var visibleThread: ThreadModel? = null
     var requestedThreadId by mutableStateOf<String?>(null)
+    /** The request opens its page over the one showing (Back returns
+     *  there), rather than making it the only page. */
+    var requestedPush = false
     var landOnAnswerThreadId by mutableStateOf<String?>(null)
 
     var selectedModel by mutableStateOf<String?>(Defaults.string("composer.model"))
@@ -265,6 +288,7 @@ class AppModel {
         threadsLoaded = false
         models = emptyList()
         generatingIds = emptySet()
+        personalRuns.reset()
         requestedThreadId = null
         landOnAnswerThreadId = null
         status = ConnectionStatus.Unpaired
@@ -321,6 +345,10 @@ class AppModel {
         }
         agents?.stop()
         agents = null
+        bootstrapRetry?.cancel()
+        bootstrapRetry = null
+        bootstrapRetryDelayMs = 2_000L
+        linkDownAt = null
         socket = null
         questionSocket = null
         pendingQuestions = emptyList()
@@ -335,7 +363,14 @@ class AppModel {
         if (pairing == null) return
         Log.app.info("resume (backend ${if (backend == null) "absent" else "present"})")
         if (backend == null) { connect(); return }
-        agents?.kick()
+        resumedAt = android.os.SystemClock.elapsedRealtime()
+        if (backend is RelayBackend) {
+            // `checkAlive` below proves the tunnel or tears it down, and a
+            // teardown ends the agents' socket so it redials on its own.
+            agents?.recheckIfUnavailable()
+        } else {
+            agents?.kick()
+        }
         val b = backend
         val s = socket
         val q = questionSocket
@@ -369,6 +404,7 @@ class AppModel {
                 updateSelectedModel(settings.defaultModel ?: models.firstOrNull()?.id)
             }
             status = ConnectionStatus.Online
+            bootstrapRetryDelayMs = 2_000L
             learnMacName(api)
             // This Mac is reachable: tell it where to push.
             registerPushDevice()
@@ -377,7 +413,30 @@ class AppModel {
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.app.error("bootstrap failed: ${e.message}")
-            status = ConnectionStatus.Offline(me.yetone.alma.support.ErrorText.of(e, "Couldn't connect"))
+            if (socket?.isConnected == true) {
+                // The live socket says the Mac is there: one request failing
+                // (a slow answer, one endpoint's error) is not a lost link.
+                // Marked offline here, nothing but the socket dropping and
+                // coming back would clear it, so the note stayed up over a
+                // working connection. Try the load again instead.
+                scheduleBootstrapRetry()
+            } else {
+                status = ConnectionStatus.Offline(me.yetone.alma.support.ErrorText.of(e, "Couldn't connect"))
+            }
+        }
+    }
+
+    private fun scheduleBootstrapRetry() {
+        if (bootstrapRetry != null) return
+        val b = backend
+        val wait = bootstrapRetryDelayMs
+        bootstrapRetryDelayMs = minOf(wait * 2, 30_000L)
+        Log.app.info("bootstrap retry in ${wait / 1000}s (threads socket still connected)")
+        bootstrapRetry = scope.launch {
+            delay(wait)
+            bootstrapRetry = null
+            if (b == null || backend !== b) return@launch
+            bootstrap()
         }
     }
 
@@ -450,6 +509,27 @@ class AppModel {
     fun attach(m: ThreadModel) {
         threadModels[m.threadId] = m
         m.draftId?.let { threadModels[it] = m }
+    }
+
+    /** How many chat pages hold each model. */
+    private val modelHolds = java.util.IdentityHashMap<ThreadModel, Int>()
+
+    /** A chat page took its model for as long as the page is composed. A
+     *  second page on the same thread (a session chip pushed over a page
+     *  showing it) must not drop it when it goes: the page under it would
+     *  build a fresh, empty model and land at the end instead of where the
+     *  reader left it. */
+    fun holdThreadModel(m: ThreadModel) {
+        modelHolds[m] = (modelHolds[m] ?: 0) + 1
+        attach(m)
+    }
+
+    /** The page holding [m] is gone. The last one out releases it. */
+    fun dropThreadModel(m: ThreadModel) {
+        val left = (modelHolds[m] ?: 0) - 1
+        if (left > 0) { modelHolds[m] = left; return }
+        modelHolds.remove(m)
+        releaseThreadModel(m)
     }
 
     fun releaseThreadModel(m: ThreadModel) {
@@ -546,8 +626,9 @@ class AppModel {
     }
 
     /** A tapped notification: show this conversation next. */
-    fun open(threadId: String, mac: String? = null) {
+    fun open(threadId: String, mac: String? = null, push: Boolean = false) {
         if (mac != null && pairing?.pushKey != mac) pairings.firstOrNull { it.pushKey == mac }?.let { switchTo(it.id) }
+        requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
     }
@@ -581,13 +662,18 @@ class AppModel {
         if (runCatching { api.respond(q.requestId, action, answers) }.getOrNull() != true) refreshPendingQuestions()
     }
 
-    private fun holdBannerThroughRouteSwitch(relay: RelayBackend) {
-        Log.app.info("sync_disconnected during a route switch; holding the banner")
+    /** A drop we expect (a route or network switch, a return to the
+     *  foreground) stays quiet while the socket redials; only one that is
+     *  still down after `windowMs` says so. */
+    private fun holdBanner(why: String, windowMs: Long) {
+        Log.app.info("sync_disconnected ($why); holding the banner up to ${windowMs}ms")
+        val b = backend ?: return
         scope.launch {
-            delay(RelayTunnel.ROUTE_SWITCH_WINDOW)
+            delay(windowMs)
             val socket = socket ?: return@launch
-            if (backend !== relay || status != ConnectionStatus.Online) return@launch
+            if (backend !== b || status != ConnectionStatus.Online) return@launch
             if (socket.isConnected) return@launch
+            Log.app.info("link still down after the hold ($why)")
             status = ConnectionStatus.Offline("Reconnecting…")
         }
     }
@@ -597,16 +683,33 @@ class AppModel {
     private fun handle(e: ThreadEvent) {
         when (e.type) {
             "sync_connected" -> {
+                linkDownAt?.let {
+                    Log.app.info("link back after ${android.os.SystemClock.elapsedRealtime() - it}ms")
+                    linkDownAt = null
+                }
                 Log.app.info("sync_connected; resyncing ${threadModels.size} open threads")
                 status = ConnectionStatus.Online
                 scope.launch { if (threadsLoaded) refreshThreads() else bootstrap() }
+                // Runs may have moved on while the link was down.
+                personalRuns.changed(api)
             }
             "sync_disconnected" -> {
                 Log.app.info("sync_disconnected")
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (linkDownAt == null) linkDownAt = now
                 if (status == ConnectionStatus.Online) {
                     val b = backend
-                    if (b is RelayBackend && b.tunnel.isSwitchingRoute) holdBannerThroughRouteSwitch(b)
-                    else status = ConnectionStatus.Offline("Reconnecting…")
+                    val resumed = resumedAt
+                    if (b is RelayBackend && b.tunnel.isSwitchingRoute) {
+                        // The tunnel moved between relay and direct on purpose,
+                        // or the network under it changed; the socket is back
+                        // in a moment. Only say so if not.
+                        holdBanner("route or network switch", RelayTunnel.ROUTE_SWITCH_WINDOW)
+                    } else if (resumed != null && now - resumed < RESUME_DROP_WINDOW_MS) {
+                        holdBanner("just back in the foreground", EXPECTED_DROP_HOLD_MS)
+                    } else {
+                        status = ConnectionStatus.Offline("Reconnecting…")
+                    }
                 }
             }
             "generating_snapshot" -> {
@@ -637,6 +740,8 @@ class AppModel {
                 val title = e.data["title"]?.string
                 if (id != null && title != null) patchThread(id) { it.copy(title = title) }
             }
+            // A run started, moved on, finished or is waiting: the chips refetch.
+            "personal_state_changed" -> personalRuns.changed(api)
             "workspace_created", "workspace_updated", "workspace_deleted" -> scope.launch { refreshWorkspaces() }
         }
         e.threadId?.let { threadModels[it]?.handle(e) }

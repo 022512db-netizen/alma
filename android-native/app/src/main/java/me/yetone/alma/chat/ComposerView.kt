@@ -352,6 +352,11 @@ fun ComposerView(model: ThreadModel) {
         focusManager.clearFocus()
     }
 
+    fun cancelReply() {
+        Haptics.selection()
+        model.cancelReply()
+    }
+
     fun primaryAction() {
         if (model.isGenerating && !(text.trim().isNotEmpty() || attachments.isNotEmpty())) {
             Haptics.impact(Haptics.Impact.Rigid)
@@ -368,7 +373,8 @@ fun ComposerView(model: ThreadModel) {
         // Sending an edit leaves the unsent draft where it was.
         if (wasEditing) restoreDraft()
         Haptics.impact(Haptics.Impact.Light)
-        app.scope.launch { model.send(t, files) }
+        val reply = model.takeReply()
+        app.scope.launch { model.send(t, files, replyTo = reply) }
     }
 
     // MARK: `/` and `@`
@@ -593,6 +599,11 @@ fun ComposerView(model: ThreadModel) {
         }
     }
 
+    // Replying puts the cursor in the field.
+    LaunchedEffect(model.replying) {
+        if (model.replying != null) runCatching { focusRequester.requestFocus() }
+    }
+
     // MARK: layout
 
     val enterBottom = slideInVertically(Motion.snappyOffset) { it } + fadeIn(Motion.snappy())
@@ -609,6 +620,12 @@ fun ComposerView(model: ThreadModel) {
         AnimatedVisibility(editing != null, enter = enterBottom, exit = exitBottom) {
             val shown = remember(editing) { editing }
             if (shown != null) EditingStrip(ComposerReferences.unmaterialize(shown.text).first) { cancelEdit() }
+        }
+        val replying = model.replying
+        AnimatedVisibility(replying != null && editing == null, enter = enterBottom, exit = exitBottom) {
+            var last by remember { mutableStateOf(replying) }
+            if (replying != null) last = replying
+            last?.let { ReplyStrip(it) { cancelReply() } }
         }
         val compaction = model.compaction
         AnimatedVisibility(compaction != null, enter = enterBottom, exit = exitBottom) {
@@ -651,7 +668,7 @@ fun ComposerView(model: ThreadModel) {
         Row(
             Modifier.fillMaxWidth()
                 .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp,
-                    top = if (attachments.isEmpty() && model.editing == null) 6.dp else 0.dp)
+                    top = if (attachments.isEmpty() && model.editing == null && model.replying == null) 6.dp else 0.dp)
                 .heightIn(min = 52.dp)
                 .personalGlass(capsule)
                 .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), capsule)
@@ -680,6 +697,10 @@ fun ComposerView(model: ThreadModel) {
                         // first and commits it, so neither reaches here.
                         .onPreviewKeyEvent { e ->
                             val k = e.key
+                            if (k == Key.Escape && model.replying != null && model.editing == null) {
+                                if (e.type == KeyEventType.KeyDown) cancelReply()
+                                return@onPreviewKeyEvent true
+                            }
                             if (k != Key.Enter && k != Key.NumPadEnter) return@onPreviewKeyEvent false
                             if (e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || e.isShiftPressed) return@onPreviewKeyEvent false
                             // Never Stop: an empty field's Return does nothing.
@@ -813,6 +834,30 @@ private fun EditingStrip(text: String, cancel: () -> Unit) {
         }
         Box(
             Modifier.size(28.dp).pressable { cancel() }.semantics { contentDescription = "Cancel editing" },
+            contentAlignment = Alignment.Center,
+        ) { Sym("xmark", IosFont.caption.bold, Sys.secondaryLabel) }
+    }
+}
+
+/** "Replying to" banner above the field: the quoted message, and a way out. */
+@Composable
+private fun ReplyStrip(reply: ReplyTo, cancel: () -> Unit) {
+    Row(
+        Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Theme.Surface.code)
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym("arrowshape.turn.up.left", IosFont.caption.semibold, Theme.accent)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            T(if (reply.role == MessageRole.User) "Replying to yourself" else "Replying to Alma", IosFont.caption.semibold, Theme.accent)
+            T(reply.excerpt.ifEmpty { "Attachment" }, IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+        }
+        Box(
+            Modifier.size(28.dp).pressable { cancel() }.semantics { contentDescription = "Cancel reply" },
             contentAlignment = Alignment.Center,
         ) { Sym("xmark", IosFont.caption.bold, Sys.secondaryLabel) }
     }

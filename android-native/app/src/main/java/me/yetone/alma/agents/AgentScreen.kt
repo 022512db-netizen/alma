@@ -35,6 +35,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -972,6 +975,9 @@ fun AgentScreenView(
     val typing = remember { Mutex() }
     var showKeys by remember { mutableStateOf(true) }
     var lineFocused by remember { mutableStateOf(false) }
+    /** ⌃ armed on the key strip: the next character typed (or strip key)
+     *  goes over as a Ctrl chord. */
+    var ctrlArmed by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -1023,6 +1029,17 @@ fun AgentScreenView(
         val from = mirrored
         mirrored = target
         type { retype(from, target) }
+    }
+
+    /** Strip keys and Ctrl chords, straight to the pane. */
+    fun sendKeys(keys: List<String>) {
+        // A key picks from the command list or edits what was typed there:
+        // the pane's input is its own from now on.
+        if (mirrored.isNotEmpty()) {
+            mirrored = ""
+            line = ""
+        }
+        type { agents.sendKeys(pane, keys) }
     }
 
     fun send() {
@@ -1123,15 +1140,11 @@ fun AgentScreenView(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AnimatedVisibility(showKeys, enter = floatUpEnter(), exit = floatUpExit()) {
-                AgentKeyStrip { keys ->
-                    // A key picks from the command list or edits what was
-                    // typed there: the pane's input is its own from now on.
-                    if (mirrored.isNotEmpty()) {
-                        mirrored = ""
-                        line = ""
-                    }
-                    type { agents.sendKeys(pane, keys) }
-                }
+                AgentKeyStrip(
+                    ctrlArmed = ctrlArmed,
+                    onCtrlArmedChange = { ctrlArmed = it },
+                    onArm = { runCatching { focus.requestFocus() } },
+                ) { keys -> sendKeys(keys) }
             }
             Row(
                 Modifier.padding(horizontal = Theme.Spacing.gutter),
@@ -1156,9 +1169,20 @@ fun AgentScreenView(
                 val textColor = Theme.Text.primary
                 BasicTextField(
                     line,
-                    {
-                        line = it
-                        mirror(it)
+                    { now ->
+                        val ch = if (ctrlArmed) ControlKey.typedCharacter(line, now) else null
+                        if (ch != null) {
+                            // The character was the chord's: it never
+                            // reaches the field.
+                            ctrlArmed = false
+                            Haptics.impact(Haptics.Impact.Light)
+                            val key = ControlKey.herdrKey(ch)
+                            if (key != null) sendKeys(listOf(key))
+                            else type { agents.sendText(pane, ch) }
+                        } else {
+                            line = now
+                            mirror(now)
+                        }
                     },
                     Modifier.weight(1f).heightIn(min = 36.dp)
                         .floatingChrome(RoundedCornerShape(Theme.Radius.composer))
@@ -1198,9 +1222,20 @@ fun AgentScreenView(
 
 /** Keys a terminal agent needs that a phone keyboard lacks. */
 @Composable
-fun AgentKeyStrip(send: (List<String>) -> Unit) {
+fun AgentKeyStrip(
+    /** ⌃ is held for the next key (a strip key here, or a character typed
+     *  in the field, which the screen intercepts). */
+    ctrlArmed: Boolean,
+    onCtrlArmedChange: (Boolean) -> Unit,
+    /** ⌃ was just armed: the screen puts the caret where the next
+     *  character will be typed. */
+    onArm: () -> Unit = {},
+    send: (List<String>) -> Unit,
+) {
     val keys = listOf(
-        "esc" to listOf("esc"), "⌃C" to listOf("ctrl+c"), "⇧⇥" to listOf("shift+tab"), "⇥" to listOf("tab"),
+        // ` alone: a common tmux prefix, and the phone keyboard hides it
+        // behind a long press.
+        "esc" to listOf("esc"), "`" to listOf("`"), "⌃C" to listOf("ctrl+c"), "⇧⇥" to listOf("shift+tab"), "⇥" to listOf("tab"),
         "↑" to listOf("up"), "↓" to listOf("down"), "←" to listOf("left"), "→" to listOf("right"), "⏎" to listOf("enter"), "⌫" to listOf("backspace"),
     )
     Row(
@@ -1208,17 +1243,40 @@ fun AgentKeyStrip(send: (List<String>) -> Unit) {
             .padding(horizontal = Theme.Spacing.gutter, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Box(
+            Modifier.floatingChrome(CircleShape, tint = if (ctrlArmed) Theme.accent else null)
+                .pressable {
+                    Haptics.selection()
+                    onCtrlArmedChange(!ctrlArmed)
+                    if (!ctrlArmed) onArm()
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .widthIn(min = 22.dp)
+                .semantics {
+                    contentDescription = "Control"
+                    stateDescription = if (ctrlArmed) "On" else "Off"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            T("⌃", IosFont.footnote.monospaced.semibold, if (ctrlArmed) Theme.Palette.primaryForeground else Theme.Text.primary)
+        }
         keys.forEach { (label, k) ->
             Box(
                 Modifier.floatingChrome(CircleShape)
                     .pressable {
                         Haptics.impact(Haptics.Impact.Light)
-                        send(k)
+                        val sent = if (ctrlArmed) k.map(ControlKey::withCtrl) else k
+                        onCtrlArmedChange(false)
+                        send(sent)
                     }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .widthIn(min = 22.dp),
+                    .widthIn(min = 22.dp)
+                    .semantics { contentDescription = if (label == "`") "Backtick" else label },
                 contentAlignment = Alignment.Center,
             ) { T(label, IosFont.footnote.monospaced.medium, Theme.Text.primary) }
         }
     }
+    // Hidden with the strip: nothing left to show it is held.
+    val currentChange by rememberUpdatedState(onCtrlArmedChange)
+    DisposableEffect(Unit) { onDispose { currentChange(false) } }
 }

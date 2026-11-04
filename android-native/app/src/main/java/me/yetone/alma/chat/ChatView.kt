@@ -19,6 +19,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.draw.drawBehind
+import me.yetone.alma.personal.isPostedWhole
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -215,7 +217,7 @@ fun ChatView(
     val workspaceId = model.thread?.artifactWorkspace
     val messages = model.messages
     val personalChat = LocalPersonalChat.current
-    val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages) else emptySet() }
+    val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isNoOutputNotice }) else emptySet() }
     val imeVisible = WindowInsets.isImeVisible
 
     // The agent is on the Mac's desktop right now: its newest tool call in
@@ -293,6 +295,20 @@ fun ChatView(
             val index = if (toBubble) tailIndex else bottomIndex
             if (animated) listState.animateScrollToItem(index) else listState.scrollToItem(index)
         }
+    }
+
+    // A reply quote's tap: bring the quoted message into view, then light it up.
+    var flash by remember { mutableStateOf<ThreadModel.JumpRequest?>(null) }
+    val jumpTopPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp) + 24.dp).roundToPx() }
+    LaunchedEffect(model.jumpRequest) {
+        val req = model.jumpRequest ?: return@LaunchedEffect
+        val headAt = head.indexOfFirst { it.id == req.messageId }
+        val topPx = jumpTopPx
+        if (headAt >= 0) listState.animateScrollToItem(headAt, -topPx)
+        else if (tail.any { it.id == req.messageId }) listState.animateScrollToItem(tailIndex, (memo.tailOffsets[req.messageId] ?: 0) - topPx)
+        else return@LaunchedEffect
+        follow = false
+        flash = req
     }
 
     // The conversation's rows say none can be visible.
@@ -465,8 +481,11 @@ fun ChatView(
     }
 
     OnChange(model.sendTick) { _, _ ->
-        holdTail = true
-        pinToBubble = true
+        // The personal conversation reads like a messenger: the newest
+        // message stays on the composer, no hold (iOS 98bdc9f4: the hold
+        // sized above the keyboard left a keyboard-high blank once it went down).
+        holdTail = !personalChat
+        pinToBubble = holdTail
         follow = true
         pin(animated = true)
     }
@@ -521,13 +540,15 @@ fun ChatView(
 
     DisposableEffect(model) {
         Log.chat.info("chat view appear ${model.threadId} messages=${model.messages.size} loaded=${model.loaded}")
-        app.attach(model)
+        // Held, not just attached: another page on the same thread going
+        // away must not release the model this one shows.
+        app.holdThreadModel(model)
         app.visibleThread = model
         onDispose {
             Log.chat.info("chat view disappear ${model.threadId} messages=${model.messages.size}")
             ReadMarks.markSeen(model)
             if (app.visibleThread === model) app.visibleThread = null
-            app.releaseThreadModel(model)
+            app.dropThreadModel(model)
         }
     }
     LaunchedEffect(model) {
@@ -582,7 +603,9 @@ fun ChatView(
                     verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
                 ) {
                     items(head, key = { it.id }) { m ->
-                        MessageRow(m, false, model.isGenerating, stamped = m.id in stamps)
+                        Box(Modifier.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
+                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps)
+                        }
                     }
                     item(TAIL_KEY) {
                         // The newest exchange, held at least the reading
@@ -607,12 +630,12 @@ fun ChatView(
                                     key(m.id) {
                                         Box(Modifier.onGloballyPositioned { c ->
                                             memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
-                                        }) {
+                                        }.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
                                             MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps)
                                         }
                                     }
                                 }
-                                if (model.isGenerating && messages.lastOrNull()?.role != MessageRole.Assistant) {
+                                if (model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole }) {
                                     if (personalChat) PersonalTyping(Modifier.padding(horizontal = Theme.Spacing.gutter))
                                     else ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
                                 }
@@ -952,4 +975,24 @@ object ReadMarks {
             Defaults.set(SINCE_KEY, now.toEpochMilli().toDouble())
             return now
         }
+}
+
+
+/** The row a reply quote jumped to: an accent wash that holds a moment, then fades. */
+@Composable
+private fun Modifier.replyFlash(token: Int?): Modifier {
+    val a = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(token) {
+        if (token == null) { a.snapTo(0f); return@LaunchedEffect }
+        a.snapTo(1f)
+        kotlinx.coroutines.delay(1100)
+        a.animateTo(0f, androidx.compose.animation.core.tween(600))
+    }
+    val color = Theme.accent
+    return this.drawBehind {
+        if (a.value > 0f) drawRoundRect(
+            color.copy(alpha = 0.14f * a.value),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
+        )
+    }
 }

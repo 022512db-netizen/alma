@@ -110,6 +110,8 @@ internal object SymIcons {
     val ChevronLeft: ImageVector by lazy { icon("chevron-left") { s("M15 18L9 12L15 6") } }
     val ChevronDown: ImageVector by lazy { icon("chevron-down") { s("M6 9L12 15L18 9") } }
     val ChevronUp: ImageVector by lazy { icon("chevron-up") { s("M18 15L12 9L6 15") } }
+    /** SF `link`: two chain links (Lucide link). */
+    val Link: ImageVector by lazy { icon("link") { s("M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71") } }
     /** SF's `chevron.left.forwardslash.chevron.right` is wide and flat (30×20pt in a toolbar, measured), not Lucide's square; drawn 1.3× larger with a stroke thinned to match. */
     val CodeXml: ImageVector by lazy { icon("code-xml") { addPath(addPathNodes("M6.6 8L1.5 12L6.6 16M17.4 8L22.5 12L17.4 16M14 5.4L10 18.6"), stroke = Ink, strokeLineWidth = SYM_STROKE / 1.3f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) } }
     /** SF `arrow.clockwise.circle`: the clockwise arrow, smaller, in a ring. */
@@ -194,6 +196,7 @@ internal object SymIcons {
     val CircleArrowDownFill: ImageVector by lazy { icon("CircleArrowDownFill") { f("M1.226 11.844L1.285 10.863L1.462 9.755L1.71 8.804L2.098 7.751L2.526 6.867L3.118 5.9L3.8 5.01L4.471 4.291L5.314 3.551L6.112 2.976L7.081 2.413L7.976 2.005L9.037 1.641L9.993 1.414L11.104 1.262L12.087 1.225L13.206 1.293L14.177 1.447L15.262 1.731L16.185 2.071L17.194 2.56L18.033 3.072L18.928 3.748L19.757 4.521L20.406 5.259L21.061 6.17L21.555 7.02L22.021 8.04L22.34 8.97L22.599 10.061L22.732 11.035L22.774 12.156L22.715 13.137L22.538 14.245L22.244 15.34L21.897 16.259L21.401 17.265L20.882 18.1L20.2 18.99L19.529 19.709L18.686 20.449L17.888 21.024L16.919 21.587L16.024 21.995L14.963 22.359L14.007 22.586L12.896 22.738L11.913 22.775L10.794 22.707L9.823 22.553L8.738 22.269L7.815 21.929L6.806 21.44L5.843 20.843L5.063 20.245L4.243 19.479L3.594 18.741L2.939 17.83L2.445 16.98L1.979 15.96L1.66 15.03L1.401 13.939L1.268 12.965ZM12.603 16.603L16.603 12.603L16.788 12.326L16.852 12L16.836 11.834L16.709 11.526L16.474 11.291L16.326 11.212L16 11.147L15.674 11.212L15.397 11.397L12.853 13.942L12.836 7.834L12.709 7.526L12.603 7.397L12.326 7.212L12 7.148L11.674 7.212L11.397 7.397L11.291 7.526L11.164 7.834L11.147 13.942L8.603 11.397L8.326 11.212L8 11.147L7.674 11.212L7.526 11.291L7.291 11.526L7.164 11.834L7.147 12L7.212 12.326L7.397 12.603L11.397 16.603L11.674 16.788L12 16.853L12.326 16.788Z") } }
     val ArrowUpRight: ImageVector by lazy { icon("arrow-up-right") { s("M7 7L17 7L17 17M7 17L17 7") } }
     val Redo2: ImageVector by lazy { icon("redo-2") { s("M15 14L20 9L15 4M20 9L9.5 9A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20L13 20") } }
+    val Reply: ImageVector by lazy { icon("reply") { s("M9 17L4 12L9 7M20 18L20 16A4 4 0 0 0 16 12L4 12") } }
     val Undo2: ImageVector by lazy { icon("undo-2") { s("M9 14L4 9L9 4M4 9L14.5 9A5.5 5.5 0 0 1 20 14.5A5.5 5.5 0 0 1 14.5 20L11 20") } }
     val Maximize2: ImageVector by lazy { icon("maximize-2") { s("M15 3L21 3L21 9M21 3L14 10M3 21L10 14M9 21L3 21L3 15") } }
     val AudioWaveform: ImageVector by lazy { icon("audio-waveform") { s("M2 13A2 2 0 0 0 4 11L4 7A2 2 0 0 1 8 7L8 20A2 2 0 0 0 12 20L12 4A2 2 0 0 1 16 4L16 17A2 2 0 0 0 20 17L20 13A2 2 0 0 1 22 11") } }

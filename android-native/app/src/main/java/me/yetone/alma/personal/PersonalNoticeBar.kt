@@ -1,7 +1,8 @@
-// Under a notice the computer's personal agent posted into the main
-// conversation: open the run it is about, and, for a request that waits
-// for the user's OK, Approve / Decline. Once decided, the computer rewrites
-// the notice's metadata and the buttons become a one-line status.
+// Under a request the computer's personal agent posted into the main
+// conversation that waits for the user's OK: Approve / Decline. (The run
+// it is about opens from the PersonalSessionChip above it.) Once decided,
+// the computer rewrites the notice's metadata and the buttons become a
+// one-line status.
 // Port of Personal/PersonalNoticeBar.swift.
 
 package me.yetone.alma.personal
@@ -19,6 +20,10 @@ import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
+
+/** Posted in one piece by the personal agent, not streamed by a turn. */
+val me.yetone.alma.chat.ChatMessage.isPostedWhole: Boolean
+    get() = role == me.yetone.alma.chat.MessageRole.Assistant && metadata.raw["personal"] != null
 
 object PersonalNoticeText {
     private val runLink = Regex("""\s*@\[[^\]\n]{1,200}\]\(alma://thread/[^\s()]+\)""")
@@ -71,16 +76,10 @@ fun PersonalNoticeBar(notice: PersonalNotice) {
     } else null
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (notice.isPendingApproval) {
+        if (notice.isPendingApproval) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Approve", true) { decide(true) }
                 Pill("Decline", false) { decide(false) }
-            }
-            notice.threadId?.let { id ->
-                Pill(if (notice.type == "approval") "Open the run" else "Open", false) {
-                    Haptics.selection()
-                    app.requestedThreadId = id
-                }
             }
         }
         settled?.let { T(it, IosFont.footnote, Theme.Text.secondary) }

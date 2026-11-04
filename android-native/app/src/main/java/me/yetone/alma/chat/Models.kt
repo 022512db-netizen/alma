@@ -27,6 +27,12 @@ data class ChatThread(
 ) {
     val displayTitle: String get() = displayTitle(title)
 
+    /** A chat Alma started for a background task (a dispatched run, a herdr
+     *  follow-up): `metadata.personalRun` on the server. The list keeps
+     *  these off the main page, one row away. Read once from [raw]: the
+     *  list asks for every chat on each render. */
+    val isBackgroundRun: Boolean = raw["metadata"]?.get("personalRun")?.isNull == false
+
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 
     companion object {
@@ -202,11 +208,66 @@ data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
     val originalTokens: Int? get() = raw["originalTokens"]?.int
     val compactedTokens: Int? get() = raw["compactedTokens"]?.int
     val compactionSummary: String? get() = raw["compactionSummary"]?.string
+    val replyTo: ReplyTo? get() = ReplyTo.from(raw["replyTo"])
+    /** Emoji the user put on this message, in the order first added. */
+    val reactions: List<MessageReaction> get() = MessageReaction.list(raw["reactions"])
 
     fun merge(json: JsonValue) = MessageMetadata(raw.merging(json))
 
     companion object {
         fun of(json: JsonValue?) = MessageMetadata(json ?: JsonValue.Obj(emptyMap()))
+    }
+}
+
+/**
+ * The message a user message answers (Telegram-style reply), as the Mac
+ * stores it in `metadata.replyTo` (src/lib/messageReply.ts). The excerpt is
+ * a snapshot: the original may since have been compacted away.
+ */
+data class ReplyTo(val messageId: String, val threadId: String, val role: MessageRole, val excerpt: String) {
+    val json: JsonValue
+        get() = JsonValue.of("messageId" to messageId, "threadId" to threadId, "role" to if (role == MessageRole.User) "user" else "assistant", "excerpt" to excerpt)
+
+    companion object {
+        /** Characters of the original kept (the Mac trims to the same length). */
+        const val EXCERPT_MAX = 280
+
+        fun from(j: JsonValue?): ReplyTo? {
+            val id = j?.get("messageId")?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return ReplyTo(id, j["threadId"]?.string ?: "", if (j["role"]?.string == "user") MessageRole.User else MessageRole.Assistant, j["excerpt"]?.string ?: "")
+        }
+
+        /** Replying to `message`, whose visible text is `text`; null for a
+         *  bubble the Mac has not stored yet (its id is about to change). */
+        fun replyingTo(message: ChatMessage, text: String): ReplyTo? {
+            if (message.isOptimistic || message.role == MessageRole.System) return null
+            val oneLine = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            val excerpt = if (oneLine.length > EXCERPT_MAX) oneLine.take(EXCERPT_MAX - 1) + "…" else oneLine
+            return ReplyTo(message.id, message.threadId, message.role, excerpt)
+        }
+    }
+}
+
+/**
+ * One emoji the user put on a message: `metadata.reactions` on the Mac
+ * (src/lib/messageReactions.ts holds the rules both sides follow).
+ */
+data class MessageReaction(val emoji: String, val reactedAt: String) {
+    val json: JsonValue get() = JsonValue.of("emoji" to emoji, "reactedAt" to reactedAt)
+
+    companion object {
+        /** The quick row in the long-press menu, same as the desktop's. */
+        val quick = listOf("👍", "❤️", "😂", "🎉", "🔥", "👀")
+        /** Distinct emoji the Mac accepts on one message. */
+        const val MAX_PER_MESSAGE = 12
+
+        fun list(raw: JsonValue?): List<MessageReaction> {
+            val seen = HashSet<String>()
+            return raw?.array.orEmpty().mapNotNull { j ->
+                val e = j["emoji"]?.string?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                MessageReaction(e, j["reactedAt"]?.string ?: "")
+            }.filter { seen.add(it.emoji) }
+        }
     }
 }
 
@@ -228,9 +289,30 @@ data class ChatMessage(
 
     val slotId: String get() = metadata.slotId ?: id
 
+    /** A notice the Mac posted that says only "(no output)" in some wording
+     *  (older Macs posted "（无输出）" when a background run had nothing to
+     *  say): shown as nothing. Mirrors `isNoOutputNotice` in
+     *  src/lib/noOutputReply.ts. Worked out once per message. */
+    val isNoOutputNotice: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        role == MessageRole.Assistant && metadata.raw["personal"] != null &&
+            parts.isNotEmpty() && parts.all { it.kind == PartKind.Text } &&
+            isNoOutputSentinel(parts.joinToString("\n") { it.text })
+    }
+
     fun reindexParts() = copy(parts = parts.mapIndexed { i, p -> p.copy(index = i) })
 
     companion object {
+        private const val NO_OUTPUT_WORDS = "(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)"
+        private val noOutputBare = Regex("""^[\s"'`*_“”「」『』]*""" + NO_OUTPUT_WORDS + """[\s"'`*_“”「」『』。.]*$""", RegexOption.IGNORE_CASE)
+        // Ending in the bracketed sentinel is the model's verdict of silence, even after narration.
+        private val noOutputTail = Regex("""[(（]\s*""" + NO_OUTPUT_WORDS + """\s*[)）][\s"'`*_“”「」『』。.]*$""", RegexOption.IGNORE_CASE)
+
+        fun isNoOutputSentinel(raw: String): Boolean {
+            val t = raw.trim()
+            if (t.isEmpty()) return false
+            return noOutputBare.containsMatchIn(t) || noOutputTail.containsMatchIn(t)
+        }
+
         fun from(json: JsonValue?): ChatMessage? {
             val id = json?.get("id")?.string ?: return null
             val m = json["message"] ?: JsonValue.Obj(emptyMap())
@@ -244,13 +326,14 @@ data class ChatMessage(
             )
         }
 
-        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>): ChatMessage {
+        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>, replyTo: ReplyTo? = null): ChatMessage {
             val ps = mutableListOf<Part>()
             for (f in files) {
                 ps.add(Part.from(JsonValue.of("type" to "file", "mediaType" to f.mediaType, "url" to f.dataURL, "filename" to f.filename), ps.size))
             }
             ps.add(Part.from(JsonValue.of("type" to "text", "text" to text), ps.size))
-            return ChatMessage(optimisticId, threadId, MessageRole.User, ps, MessageMetadata(), Instant.now())
+            val meta = if (replyTo != null) MessageMetadata(JsonValue.of("replyTo" to replyTo.json)) else MessageMetadata()
+            return ChatMessage(optimisticId, threadId, MessageRole.User, ps, meta, Instant.now())
         }
     }
 }
