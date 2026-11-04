@@ -68,9 +68,11 @@ struct PersonalHerdrCard: View {
                             Image(systemName: "terminal").font(.system(size: 10, weight: .bold))
                         }
                     }
-                    .foregroundStyle(.white)
+                    // The ink disc flips to near-white in dark mode, so the mark
+                    // takes the paired on-primary ink, not a fixed white.
+                    .foregroundStyle(Theme.Personal.onPrimary)
                     .frame(width: 20, height: 20)
-                    .background(Theme.Personal.ink, in: Circle())
+                    .background(Theme.Personal.primary, in: Circle())
                     Text(gone ? "Herdr · Closed" : made.reused ? "Herdr · Continued" : "Herdr · New chat")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Personal.muted)
