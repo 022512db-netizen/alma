@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CodexSessionFinder, parseCodexCommand, parseLsofRollouts } from './codex-session';
+import { CodexSessionFinder, parseCodexCommand, parseCodexPs, parseLsofRollouts } from './codex-session';
 
 const dirs: string[] = [];
 
@@ -18,7 +18,7 @@ function home(): string {
     return dir;
 }
 
-function rollout(dir: string, id: string, cwd: string, started: number, originator = 'codex-tui'): void {
+function rollout(dir: string, id: string, cwd: string, started: number, originator = 'codex-tui'): string {
     const d = new Date(NOW);
     const day = path.join(dir, '.codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
     fs.mkdirSync(day, { recursive: true });
@@ -26,6 +26,16 @@ function rollout(dir: string, id: string, cwd: string, started: number, originat
     const file = path.join(day, `rollout-${id}.jsonl`);
     fs.writeFileSync(file, JSON.stringify(meta) + '\n');
     fs.utimesSync(file, new Date(started), new Date(started));
+    return file;
+}
+
+/** A `ps -o lstart=` time: "Fri Oct 30 12:00:00 2026", local. */
+function lstart(ms: number): string {
+    const d = new Date(ms);
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const two = (n: number) => String(n).padStart(2, '0');
+    return `${days[d.getDay()]} ${months[d.getMonth()]} ${String(d.getDate()).padStart(2, ' ')} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())} ${d.getFullYear()}`;
 }
 
 const codex = (pane_id: string, cwd: string, session?: string) => ({
@@ -249,6 +259,36 @@ describe('CodexSessionFinder', () => {
         );
         expect(finder.find([codex('w1:a', '/p')])).toEqual([{ paneId: 'w1:a', sessionId: 'mine' }]);
     });
+
+    it('names each pane its own thread when Codex runs them all in its app-server daemon (Codex 0.165+)', () => {
+        // The first TUI starts the daemon, which keeps that pane's environment
+        // and holds every TUI's rollout open; the TUIs hold none.
+        const dir = home();
+        const aFile = rollout(dir, 'a-thread', '/a', NOW - 50_000);
+        const bFile = rollout(dir, 'b-thread', '/b', NOW - 20_000);
+        const daemon = '/Users/u/.codex/packages/app-server-daemon/releases/0.166.0-aarch64-apple-darwin/bin/codex';
+        const ps = [
+            `  100 ${lstart(NOW - 60_000)} codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u`,
+            `  200 ${lstart(NOW - 59_000)} ${daemon} app-server --listen unix:// --analytics-default-enabled --managed-daemon TERM=xterm HERDR_PANE_ID=w1:a HOME=/u`,
+            `  201 ${lstart(NOW - 59_000)} ${daemon} app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u`,
+            `  300 ${lstart(NOW - 30_000)} codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u`,
+            '',
+        ].join('\n');
+        const lsof = ['p200', `n${aFile}`, `n${bFile}`, ''].join('\n');
+        const procs = parseCodexPs(ps, parseLsofRollouts(lsof));
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs
+        );
+        const found = finder.find([codex('w1:a', '/a'), codex('w1:b', '/b')]);
+        expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+            new Map([
+                ['w1:a', 'a-thread'],
+                ['w1:b', 'b-thread'],
+            ])
+        );
+    });
 });
 
 describe('parseCodexCommand', () => {
@@ -259,6 +299,11 @@ describe('parseCodexCommand', () => {
             resume: '01a18dc8-bc13-7761-8ba1-d864c3c68b4c',
         });
         expect(parseCodexCommand('codex app-server')).toBeNull();
+        // Codex 0.165+'s shared daemon carries the environment of the pane that started it.
+        const daemon = '/Users/u/.codex/packages/app-server-daemon/releases/0.166.0-aarch64-apple-darwin/bin/codex';
+        expect(parseCodexCommand(`${daemon} app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u`)).toBeNull();
+        expect(parseCodexCommand(`${daemon} app-server daemon pid-update-loop HC_TERMINAL_ID=t11 HOME=/u`)).toBeNull();
+        expect(parseCodexCommand('codex fix the app-server HERDR_PANE_ID=w2:pZ')).toEqual({ paneId: 'w2:pZ' });
         expect(parseCodexCommand('codex resume HC_SCOPE=x HC_TERMINAL_ID=t11 HOME=/u')).toEqual({ paneId: 't11', resumed: true });
         expect(parseCodexCommand('codex resume --last HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11', resumed: true });
     });
