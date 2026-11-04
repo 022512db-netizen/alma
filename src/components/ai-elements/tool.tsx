@@ -3,6 +3,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import i18n from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { stripToolOutputMarkers } from '@/lib/toolOutputMarkers';
 import type { ToolUIPart } from 'ai';
 import {
     CheckCircleIcon,
@@ -527,7 +528,9 @@ const BashOutputDisplay = ({
     );
 };
 
-export const BashToolContent = ({ input, output, errorText, streamingOutput, isStreaming, bare }: BashToolContentProps) => {
+export const BashToolContent = ({ input, output: rawOutput, errorText, streamingOutput, isStreaming, bare }: BashToolContentProps) => {
+    // The `[alma compacted …]` / `[TRUNCATED for storage …]` markers are for the model, not the reader.
+    const output = useMemo(() => stripToolOutputMarkers(rawOutput), [rawOutput]);
     const command = getBashCommand(input);
     const bashOutput = getBashOutput(output);
 
@@ -1163,7 +1166,7 @@ const formatBytes = (size: number) => {
 
 export const ToolOutput = ({
     className,
-    output,
+    output: rawOutput,
     errorText,
     defaultCollapsed = false,
     streamingOutput,
@@ -1172,6 +1175,8 @@ export const ToolOutput = ({
     suppressImages = false,
     ...props
 }: ToolOutputProps) => {
+    // The `[alma compacted …]` / `[TRUNCATED for storage …]` markers are for the model, not the reader.
+    const output = useMemo(() => stripToolOutputMarkers(rawOutput), [rawOutput]);
     const isToolOpen = useContext(ToolOpenContext);
     const hasOutput = output !== undefined && output !== null;
     const hasStreamingOutput = !!(streamingOutput?.stdout || streamingOutput?.stderr);

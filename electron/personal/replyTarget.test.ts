@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUserRequest, latestUserText, pickReplyTarget, routineReplyTo, type PathRow } from './replyTarget';
+import { isUserRequest, latestUserText, pickReplyTarget, repeatedReply, routineReplyTo, type PathRow } from './replyTarget';
 
 const user = (id: string, text: string, metadata: Record<string, unknown> = {}): PathRow => ({
     id,
@@ -106,5 +106,55 @@ describe('latestUserText', () => {
     it('is null when the user has said nothing', () => {
         expect(latestUserText([])).toBeNull();
         expect(latestUserText([bot('a1', 'Hi, I am Alma')])).toBeNull();
+    });
+});
+
+describe('repeatedReply', () => {
+    const at = (row: PathRow, iso: string): PathRow => ({ ...row, createdAt: iso });
+    const ANSWER = '现在那个 chat（w2:p21）还在写代码。等它提交，我直接合进 main 并发版，不再问你。';
+    const AGAIN = '那个 chat（w2:p21）还在写代码，等它提交我就直接合进 main 并发版，不再来问你。';
+    const NUDGE = user('n', '[System: Your last message told the user you would do something. Do it now…]', { personalNudge: true });
+
+    it('the nudged turn restating the answer it just gave repeats it', () => {
+        const path = [user('u', '为什么还不上线？'), at(bot('a1', ANSWER), '2026-11-04T17:09:24Z'), NUDGE, at(bot('a2', AGAIN), '2026-11-04T17:09:48Z')];
+        expect(repeatedReply(path, 'a2')).toBe('a1');
+        // The first answer repeats nothing.
+        expect(repeatedReply(path, 'a1')).toBeNull();
+    });
+
+    it('the nudged turn answering "(no output)" repeats it too: nothing new to say', () => {
+        const path = [user('u', '进度如何了？'), bot('a1', '已经合进 main 了，CI 过了我就发版。'), NUDGE, bot('a2', '(no output)')];
+        expect(repeatedReply(path, 'a2')).toBe('a1');
+        // Without a nudge in between, "(no output)" is not this rule's business.
+        expect(repeatedReply([user('u', 'hi'), bot('a1', '已经合进 main 了，CI 过了我就发版。'), bot('a2', '(no output)')], 'a2')).toBeNull();
+    });
+
+    it('two near-identical replies back to back, nothing in between', () => {
+        expect(repeatedReply([user('u', 'q'), bot('a1', ANSWER), bot('a2', AGAIN)], 'a2')).toBe('a1');
+    });
+
+    it('the user asking again in between makes it a new answer', () => {
+        expect(repeatedReply([user('u', 'q'), bot('a1', ANSWER), user('u2', '再说一遍？'), bot('a2', AGAIN)], 'a2')).toBeNull();
+    });
+
+    it('a reply that says something new is not a repeat', () => {
+        const path = [user('u', 'q'), bot('a1', ANSWER), NUDGE, bot('a2', '改好了，也发出去了：session chip 现在有 paneId 就跳 herdr chat，0.4.446 在打包。')];
+        expect(repeatedReply(path, 'a2')).toBeNull();
+    });
+
+    it('skips rows nobody sees and tool-only rows when looking back', () => {
+        const toolsOnly: PathRow = { id: 't', message: { role: 'assistant', parts: [{ type: 'tool-Bash', state: 'output-available' }] } };
+        const hidden = bot('h', 'something else entirely, hidden already', { personalDuplicateOf: 'x' });
+        expect(repeatedReply([user('u', 'q'), bot('a1', ANSWER), hidden, toolsOnly, NUDGE, bot('a2', AGAIN)], 'a2')).toBe('a1');
+    });
+
+    it('far apart in time is a new answer', () => {
+        const path = [user('u', 'q'), at(bot('a1', ANSWER), '2026-11-04T10:00:00Z'), at(bot('a2', AGAIN), '2026-11-04T12:00:00Z')];
+        expect(repeatedReply(path, 'a2')).toBeNull();
+    });
+
+    it('unknown or user ids repeat nothing', () => {
+        expect(repeatedReply([user('u', 'q')], 'missing')).toBeNull();
+        expect(repeatedReply([bot('a1', ANSWER), user('u', ANSWER)], 'u')).toBeNull();
     });
 });

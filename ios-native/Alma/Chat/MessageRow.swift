@@ -12,8 +12,9 @@ struct MessageRow: View, Equatable {
     var stamped = false
 
     var body: some View {
-        if message.isNoOutputNotice {
-            // A background run's "（无输出）" says nothing: show nothing.
+        if message.isNoOutputNotice || message.isHiddenRepeat {
+            // A background run's "（无输出）" says nothing, and a reply the Mac
+            // marked as restating the one before it says it twice: show nothing.
             EmptyView()
         } else if stamped {
             VStack(spacing: Theme.Spacing.messageGap) {
@@ -51,6 +52,13 @@ struct MessageRow: View, Equatable {
 extension ChatMessage {
     /// Posted in one piece by the personal agent, not streamed by a turn.
     var isPostedWhole: Bool { role == .assistant && metadata.raw["personal"] != nil }
+
+    /// A reply the Mac marked as restating the one before it
+    /// (metadata.personalDuplicateOf). Mirrors `isHiddenDuplicateReply` in
+    /// src/lib/duplicateReply.ts.
+    var isHiddenRepeat: Bool {
+        role == .assistant && !(metadata.raw["personalDuplicateOf"]?.string ?? "").isEmpty
+    }
 
     /// A notice the Mac posted that says only "(no output)" in some wording
     /// (older Macs posted "（无输出）" when a background run had nothing to
@@ -639,7 +647,7 @@ private struct AssistantRow: View {
     /// starts), and until the turn ends a typing bubble says she's on it.
     @ViewBuilder
     private func personalBody(_ groups: [Group]) -> some View {
-        let shown = Self.sent(groups, streaming: streaming)
+        let shown = Self.withoutRepeats(Self.sent(groups, streaming: streaming))
         let answer = answerStart(groups)
         // A routine she made this turn ends the reply as a card, the last
         // bubble stretched to the same width so the two line up.
@@ -696,6 +704,31 @@ private struct AssistantRow: View {
             case .text, .completion, .widget:
                 if !writing { out.append(g) }
             case .image, .question:
+                out.append(g)
+            }
+        }
+        return out
+    }
+
+    /// Her bubbles without the ones that only say again what an earlier
+    /// bubble of the same message said. A reply that writes, calls a tool,
+    /// then restates its first paragraph ("还没做…" → tool → "我查了，确实还没
+    /// 做…") showed two bubbles saying the same thing. A later bubble keeps
+    /// its new paragraphs; one with nothing new is dropped.
+    static func withoutRepeats(_ groups: [Group]) -> [Group] {
+        var said: [String] = []
+        var out: [Group] = []
+        for g in groups {
+            guard case .text(var p) = g else { out.append(g); continue }
+            // Inside a code fence a blank line is not a paragraph break: compare it whole.
+            let paragraphs = p.text.contains("```") ? [p.text] : DuplicateReply.paragraphs(p.text)
+            let fresh = paragraphs.filter { para in !said.contains { DuplicateReply.isNearDuplicate($0, para) } }
+            said.append(contentsOf: paragraphs)
+            if fresh.isEmpty { continue }
+            if fresh.count < paragraphs.count {
+                p.text = fresh.joined(separator: "\n\n")
+                out.append(.text(p))
+            } else {
                 out.append(g)
             }
         }

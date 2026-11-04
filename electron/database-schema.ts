@@ -216,6 +216,12 @@ export interface ChatMessageMetadata {
     quote?: string;
     /** Reply to an earlier message in this thread (ChatMessageReplyTo). */
     replyTo?: ChatMessageReplyTo;
+    /**
+     * Personal main chat: this reply repeats the earlier one with this id
+     * (src/lib/duplicateReply.ts). Clients render nothing for it; the row
+     * stays for the model's context.
+     */
+    personalDuplicateOf?: string;
     sentAtTimeZone?: string;
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;

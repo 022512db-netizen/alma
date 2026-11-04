@@ -298,6 +298,9 @@ Examples:
 - "哈哈确实" → NO (chatting)
 - "查到了，明天下午三点有空" → NO (already done)
 - "我觉得应该这样做" → NO (an opinion)
+- "已经派给它去做了，等它提交我就合进 main 发版" → NO (handed off; waiting on work already under way)
+- "CI 在跑了，过了我就发版" → NO (waiting on something already running)
+- "Started the build; I'll ping you when it finishes" → NO (already under way)
 - "要我帮你订吗？" → NO (asking first)
 - "好，我另外去弄，弄完告诉你" → NO (handed off; it is being done elsewhere)
 

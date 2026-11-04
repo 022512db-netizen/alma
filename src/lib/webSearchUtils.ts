@@ -66,6 +66,7 @@ export function cleanCitationText(text: string | undefined | null): string {
         text
             // drop Alma compaction/truncation markers (and any leading dots)
             .replace(/\.*\s*\[alma\b[^\]]*\]/gi, ' ')
+            .replace(/\[TRUNCATED for storage:[^\]\n]*\]/g, ' ')
             // images ![alt](url) -> alt, links [text](url) -> text (empty link -> nothing)
             .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
             .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

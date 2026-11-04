@@ -163,7 +163,8 @@ struct Part: Sendable, Equatable, Identifiable {
         filename = json["filename"]?.string
         toolCallId = json["toolCallId"]?.string
         input = json["input"] ?? json["rawInput"] ?? .null
-        output = json["output"] ?? .null
+        // The model-only "[alma compacted …]" markers never reach the screen.
+        output = ToolOutputMarkers.strip(json["output"] ?? .null)
         errorText = json["errorText"]?.string
         if let ms = json["reasoningDurationMs"]?.double { reasoningDuration = ms / 1000 }
         if let so = json["streamingOutput"] {

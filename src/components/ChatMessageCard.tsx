@@ -1,5 +1,6 @@
 import { chatApiClient, type ChatMessage } from '@/services';
 import { isNoOutputNotice } from '@/lib/noOutputReply';
+import { isHiddenDuplicateReply } from '@/lib/duplicateReply';
 import { dataUrlToBlobUrlAsync, releaseBlobUrl } from '@/lib/imageBlobUrl';
 import { readImageDimensionsFromDataUrl, recallImageDimensions, rememberImageDimensions, reservedImageBox } from '@/lib/imageDimensions';
 import { ToolResultImage } from '@/components/ai-elements/tool-result-image';
@@ -2803,6 +2804,8 @@ interface ChatMessageProps {
  */
 export const ChatMessageCard = memo(function ChatMessageCard(props: ChatMessageProps) {
     if (isNoOutputNotice(props.message.message, props.message.metadata as Record<string, unknown> | undefined)) return null;
+    // A reply the server marked as restating the one before it: one bubble, not two.
+    if (isHiddenDuplicateReply(props.message.message, props.message.metadata as Record<string, unknown> | undefined)) return null;
     return <ChatMessageCardBody {...props} />;
 });
 

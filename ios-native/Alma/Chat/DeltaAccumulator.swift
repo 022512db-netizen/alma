@@ -108,7 +108,7 @@ struct DeltaAccumulator: Sendable {
             return true
         case "tool_output_set":
             guard let idx = resolveIndex(d) else { return false }
-            if let out = d.json["output"] { message.parts[idx].output = out }
+            if let out = d.json["output"] { message.parts[idx].output = ToolOutputMarkers.strip(out) }
             if let st = d.json["state"]?.string { message.parts[idx].state = st }
             if let e = d.json["errorText"]?.string { message.parts[idx].errorText = e }
             // The terminal transition carries only the final NON-STRING args

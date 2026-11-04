@@ -18,12 +18,16 @@
 
 import type { ChatMessageReplyTo } from '../database-schema';
 import { buildReplyTo } from '../../src/lib/messageReply';
+import { DUPLICATE_REPLY_WINDOW_MS, isHiddenDuplicateReply, isNearDuplicateReply } from '../../src/lib/duplicateReply';
+import { isNoOutputNotice, isNoOutputSentinel } from '../../src/lib/noOutputReply';
 
 /** The fields of a stored message row this needs (ChatMessage). */
 export interface PathRow {
     id: string;
     message: { role?: string; parts?: unknown };
     metadata?: object | null;
+    /** ISO time the row was written (chat_messages.created_at). */
+    createdAt?: string | null;
 }
 
 function rowText(row: PathRow): string {
@@ -113,4 +117,49 @@ export function routineReplyTo(
     const r = payload?.replyTo;
     if (payload?.personalCheckIn || !r || !threadId || r.threadId !== threadId) return undefined;
     return r;
+}
+
+/** A row the reader never sees: a marked repeat, a "(no output)" notice, the compaction rows. */
+function isUnseenReply(row: PathRow): boolean {
+    const meta = (row.metadata ?? {}) as Record<string, unknown>;
+    if (meta.isCompactionIndicator || meta.isCompactionSummary) return true;
+    return isHiddenDuplicateReply(row.message, meta) || isNoOutputNotice(row.message, meta);
+}
+
+/**
+ * The earlier reply that the reply `messageId` repeats, or null — the case of
+ * Alma saying the same thing twice in a row (user report: "two bubbles that
+ * say the same thing"). It repeats one when:
+ *
+ *   • the user said nothing in between (only turns the system wrote in their
+ *     place — the keep-your-promise nudge — or rows nobody sees), and
+ *   • the two are close in time, and
+ *   • it mostly restates the earlier text (isNearDuplicateReply), or it is
+ *     the nudged turn's "(no output)": it had nothing new to say.
+ *
+ * Pure, like pickReplyTarget: the server hands in the active path.
+ */
+export function repeatedReply(path: readonly PathRow[], messageId: string): string | null {
+    const at = path.findIndex(r => r.id === messageId);
+    if (at < 0 || path[at].message?.role !== 'assistant') return null;
+    const text = rowText(path[at]);
+    if (!text) return null;
+    let nudged = false;
+    for (let i = at - 1; i >= 0; i--) {
+        const row = path[i];
+        if (isUserRequest(row)) return null;
+        if (row.message?.role === 'user') {
+            nudged ||= !!((row.metadata ?? {}) as Record<string, unknown>).personalNudge;
+            continue;
+        }
+        if (row.message?.role !== 'assistant' || isUnseenReply(row)) continue;
+        const earlier = rowText(row);
+        if (!earlier) continue; // tools only: nothing on screen to repeat
+        const t0 = Date.parse(row.createdAt ?? '');
+        const t1 = Date.parse(path[at].createdAt ?? '');
+        if (Number.isFinite(t0) && Number.isFinite(t1) && t1 - t0 > DUPLICATE_REPLY_WINDOW_MS) return null;
+        if (nudged && isNoOutputSentinel(text)) return row.id;
+        return isNearDuplicateReply(earlier, text) ? row.id : null;
+    }
+    return null;
 }

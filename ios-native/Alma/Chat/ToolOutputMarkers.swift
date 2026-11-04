@@ -1,0 +1,38 @@
+import Foundation
+
+/// Markers Alma splices into tool output for the MODEL, never for the
+/// reader: `...[alma compacted N chars — INCOMPLETE MODEL-VISIBLE OUTPUT; …
+/// Full output saved to /…/tool-overflow/….log …]...` and
+/// `[TRUNCATED for storage: …]`. The stored text keeps them (the model reads
+/// the archive path from them); the phone drops them where it parses a part
+/// and leaves a quiet "…" where text was cut. Mirrors
+/// src/lib/toolOutputMarkers.ts.
+enum ToolOutputMarkers {
+    private static let compactedDotted = try! NSRegularExpression(pattern: #"\n?\.{3}\[alma compacted\b[^\n]*?\]\.{3}\n?"#)
+    private static let compactedBare = try! NSRegularExpression(pattern: #"\.{0,3}\[alma compacted\b[^\]\n]*\]\.{0,3}"#)
+    private static let storageTruncated = try! NSRegularExpression(pattern: #"\n*\[TRUNCATED for storage:[^\n]*\]"#)
+
+    static func hasMarkers(_ text: String) -> Bool {
+        text.contains("[alma compacted") || text.contains("[TRUNCATED for storage:")
+    }
+
+    /// `text` with the model-only markers replaced by "…".
+    static func strip(_ text: String) -> String {
+        guard hasMarkers(text) else { return text }
+        var out = text
+        for (re, with) in [(compactedDotted, "\n…\n"), (compactedBare, "…"), (storageTruncated, "\n…")] {
+            out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: with)
+        }
+        return out
+    }
+
+    /// Every string in a tool output, stripped.
+    static func strip(_ value: JSONValue) -> JSONValue {
+        switch value {
+        case .string(let s): return hasMarkers(s) ? .string(strip(s)) : value
+        case .array(let a): return .array(a.map { strip($0) })
+        case .object(let o): return .object(o.mapValues { strip($0) })
+        default: return value
+        }
+    }
+}

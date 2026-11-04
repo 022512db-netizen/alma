@@ -34,6 +34,7 @@ import { isTaskInterruptedByAppRestart } from './task-tool-utils';
 import { useI18n } from '@/hooks';
 import { useLiveHeightFloor } from '@/hooks/useLiveHeightFloor';
 import { subagentRunKey } from '@/lib/subagentMessageUtils';
+import { stripModelMarkers } from '@/lib/toolOutputMarkers';
 import { toast } from 'sonner';
 
 interface TaskToolBlockProps {
@@ -404,7 +405,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({
 
     const description = useMemo(() => descriptionOverride || getTaskDescription(part.input), [descriptionOverride, part.input]);
     const agentName = useMemo(() => getTaskAgentName(part.input), [part.input]);
-    const result = useMemo(() => getTaskResult(part.output), [part.output]);
+    const result = useMemo(() => {
+        const r = getTaskResult(part.output);
+        // The `[alma compacted …]` markers are for the model, not the reader.
+        return r === null ? null : stripModelMarkers(r);
+    }, [part.output]);
     const taskError = useMemo(() => getTaskError(part.output), [part.output]);
     const taskId = useMemo(() => getTaskTaskId(part.output), [part.output]);
     const resumeTaskId = latestSubagentMessage?.taskId || taskId;

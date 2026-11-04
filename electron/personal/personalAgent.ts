@@ -219,6 +219,10 @@ export interface PersonalHost {
     replyTarget?(threadId: string, opts: ReplyTargetOptions): ChatMessageReplyTo | null;
     /** Mark an existing message as a reply (metadata.replyTo). */
     setReplyTo?(messageId: string, replyTo: ChatMessageReplyTo): void;
+    /** The earlier reply on `threadId`'s active path that `messageId` repeats (replyTarget.ts repeatedReply), or null. */
+    repeatOf?(threadId: string, messageId: string): string | null;
+    /** Mark `messageId` as a repeat of `ofId` (metadata.personalDuplicateOf): the clients hide it. */
+    hideRepeat?(messageId: string, ofId: string): void;
     /**
      * Exports a conversation (credentials masked) to a file named `name`
      * in the snapshot directory and returns its path; null when empty or
@@ -246,7 +250,7 @@ export interface CheckInCron {
 /** A follow-up turn that makes Alma keep a promise she just made. */
 export const FOLLOWUP_SOURCE = 'personal-followup';
 export const FOLLOWUP_TEXT =
-    '[System: Your last message told the user you would do something. Do it now with your tools (or dispatch it with `alma personal dispatch` if it is a long job). Do not send another message about what you are going to do. When it is done, text the user in a sentence or two what you did or found.]';
+    '[System: Your last message told the user you would do something. Do it now with your tools (or dispatch it with `alma personal dispatch` if it is a long job). Do not send another message about what you are going to do. When it is done, text the user in a sentence or two what you did or found. If it is already done, or it is already under way and waiting on something (a job you handed off, CI, a build), do not start it again and do not restate your last message: reply exactly "(no output)".]';
 
 /** When Alma looks around and decides whether to text first. */
 export const CHECK_IN_SCHEDULE = '30 9,13,17,21 * * *';
@@ -1035,6 +1039,9 @@ export class PersonalAgent {
         if (!this.host || !data?.threadId) return;
         if (type === 'generation_completed') {
             this.onCompleted(data);
+            // A reply that only restates the one before it is hidden, and
+            // neither quotes anything nor earns a follow-up of its own.
+            if (this.hideIfRepeat(data)) return;
             this.tagReply(data);
             this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
         } else if (type === 'generation_error') this.onError(data);
@@ -1084,6 +1091,38 @@ export class PersonalAgent {
         }
         const loud = run.kind !== 'inbound' || !!run.inbound?.interrupt;
         this.finishRun(run, 'done', conclusionOf(text), undefined, loud);
+    }
+
+    /**
+     * The earlier reply that the main conversation's reply `messageId`
+     * repeats, or null. Never throws (a push must not fail on it).
+     */
+    repeatOf(threadId: string, messageId: string): string | null {
+        const main = this.mainThreadId();
+        if (!this.host?.repeatOf || !main || threadId !== main) return null;
+        try {
+            return this.host.repeatOf(threadId, messageId);
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Alma saying the same thing twice in a row (the nudged turn restating
+     * the answer it just gave, or answering it with "(no output)"): the
+     * repeat is marked so the clients show one bubble, not two.
+     */
+    private hideIfRepeat(data: ThreadEventData): boolean {
+        if (!data.assistantMessageId || !this.host?.hideRepeat) return false;
+        const of = this.repeatOf(data.threadId, data.assistantMessageId);
+        if (!of) return false;
+        try {
+            this.host.hideRepeat(data.assistantMessageId, of);
+            console.log('[Personal] reply repeats the one before it; hidden');
+        } catch (err) {
+            console.warn('[Personal] hiding a repeated reply failed:', err instanceof Error ? err.message : err);
+        }
+        return true;
     }
 
     /**

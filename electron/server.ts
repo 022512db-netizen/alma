@@ -351,7 +351,7 @@ import { CronService, conversationSnapshotDir, recentConversation } from './serv
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent } from './personal/personalAgent';
 import { registerPersonalRoutes } from './personal/routes';
-import { latestUserText, pickReplyTarget } from './personal/replyTarget';
+import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { normalizeReplyTo } from '../src/lib/messageReply';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
@@ -982,6 +982,9 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
             preview = clamp(firstParagraph);
         }
         if (!preview) return;
+        // Alma restating the reply she just sent (personal main chat): the
+        // clients hide it, so nobody is buzzed for it either.
+        if (getPersonalAgent()?.repeatOf(threadId, messageStorageId)) return;
         const thread = databaseService.getThreadById(threadId);
         const title = thread?.title?.trim() || 'Alma';
 
@@ -33110,6 +33113,13 @@ ${result.logs}
                 // Never overwrite a reply someone already chose.
                 if (!quote || !existing || existing.metadata?.replyTo) return;
                 const updated = databaseService.updateMessageMetadata(messageId, { replyTo: quote });
+                if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+            },
+            repeatOf: (threadId, messageId) => repeatedReply(databaseService.getActivePathMessages(threadId), messageId),
+            hideRepeat: (messageId, ofId) => {
+                const existing = databaseService.getMessageById(messageId);
+                if (!existing || existing.metadata?.personalDuplicateOf) return;
+                const updated = databaseService.updateMessageMetadata(messageId, { personalDuplicateOf: ofId });
                 if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
             },
             conversationFile: (threadId, name) =>

@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHECK_IN_SCHEDULE, FOLLOWUP_SOURCE, FOLLOWUP_TEXT, PersonalAgent, type PersonalHost, type PersonalNoticeMeta } from './personalAgent';
-import { pickReplyTarget, type PathRow } from './replyTarget';
+import { pickReplyTarget, repeatedReply, type PathRow } from './replyTarget';
 import type { ChatMessageReplyTo } from '../database-schema';
 import {
     classifyToolCall,
@@ -738,6 +738,75 @@ describe('PersonalAgent', () => {
             path.push(user('n1', '[System: do it]', { personalNudge: true }), bot('a1', '订好了'));
             agent.onThreadEvent('generation_completed', { threadId: 'main', source: FOLLOWUP_SOURCE, assistantMessageId: 'a1' });
             expect(tagged[0]).toMatchObject({ messageId: 'a1', replyTo: { messageId: 'u1', excerpt: '帮我订周五的餐厅' } });
+        });
+
+        it('a nudged turn that restates the reply before it is hidden, not shown as a second bubble', async () => {
+            const hidden: { messageId: string; ofId: string }[] = [];
+            const answer = '现在那个 chat（w2:p21）还在写代码。等它提交，我直接合进 main 并发版，不再问你。';
+            const { agent, tagged, path, turns } = withPath([user('u1', '为什么还不上线？'), bot('a0', answer)], {
+                repeatOf: (_threadId, messageId) => repeatedReply(path, messageId),
+                hideRepeat: (messageId, ofId) => hidden.push({ messageId, ofId }),
+                smallText: async () => 'YES',
+                messageText: id => (path.find(r => r.id === id) ? answer : null),
+            });
+            path.push(
+                user('n1', '[System: do it]', { personalNudge: true }),
+                bot('a1', '那个 chat（w2:p21）还在写代码，等它提交我就直接合进 main 并发版，不再来问你。')
+            );
+            agent.onThreadEvent('generation_completed', { threadId: 'main', source: FOLLOWUP_SOURCE, assistantMessageId: 'a1' });
+            expect(hidden).toEqual([{ messageId: 'a1', ofId: 'a0' }]);
+            // Hidden: it quotes nothing and earns no follow-up turn of its own.
+            expect(tagged).toEqual([]);
+            await Promise.resolve();
+            expect(turns).toEqual([]);
+            // The push is skipped for it too.
+            expect(agent.repeatOf('main', 'a1')).toBe('a0');
+            expect(agent.repeatOf('other', 'a1')).toBeNull();
+        });
+
+        it('a nudged turn that has nothing new ("(no output)") is hidden too', () => {
+            const hidden: string[] = [];
+            const { agent, path } = withPath(
+                [user('u1', '进度如何了？'), bot('a0', '已经合进 main 了（#462），现在在等 main 的 CI。CI 过了我就打 tag 发版。')],
+                {
+                    repeatOf: (_t, messageId) => repeatedReply(path, messageId),
+                    hideRepeat: messageId => hidden.push(messageId),
+                }
+            );
+            path.push(user('n1', '[System: do it]', { personalNudge: true }), bot('a1', '(no output)'));
+            agent.onThreadEvent('generation_completed', { threadId: 'main', source: FOLLOWUP_SOURCE, assistantMessageId: 'a1' });
+            expect(hidden).toEqual(['a1']);
+        });
+
+        it('a user turn whose reply repeats the last one is hidden and earns no follow-up', async () => {
+            const hidden: string[] = [];
+            const answer = '我查了，确实还没做：iOS 那边的改动还在本地，没有推上去。我现在去推。';
+            const { agent, path, turns, tagged } = withPath([user('u1', '推了吗？'), bot('a0', answer)], {
+                repeatOf: (_t, messageId) => repeatedReply(path, messageId),
+                hideRepeat: messageId => hidden.push(messageId),
+                smallText: async () => 'YES',
+                messageText: () => answer,
+            });
+            path.push(bot('a1', '确实还没做：iOS 那边的改动还在本地，没推上去，我现在去推。'));
+            agent.onThreadEvent('generation_completed', { threadId: 'main', assistantMessageId: 'a1' });
+            const settle = async () => {
+                for (let i = 0; i < 10; i++) await Promise.resolve();
+            };
+            await settle();
+            expect(hidden).toEqual(['a1']);
+            expect(tagged).toEqual([]);
+            expect(turns).toEqual([]);
+            // Control: the same promise in a reply that is NOT a repeat does get its follow-up.
+            path.push(user('u2', '那 Android 呢？'), bot('a2', 'Android 那边我也去看一下，马上回你。'));
+            agent.onThreadEvent('generation_completed', { threadId: 'main', assistantMessageId: 'a2' });
+            await settle();
+            expect(hidden).toEqual(['a1']);
+            expect(turns).toHaveLength(1);
+        });
+
+        it('the nudge tells the model not to restate itself when the work is already under way', () => {
+            expect(FOLLOWUP_TEXT).toMatch(/do not restate your last message/);
+            expect(FOLLOWUP_TEXT).toContain('(no output)');
         });
 
         it('turns nobody started (routines, runs, other threads) are never tagged', () => {
