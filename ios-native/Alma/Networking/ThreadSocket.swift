@@ -174,6 +174,8 @@ actor ThreadSocket {
         /// of starting one. The Mac falls back to a normal turn if the thread
         /// finished in the meantime, so this is safe to send on a stale flag.
         var steer = false
+        /// The message this one answers (`userMessageMetadata.replyTo`).
+        var replyTo: ReplyTo?
     }
 
     func generate(_ r: GenerateRequest) async throws {
@@ -191,6 +193,7 @@ actor ThreadSocket {
         if let e = r.reasoningEffort { data["reasoningEffort"] = .string(e) }
         var meta: [String: JSONValue] = ["sentAtTimeZone": .string(TimeZone.current.identifier)]
         if let o = r.optimisticId, r.replaceMessageId == nil { meta["optimisticId"] = .string(o) }
+        if let reply = r.replyTo { meta["replyTo"] = reply.json }
         data["userMessageMetadata"] = .object(meta)
         data["fromQuickChat"] = false
         try await send(r.steer ? "steer_generation" : "generate_response", .object(data))

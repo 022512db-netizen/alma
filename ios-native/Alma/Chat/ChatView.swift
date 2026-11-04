@@ -22,6 +22,8 @@ struct ChatView: View {
     /// How many rows before the newest exchange the lazy stack holds; older
     /// ones wait behind "Load earlier messages".
     @State private var historyRows = ChatView.historyPage
+    /// The row a reply's quote jumped to, lit up for a moment.
+    @State private var flashedRow: String?
     /// Last seen top edge of the conversation; a reference so per-frame
     /// bookkeeping does not re-render the view.
     @State private var scrollMemo = ScrollMemo()
@@ -424,6 +426,7 @@ struct ChatView: View {
                                 ForEach(model.messages[historyStart..<split]) { m in
                                     MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                         .equatable()
+                                        .background { ReplyFlash(on: flashedRow == m.id) }
                                         .id(m.id)
                                 }
                                 ZStack(alignment: .top) {
@@ -445,6 +448,7 @@ struct ChatView: View {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
                                             MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id))
                                                 .equatable()
+                                                .background { ReplyFlash(on: flashedRow == m.id) }
                                                 .id(m.id)
                                                 // Not targets of the lazy stack (they share
                                                 // one child of it), so each says when it is
@@ -660,6 +664,26 @@ struct ChatView: View {
                     }
                     guard follow else { return }
                     withAnimation(Motion.settle) { pin(proxy) }
+                }
+                .onChange(of: model.jumpRequest) { _, request in
+                    guard let request, let index = model.messages.firstIndex(where: { $0.id == request.messageId }) else { return }
+                    // Older than the rows the lazy stack holds: hold enough
+                    // to include it, then go there once it is laid out.
+                    let split = tailStart
+                    if index < Self.historyStart(split: split, rows: historyRows) { historyRows = split - index }
+                    // The reader asked to be up there: no follow pulls them back.
+                    pinToBubble = false
+                    follow = false
+                    Task { @MainActor in
+                        withAnimation(Motion.settle) { proxy.scrollTo(request.messageId, anchor: .center) }
+                        // Again once the rows passed on the way have measured.
+                        try? await Task.sleep(for: .milliseconds(350))
+                        guard model.jumpRequest == request else { return }
+                        if !dragging { withAnimation(Motion.settle) { proxy.scrollTo(request.messageId, anchor: .center) } }
+                        flashedRow = request.messageId
+                        try? await Task.sleep(for: .milliseconds(1100))
+                        if flashedRow == request.messageId { flashedRow = nil }
+                    }
                 }
                 .onChange(of: model.sendTick) { _, _ in
                     holdTail = Self.holdsSentExchange(personal: personalChat)
@@ -1081,3 +1105,18 @@ enum ReadMarks {
     }
 }
 
+
+/// The light behind a row a reply's quote jumped to: on at once, then
+/// fading out, so the eye lands on the right message.
+private struct ReplyFlash: View {
+    let on: Bool
+    var body: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(Theme.accent.opacity(0.14))
+            .padding(.horizontal, 6)
+            .padding(.vertical, -4)
+            .opacity(on ? 1 : 0)
+            .animation(on ? nil : .easeOut(duration: 0.6), value: on)
+            .allowsHitTesting(false)
+    }
+}

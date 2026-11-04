@@ -38,8 +38,15 @@ final class ThreadModel {
     private(set) var sendTick = 0
     /// A user message being rewritten in the composer; sending replaces it
     /// as a new version and regenerates everything after it.
-    struct EditTarget: Equatable { let id: String; let text: String }
+    struct EditTarget: Equatable { let id: String; let text: String; var replyTo: ReplyTo? }
     private(set) var editing: EditTarget?
+    /// The message the composer is replying to (Telegram-style); the
+    /// composer takes it when it sends (`takeReply`).
+    private(set) var replying: ReplyTo?
+    /// A reply's quote was tapped: ChatView scrolls to the original and
+    /// flashes it. The token lets the same quote be tapped twice.
+    struct JumpRequest: Equatable { let messageId: String; let token: Int }
+    private(set) var jumpRequest: JumpRequest?
 
     private var ledger = ThreadLedger()
     private var accumulators: [String: DeltaAccumulator] = [:]
@@ -238,9 +245,11 @@ final class ThreadModel {
 
     /// `attempt` counts automatic resends of the same message (see
     /// `settleUnacked`); a send by the reader starts at zero.
-    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0) async {
+    func send(text: String, files: [(mediaType: String, dataURL: String, filename: String)], attempt: Int = 0, replyTo: ReplyTo? = nil) async {
         let t0 = Date()
         let replacing = editing?.id
+        // An edit keeps the reply the original message carried.
+        let replyTo = replacing == nil ? replyTo : (replyTo ?? editing?.replyTo)
         editing = nil
         // The bubble lands the moment the reader sends, before the server
         // row exists or the frame is on the wire: a slow tunnel must never
@@ -254,7 +263,7 @@ final class ThreadModel {
         // An edit branches the tree, so it is never a steer.
         let steer = isGenerating && replacing == nil
         if let optimisticId {
-            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files), into: &messages)
+            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo), into: &messages)
         }
         isGenerating = true
         lastError = nil
@@ -264,7 +273,7 @@ final class ThreadModel {
         // Whatever fails below, the bubble stays and Retry resends it: a
         // message the reader typed is never silently thrown away.
         func fail(_ reason: String) {
-            pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt) }
+            pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt, replyTo: replyTo) }
             // A failed steer leaves the running reply running.
             if !steer { isGenerating = false }
             lastError = reason
@@ -294,14 +303,14 @@ final class ThreadModel {
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
         do {
-            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer))
+            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer, replyTo: replyTo))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until
             // the Mac echoes it back (message_added with our optimistic id)
             // or a resync proves it landed; otherwise it is sent again.
             if let optimisticId {
-                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: sent, attempt: attempt)
+                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: sent, attempt: attempt, replyTo: replyTo)
                 watchAck(optimisticId)
             }
         } catch {
@@ -317,6 +326,7 @@ final class ThreadModel {
         let text: String
         let files: [(mediaType: String, dataURL: String, filename: String)]
         var attempt = 0
+        var replyTo: ReplyTo?
     }
     /// A photo inlined as a data URL rode inside the generate frame: a
     /// multi-megabyte frame "sent" once buffered, so the 15s ack check fired
@@ -442,7 +452,7 @@ final class ThreadModel {
             Log.chat.error("send \(id) never reached the Mac; resending")
             messages.removeAll { $0.id == id }
             SendOutbox.remove(threadId, id: id)
-            await send(text: p.text, files: p.files, attempt: p.attempt + 1)
+            await send(text: p.text, files: p.files, attempt: p.attempt + 1, replyTo: p.replyTo)
         }
     }
 
@@ -470,7 +480,7 @@ final class ThreadModel {
             pendingSend = nil
             messages.removeAll { $0.id == p.optimisticId }
             SendOutbox.remove(threadId, id: p.optimisticId)
-            await send(text: p.text, files: p.files)
+            await send(text: p.text, files: p.files, replyTo: p.replyTo)
             return
         }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }
@@ -480,10 +490,37 @@ final class ThreadModel {
     // MARK: Versions
 
     func beginEdit(_ m: ChatMessage) {
-        editing = EditTarget(id: m.id, text: m.plainText)
+        replying = nil
+        editing = EditTarget(id: m.id, text: m.plainText, replyTo: m.metadata.replyTo)
     }
 
     func cancelEdit() { editing = nil }
+
+    // MARK: Replies
+
+    /// Reply to `m`, whose visible text is `text`. Not while an edit is in
+    /// the field: the edit owns it (and keeps its own reply).
+    func beginReply(_ m: ChatMessage, text: String) {
+        guard editing == nil, let reply = ReplyTo(replyingTo: m, text: text) else { return }
+        replying = reply
+    }
+
+    func cancelReply() { replying = nil }
+
+    /// The reply for the message being sent now, cleared from the composer.
+    func takeReply() -> ReplyTo? {
+        defer { replying = nil }
+        return replying
+    }
+
+    /// Whether the message a quote points at is in the list (else the quote
+    /// is inert: compacted away, on another branch, or not loaded).
+    func isListed(_ messageId: String) -> Bool { messages.contains { $0.id == messageId } }
+
+    func jump(to messageId: String) {
+        guard isListed(messageId) else { return }
+        jumpRequest = JumpRequest(messageId: messageId, token: (jumpRequest?.token ?? 0) &+ 1)
+    }
 
     /// Step to a sibling version (retry or edit) of a message. The server
     /// swaps the tail of the active path and the refetch settles the list

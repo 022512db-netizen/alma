@@ -67,6 +67,9 @@ struct ComposerView: View {
             if let editing = model.editing {
                 EditingStrip(text: ComposerReferences.unmaterialize(editing.text).text) { cancelEdit() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let reply = model.replying {
+                ReplyStrip(reply: reply) { cancelReply() }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let compaction = model.compaction {
                 CompactionStrip(state: compaction)
@@ -112,6 +115,12 @@ struct ComposerView: View {
                     // composes (pinyin's "hello") commits the word as typed:
                     // left to SwiftUI, the field ended editing and the word
                     // and the cursor were gone.
+                    // Esc on a hardware keyboard drops the reply, as on the Mac.
+                    .onKeyPress(.escape) {
+                        guard model.replying != nil, model.editing == nil else { return .ignored }
+                        cancelReply()
+                        return .handled
+                    }
                     .onKeyPress(.return, phases: .down) { press in
                         guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
                         // iPadOS 27 ends editing a beat after the commit
@@ -187,9 +196,10 @@ struct ComposerView: View {
             .animation(Motion.snappy, value: model.isGenerating)
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.bottom, 8)
-            .padding(.top, attachments.isEmpty && model.editing == nil ? 6 : 0)
+            .padding(.top, attachments.isEmpty && model.editing == nil && model.replying == nil ? 6 : 0)
         }
         .animation(Motion.snappy, value: model.editing)
+        .animation(Motion.snappy, value: model.replying)
         .animation(Motion.snappy, value: trigger)
         .animation(Motion.snappy, value: model.compaction)
         .onChange(of: text) { _, new in
@@ -231,6 +241,10 @@ struct ComposerView: View {
                 text = plain
                 focused = true
             }
+        }
+        .onChange(of: model.replying) { old, new in
+            // Picking Reply puts the cursor in the field, as in Messages.
+            if new != nil, new != old { focused = true }
         }
         .onChange(of: focused) { _, now in
             if !now, Date() < holdFocusUntil { focused = true }
@@ -377,6 +391,11 @@ struct ComposerView: View {
         withAnimation(Motion.snappy) { attachments.removeAll { $0.id == a.id } }
     }
 
+    private func cancelReply() {
+        Haptics.selection()
+        model.cancelReply()
+    }
+
     private func cancelEdit() {
         Haptics.selection()
         model.cancelEdit()
@@ -412,13 +431,14 @@ struct ComposerView: View {
         let t = ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens)
         let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }
         let wasEditing = model.editing != nil
+        let reply = model.takeReply()
         text = ""
         tokens = []
         attachments = []
         // Sending an edit leaves the unsent draft where it was.
         if wasEditing { restoreDraft() }
         Haptics.impact(.light)
-        Task { await model.send(text: t, files: files) }
+        Task { await model.send(text: t, files: files, replyTo: reply) }
     }
 
     // MARK: `/` and `@`
@@ -593,6 +613,38 @@ private struct EditingStrip: View {
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("Cancel editing")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .padding(.vertical, 6)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 6)
+    }
+}
+
+/// "Replying to …" banner above the field: whose message, its first line,
+/// and a way out. Same frame as the editing banner.
+private struct ReplyStrip: View {
+    let reply: ReplyTo
+    let cancel: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrowshape.turn.up.left").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(reply.role == .user ? "Replying to yourself" : "Replying to Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                Text(reply.excerpt.isEmpty ? "Attachment" : reply.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button(action: cancel) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Cancel reply")
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)

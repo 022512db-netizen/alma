@@ -171,6 +171,9 @@ private struct UserRow: View {
         HStack(alignment: .bottom) {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
+                if let reply = message.metadata.replyTo {
+                    ReplyQuote(reply: reply)
+                }
                 ForEach(files.filter { ($0.mediaType ?? "").hasPrefix("image/") }) { p in
                     RemoteImage(url: p.url ?? "", maxHeight: 220)
                 }
@@ -206,6 +209,9 @@ private struct UserRow: View {
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .contextMenu {
+            if let thread, !message.isOptimistic {
+                ReplyMenuItem(thread: thread, message: message, text: parsed.plain)
+            }
             if let thread, !generating, !message.isOptimistic {
                 Button {
                     Haptics.selection()
@@ -564,6 +570,10 @@ private struct AssistantRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.gutter)
         .contextMenu {
+            // Not the reply still being written: its id and text are not final.
+            if let thread, !streaming, !message.isOptimistic {
+                ReplyMenuItem(thread: thread, message: message, text: message.plainText)
+            }
             if let thread, !generating {
                 Button {
                     Haptics.impact(.light)
@@ -751,6 +761,58 @@ private struct AssistantRow: View {
             }
         }
         return out
+    }
+}
+
+/// "Reply" in a message's long-press menu: the composer quotes it.
+private struct ReplyMenuItem: View {
+    let thread: ThreadModel
+    let message: ChatMessage
+    let text: String
+    var body: some View {
+        Button {
+            Haptics.selection()
+            thread.beginReply(message, text: text)
+        } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+    }
+}
+
+/// The message a reply answers, above the reply's bubble (two lines at
+/// most). Tapping it scrolls to the original and flashes it; once the
+/// original is gone from the list (compacted, another branch) it is just a
+/// quote.
+private struct ReplyQuote: View {
+    let reply: ReplyTo
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+
+    var body: some View {
+        let listed = thread?.isListed(reply.messageId) ?? false
+        Button {
+            Haptics.selection()
+            thread?.jump(to: reply.messageId)
+        } label: {
+            HStack(spacing: 8) {
+                Capsule().fill(Theme.accent).frame(width: 3)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(reply.role == .user ? "You" : "Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    Text(reply.excerpt.isEmpty ? "Attachment" : reply.excerpt)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+            .padding(.leading, 8)
+            .padding(.trailing, 12)
+            .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(listed ? 1 : 0.75)
+        }
+        .buttonStyle(.plain)
+        .disabled(!listed)
+        .accessibilityLabel("Reply to \(reply.role == .user ? "your message" : "Alma"): \(reply.excerpt)")
+        .accessibilityHint(listed ? "Shows the original message" : "")
     }
 }
 

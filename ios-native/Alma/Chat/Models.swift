@@ -182,6 +182,47 @@ struct Part: Sendable, Equatable, Identifiable {
     var isDone: Bool { state == "done" || state == nil }
 }
 
+/// The message a user message answers (Telegram-style reply), as the Mac
+/// stores it in `metadata.replyTo` (src/lib/messageReply.ts). The excerpt is
+/// a snapshot: the original may since have been compacted away.
+struct ReplyTo: Sendable, Equatable {
+    var messageId: String
+    var threadId: String
+    var role: MessageRole
+    var excerpt: String
+
+    /// Characters of the original kept (the Mac trims to the same length).
+    static let excerptMax = 280
+
+    init(messageId: String, threadId: String, role: MessageRole, excerpt: String) {
+        self.messageId = messageId
+        self.threadId = threadId
+        self.role = role
+        self.excerpt = excerpt
+    }
+
+    init?(_ json: JSONValue?) {
+        guard let j = json, let id = j["messageId"]?.string, !id.isEmpty else { return nil }
+        messageId = id
+        threadId = j["threadId"]?.string ?? ""
+        role = j["role"]?.string == "user" ? .user : .assistant
+        excerpt = j["excerpt"]?.string ?? ""
+    }
+
+    /// Replying to `message`, whose visible text is `text`; nil for a bubble
+    /// the Mac has not stored yet (its id is about to change).
+    init?(replyingTo message: ChatMessage, text: String) {
+        guard !message.isOptimistic, message.role != .system else { return nil }
+        let oneLine = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        self.init(messageId: message.id, threadId: message.threadId, role: message.role,
+                  excerpt: oneLine.count > Self.excerptMax ? String(oneLine.prefix(Self.excerptMax - 1)) + "…" : oneLine)
+    }
+
+    var json: JSONValue {
+        ["messageId": .string(messageId), "threadId": .string(threadId), "role": .string(role.rawValue), "excerpt": .string(excerpt)]
+    }
+}
+
 struct MessageMetadata: Sendable, Equatable {
     var slotId: String?
     var depth: Int?
@@ -198,6 +239,7 @@ struct MessageMetadata: Sendable, Equatable {
     var originalTokens: Int?
     var compactedTokens: Int?
     var compactionSummary: String?
+    var replyTo: ReplyTo?
     var raw: JSONValue
 
     init(_ json: JSONValue?) {
@@ -216,6 +258,7 @@ struct MessageMetadata: Sendable, Equatable {
         originalTokens = j["originalTokens"]?.int
         compactedTokens = j["compactedTokens"]?.int
         compactionSummary = j["compactionSummary"]?.string
+        replyTo = ReplyTo(j["replyTo"])
     }
 
     mutating func merge(_ json: JSONValue) {
@@ -243,7 +286,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date.fromISO(json["timestamp"]?.string) ?? Date()
     }
 
-    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)]) {
+    init(optimisticId: String, threadId: String, text: String, files: [(mediaType: String, dataURL: String, filename: String)], replyTo: ReplyTo? = nil) {
         id = optimisticId
         self.threadId = threadId
         role = .user
@@ -253,7 +296,7 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
         }
         ps.append(Part(.object(["type": "text", "text": .string(text)]), index: ps.count))
         parts = ps
-        metadata = MessageMetadata(.object([:]))
+        metadata = MessageMetadata(.object(replyTo.map { ["replyTo": $0.json] } ?? [:]))
         createdAt = Date()
     }
 
