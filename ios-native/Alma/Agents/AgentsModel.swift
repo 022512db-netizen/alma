@@ -627,17 +627,22 @@ final class AgentChatModel {
         if nudges != seen { try? await Task.sleep(for: .milliseconds(400)) }
     }
 
-    private func chatPath(before: Int64? = nil) -> String {
+    private func chatPath(before: Int64? = nil, since: Int64? = nil) -> String {
         var c = URLComponents()
         c.path = "/api/herdr/chat"
         c.queryItems = [URLQueryItem(name: "pane", value: paneID), URLQueryItem(name: "limit", value: "60")]
         if let before { c.queryItems?.append(URLQueryItem(name: "before", value: String(before))) }
+        if let since { c.queryItems?.append(URLQueryItem(name: "since", value: String(since))) }
         return c.string ?? c.path
     }
 
     private func loadLatest(_ backend: any Backend) async {
         do {
-            let r = try await backend.get(chatPath())
+            // Holding the chat up to `end`, ask for everything after it: a
+            // Mac that knows `since` answers with all that came meanwhile, so
+            // nothing is skipped however long the link was down.
+            let resume = !mustReplace && !items.isEmpty && end > 0
+            let r = try await backend.get(chatPath(since: resume ? end : nil))
             let json = r.json
             if let code = json?["error"]?["code"]?.string {
                 phase = .unavailable(code)

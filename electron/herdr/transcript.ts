@@ -147,6 +147,40 @@ export class HerdrTranscript {
     }
 
     /**
+     * Everything after `since` up to the end of the file's complete lines,
+     * for a client that already has what came before: the latest page alone
+     * left out whatever arrived beyond one page while it was away. Null when
+     * `since` is not a line start in this file (another session's offset) or
+     * more than `maxItems`/`maxBytes` came meanwhile; the client then takes
+     * the latest page and starts over from it.
+     */
+    readSince(since: number, maxItems: number, maxBytes = 32 * MB): HerdrChatPage | null {
+        if (!Number.isFinite(since) || since < 0) return null;
+        const fd = fs.openSync(this.path, 'r');
+        let buf: Buffer;
+        let end: number;
+        try {
+            const size = fs.fstatSync(fd).size;
+            if (since > size) return null;
+            if (since > 0 && readAt(fd, since - 1, 1)[0] !== NEWLINE) return null;
+            end = completeLinesEnd(fd, size);
+            if (end < since || end - since > maxBytes) return null;
+            buf = readAt(fd, since, end - since);
+        } finally {
+            fs.closeSync(fd);
+        }
+        // Results that arrive here for calls the client already has re-send
+        // those calls, as the live stream does.
+        const tools = new Map<string, HerdrChatItem>();
+        if (since > 0) {
+            for (const item of this.readBefore(since, 40).items) if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
+        }
+        const items = this.parse(buf, tools);
+        if (items.length > maxItems) return null;
+        return { items, start: since, end };
+    }
+
+    /**
      * The messages still waiting in Claude Code's queue, oldest first, from
      * replaying the queue-operation lines near the end of the file. Only the
      * user's own messages are returned, not task notifications.

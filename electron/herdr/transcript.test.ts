@@ -103,6 +103,36 @@ describe('HerdrTranscript', () => {
         expect(prev.items.length + page.items.length).toBe(30);
     });
 
+    it('reads everything after an offset the client already holds', () => {
+        const lines = Array.from(
+            { length: 100 },
+            (_, i) => `{"type":"assistant","uuid":"a${i}","message":{"role":"assistant","content":[{"type":"text","text":"m${i}"}]}}`
+        );
+        const { transcript } = writeTranscript(
+            `{"type":"assistant","uuid":"c0","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/x"}}]}}`
+        );
+        const held = transcript.readBefore(-1, 60);
+        // More than a page arrives while the client is away, with the result of its call.
+        fs.appendFileSync(
+            transcript.path,
+            `{"type":"user","uuid":"r1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}\n` +
+                lines.join('\n') +
+                '\n{"type":"assistant","uuid":"tail","message":{"role":"assistant","content":[{"type":"text","text":"part'
+        );
+        const latest = transcript.readBefore(-1, 60);
+        const page = transcript.readSince(held.end, 2000)!;
+        expect(page.start).toBe(held.end);
+        expect(page.end).toBe(latest.end);
+        expect(page.items[0].id).toBe('c0');
+        expect(page.items[0].tool!.done).toBe(true);
+        expect(page.items.slice(1).map(i => i.id)).toEqual(lines.map((_, i) => `a${i}`));
+        // Not a line start, past the end, or more than asked for: the caller falls back to the latest page.
+        expect(transcript.readSince(held.end + 3, 2000)).toBeNull();
+        expect(transcript.readSince(latest.end + 10_000, 2000)).toBeNull();
+        expect(transcript.readSince(held.end, 50)).toBeNull();
+        expect(transcript.readSince(latest.end, 2000)!.items).toHaveLength(0);
+    });
+
     it('shows a message absorbed mid-turn as a queued user message', () => {
         const { transcript } = writeTranscript(
             `{"type":"user","uuid":"u1","message":{"role":"user","content":"build it"}}`,

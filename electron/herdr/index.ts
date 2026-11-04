@@ -692,7 +692,15 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
         try {
-            const page = found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
+            // A client that already holds the chat up to `since` gets all that
+            // came after it, not just the latest page: one page alone dropped
+            // the messages between when more than a page arrived while it was
+            // away. Too much, or an offset from another file, and it gets the
+            // latest page and starts over from it.
+            const since = req.query.since !== undefined ? Number.parseInt(String(req.query.since), 10) : NaN;
+            const page =
+                (req.query.before === undefined && Number.isFinite(since) ? found.transcript.readSince(since, 2000) : null) ??
+                found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
             if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
@@ -1050,6 +1058,10 @@ function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): void {
         // Forget finished calls so the map stays small on long sessions.
         if (tools.size > 200) for (const [k, v] of tools) if (v.tool?.done) tools.delete(k);
     }, STREAM_POLL_MS);
+    // Say so at once: a client only trusts the silence to mean a dead link
+    // once it knows this Mac ticks, and a link lost before the first tick
+    // used to leave it waiting on a stream that would never speak again.
+    send({ type: 'tick', end: offset });
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
         clearInterval(timer);
