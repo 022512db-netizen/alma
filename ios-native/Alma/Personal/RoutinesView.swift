@@ -258,7 +258,7 @@ enum RoutineSchedule {
     static func sortKey(_ r: Routine) -> String {
         guard r.kind == .cron else { return "9" + r.name }
         let f = r.schedule.split(separator: " ")
-        guard f.count >= 2, let m = Int(f[0]), let h = Int(f[1]) else { return "8" + r.name }
+        guard f.count >= 5, let m = Int(f[0]), let h = Int(f[1]) else { return "8" + r.name }
         return String(format: "%d%02d%02d", f[4] == "*" && f[2] == "*" ? 0 : 1, h, m)
     }
 

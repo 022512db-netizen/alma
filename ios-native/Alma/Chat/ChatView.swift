@@ -157,13 +157,32 @@ struct ChatView: View {
         return browserPIPArmed && !browserPIPDismissed && !showWorkspace && !showsScreenPIP
     }
 
-    /// The tail is the last user message and everything after it.
-    private var tailStart: Int { model.messages.lastIndex(where: { $0.role == .user }) ?? 0 }
+    /// The tail is the last user message and everything after it — but never
+    /// more than `maxTailRows` rows. The tail is one row of the lazy stack, so
+    /// all of it lays out at once, on the main thread, before the first frame.
+    /// A long agent run (a goal working through dozens of turns) after one
+    /// message, or a thread with no user message at all (where the tail used
+    /// to be the whole thread), made that a layout of thousands of parts that
+    /// outlasted the launch watchdog: a white screen, then the app was killed,
+    /// on every launch that reopened the thread.
+    private var tailStart: Int { Self.tailStart(model.messages) }
+    static let maxTailRows = 12
+    static func tailStart(_ messages: [ChatMessage]) -> Int {
+        let floor = max(0, messages.count - maxTailRows)
+        guard let user = messages.lastIndex(where: { $0.role == .user }) else { return floor }
+        return max(user, floor)
+    }
+    /// The tail no longer starts at the last user message: the exchange is
+    /// already far taller than the reading area, so there is nothing to hold.
+    private var tailCapped: Bool {
+        let start = tailStart
+        return start < model.messages.count && model.messages[start].role != .user
+    }
     /// The measured counterpart of the hold below (for the pin and the log
     /// only — it never sizes anything): how much of the reading area the
     /// newest exchange leaves empty under itself.
     private var holdHeight: CGFloat {
-        guard holdTail, viewport > 0 else { return 0 }
+        guard holdTail, viewport > 0, !tailCapped else { return 0 }
         // Top padding, the gap to the sentinel, the sentinel, bottom padding.
         return max(0, viewport - tailHeight - 8 - Theme.Spacing.messageGap - 1 - 8)
     }
@@ -311,6 +330,7 @@ struct ChatView: View {
         // Found once per render: both halves below need it, and each lookup
         // walks the whole conversation.
         let split = tailStart
+        let capped = split < model.messages.count && model.messages[split].role != .user
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -367,7 +387,7 @@ struct ChatView: View {
                                     // container length alone sizes it.
                                     Color.clear.containerRelativeFrame(.vertical) { length, _ in
                                         let area = min(length + DevFlags.holdExtra, readingArea > 0 ? readingArea : .infinity)
-                                        return holdTail ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
+                                        return holdTail && !capped ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
                                     }
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
