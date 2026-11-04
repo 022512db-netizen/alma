@@ -76,6 +76,30 @@ export function getAssistantResponseText(message: Pick<UIMessage, 'parts'> | nul
     return text ? `${text}\n\n${completion}` : completion;
 }
 
+/**
+ * What the turn finally said: the text after its last tool call (or its
+ * AttemptCompletion result). Narration between tool calls ("I'll check the
+ * Slack tabs first.") is working out loud, not the message; posting it as
+ * part of a reply someone reads makes the reply read like a log.
+ * Falls back to the whole text when nothing follows the last tool call.
+ */
+export function getFinalResponseText(message: Pick<UIMessage, 'parts'> | null | undefined): string {
+    if (!Array.isArray(message?.parts)) return '';
+    let after: string[] = [];
+    for (const part of message.parts) {
+        const candidate = part as unknown as Record<string, unknown>;
+        const type = candidate.type;
+        if (type === 'text' && typeof candidate.text === 'string') after.push(candidate.text);
+        else if (type === 'tool-AttemptCompletion') {
+            const output = candidate.output as Record<string, unknown> | undefined;
+            const input = candidate.input as Record<string, unknown> | undefined;
+            const result = hasNonEmptyString(output?.result) ? output?.result : input?.result;
+            after = hasNonEmptyString(result) ? [(result as string).trim()] : [];
+        } else if (type === 'dynamic-tool' || (typeof type === 'string' && type.startsWith('tool-'))) after = [];
+    }
+    return after.join('\n').trim() || getAssistantResponseText(message);
+}
+
 const TOOL_SELECTION_PAYLOAD_KEYS = new Set(['tools', 'mcpTools', 'reasoning']);
 
 /**

@@ -12,7 +12,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { Cron } from 'croner';
 import { databaseService } from '../database-sqlite';
-import { getAssistantResponseText } from '../assistantOutput';
+import { getAssistantResponseText, getFinalResponseText } from '../assistantOutput';
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
 import { isHeartbeatOkText } from './heartbeatReply';
@@ -257,7 +257,8 @@ export interface RoutineReplyMeta {
 /** The reply of a background run that has nothing to say. */
 export function isQuietRunReply(text: string): boolean {
     const t = text.trim();
-    return !t || t === '(no output)' || isHeartbeatOkText(t);
+    // "(no output)" on its own last line still means silence, even after a stray preamble.
+    return !t || t === '(no output)' || /(^|\n)\s*\(no output\)\s*$/.test(t) || isHeartbeatOkText(t);
 }
 
 /** The last few things said in a conversation, for a run that works beside it. */
@@ -906,7 +907,9 @@ export class CronService {
                 console.error(`[CronService] ${channel} delivery is unavailable — result not delivered`);
                 this.recordRun(jobId, responseText, `[Delivery Failed] ${channel} bot not configured or active (Settings → ${channel})`);
             } else if (active?.deliverThreadId) {
-                await this.deliverToThread(job, active, responseText, stillCurrent);
+                // A message in the conversation is what she finally says, not
+                // her narration between tool calls.
+                await this.deliverToThread(job, active, getFinalResponseText(response.message) || responseText, stillCurrent);
             } else {
                 this.recordRun(jobId, responseText || '(no output)', null);
             }

@@ -395,6 +395,37 @@ describe('one-shot cron lifecycle', () => {
         expect(post).not.toHaveBeenCalled();
         expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Skipped] Nothing to report');
     });
+    it('posts only what the routine finally said, never its narration or a silent answer', async () => {
+        const post = vi.fn(() => 'posted-1');
+        service.setPostToThread(post);
+        const job = add();
+        await vi.advanceTimersByTimeAsync(180_000);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        const tool = { type: 'tool-Bash', state: 'output-available', input: {}, output: 'tabs' };
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: info.threadId,
+            message: { role: 'assistant', parts: [{ type: 'text', text: "I'll check the Slack tabs first." }, tool, { type: 'text', text: '(no output)' }] },
+        });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(post).not.toHaveBeenCalled();
+        expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Skipped] Nothing to report');
+    });
+    it('a routine reply drops the narration between its tool calls', async () => {
+        const post = vi.fn(() => 'posted-1');
+        service.setPostToThread(post);
+        const job = add();
+        await vi.advanceTimersByTimeAsync(180_000);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        const tool = { type: 'tool-Bash', state: 'output-available', input: {}, output: 'tabs' };
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: info.threadId,
+            message: { role: 'assistant', parts: [{ type: 'text', text: '我来看一下 Slack' }, tool, { type: 'text', text: 'Josh 在等你回那份 infra 计划。' }] },
+        });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(post).toHaveBeenCalledWith('current-thread', 'Josh 在等你回那份 infra 计划。', expect.anything());
+    });
     it('waits for a busy conversation before posting a routine reply', async () => {
         let busy = true;
         const post = vi.fn(() => (busy ? null : 'posted-1'));

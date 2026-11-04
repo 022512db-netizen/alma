@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { getAssistantResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
+import {
+    getAssistantResponseText,
+    getFinalResponseText,
+    hasExecutedToolWork,
+    hasUserVisibleAssistantOutput,
+    isToolSelectionPayloadText,
+} from './assistantOutput';
 
 describe('hasUserVisibleAssistantOutput', () => {
     it('rejects a Gemini reasoning-only response', () => {
@@ -84,5 +90,24 @@ describe('isToolSelectionPayloadText (router output must never be the reply)', (
     it('applies to the assistant response text', () => {
         const message = { parts: [{ type: 'text', text: '{"tools": [], "reasoning": "x"}' } as never] };
         expect(isToolSelectionPayloadText(getAssistantResponseText(message))).toBe(true);
+    });
+});
+
+describe('getFinalResponseText', () => {
+    const tool = { type: 'tool-Bash', state: 'output-available', input: {}, output: 'x' };
+    it('drops narration before the last tool call', () => {
+        const parts = [{ type: 'text', text: "I'll check first." }, tool, { type: 'text', text: '(no output)' }];
+        expect(getFinalResponseText({ parts } as never)).toBe('(no output)');
+    });
+    it('falls back to all the text when the turn ends on a tool call', () => {
+        const parts = [{ type: 'text', text: 'Done: 3 options.' }, tool];
+        expect(getFinalResponseText({ parts } as never)).toBe('Done: 3 options.');
+    });
+    it('uses the AttemptCompletion result as the final word', () => {
+        const parts = [
+            { type: 'text', text: 'Working…' },
+            { type: 'tool-AttemptCompletion', input: { result: 'All set.' } },
+        ];
+        expect(getFinalResponseText({ parts } as never)).toBe('All set.');
     });
 });
