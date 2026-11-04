@@ -6,6 +6,7 @@
  */
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
 import { acpContextWindowKey, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
 import { disposeAcpProvider } from './acp-dispose';
@@ -49,6 +50,9 @@ export interface ACPToolExecutionResult {
 }
 
 export type ACPToolExecutionResultCallback = (result: ACPToolExecutionResult) => void;
+
+/** The agent's own context compaction, reported by the adapter (see acp-compaction-status.ts). */
+export type ACPCompactionStatusCallback = (threadId: string, status: AcpCompactionStatus) => void;
 
 // Type for the ACP provider instance returned by createACPProvider
 type ACPProviderInstance = ReturnType<typeof createACPProvider>;
@@ -260,6 +264,12 @@ class ACPSessionManager {
     private linkedProviderPassthroughModels: Map<string, string[]> = new Map();
     // Callback for tool_call_update session updates
     private toolExecutionResultCallback: ACPToolExecutionResultCallback | null = null;
+    // Callback for the agent's own compaction status (shown with Alma's indicator)
+    private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
+
+    setCompactionStatusCallback(callback: ACPCompactionStatusCallback | null): void {
+        this.compactionStatusCallback = callback;
+    }
 
     /**
      * Set callback for tool_call_update session updates.
@@ -320,6 +330,18 @@ class ACPSessionManager {
                 const originalSessionUpdate = client.sessionUpdate.bind(client);
                 client.__almaSessionUpdatePatched = true;
                 client.sessionUpdate = (params: ACPSessionUpdateNotification) => {
+                    // The agent's own compaction arrives as assistant text ("Compacting...",
+                    // "Compacting completed."). Show it with Alma's compacting indicator and
+                    // keep it out of the reply, which already sits under a compaction card;
+                    // a failure line still goes through so the reason stays visible.
+                    let compaction: AcpCompactionStatus | null = null;
+                    try {
+                        compaction = acpCompactionStatus(params?.update);
+                        if (compaction) this.compactionStatusCallback?.(session.config.requestThreadId || session.threadId, compaction);
+                    } catch {
+                        /* status reporting must never break the notification flow */
+                    }
+                    if (isAcpCompactionStatusOnly(compaction)) return Promise.resolve();
                     try {
                         const rawUpdate = params?.update as
                             | {

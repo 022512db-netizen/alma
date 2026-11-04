@@ -3414,6 +3414,23 @@ export class APIServer {
         acpSessionManager.setToolExecutionResultCallback((result: ACPToolExecutionResult) => {
             this.handleACPToolExecutionResult(result);
         });
+        // The agent's own compaction (Claude Code) drives the same compacting
+        // indicator as Alma's, instead of printing "Compacting..." into the reply.
+        // compactedMessageCount 0: Alma did not fold any of its rows, so no card.
+        acpSessionManager.setCompactionStatusCallback((threadId, status) => {
+            if (status.kind === 'started') {
+                this.broadcastThreadSync('context_compaction_started', { threadId, messageCount: 0, byAgent: true });
+            } else {
+                this.broadcastThreadSync('context_compacted', {
+                    threadId,
+                    originalTokens: 0,
+                    compactedTokens: 0,
+                    compactedMessageCount: 0,
+                    success: status.kind === 'completed',
+                    byAgent: true,
+                });
+            }
+        });
     }
 
     /**
